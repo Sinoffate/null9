@@ -600,9 +600,15 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     _isTidied = true;
     // After every line, because a welcome that came before the copy may still wait.
-    run(_copies.take);
+    run(_takeCopies);
+    run(_copies.files.goOn);
     files.lookAgain();
     run(_backup.update);
+  }
+
+  Future<void> _takeCopies() async {
+    await _copies.take();
+    await _copies.files.take();
   }
 
   /// Whether every line was read since the app started.
@@ -917,6 +923,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (events.isNotEmpty) await _refreshOwn();
     // This takes in a copy of the history, once every line was read.
     if (_isTidied && (await store.copies(own: line.id)).isNotEmpty) refresh();
+    if (_isTidied) run(_copies.files.take);
     // Another device may have turned the backup on or off, or made a new code.
     if (events.isNotEmpty) _backup.hasChanged();
     for (final chat in _chats.values) {
@@ -1125,20 +1132,23 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
   }
 
+  /// Whether the person approved that device of theirs, as far as this one knows itself.
+  bool isOwn(String sessionId) =>
+      _ownMembers[sessionId]?.standing == DeviceStanding.own;
+
   @override
   List<OwnDevice> get ownDevices {
     final settings = _settings;
     if (settings == null || _store == null) return const [];
     OwnDevice read(ServerDevice one) {
       final isThis = one.sessionId == _sessionId;
-      final standing = _ownMembers[one.sessionId]?.standing;
       return OwnDevice(
         sessionId: one.sessionId,
         name: one.name,
         isThis: isThis,
         startedOver: _startedOver.contains(one.sessionId),
         state: switch (one.state) {
-          'approved' when isThis || standing == DeviceStanding.own =>
+          'approved' when isThis || isOwn(one.sessionId) =>
             OwnDeviceState.approved,
           // The server's word is not enough.
           'approved' || 'new' => OwnDeviceState.isNew,
@@ -1299,7 +1309,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   List<DirectCopy> get copies => _store == null ? const [] : _copies.all;
 
   @override
-  Future<void> copyTo(OwnDevice device) => act(() => _copies.send(device));
+  Future<({int files, int size})> filesToCopy() => act(() async {
+    final all = await _copies.files.here();
+    return (files: all.length, size: all.fold(0, (sum, one) => sum + one.size));
+  });
+
+  @override
+  Future<void> copyTo(OwnDevice device, {bool withFiles = false}) =>
+      act(() => _copies.send(device, withFiles: withFiles));
 
   @override
   Future<void> closeCopy(DirectCopy copy) => act(() => _copies.close(copy));
@@ -1630,6 +1647,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     await files.bringNow(file, onProgress: onProgress);
     await sealedFiles.save(file, target);
   });
+
+  /// Whether the server still has a file that this person sent.
+  Future<bool> hasFile(String id) => _null9.hasFile(id);
 
   static const _unwantedNote = 'unwanted_files';
 

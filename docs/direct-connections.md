@@ -139,7 +139,7 @@ where it stopped.
   still only on the sender's device when the app starts again. The app fetches by itself only from people whose request was accepted.
 - A device says that it has a file only after it opened all of it, because the server then deletes it.
 - A device that is added later can fetch files from any other device in the conversation that has them, while they are connected. The
-  [copy of the history](direct-messages.md#history-on-a-new-device) brings the messages with the keys, but not the files. The
+  [copy of the history](direct-messages.md#history-on-a-new-device) brings the messages with the keys, and the files too if the person wants that. The
   [locked backup](direct-messages.md#the-locked-backup) holds the keys of files but not the files, so it brings back text, and
   only those files that are still on the server.
 

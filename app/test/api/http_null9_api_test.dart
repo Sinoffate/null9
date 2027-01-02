@@ -1291,6 +1291,25 @@ void main() {
       );
     });
 
+    test('can be asked for without loading it', () async {
+      answer = (request, _) async {
+        request.response.statusCode = switch (request.uri.path
+            .split('/')
+            .last) {
+          'f1' => HttpStatus.ok,
+          'f2' => HttpStatus.notFound,
+          _ => HttpStatus.tooManyRequests,
+        };
+        request.response.contentLength = 3000000;
+        await request.response.close();
+      };
+      expect(await api.hasFile('f1'), isTrue);
+      expect(await api.hasFile('f2'), isFalse);
+      // It says nothing about the file, so nobody may count on it.
+      await expectLater(api.hasFile('f3'), throwsA(isA<ApiException>()));
+      expect({for (final one in requests) one.$1}, {'HEAD'});
+    });
+
     test('writes it to a file, and says how far it is', () async {
       final folder = await Directory.systemTemp.createTemp('null9-test');
       addTearDown(() => folder.delete(recursive: true));

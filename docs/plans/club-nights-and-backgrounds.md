@@ -2,7 +2,7 @@
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
 the same day. The server's part of the [game club](#game-club) is built. Of the
-[run timer](#shared-run-timer), the app has the part that measures, without screens. Of
+[run timer](#shared-run-timer), the app has the runner's own, which only they see. Of
 [backgrounds](../server-api.md#backgrounds), the server's part is built, and nothing of it shows in
 the app yet. **Nothing else is built.** The [rules for more game
 nights](more-game-nights.md#rules-for-all-of-them) hold here too.
@@ -103,6 +103,11 @@ timer.
 - **Best times stay on the runner's device.** They can post a run in a channel.
 - **Several people can race,** each with a timer of their own that start together.
 - **For streams with OBS,** the app shows it in a small window that OBS can take in.
+- **Built so far:** the runner's own timer, with its hotkeys, the window for OBS and posting a run as a
+  message. In a call it stands beside the people, and beside a shared screen or a camera it is one line.
+  Behind the switch "Try what comes after 0.5.0".
+- **Still to come:** showing it to the call and to a stream's viewers, which needs the clock of the
+  session timer, and races.
 - **Left out:** splitting by itself, which would mean reading a game's memory, and files from other
   timers.
 

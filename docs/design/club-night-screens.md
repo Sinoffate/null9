@@ -244,6 +244,9 @@ For [#656](https://github.com/Sinoffate/null9/issues/656).
 - **"Post in a channel…"** sends the final time and the splits as a message. Null9 checks no run.
 - **The window for OBS** has one plain color around it. It shows nothing but the timer, and stays open until it is closed.
 - **One timer is open in a channel at a time,** or one race.
+- **The runner's own timer is built,** with two things that the drawings don't have: "Go on" takes back a stop
+  by mistake, and closing the timer asks first while the run goes on. The window for setting it up
+  says "Only you see the timer" until others can.
 
 | From | What |
 | --- | --- |

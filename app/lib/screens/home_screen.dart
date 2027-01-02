@@ -77,6 +77,7 @@ import '../quick_switcher/visited.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../screenshots/screenshots.dart';
+import '../seasons/season_watch.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
@@ -321,6 +322,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ChannelCopies? _copies;
   late final StreamSubscription<String> _fromCopies;
   late final Beside _beside;
+  late final SeasonWatch _seasons;
   late final CallTable _table;
 
   /// Whether the dice and turns are open. They show with the call only.
@@ -549,6 +551,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _seasons = SeasonWatch(
+      widget.settings,
+      _session.calls,
+      games: widget.app.games,
+      switcher: widget.app.gameSwitcher,
+      powerSaving: widget.app.powerSaving,
+      clock: widget.app.now,
+    );
     _table = CallTable(_session, switches: widget.settings)
       ..addListener(() {
         // The next call starts without it.
@@ -1072,6 +1082,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _voicePlayer.dispose();
     _tour.dispose();
     _beside.dispose();
+    _seasons.dispose();
     _table.dispose();
     _visited.dispose();
     // Nobody who signed out may still look through it. The navigator can't change right now.
@@ -2196,6 +2207,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       session: _session,
       priority: _priority,
       sleepTimer: _sleepTimer,
+      openRun: widget.app.openRun,
+      hotkeys: _hotkeys,
       table: _table,
       recordings: _recordings,
       whispers: _whispers,
@@ -3372,7 +3385,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 Expanded(
                                   // The other pages have the look of the app's theme already.
                                   child: phone == null || _pane != _Pane.channel
-                                      ? Backdrop(child: page)
+                                      ? Backdrop(
+                                          child: SeasonScope(
+                                            watch: _seasons,
+                                            child: page,
+                                          ),
+                                        )
                                       : page,
                                 ),
                               ],
@@ -3773,34 +3791,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _notices(),
           Expanded(
             child: Backdrop(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child:
-                        pane ??
-                        (hasSide && !isSideBeside
-                            ? _sideView(isPhone: false, mayWiden: mayWiden)
-                            : _channelView(
-                                isPhone: false,
-                                hasRoomBeside: hasRoomBeside,
-                                hasDaily: true,
-                              )),
-                  ),
-                  if (beside != null)
+              child: SeasonScope(
+                watch: _seasons,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: palette.line)),
-                        ),
-                        child: _channelPart(
-                          _session.server!,
-                          beside,
-                          onClose: _beside.close,
+                      child:
+                          pane ??
+                          (hasSide && !isSideBeside
+                              ? _sideView(isPhone: false, mayWiden: mayWiden)
+                              : _channelView(
+                                  isPhone: false,
+                                  hasRoomBeside: hasRoomBeside,
+                                  hasDaily: true,
+                                )),
+                    ),
+                    if (beside != null)
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: palette.line),
+                            ),
+                          ),
+                          child: _channelPart(
+                            _session.server!,
+                            beside,
+                            onClose: _beside.close,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

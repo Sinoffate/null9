@@ -214,7 +214,8 @@ For [#945](https://github.com/Sinoffate/null9/issues/945).
 
 - **It falls only behind the messages.** The title, the lists, the call panel, the message box and every window stay plain.
 - **It is faint:** 16% of its color at most. On "Null9 dark", text above a flake still has a contrast of 8.9, and quiet text 5.0. On each theme, the app
-  lowers the strength until quiet text has at least 4.5 there.
+  lowers the strength until quiet text has at least 4.5 there. Above the picture of a theme, 16% looked like dark
+  holes, so there it is 30% at most, with the same rule for text.
 
 ![The seasons on the page "Look"](desktop-seasons.png)
 
@@ -227,6 +228,7 @@ For [#945](https://github.com/Sinoffate/null9/issues/945).
 - **Fireworks** grow for 2 seconds and fade for 3, and never more than two at once.
 - **If the system asks for less motion or more contrast,** the page says why nothing moves. What was chosen is kept.
 - **It is kept on the device.** Nothing goes to the server.
+- **Where drawing it takes too long,** such as without a graphics card, it stands still, and the page says so.
 
 ## On Android
 

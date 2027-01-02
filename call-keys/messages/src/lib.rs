@@ -44,9 +44,9 @@ use uuid::Uuid;
 
 pub use backup::{BackupDraft, BackupPart, BackupPlan, DraftPart, SealedIndex, TakenBack};
 pub use backup_code::{BackupCode, BackupKey};
-pub use content::{Content, DeviceKey, File, Text, base64};
+pub use content::{Content, CopiedFile, DeviceKey, File, Text, base64};
 pub use conversation::State;
-pub use copies::{Copy, Packed};
+pub use copies::{CopiedFiles, Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
 pub use history::{KnownFile, Message, Page, Reaction, Shown, Summary};
@@ -528,7 +528,28 @@ impl Messages {
         self.change(|change| change.take_copy(own, number, sealed))
     }
 
-    /// Forgets a copy that the person doesn't want, or that the server doesn't have.
+    /// Tells that device which files of older messages the server has again, 10 at most. They
+    /// go unchanged, so it opens them with the keys in those messages. Call it after
+    /// [`Messages::send_history`]. Nobody hears it while a device that the person has not
+    /// approved is there.
+    pub fn send_copied_files(
+        &mut self,
+        own: Uuid,
+        other: Identity,
+        files: &[CopiedFile],
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| change.send_copied_files(own, other, files, now))
+    }
+
+    /// Files that wait for this device. Take the copies first. Keep a file only if a message
+    /// here names it and its key opens all of it, and then call [`Messages::drop_copy`].
+    pub fn copied_files(&self, own: Uuid) -> Result<Vec<CopiedFiles>> {
+        self.store.look(|change| change.copied_files(own))
+    }
+
+    /// Forgets a copy that the person doesn't want, or that the server doesn't have. Also
+    /// [`CopiedFiles`].
     pub fn drop_copy(&mut self, own: Uuid, number: u64) -> Result<()> {
         self.change(|change| change.drop_copy(own, number))
     }

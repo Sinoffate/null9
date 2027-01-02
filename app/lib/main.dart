@@ -53,6 +53,7 @@ import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
 import 'screens/title_bar.dart';
+import 'seasons/power_saving.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
@@ -307,6 +308,9 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    powerSaving: defaultTargetPlatform == TargetPlatform.android
+        ? phonePowerSaving()
+        : null,
     programs: defaultTargetPlatform == TargetPlatform.android
         ? null
         : Programs(settings, door: ProgramDoor.forThisSystem()),

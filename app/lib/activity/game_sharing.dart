@@ -145,6 +145,9 @@ class GameSharing extends ChangeNotifier {
   /// The games that run, and when each was first seen.
   Map<Game, DateTime> _running = const {};
 
+  /// Whether any game runs, also one that nobody else sees.
+  bool get seesGame => _running.isNotEmpty;
+
   /// What each process says about its game.
   final _details = <int, GameDetails>{};
 
@@ -242,6 +245,7 @@ class GameSharing extends ChangeNotifier {
 
   /// Works out what others may see from everything known now.
   void _update() {
+    final sawGame = seesGame;
     final games = _all;
     final now = clock();
     final running = <Game, DateTime>{};
@@ -271,7 +275,7 @@ class GameSharing extends ChangeNotifier {
                 ].firstOrNull ??
                 const GameDetails(),
           );
-    if (next == _current) return;
+    if (next == _current && seesGame == sawGame) return;
     _current = next;
     notifyListeners();
   }

@@ -24,6 +24,7 @@ import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
+import '../seasons/season_art.dart';
 import '../short_commands/short_command_window.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
@@ -893,7 +894,14 @@ class _TimelineViewState extends State<TimelineView>
         Expanded(
           child: Stack(
             children: [
-              Positioned.fill(child: _body()),
+              Positioned.fill(
+                child: SeasonBehind(
+                  // The chat of a stream stands beside the picture.
+                  isOff:
+                      widget.isInWindow || (_timeline.root?.isStream ?? false),
+                  child: _body(),
+                ),
+              ),
               if (isAway)
                 Positioned(
                   left: 8,

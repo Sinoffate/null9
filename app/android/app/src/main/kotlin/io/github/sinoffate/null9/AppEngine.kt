@@ -67,6 +67,7 @@ object AppEngine {
         val messenger = made.dartExecutor.binaryMessenger
         val madeNotices = PhoneNotices(context, messenger)
         val screenOffTime = ScreenOffTime(context, messenger)
+        val powerSaving = PowerSaving(context, messenger)
         val madeShare = ScreenShare(context, messenger)
         val headset = HeadsetButtons(context, messenger)
         val phone = PhoneWatch(context, messenger)
@@ -108,6 +109,7 @@ object AppEngine {
                 override fun onEngineWillDestroy() {
                     madeNotices.close()
                     screenOffTime.close()
+                    powerSaving.close()
                     madeShare.close()
                     headset.close()
                     phone.close()

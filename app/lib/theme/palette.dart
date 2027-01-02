@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../seasons/season.dart';
 import 'lettering.dart';
 import 'look.dart';
 import 'people_look.dart';
@@ -40,6 +41,8 @@ class Palette extends ThemeExtension<Palette> {
     required this.art,
     required this.artAccent,
     required this.pictureStrength,
+    required this.seasons,
+    required this.hasSeasons,
     this._font,
     this._usual,
   });
@@ -54,6 +57,7 @@ class Palette extends ThemeExtension<Palette> {
     Color? bar,
     Color? listAccent,
     Color listDanger = leaveColour,
+    bool hasSeasons = false,
   }) {
     final main = look.background;
     final text = _readable(look.text, [main]);
@@ -73,6 +77,10 @@ class Palette extends ThemeExtension<Palette> {
     final listText = _readable(_ink(list), [list]);
     final selection = _shade(list, listText, 0.16);
     bar ??= _darker(list, listText);
+    final muted = _readable(_mix(text, main, 0.28), backs);
+    final warning = _readable(look.accent, backs);
+    final danger = _readable(leaveColour, backs);
+    final fronts = [text, muted, warning, danger];
     return Palette._(
       look: look,
       showsRoleColours: showsRoleColours,
@@ -84,9 +92,9 @@ class Palette extends ThemeExtension<Palette> {
       code: code,
       line: _mix(main, text, 0.2),
       text: text,
-      muted: _readable(_mix(text, main, 0.28), backs),
-      warning: _readable(look.accent, backs),
-      danger: _readable(leaveColour, backs),
+      muted: muted,
+      warning: warning,
+      danger: danger,
       list: list,
       bar: bar,
       selection: selection,
@@ -99,6 +107,21 @@ class Palette extends ThemeExtension<Palette> {
       art: art,
       artAccent: artAccent,
       pictureStrength: strength,
+      seasons: {
+        for (final season in Season.values)
+          season: [
+            for (final colour
+                in season.colours.isEmpty ? [text] : season.colours)
+              _faintOn(
+                main,
+                colour,
+                fronts,
+                // Over a picture, something so faint would look like a dark hole in it.
+                most: look.hasBackdrop ? 30 : 16,
+              ),
+          ],
+      },
+      hasSeasons: hasSeasons,
     );
   }
 
@@ -135,6 +158,8 @@ class Palette extends ThemeExtension<Palette> {
       art: art,
       artAccent: artAccent,
       pictureStrength: pictureStrength,
+      seasons: seasons,
+      hasSeasons: hasSeasons,
       font: font,
       usual: usual,
     );
@@ -200,10 +225,24 @@ class Palette extends ThemeExtension<Palette> {
   /// How much of the theme's own picture shows over [main], from 0 to 1.
   final double pictureStrength;
 
+  /// What each season is drawn with. Text, warnings and quiet text can be read on all of
+  /// these, whatever is behind them, as long as they are drawn solid.
+  final Map<Season, List<Color>> seasons;
+
+  /// Whether the person turned on any season. Names in the colour of a role then have to be
+  /// readable on those too.
+  final bool hasSeasons;
+
   /// A name in the colour of a role, on the background or a panel. Null for the usual
   /// colour.
-  Color? roleOnMain(Color? colour) =>
-      _role(colour, [main, panel, art, artAccent]);
+  Color? roleOnMain(Color? colour) => _role(colour, [
+    main,
+    panel,
+    art,
+    artAccent,
+    if (hasSeasons)
+      for (final colours in seasons.values) ...colours,
+  ]);
 
   /// The same, on the channel list.
   Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
@@ -518,6 +557,23 @@ Color _artOn(Color back, Color colour, Color text) {
     art = next;
   }
   return art;
+}
+
+/// Up to [most] percent of [colour] on [back], or less if one of [fronts] would be hard to
+/// read on it.
+Color _faintOn(
+  Color back,
+  Color colour,
+  List<Color> fronts, {
+  required int most,
+}) {
+  for (var percent = most; percent > 0; percent--) {
+    final faint = _mix(back, colour, percent / 100);
+    if (fronts.every((front) => contrast(front, faint) >= _enough)) {
+      return faint;
+    }
+  }
+  return back;
 }
 
 /// How much of any picture on [back] leaves [text] easy to read, even on a white or a

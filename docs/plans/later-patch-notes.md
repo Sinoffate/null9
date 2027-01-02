@@ -142,6 +142,11 @@ without the switch "Try what comes after 0.5.0", which
   you agreed to load it: YouTube sees your internet address and may show its own ads. On Linux this needs
   WebKitGTK 4.1. Without it, the video opens in your browser. Everyone who can see the channel can read the
   chat, and the server knows which video it is. The person who runs the server has to update it first.
+- **A timer for your runs.** In a call, open "Activities" and then "Run timer". Name your run and its
+  splits, and the timer shows how far ahead of your best you are, or behind. Hotkeys for start, split,
+  undo and stop work while your game is in front, also without a call. On Windows and Linux it can open
+  a small window with a green background, which OBS can take in. Your best times stay on your device, and
+  you can post a run in a channel. For now, only you see the timer.
 
 ## Chat
 
@@ -314,6 +319,10 @@ without the switch "Try what comes after 0.5.0", which
   microphone, you are muted first and Null9 says why. On Linux with Wayland, only volumes switch.
 - One theme for the day, one for the night. Null9 changes with your system, or at two times that you
   set, and never while you type or have a menu open. You find it under Look, in the settings.
+- **Seasons.** A little snow, autumn leaves, petals or fireworks behind the messages, on the days that you
+  choose. All are off at first, under "Seasons" on the page "Look". In a wide window "Try it" shows one there.
+  They are yours alone, and come back each year. They rest while Null9 is not in front, while you share a screen, and
+  while a phone saves power, and are off if your system asks for less motion or more contrast.
 
 ## For hosts
 
