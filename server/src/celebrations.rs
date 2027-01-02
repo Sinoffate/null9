@@ -175,9 +175,7 @@ pub async fn add(
     }
     let mut tx = app.db.begin().await?;
     let access = lock(&mut tx, server_id, caller).await?;
-    if access.timed_out_until.is_some() {
-        return Err(Error::Forbidden("You can't do that during a timeout."));
-    }
+    access.require_more_than_reading("You can't do that during a timeout.")?;
     let (month, day) = (body.month.into(), body.day.into());
     let days = days(&mut tx, &access).await?;
     let count = days.len();
@@ -460,7 +458,7 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
             // Years hold no words of theirs, so they don't take permission to write.
             let may_write = !only_takes_forms
                 && access.channel(channel_id).contains(Permissions::SEND_MESSAGES);
-            access.timed_out_until.is_none() && (day_id.is_none() || may_write)
+            !access.only_reads() && (day_id.is_none() || may_write)
         })
     });
     due.truncate(MOST_ENTRIES);

@@ -12,7 +12,10 @@
 //! or a section could end up with nobody who can repair it.
 
 mod games;
+mod save_list;
 mod sections;
+mod world_notices;
+mod worlds;
 
 use std::collections::{HashMap, HashSet};
 
@@ -43,6 +46,15 @@ pub use games::{
 pub use sections::{
     add as add_section, place, restore as restore_section, take_off as take_off_section,
     update as update_section, version, versions,
+};
+pub use world_notices::{
+    Notice as WorldNotice, notices_for_phone as world_notices_for_phone, remind,
+    saw_notice as saw_world_notice, show_notices as world_notices,
+};
+pub use worlds::{
+    add as add_world, announce as announce_save, delete as delete_world,
+    give_back as give_back_world, keep_copy, make_newest, release as release_world, require_world,
+    show as show_world, take as take_world, update as update_world,
 };
 
 type State = axum::extract::State<App>;
@@ -175,7 +187,12 @@ struct Look {
     readers: Readers,
     /// In their order, each with its revision.
     sections: Vec<(Uuid, Uuid, Readers)>,
+    /// The same for shared worlds, with their state.
+    worlds: Vec<(Uuid, Uuid, Readers)>,
 }
+
+/// What someone sees of a `Look`.
+type Seen = (Uuid, Vec<(Uuid, Uuid)>, Vec<(Uuid, Uuid)>);
 
 impl Look {
     /// Nothing for a game that is not on the shelf.
@@ -196,15 +213,27 @@ impl Look {
              WHERE g.id = $1 AND s.deleted_at IS NULL ORDER BY s.position, s.id",
         ))
         .bind(game_id)
+        .fetch_all(&mut *db)
+        .await?;
+        let worlds = sqlx::query_as(concat!(
+            "SELECT w.id, w.state, ",
+            roles_of!("w"),
+            " FROM worlds w JOIN shelf_games g ON g.id = w.game_id
+             WHERE g.id = $1 ORDER BY w.id",
+        ))
+        .bind(game_id)
         .fetch_all(db)
         .await?;
-        Ok(Some(Self { revision, readers, sections }))
+        Ok(Some(Self { revision, readers, sections, worlds }))
     }
 
-    fn to(&self, access: &Access) -> Option<(Uuid, Vec<(Uuid, Uuid)>)> {
-        let sections = self.sections.iter().filter(|(.., readers)| may_read(access, readers));
+    fn to(&self, access: &Access) -> Option<Seen> {
+        let seen = |parts: &[(Uuid, Uuid, Readers)]| -> Vec<(Uuid, Uuid)> {
+            let parts = parts.iter().filter(|(.., readers)| may_read(access, readers));
+            parts.map(|(id, revision, _)| (*id, *revision)).collect()
+        };
         may_read(access, &self.readers)
-            .then(|| (self.revision, sections.map(|(id, revision, _)| (*id, *revision)).collect()))
+            .then(|| (self.revision, seen(&self.sections), seen(&self.worlds)))
     }
 }
 
@@ -258,6 +287,7 @@ struct Listed {
     sections: Vec<Title>,
     /// Of the sections in this list only.
     last_change: Option<Changed>,
+    worlds: Vec<worlds::World>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -314,8 +344,9 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Listed>> 
          WHERE g.server_id = $1 AND s.deleted_at IS NULL ORDER BY s.position, s.id",
     ))
     .bind(access.server_id)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
+    let mut worlds = worlds::visible(db, access, None).await?;
     let mut of_game: HashMap<Uuid, Vec<TitleRow>> = HashMap::new();
     for row in sections.into_iter().filter(|row| may_read(access, &row.role_ids)) {
         of_game.entry(row.game_id).or_default().push(row);
@@ -325,7 +356,8 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Listed>> 
         let last = rows.iter().max_by_key(|row| row.changed.changed_at);
         let last_change = last.map(|row| row.changed.clone());
         let sections = rows.into_iter().map(|row| Title { id: row.id, title: row.title });
-        Listed { game, sections: sections.collect(), last_change }
+        let worlds = worlds.remove(&game.id).unwrap_or_default();
+        Listed { game, sections: sections.collect(), last_change, worlds }
     });
     Ok(listed.collect())
 }
@@ -502,7 +534,7 @@ async fn names(db: &mut PgConnection, readers: &Readers) -> Result<Option<Vec<St
     Ok(Some(sqlx::query_scalar(query).bind(ids).fetch_all(db).await?))
 }
 
-/// Erases what someone wrote in the sections of a server, whose account is being deleted. What
+/// Erases what someone wrote in the sections of a server, and their saves, whose account is being deleted. What
 /// others wrote before them counts again. Whoever hears that the account is gone loads the
 /// shelf again.
 ///
@@ -543,7 +575,20 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Res
         .bind(&kept)
         .execute(&mut *db)
         .await?;
+    // A save that someone else gave back before counts again.
+    sqlx::query(
+        "UPDATE worlds w SET state = gen_random_uuid() FROM shelf_games g
+         WHERE g.id = w.game_id AND g.server_id = $2 AND w.id IN (
+             SELECT world_id FROM world_takes WHERE user_id = $1
+             UNION SELECT world_id FROM world_saves WHERE made_by = $1)",
+    )
+    .bind(user_id)
+    .bind(server_id)
+    .execute(&mut *db)
+    .await?;
     for query in [
+        "DELETE FROM world_takes t USING worlds w, shelf_games g
+         WHERE t.user_id = $1 AND w.id = t.world_id AND g.id = w.game_id AND g.server_id = $2",
         "DELETE FROM shelf_pictures p USING shelf_games g
          WHERE p.added_by = $1 AND g.id = p.game_id AND g.server_id = $2",
         "DELETE FROM files WHERE uploader_id = $1 AND shelf_of = $2",

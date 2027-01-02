@@ -604,8 +604,9 @@ async fn someone_who_is_blocked_reaches_nobody(db: PgPool) {
     wait_out_undo(&db).await;
     assert_eq!(asked(&bob, &id).await, ["Before"]);
     let block = format!("/me/whispers/blocked/{}", cy.id);
-    bob.put(&block, json!({})).await.ok(204);
     let mut live = connect(&bob).await;
+    bob.put(&block, json!({})).await.ok(204);
+    live.next_of("whispers_changed").await;
 
     // For cy, everything is as always, also the limit.
     let question = ask(&cy, &id, &bob, "You smell").await;

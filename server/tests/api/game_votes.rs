@@ -558,6 +558,11 @@ async fn a_timeout_only_lets_people_take_their_vote_back(db: PgPool) {
     s.ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
     choose(&s.bob, &message, json!([1]), json!([0])).await.ok(403);
     choose(&s.bob, &message, json!([]), json!([])).await.ok(200);
+    // Someone who has just joined can't vote yet either.
+    s.ann.delete(&timeout).await.ok(204);
+    s.server.only_reads(&s.bob, true).await;
+    let refused = choose(&s.bob, &message, json!([1]), json!([0])).await.ok(403);
+    assert_eq!(refused["error"]["code"], "new_here");
 
     // Whoever can't see the channel finds nothing.
     let path = format!("/channels/{}/overrides/members/{}", s.text, s.cat.id);

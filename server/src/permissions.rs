@@ -79,6 +79,7 @@ permissions! {
     LOCK_DOWN = 57, "lock_down";
     OPEN_INCIDENTS = 58, "open_incidents";
     SAVE_COPIES = 59, "save_copies";
+    LET_IN_MEMBERS = 60, "let_in_members";
 }
 
 impl Permissions {
@@ -163,6 +164,7 @@ impl Permissions {
             | Self::KICK_MEMBERS.0
             | Self::HANDLE_REPORTS.0
             | Self::LOCK_DOWN.0
+            | Self::LET_IN_MEMBERS.0
             | Self::VIEW_LOG.0
             | Self::MAKE_EVENTS.0
             | Self::MANAGE_EMOJI.0,
@@ -306,7 +308,8 @@ impl Rules {
             | Permissions::INVITE_GUESTS
             | Permissions::LOCK_DOWN
             | Permissions::OPEN_INCIDENTS
-            | Permissions::SAVE_COPIES;
+            | Permissions::SAVE_COPIES
+            | Permissions::LET_IN_MEMBERS;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -382,7 +385,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 60);
+        assert_eq!(Permissions::ALL.each().count(), 61);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -398,7 +401,8 @@ mod tests {
             | Permissions::INVITE_GUESTS
             | Permissions::LOCK_DOWN
             | Permissions::OPEN_INCIDENTS
-            | Permissions::SAVE_COPIES;
+            | Permissions::SAVE_COPIES
+            | Permissions::LET_IN_MEMBERS;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {

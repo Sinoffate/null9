@@ -41,13 +41,16 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Who plays a game with [secret roles](server-api.md#secret-roles), their roles and what they pick at night | Encrypted in transit, never stored or logged. Each person gets their own role and what their group knows. Only whoever leads gets all of it, and at the end everyone who played gets the roles | Yes, during the game. The server deals the roles, and the app has to say so before someone joins |
 | [Bingo](server-api.md#bingo): the list, the cards and what is marked | Encrypted in transit, never stored or logged. Only people with an account in the call or watching the stream get anything. Each person gets their own card, and of the others only how many marked a thing. People who only watch are named once they call bingo | Yes, until 10 minutes after the last mark. The server shuffles the cards |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
+| The [waiting list](server-api.md#waiting-list-for-a-full-team) of a full team: who plays, who waits and who pressed last | Encrypted in transit, never stored or logged. Whoever can see the channel can see it. Nothing says who was on a list that is over | Yes, until 10 minutes after the call is empty at the latest |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
 | What someone ticked off in the list of what they missed | Encrypted in transit, stored on your server for 30 days. Nobody else is told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory. A text file for OBS is written only on the device of whoever turns it on, and its name has only letters and numbers of the counter's name | Yes |
+| [Shared costs](server-api.md#shared-costs): who paid what for whom, and what was paid back. The server never touches money | Encrypted in transit, stored on your server. Only the people on a list can see it or learn that there is one. Administrators of the server can't, and no log has it | Yes |
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
+| What members wrote that they [can help with](server-api.md#who-can-help-with-what) on a server | Encrypted in transit, stored on your server. Only members of that server can see it, and only the person while they don't want to be asked | Yes |
 | Quotes that someone typed, and questions about them | Encrypted in transit, stored on your server. Until the person quoted says yes, only they get the words | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never logged. Stored only if they also joined in the [stats of a group](#stats-of-a-group) | Yes, while they play |
 | [Stats of a group](#stats-of-a-group), for people who joined in | Encrypted in transit, stored on your server for up to a year after the month. Only those who joined in see them, and the hours of others only rounded | Yes |
@@ -357,7 +360,7 @@ those who should act on it.
   hold no id of theirs. What someone writes, or a private message that only two people have,
   can still give it away. The app has to say that before sending.
 - One rule in the server decides who may know about a report, and the list, every action, the live
-  messages and the log all use it. Nobody reads a report about themselves or about someone who
+  messages, the log and the [history of a person](server-api.md#the-history-of-a-person) all use it. Nobody reads a report about themselves or about someone who
   doesn't rank below them, or from a channel they can't see. For anything else the answer is
   the same as for a report that doesn't exist. Codes are random and don't count up.
 - Harm to a child, intimate images and reports about a server's owner reach only whoever runs
@@ -418,7 +421,7 @@ has to say.
 
 ## Shared saves
 
-Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+In the app, only the unpacking is built, and nothing uses it yet. A save is a zip file that another member
 made, so the app treats it like any stranger's file:
 
 - **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
@@ -427,7 +430,8 @@ made, so the app treats it like any stranger's file:
 - **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
   and only then puts it in the place of the old one. What was there is put aside next to it. The
   last 3 stay.
-- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them, and 4 MB for the list of
+  names. A save over 64 MB may be
   at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
   packed in it.
 - **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
@@ -448,6 +452,25 @@ made, so the app treats it like any stranger's file:
   has to say so and name who made it.
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
+The server has [its part](server-api.md#shared-worlds):
+
+- **Nobody overwrites anyone.** Only whoever has the world can give back a save, and only on the save
+  that they took. All of it is checked again while nobody else can change the world.
+- **It checks a save too,** before it goes into a world: the names, kinds and sizes in the list of the zip file, by the
+  same rules. It never unpacks one. What only shows in front of each file and in the content is left to the app.
+- **It can't see which folder someone picked.** So it refuses a save with names that are only in a home folder or
+  on a whole drive, such as `.ssh` or `NTUSER.DAT`. That catches an app with a mistake. It can't
+  know every such name.
+- **The checksum** of a save comes before the upload. Nothing else is taken, and the next person's app
+  can check it too.
+- **Who can't see a world** gets no name, size or count of it, no change and no file. Whoever loses the role while
+  they have a world loses sight of it too, and an editor can free it.
+- **Everyone who sees a world can load all of its saves,** and so can people with `edit_shelf`. The app has to say how many that are
+  before it sends one.
+- **Nobody alone can push out what the others made.** The last 5 saves stay, and if all are from one person, the newest
+  one from someone else too. Two people together could still do it.
+- **Saves are stored as they are,** so the host can read them, and they are in backups.
 
 ## Lists of mods
 
