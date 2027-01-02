@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/free_times/free_times.dart';
@@ -1138,19 +1139,28 @@ void main() {
 
     answer = (request, _) =>
         reply(request, 200, {'key': 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'});
-    expect((await api.startTwoFactor('pw')).inGroups, startsWith('ABCD EFGH'));
+    expect(
+      (await api.startTwoFactor(const Password('pw'))).inGroups,
+      startsWith('ABCD EFGH'),
+    );
 
     const codes = ['abcd-efgh-2345-mnop'];
     answer = (request, _) => reply(request, 200, {'recovery_codes': codes});
     expect(await api.confirmTwoFactor('123456', signOutOthers: true), codes);
     expect(requests.last.$3, {'code': '123456', 'sign_out_others': true});
     expect(
-      await api.newRecoveryCodes('pw', proof: const CodeProof('123456')),
+      await api.newRecoveryCodes(
+        const Password('pw'),
+        proof: const CodeProof('123456'),
+      ),
       codes,
     );
 
     answer = (request, _) => reply(request, 204);
-    await api.turnOffTwoFactor('pw', proof: CodeProof(codes.single));
+    await api.turnOffTwoFactor(
+      const Password('pw'),
+      proof: CodeProof(codes.single),
+    );
     expect(requests.last.$3, {'password': 'pw', 'code': codes.single});
     expect(requests.map((request) => '${request.$1} ${request.$2}'), [
       'GET /api/v1/me/two-factor',
@@ -1188,7 +1198,10 @@ void main() {
       'publicKey': {'challenge': 'AAEC'},
     });
     const proof = CodeProof('123456');
-    final challenge = await api.startSecurityKey('pw', proof: proof);
+    final challenge = await api.startSecurityKey(
+      const Password('pw'),
+      proof: proof,
+    );
     expect(requests.last.$3, {'password': 'pw', 'code': '123456'});
 
     // It had another second step, so there are no new codes.
@@ -1207,8 +1220,8 @@ void main() {
     });
 
     answer = (request, _) => reply(request, 204);
-    await api.removeSecurityKey('k1', 'pw', proof: proof);
-    await api.removeAuthenticatorApp('pw', proof: proof);
+    await api.removeSecurityKey('k1', const Password('pw'), proof: proof);
+    await api.removeAuthenticatorApp(const Password('pw'), proof: proof);
     expect(requests.map((request) => '${request.$1} ${request.$2}').skip(1), [
       'POST /api/v1/me/two-factor/security-keys',
       'POST /api/v1/me/two-factor/security-keys/confirm',
@@ -1255,7 +1268,7 @@ void main() {
       },
     });
     final step = await api
-        .startCard('pw')
+        .startCard(const Password('pw'))
         .then<SecondStep?>(
           (_) => null,
           onError: (Object error) => (error as ApiException).secondStep,
@@ -1274,7 +1287,7 @@ void main() {
       'error': {'code': 'certificate_wrong', 'message': 'No.'},
     });
     await expectLater(
-      api.startCard('pw', proof: proof),
+      api.startCard(const Password('pw'), proof: proof),
       throwsA(
         isA<ApiException>().having(
           (e) => e.problem,
@@ -1306,7 +1319,7 @@ void main() {
       'sign_out_others': true,
     });
     answer = (request, _) => reply(request, 204);
-    await api.removeCard('c1', 'pw', proof: proof);
+    await api.removeCard('c1', const Password('pw'), proof: proof);
     expect(requests.map((request) => '${request.$1} ${request.$2}').skip(2), [
       'POST /api/v1/me/two-factor/certificates',
       'POST /api/v1/me/two-factor/certificates/confirm',
@@ -1329,6 +1342,39 @@ void main() {
       page.messages.single.createdAt.toUtc(),
       DateTime.utc(2026, 12, 26, 10),
     );
+  });
+
+  test('gives, reads and removes the words in a picture', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {'words': 'Route test'})
+        : reply(request, 204);
+    await api.setPictureWords('f1', 'Route test');
+    expect(requests.single.$3, {'words': 'Route test'});
+    expect(await api.pictureWords('f1'), 'Route test');
+    await api.removePictureWords('f1');
+    expect(requests.map((request) => '${request.$1} ${request.$2}'), [
+      'PUT /api/v1/files/f1/words',
+      'GET /api/v1/files/f1/words',
+      'DELETE /api/v1/files/f1/words',
+    ]);
+  });
+
+  test('says in which pictures a search found words', () async {
+    answer = (request, _) => reply(request, 200, {
+      'messages': [
+        {
+          ..._message,
+          'files': [
+            {'id': 'f1', 'name': 'a.png', 'size': 5, 'has_words': true},
+          ],
+        },
+      ],
+      'has_more': false,
+      'found_in_pictures': ['f1'],
+    });
+    final found = await api.search('s1', 'route');
+    expect(found.foundInPictures, {'f1'});
+    expect(found.messages.single.files.single.hasWords, isTrue);
   });
 
   test('sends a reply with its nonce', () async {
@@ -1718,6 +1764,26 @@ void main() {
     );
   });
 
+  test('reads and changes what all devices have in common', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {
+            'settings': {'look.interface': 'dive', 'theme.x': null},
+          })
+        : reply(request, 204);
+    expect(await api.sharedSettings(), {
+      'look.interface': 'dive',
+      'theme.x': null,
+    });
+    await api.changeSharedSettings({'look.role_colors': null});
+    final (method, path, body, _) = requests.last;
+    expect((method, path), ('PATCH', '/api/v1/me/settings'));
+    expect(body, {
+      'settings': {'look.role_colors': null},
+    });
+    answer = (request, _) => reply(request, 200, {'settings': []});
+    await expectLater(api.sharedSettings(), throwsA(ApiException.notNull9));
+  });
+
   test('passes on what the server says is wrong', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {'code': 'forbidden', 'message': 'Not allowed here.'},
@@ -1734,7 +1800,7 @@ void main() {
 
   test('reports an ended session, but not a wrong password', () async {
     var ended = 0;
-    api.onSignedOut = () => ended++;
+    api.onSignedOut = (_) => ended++;
     answer = (request, _) => reply(request, 401, {
       'error': {'code': 'unauthorized', 'message': 'No.'},
     });
@@ -1963,7 +2029,10 @@ void main() {
 
     requests.clear();
     answer = (request, _) => reply(request, 204);
-    await api.updateServer('long password', proof: const CodeProof('123456'));
+    await api.updateServer(
+      const Password('long password'),
+      proof: const CodeProof('123456'),
+    );
     final (method, path, body, _) = requests.single;
     expect((method, path), ('POST', '/api/v1/version/update'));
     expect(body, {'password': 'long password', 'code': '123456'});
@@ -2036,9 +2105,18 @@ void main() {
 
   test('deletes an account, and hands over or deletes a server', () async {
     answer = (request, _) => reply(request, 204);
-    await api.deleteAccount('long enough');
-    await api.handOver('s1', 'u2', 'long enough', proof: const CodeProof('1'));
-    await api.deleteServer('s1', 'long enough', proof: const CodeProof('2'));
+    await api.deleteAccount(const Password('long enough'));
+    await api.handOver(
+      's1',
+      'u2',
+      const Password('long enough'),
+      proof: const CodeProof('1'),
+    );
+    await api.deleteServer(
+      's1',
+      const Password('long enough'),
+      proof: const CodeProof('2'),
+    );
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -2400,6 +2478,161 @@ void main() {
         'error': {'code': 'not_found', 'message': 'Not found.'},
       });
       expect(await api.serverSoundPacks('s1'), isNull);
+    });
+  });
+
+  group('the login service', () {
+    const login = FinishedLogin('a1', 's1', 'T');
+    const started = {'attempt': 'a1', 'url': 'https://login.example.org/x'};
+
+    test('a sign-in goes through the browser', () async {
+      answer = (request, _) => reply(request, 200, started);
+      final begun = await api.startLogin(
+        'hash',
+        const WayBack.port(40123),
+        newcomer: const Newcomer(username: 'lou', invite: 'c0de'),
+      );
+      expect(begun.attempt, 'a1');
+      expect(begun.address.host, 'login.example.org');
+      final (method, path, body, _) = requests.single;
+      expect((method, path), ('POST', '/api/v1/own-login/attempts'));
+      expect(body, {
+        'secret_hash': 'hash',
+        'back': {'port': 40123},
+        'device_name': startsWith('Null9 on '),
+        'newcomer': {'username': 'lou', 'invite': 'c0de'},
+      });
+
+      api.token = 'paused';
+      answer = (request, _) => reply(request, 200, {
+        'account': {
+          'id': 'u1',
+          'username': 'lou',
+          'display_name': 'Lou',
+          'is_admin': false,
+        },
+        'token': 'new',
+      });
+      final signedIn = await api.signInWithLogin(
+        login.withoutTicket,
+        code: 'c',
+        proof: const CodeProof('123456'),
+      );
+      expect(signedIn.token, 'new');
+      // So that the session that rests goes on.
+      final (_, signInPath, sent, authorization) = requests.last;
+      expect(signInPath, '/api/v1/own-login/sign-in');
+      expect(sent, {
+        'attempt': 'a1',
+        'secret': 's1',
+        'tie_code': 'c',
+        'code': '123456',
+      });
+      expect(authorization, 'Bearer paused');
+    });
+
+    test('an account is tied, and steps are confirmed', () async {
+      answer = (request, _) => reply(request, 200, started);
+      await api.startOwnLogin(
+        'hash',
+        const WayBack.link(),
+        LoginAim.deleteAccount,
+      );
+      expect(requests.last.$2, '/api/v1/me/own-login/attempts');
+      expect(requests.last.$3, containsPair('aim', 'delete_account'));
+      expect(requests.last.$3, containsPair('back', 'android'));
+      answer = (request, _) => reply(request, 204);
+      await api.confirmLogin(login, LoginAim.deleteAccount);
+      expect(requests.last.$2, '/api/v1/me/own-login/confirm');
+      expect(requests.last.$3, {...login.toJson(), 'aim': 'delete_account'});
+      // Which server it is for counts too.
+      await api.confirmLogin(login, const LoginAim.giveServer('s1'));
+      expect(requests.last.$3, {
+        ...login.toJson(),
+        'aim': {'give_server': 's1'},
+      });
+      await api.deleteAccount(FreshSignIn(login.withoutTicket));
+      expect(requests.last.$3, {
+        'fresh_sign_in': {'attempt': 'a1', 'secret': 's1'},
+      });
+      answer = (request, _) => reply(request, 200, {'token': 'new'});
+      expect(await api.tieAccount(login, password: 'pw'), 'new');
+      expect(requests.last.$3, {...login.toJson(), 'password': 'pw'});
+    });
+
+    test('who is tied is read', () async {
+      answer = (request, _) => reply(request, 200, {
+        'tied_at': '2026-12-30T10:00:00Z',
+        'is_last_host': false,
+        'rests_at': null,
+      });
+      expect((await api.ownLogin())!.tiedAt, DateTime.utc(2026, 12, 30, 10));
+      answer = (request, _) => reply(request, 200, [
+        {
+          'user_id': 'u1',
+          'username': 'lou',
+          'tied_at': '2026-12-30T10:00:00Z',
+          'is_resting': true,
+        },
+      ]);
+      expect((await api.tiedAccounts())!.single.isResting, isTrue);
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'no_login_service', 'message': 'There is none.'},
+      });
+      expect(await api.ownLogin(), isNull);
+      expect(await api.tiedAccounts(), isNull);
+    });
+
+    for (final (status, code, problem) in [
+      (401, 'login_service_ended', ApiProblem.loginEnded),
+      (401, 'account_tied', ApiProblem.accountTied),
+      (401, 'login_service_changed', ApiProblem.loginChanged),
+      (401, 'session_resting', ApiProblem.resting),
+      (403, 'sign_in_over', ApiProblem.loginOver),
+      (403, 'no_account', ApiProblem.noAccount),
+      (403, 'wrong_code', ApiProblem.hostCodeWrong),
+      (403, 'someone_else', ApiProblem.someoneElse),
+      (403, 'fresh_sign_in_needed', ApiProblem.loginNeeded),
+      (409, 'username_taken', ApiProblem.usernameTaken),
+      (409, 'login_has_account', ApiProblem.loginHasAccount),
+      (503, 'login_service_down', ApiProblem.loginDown),
+    ]) {
+      test('the app knows $code', () async {
+        final told = <ApiProblem>[];
+        api
+          ..token = 't'
+          ..onSignedOut = told.add;
+        answer = (request, _) => reply(request, status, {
+          'error': {'code': code, 'message': 'Words.'},
+        });
+        await expectLater(
+          api.me(),
+          throwsA(
+            isA<ApiException>().having((e) => e.problem, 'problem', problem),
+          ),
+        );
+        expect(told, status == 401 ? [problem] : isEmpty);
+      });
+    }
+
+    test('a late answer to an old token ends nothing', () async {
+      final asked = Completer<void>();
+      final goOn = Completer<void>();
+      api
+        ..token = 'old'
+        ..onSignedOut = (_) => fail('The new one still works.');
+      answer = (request, _) async {
+        asked.complete();
+        await goOn.future;
+        await reply(request, 401, {
+          'error': {'code': 'account_tied', 'message': 'Words.'},
+        });
+      };
+      final me = expectLater(api.me(), throwsA(isA<ApiException>()));
+      await asked.future;
+      api.token = 'new';
+      goOn.complete();
+      await me;
     });
   });
 }

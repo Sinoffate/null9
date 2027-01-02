@@ -83,7 +83,7 @@ The first version of the app, for testing calls between a few people.
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Close a group of channels with a press on its heading, and open it again the same way. Null9
-  remembers it on this device. A closed group still shows the channel you have open and the
+  remembers it on all your devices. A closed group still shows the channel you have open and the
   call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -126,6 +126,11 @@ The first version of the app, for testing calls between a few people.
   Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Use the same settings on all your devices. Your look, your themes, the interface you picked and
+  similar choices follow your account to every computer and phone where you sign in. The
+  microphone, hotkeys and privacy choices stay on each device, and so do the pictures in
+  themes. Turn it off for a device in Null9 settings, under Account. The person who runs the
+  server has to update it first.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
 - See the themes that people shared on a server, and share yours there, with "Themes on" at

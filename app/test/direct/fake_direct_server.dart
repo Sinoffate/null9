@@ -80,6 +80,32 @@ class FakeDirectServer {
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
 
+  /// The devices that have not said that they have a file, once its message was sent.
+  final fileWaits = <String, Set<String>>{};
+
+  /// Those that were uploaded once.
+  final _uploaded = <String>{};
+
+  /// What a device uploads. The others hear of it if the message was faster.
+  void takeFile(String id, List<int> bytes) {
+    files[id] = bytes;
+    _uploaded.add(id);
+    for (final line in lines.values) {
+      if (!line.entries.any((one) => (one['file_ids'] as List).contains(id))) {
+        continue;
+      }
+      for (final one in line.members) {
+        if (devices[one] case final device?) {
+          _tell(device, {
+            'type': 'direct_file',
+            'conversation_id': line.id,
+            'file_id': id,
+          });
+        }
+      }
+    }
+  }
+
   /// The locked backup of each person, by their id.
   final backups = <String, FakeBackup>{};
 
@@ -281,6 +307,12 @@ class FakeDirectServer {
         _begin(line, me, body);
         _changed(line);
         return _see(line, me);
+      case ('POST', ['files', final id, 'have']):
+        final waits = fileWaits[id];
+        if (waits != null && waits.remove(me.sessionId) && waits.isEmpty) {
+          files.remove(id);
+        }
+        return null;
       case (_, ['conversations', final id, ...final rest]):
         final line = lines[id];
         if (line == null || !line.people.contains(me.userId)) {
@@ -633,6 +665,10 @@ class FakeDirectServer {
       if (kind == 'message') 'quiet': body['quiet'] == true,
       'file_ids': body['file_ids'] ?? const <String>[],
     };
+    for (final id in (entry['file_ids']! as List).cast<String>()) {
+      if (data != null && !_uploaded.contains(id)) _refuse(ApiProblem.refused);
+      fileWaits[id] = {...line.members}..remove(me.sessionId);
+    }
     // Nobody can hold up a change with a place.
     if (kind == 'commit') endPlaces(line);
     line.entries.add(entry);

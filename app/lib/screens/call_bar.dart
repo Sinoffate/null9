@@ -885,6 +885,11 @@ class CallBar extends StatelessWidget {
             ? const StartSign()
             : null;
         final cameraProblems = CameraProblems(session: session);
+        final backgroundNote = BackgroundNote(
+          session: session,
+          settings: settings,
+          onChange: actions.changeCamera,
+        );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
         final question = isIn && session.signs.question != null
             ? SignQuestionPanel(
@@ -1180,6 +1185,7 @@ class CallBar extends StatelessWidget {
             cameraProblems,
             if (!isTyping) ...[?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
+            if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
                 isTyping &&
                 (!maySpeak ||
@@ -1266,6 +1272,7 @@ class CallBar extends StatelessWidget {
             WhisperPanel(whispers: whispers, session: session),
           // Never out of sight.
           if (!isRoomy) ?recorded,
+          if (backgroundNote.hasNews) backgroundNote,
           ...shares,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
