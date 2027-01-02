@@ -269,7 +269,8 @@ first.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
-  another one. It looks every 2 seconds, because Linux does not say when devices change.
+  another one. With push to talk, that one opens with the next press, not with a key that is
+  still held. It looks every 2 seconds, because Linux does not say when devices change.
 - `lib/direct_connection/` connects to a device of someone else without the server in between, as in
   [direct connections](../docs/direct-connections.md). Starting one shows our internet
   address, so whoever does that has to check first that the person allows it. For private messages,
