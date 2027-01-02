@@ -473,21 +473,27 @@ async fn shares_only_a_part_of_a_screen() {
         let chosen = app.reports.pop_front().unwrap();
         assert_eq!(chosen["is"], "chosen");
         let of = json!([chosen["width"], chosen["height"]]);
-        app.join(&room);
-        app.say(json!({ "use": { "slot": 0 } }));
-        app.wait(1).await;
-        assert!(darkest.lock().unwrap().is_empty(), "{encoder}: there was no frame yet");
         app.say(json!({ "look": true }));
         let previews = app.look(1920, 1080).await;
         assert!(!previews.is_empty() && previews.len() < 4, "{}", previews.len());
         app.say(json!({ "look": false }));
+        // The first picture says how it is encoded, and there is none before the frame.
+        assert!(app.reports.is_empty(), "{encoder}: {:?}", app.reports);
 
-        for (across, down) in [(160, 90), (40, 30)] {
+        for (turn, (across, down)) in [(160, 90), (40, 30)].into_iter().enumerate() {
             let (right, bottom) = (across + 320, down + 180);
             window.show_only(RECT { left: across, top: down, right, bottom });
             app.wait(1).await;
             app.say(json!({ "area": { "left": left + across, "top": top + down,
                 "width": 320, "height": 180, "of": of } }));
+            if turn == 0 {
+                // As the app does. What is encoded decides what the connection takes.
+                if encoder == "card" {
+                    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+                }
+                app.join(&room);
+                app.say(json!({ "use": { "slot": 0 } }));
+            }
             app.say(json!({ "cover": null }));
             friend.sees_more().await;
             app.wait(1).await;
