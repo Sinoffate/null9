@@ -210,6 +210,12 @@ without the switch "Try what comes after 0.5.0", which
   and "Bring everyone back" ends it. This needs the permission to move people.
 - Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
 - Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Waiting list for a full team.** More people than places? Open "Split into teams" and its tab "Waiting list", and say how
+  many can play. "Round over" sends whoever played longest to the end of the line and brings in the next one. Your
+  group picks how many change. Everyone joins by themselves, and nobody is moved or unmuted.
+- A sign in the call says who is next in. When it is your turn, Null9 asks "I'm in" or "Not now", with a notification if
+  something else is in front. Do not disturb holds that back. With "Not now" you keep your place.
+- Everyone who sees the channel can read the list. It is deleted 10 minutes after the call is empty.
 - **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
   It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
   a computer changes nothing. Each person hears a short sound at the end from their own app, never

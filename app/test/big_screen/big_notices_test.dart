@@ -29,6 +29,7 @@ import 'package:null9/whispers/saved_whisper.dart';
 import '../direct/fake_direct.dart';
 import '../permissions/open_app.dart';
 import '../tournaments/fake_tournament_api.dart';
+import '../waiting_list/fake_waiting_list_api.dart';
 import 'couch.dart';
 
 const _whisper = WhisperTarget(keyId: 'raid', channelId: 'room');
@@ -169,6 +170,17 @@ final _messages =
             'tournament_id': 't1',
             'number': 0,
           });
+        },
+      ),
+      'they come in from the waiting list': (
+        words: 'You play now.',
+        first: 'Later',
+        show: (couch) {
+          couch.it.live
+            ..push(
+              waitingNews(waitingJson(playing: ['tess'], waiting: ['ann'])),
+            )
+            ..push(waitingNews(waitingJson(playing: ['ann?'], step: 'step-2')));
         },
       ),
       'someone gave them a task': (

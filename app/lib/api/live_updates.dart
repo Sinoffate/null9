@@ -20,6 +20,7 @@ import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
 import '../timer/call_timer.dart';
+import '../waiting_list/models.dart';
 import '../watch_together/shared_video.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -285,6 +286,13 @@ sealed class LiveUpdate {
       gameMaster: json['game_master'] as String?,
       turns: TurnList.fromJson(json),
     ),
+    'waiting_list_changed' => LiveWaitingList(
+      json['channel_id'] as String,
+      switch (json['waiting_list']) {
+        null => null,
+        final list => WaitingList.fromJson(list as Json),
+      },
+    ),
     'reports_changed' => LiveReportsChanged(
       json['server_id'] as String,
       isNew: json['is_new'] as bool,
@@ -459,6 +467,14 @@ class LiveTableChanged extends LiveTable {
 
   final String? gameMaster;
   final TurnList turns;
+}
+
+/// The waiting list of a call as it is now. Null once it is over.
+class LiveWaitingList extends LiveUpdate {
+  const LiveWaitingList(this.channelId, this.list);
+
+  final String channelId;
+  final WaitingList? list;
 }
 
 enum CallModeration {

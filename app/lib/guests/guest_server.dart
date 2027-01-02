@@ -14,6 +14,7 @@ import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
 import '../tasks/task_api.dart';
 import '../tournaments/tournament_api.dart';
+import '../waiting_list/waiting_list_api.dart';
 import '../welcome/models.dart';
 import 'models.dart';
 
@@ -32,6 +33,8 @@ class _NoAi with _Closed implements AiApi {}
 class _NoShelf with _Closed implements ShelfApi {}
 
 class _NoTasks with _Closed implements TaskApi {}
+
+class _NoWaitingLists with _Closed implements WaitingListApi {}
 
 class _NoReports with _Closed implements ReportApi {}
 
@@ -94,6 +97,8 @@ class GuestServer with _Closed implements Null9Api {
   final ShelfApi shelf = _NoShelf();
   @override
   final TaskApi tasks = _NoTasks();
+  @override
+  final WaitingListApi waitingLists = _NoWaitingLists();
   @override
   final AiApi ai = _NoAi();
   @override

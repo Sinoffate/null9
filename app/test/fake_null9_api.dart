@@ -53,6 +53,7 @@ import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
+import 'waiting_list/fake_waiting_list_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -174,6 +175,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeWaitingListApi waitingLists = FakeWaitingListApi(this);
 
   @override
   late final FakeAiApi ai = FakeAiApi(this);

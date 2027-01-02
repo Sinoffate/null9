@@ -56,6 +56,7 @@ class Couch {
     roles: roles,
     groups: const [Group(id: 'staff', name: 'Staff', permissions: all)],
     cameraLimits: const CameraLimits(maxCameras: 10),
+    hasWaitingList: true,
     channels: [
       for (final (id, name) in [
         ('workshop', 'Workshop'),

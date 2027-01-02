@@ -5381,7 +5381,7 @@ that only they see, and whose turn it is.
 ### Waiting list for a full team
 
 For a call with more people than can play at once: who plays this round, and who comes in next. It only says so.
-Nobody is moved, muted or put into a game by it. The app does not use this yet.
+Nobody is moved, muted or put into a game by it. The app shows it to people who try what comes later.
 
 | Request | Body | Needs |
 | --- | --- | --- |
@@ -5440,6 +5440,8 @@ Nobody is moved, muted or put into a game by it. The app does not use this yet.
   Nothing says who was on a list that is over. `your_turn` is there, and `true`, on the devices in the call of someone who just
   came in and has not answered. The app tells them, as their notification settings, do not disturb and quiet hours allow.
   It has no number and is not repeated, so load the list again after a lost connection or a `resync`.
+- **A split call.** The list belongs to one channel and does not follow people into the [channels of teams](#teams). Whoever
+  is back within 10 minutes still has their place.
 - The server keeps this in memory only. It is never stored or logged, and a restart ends it. Deleting an account takes the
   person off. [Guests](#guests) take no part, and are not told.
 

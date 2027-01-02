@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../timer/timer_sign.dart';
+import '../waiting_list/waiting_parts.dart';
 import 'call_places.dart';
 import 'parts.dart';
 
@@ -19,13 +20,15 @@ class SignRow extends StatelessWidget {
   final Session session;
 
   static List<Widget> _signs(Session session) => [
+    if (session.waiting.list != null) WaitingSign(session: session),
     if (session.timer.timer != null) TimerSign(timers: session.timer),
   ];
 
   /// Whether there is any. Changes with what [changesOf] says.
   static bool hasAny(Session session) => _signs(session).isNotEmpty;
 
-  static Listenable changesOf(Session session) => session.timer;
+  static Listenable changesOf(Session session) =>
+      Listenable.merge([session.timer, session.waiting]);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -36,7 +39,7 @@ class SignRow extends StatelessWidget {
 }
 
 /// One of the [SignRow]. A press opens the rest of it in a panel below the sign, or on a
-/// phone in a sheet above the buttons of the call.
+/// phone in a sheet above the buttons of the call. One with [onPressed] does that instead.
 class CallSign extends StatefulWidget {
   const CallSign({
     super.key,
@@ -44,8 +47,10 @@ class CallSign extends StatefulWidget {
     required this.text,
     this.detail = '',
     required this.label,
-    required this.builder,
-  });
+    this.builder,
+    this.onPressed,
+    this.isLoud = false,
+  }) : assert((builder == null) != (onPressed == null));
 
   final Widget leading;
 
@@ -57,7 +62,11 @@ class CallSign extends StatefulWidget {
   final String label;
 
   /// What a press opens. [close] closes it.
-  final Widget Function(BuildContext context, VoidCallback close) builder;
+  final Widget Function(BuildContext context, VoidCallback close)? builder;
+  final VoidCallback? onPressed;
+
+  /// Whether it has the colour of what this person should not miss.
+  final bool isLoud;
 
   @override
   State<CallSign> createState() => _CallSignState();
@@ -76,6 +85,7 @@ class _CallSignState extends State<CallSign> {
   }
 
   void _press({required bool isPhone}) {
+    if (widget.onPressed case final onPressed?) return onPressed();
     final sheet = CallPlaces.of(context).sheet;
     if (isPhone && sheet.hasPlace) {
       return unawaited(
@@ -83,7 +93,7 @@ class _CallSignState extends State<CallSign> {
           SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
             child: Builder(
-              builder: (context) => widget.builder(context, sheet.close),
+              builder: (context) => widget.builder!(context, sheet.close),
             ),
           ),
         ),
@@ -125,12 +135,16 @@ class _CallSignState extends State<CallSign> {
           overlayChildBuilder: _place,
           child: Semantics(
             button: true,
-            expanded: _isOpen,
+            expanded: widget.onPressed == null ? _isOpen : null,
             label: widget.label,
             onTap: () => _press(isPhone: isPhone),
             excludeSemantics: true,
             child: Material(
-              color: _isOpen ? palette.selection : palette.panel,
+              color: widget.isLoud
+                  ? palette.accent
+                  : _isOpen
+                  ? palette.selection
+                  : palette.panel,
               borderRadius: palette.corners,
               child: InkWell(
                 onTap: () => _press(isPhone: isPhone),
@@ -151,12 +165,19 @@ class _CallSignState extends State<CallSign> {
   }
 
   Widget _words(Palette palette) {
-    final colour = _isOpen ? palette.listText : palette.text;
+    final colour = widget.isLoud
+        ? palette.onAccent
+        : _isOpen
+        ? palette.listText
+        : palette.text;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 10,
       children: [
-        widget.leading,
+        IconTheme.merge(
+          data: IconThemeData(color: widget.isLoud ? colour : null),
+          child: widget.leading,
+        ),
         Flexible(
           child: Text(
             widget.text,
@@ -221,7 +242,7 @@ class _CallSignState extends State<CallSign> {
               ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
-                child: widget.builder(context, _close),
+                child: widget.builder!(context, _close),
               ),
             ),
           ),

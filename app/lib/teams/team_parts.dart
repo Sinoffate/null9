@@ -76,3 +76,77 @@ class TeamColumns extends StatelessWidget {
           ],
   );
 }
+
+/// A number with a button on each side of it.
+class CountStepper extends StatelessWidget {
+  const CountStepper({
+    super.key,
+    required this.value,
+    this.least = 1,
+    required this.most,
+    required this.fewer,
+    required this.more,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final int value;
+  final int least;
+  final int most;
+
+  /// What the buttons are called.
+  final String fewer;
+  final String more;
+
+  /// What a screen reader says for the number.
+  final String label;
+
+  /// Null while it can't be changed.
+  final ValueChanged<int>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: context.palette.muted),
+        borderRadius: context.palette.corners,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: fewer,
+            onPressed: change != null && value > least
+                ? () => change(value - 1)
+                : null,
+            icon: const Icon(Icons.remove),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 28),
+            child: Semantics(
+              liveRegion: true,
+              label: label,
+              excludeSemantics: true,
+              child: Text(
+                '$value',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: more,
+            onPressed: change != null && value < most
+                ? () => change(value + 1)
+                : null,
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+    );
+  }
+}

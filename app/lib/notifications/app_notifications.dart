@@ -29,6 +29,7 @@ import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
+import '../waiting_list/turn_notices.dart';
 import 'direct_notice.dart';
 import 'host_warnings.dart';
 import 'notification_settings.dart';
@@ -161,6 +162,9 @@ class AppNotifications {
   EventNotices? _events;
   VoteNotices? _votes;
   MatchNotices? _matches;
+
+  /// About the waiting list of the call.
+  TurnNotices? _turns;
 
   /// Null on a computer.
   PhoneNotifications? phone;
@@ -316,6 +320,8 @@ class AppNotifications {
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
+    _turns?.dispose();
+    _turns = null;
     if (_session != null) {
       _events?.clearAll();
       _votes?.clearAll();
@@ -342,6 +348,21 @@ class AppNotifications {
     );
     session.knocks.addListener(_onKnocks);
     final notifier = _notifier;
+    _turns = notifier == null
+        ? null
+        : TurnNotices(
+            session,
+            notifier: notifier,
+            settings: _store.settings,
+            isReady: () => _store.current,
+            mayShow: () =>
+                !_isInFront() &&
+                phone?.isOn != false &&
+                !_app.streamerMode.holdsBack &&
+                !_store.settings.value.doNotDisturb,
+            namesNobody: () => _app.streamerMode.isOn,
+            open: _openedChannels.add,
+          );
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
@@ -901,6 +922,7 @@ class AppNotifications {
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
+    _turns?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);

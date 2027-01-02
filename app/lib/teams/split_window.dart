@@ -13,12 +13,19 @@ import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../waiting_list/waiting_window.dart';
 import 'team_draft.dart';
 import 'team_models.dart';
 import 'team_parts.dart';
 
 /// Opens the window to split this person's call into teams, or to change its teams.
-Future<void> showSplitWindow(BuildContext context, Session session) async {
+///
+/// With [opensWaiting], it opens at the waiting list of the call.
+Future<void> showSplitWindow(
+  BuildContext context,
+  Session session, {
+  bool opensWaiting = false,
+}) async {
   // Names, ranks and callers are those of the server on screen.
   if (session.serverId != session.callServerId) {
     CallPlaces.of(context).openCall();
@@ -32,7 +39,11 @@ Future<void> showSplitWindow(BuildContext context, Session session) async {
       : call;
   await showCallWindow(
     context,
-    SplitWindow(session: session, channelId: first.id),
+    SplitWindow(
+      session: session,
+      channelId: first.id,
+      opensWaiting: opensWaiting,
+    ),
     keepsCall: true,
   );
 }
@@ -43,6 +54,7 @@ class SplitWindow extends StatefulWidget {
     super.key,
     required this.session,
     required this.channelId,
+    this.opensWaiting = false,
   });
 
   final Session session;
@@ -50,11 +62,15 @@ class SplitWindow extends StatefulWidget {
   /// The channel to split.
   final String channelId;
 
+  /// Whether the waiting list is open at first, and not the teams.
+  final bool opensWaiting;
+
   @override
   State<SplitWindow> createState() => _SplitWindowState();
 }
 
-class _SplitWindowState extends State<SplitWindow> {
+class _SplitWindowState extends State<SplitWindow>
+    with SingleTickerProviderStateMixin {
   Session get _session => widget.session;
 
   /// Stays while the window closes.
@@ -81,6 +97,23 @@ class _SplitWindowState extends State<SplitWindow> {
   bool _isBusy = false;
   String? _problem;
 
+  late final _tabs = TabController(
+    length: 2,
+    initialIndex: widget.opensWaiting ? 1 : 0,
+    vsync: this,
+  );
+
+  /// Null where the call has no waiting list, as on an older server.
+  Widget? get _tabBar => !_session.waiting.isOffered
+      ? null
+      : TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Teams'),
+            Tab(text: 'Waiting list'),
+          ],
+        );
+
   bool get _mayMove => _channel.may('move_members');
 
   Iterable<String> get _everyone => [
@@ -97,14 +130,19 @@ class _SplitWindowState extends State<SplitWindow> {
   void initState() {
     super.initState();
     _session.addListener(_onChange);
+    _session.waiting.addListener(_onWaiting);
   }
 
   @override
   void dispose() {
     _session.removeListener(_onChange);
+    _session.waiting.removeListener(_onWaiting);
+    _tabs.dispose();
     _draft.dispose();
     super.dispose();
   }
+
+  void _onWaiting() => setState(() {});
 
   void _onChange() {
     final call = _session.callChannel;
@@ -195,12 +233,17 @@ class _SplitWindowState extends State<SplitWindow> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _draft,
+    listenable: Listenable.merge([_draft, _tabs]),
     builder: (context, _) {
       final isNarrow = MediaQuery.sizeOf(context).width < phoneWidth;
+      final tabs = _tabBar;
+      if (tabs != null && _tabs.index == 1) {
+        return WaitingWindow(session: _session, tabs: tabs);
+      }
       if (_everyone.toSet().length < 2) {
         return CallWindow(
           title: 'Split into teams',
+          width: tabs == null ? 480 : 712,
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(context),
@@ -208,6 +251,7 @@ class _SplitWindowState extends State<SplitWindow> {
             ),
           ],
           children: [
+            ?tabs,
             Text(
               _guests.isEmpty
                   ? 'You are the only one in ${_channel.name}. Teams need at '
@@ -247,6 +291,7 @@ class _SplitWindowState extends State<SplitWindow> {
           ],
         ],
         children: [
+          ?tabs,
           if (!_mayMove)
             Muted(
               "You can't move people here. You can shuffle, and show everyone "
@@ -266,7 +311,15 @@ class _SplitWindowState extends State<SplitWindow> {
                 spacing: 12,
                 runSpacing: 8,
                 children: [
-                  _Count(draft: _draft),
+                  CountStepper(
+                    value: _draft.count,
+                    least: _draft.leastTeams,
+                    most: _draft.mostTeams,
+                    fewer: 'Fewer teams',
+                    more: 'More teams',
+                    label: '${_draft.count} teams',
+                    onChanged: (count) => _draft.count = count,
+                  ),
                   OutlinedButton.icon(
                     onPressed: _draft.shuffle,
                     icon: const Icon(Icons.shuffle, size: 18),
@@ -290,6 +343,11 @@ class _SplitWindowState extends State<SplitWindow> {
             )
           else if (_mayMove)
             Muted(_whatHappens()),
+          if (_mayMove && _session.waiting.list != null)
+            Muted(
+              'The waiting list stays in ${_channel.name}. Whoever is not back '
+              'there within 10 minutes is taken off it.',
+            ),
           if (_problem case final problem?) Problem(problem),
         ],
       );
@@ -334,50 +392,6 @@ class _SplitWindowState extends State<SplitWindow> {
     if (to < 0 || to > last) return;
     _draft.move(id, to == last ? null : to);
   }
-}
-
-class _Count extends StatelessWidget {
-  const _Count({required this.draft});
-
-  final TeamDraft draft;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      border: Border.all(color: context.palette.muted),
-      borderRadius: context.palette.corners,
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: 'Fewer teams',
-          onPressed: draft.count > draft.leastTeams
-              ? () => draft.count--
-              : null,
-          icon: const Icon(Icons.remove),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 28),
-          child: Semantics(
-            liveRegion: true,
-            label: '${draft.count} teams',
-            excludeSemantics: true,
-            child: Text(
-              '${draft.count}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-        IconButton(
-          tooltip: 'More teams',
-          onPressed: draft.count < draft.mostTeams ? () => draft.count++ : null,
-          icon: const Icon(Icons.add),
-        ),
-      ],
-    ),
-  );
 }
 
 /// A team, or those who stay. Someone can be dropped on it.

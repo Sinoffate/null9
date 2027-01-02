@@ -56,6 +56,7 @@ import '../theme/sign_shapes.dart';
 import 'call_places.dart';
 import '../type_to_talk/reading_sign.dart';
 import '../type_to_talk/type_to_talk.dart';
+import '../waiting_list/waiting_parts.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
@@ -876,6 +877,7 @@ class CallBar extends StatelessWidget {
         starter,
         settings,
         session.timer,
+        session.waiting,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -1016,10 +1018,15 @@ class CallBar extends StatelessWidget {
           onChange: actions.changeCamera,
         );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
-        final question =
-            isIn &&
-                (!isCallOpen || !session.knocks.isPageOpen) &&
-                KnockPanel.isFor(context, session)
+        final waiting = isIn && WaitingPanel.isFor(session)
+            ? WaitingPanel(session: session)
+            : null;
+        // Others wait for that answer.
+        final question = session.waiting.turn != null && waiting != null
+            ? waiting
+            : isIn &&
+                  (!isCallOpen || !session.knocks.isPageOpen) &&
+                  KnockPanel.isFor(context, session)
             ? KnockPanel(session: session, channel: channel, onOpen: onOpen)
             : isIn && session.signs.question != null
             ? SignQuestionPanel(
@@ -1029,7 +1036,7 @@ class CallBar extends StatelessWidget {
                     actions.stopSharing ??
                     () => attemptCall(context, calls.streaming.stop),
               )
-            : null;
+            : waiting;
         // A phone has a line of its own for it.
         final seen = isSeen && !isPhone
             ? opens(SeenSign(session: session))

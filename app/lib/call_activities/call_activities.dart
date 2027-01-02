@@ -66,6 +66,7 @@ Listenable _changesOf(Session session) => Listenable.merge([
   session.calls.watching.state,
   session.predictions,
   session.timer,
+  session.waiting,
 ]);
 
 /// What someone can do with those who watch their stream, while they are in no call. In a
@@ -107,7 +108,10 @@ CallActivity? splittingOf(Session session) {
   return (
     icon: Icons.people_outline,
     text: 'Split into teams',
-    whyNot: people.length < 2
+    // Alone, one can still start a waiting list there.
+    whyNot: session.waiting.isOffered
+        ? null
+        : people.length < 2
         ? 'You are the only one here'
         : people.where(teams.canBeIn).length < 2
         ? 'Guests can be in no team'

@@ -71,6 +71,7 @@ import '../tasks/channel_tasks.dart';
 import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
+import '../waiting_list/call_waiting_list.dart';
 import '../watch_together/watch_together.dart';
 import '../welcome/welcomes.dart';
 import 'channel_people.dart';
@@ -286,6 +287,7 @@ class Session extends ChangeNotifier {
     timer = CallTimers(this);
     teams.addListener(notifyListeners);
     knocks = Knocks(this);
+    waiting = CallWaitingList(this);
   }
 
   final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
@@ -578,6 +580,9 @@ class Session extends ChangeNotifier {
 
   /// The timer of the call that this device is in.
   late final CallTimers timer;
+
+  /// Who plays and who waits in that call.
+  late final CallWaitingList waiting;
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
@@ -845,6 +850,8 @@ class Session extends ChangeNotifier {
   final _serverChanges = StreamController<String>.broadcast();
   final _tableNews = StreamController<LiveTable>.broadcast();
   final _tableMisses = StreamController<void>.broadcast();
+  final _waitingNews = StreamController<LiveWaitingList>.broadcast();
+  final _waitingMisses = StreamController<void>.broadcast();
   final _reportUpdates = StreamController<LiveUpdate>.broadcast();
   final _liveStarts = StreamController<ArrivedMessage>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
@@ -969,6 +976,12 @@ class Session extends ChangeNotifier {
 
   /// Tells when something of [tableNews] may have been missed.
   Stream<void> get tableMisses => _tableMisses.stream;
+
+  /// The waiting lists of calls that this person can see.
+  Stream<LiveWaitingList> get waitingNews => _waitingNews.stream;
+
+  /// Tells when something of [waitingNews] may have been missed.
+  Stream<void> get waitingMisses => _waitingMisses.stream;
 
   /// A [LiveReportsChanged] for each new report that this person can read, and a
   /// [LiveReportHandled] when someone looked at one of theirs.
@@ -1803,6 +1816,7 @@ class Session extends ChangeNotifier {
         _idleNews?.reconnected();
         _callConnections.add(null);
         _tableMisses.add(null);
+        _waitingMisses.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
         knocks.reconnected();
@@ -1847,6 +1861,7 @@ class Session extends ChangeNotifier {
         gameNews.miss(serverId);
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
+        _waitingMisses.add(null);
         tasks.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
@@ -1929,6 +1944,8 @@ class Session extends ChangeNotifier {
         typing.onNews(update);
       case LiveTable():
         _tableNews.add(update);
+      case LiveWaitingList():
+        _waitingNews.add(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
       case LiveVideoNews():
@@ -4329,6 +4346,7 @@ class Session extends ChangeNotifier {
     if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
     signs.dispose();
     knocks.dispose();
+    waiting.dispose();
     streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
@@ -4422,6 +4440,8 @@ class Session extends ChangeNotifier {
       _callConnections,
       _tableNews,
       _tableMisses,
+      _waitingNews,
+      _waitingMisses,
       _callDisconnections,
       _watchMessages,
       _watchConnections,
