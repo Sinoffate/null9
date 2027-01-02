@@ -14,6 +14,7 @@ On GitHub, checking the app on Windows takes about 45 minutes, and about 30 of t
 - **It has to be made of the very same files.** The name of an entry covers the system, every source with its `Cargo.toml` and `Cargo.lock`, the files that name the Rust version and the flags, and the build hooks. There is no second choice: if anything differs, the pull request compiles all of it.
 - **There are two entries,** one for the share part with the C++ that it builds in, and one for the rest. So a change of one leaves the other in use.
 - **The workflow isn't part of the name.** It changes often, and nearly always for other reasons. Cargo compares the flags, the features, the Rust version and the C++ compiler with those of its last build, and compiles again if one differs. For what it can't see, such as a library of the system, the names have a number to raise.
+- **Android has an entry of its own** and no share part. The name also has Flutter's version, because that chooses the Android compiler, which Cargo doesn't compare.
 - **`scripts/check_caches.py` holds every workflow to this,** in the check that is called "docs".
 
 ## Other ways we looked at
