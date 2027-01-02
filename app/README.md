@@ -232,6 +232,11 @@ first.
 - `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
   `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
   Steam.
+- `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
+  drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
+  a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
+  `SectionWorks` holds the sections that someone writes now, in memory. Open a window for editors with
+  `showShelfWindow`, so that it closes when they may not edit any more.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
@@ -261,6 +266,8 @@ first.
   captures itself can't carry it, so there the picture stops and viewers see "Paused". Say "covered" only for `Covering.isDone`.
   Whatever keeps pictures of a share for its viewers has to empty them while `WatchedShare.isPausedBySharer` is true, and needs a
   sign of its own for the card of the share part, which looks like any picture.
+- `lib/zoom/` enlarges one's own share for viewers, around the mouse. `ShareZoom` follows the button and the key, and the
+  [share part](share_part/README.md#the-zoom) does it. It is off where `CallService.canZoom` says so.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -352,6 +359,8 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `native/youtube/` and `youtube/page.html` show [YouTube's player](native/youtube/README.md) over a part of
+  the app. Under Linux this needs `libwebkit2gtk-4.1-dev` to build.
 - `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
   color. `native/guard.h` stands in the media library between the camera and everything else, and
   `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
@@ -384,6 +393,8 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
+  may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/picture_words/` reads the words in a picture, with the locked program in

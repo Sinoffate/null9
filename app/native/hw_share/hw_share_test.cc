@@ -621,6 +621,69 @@ void CheckSmall(ID3D11Device* device) {
   }
 }
 
+// An enlarged part of a picture must fill the whole frame, with nothing from around it.
+void CheckEnlarged(ID3D11Device* device) {
+  constexpr int kWidth = 1280;
+  constexpr int kHeight = 720;
+  // Black, except for the part, which is white.
+  constexpr int kLeft = 768;
+  constexpr int kTop = 72;
+  const hw_share::Part part = {0.6f, 0.1f, 0.25f};
+  std::vector<uint32_t> pixels(kWidth * kHeight, 0xff000000);
+  for (int y = kTop; y < kTop + kHeight / 4; ++y) {
+    std::fill_n(pixels.begin() + y * kWidth + kLeft, kWidth / 4, 0xffffffff);
+  }
+  const CD3D11_TEXTURE2D_DESC about(DXGI_FORMAT_B8G8R8A8_UNORM, kWidth, kHeight, 1, 1,
+                                    D3D11_BIND_SHADER_RESOURCE);
+  const D3D11_SUBRESOURCE_DATA data = {pixels.data(), kWidth * 4, 0};
+  ComPtr<ID3D11Texture2D> texture;
+  Check(device->CreateTexture2D(&about, &data, &texture), "CreateTexture2D");
+  ComPtr<ID3D11ShaderResourceView> view;
+  Check(device->CreateShaderResourceView(texture.Get(), nullptr, &view), "view");
+
+  ComPtr<ID3D11DeviceContext> context;
+  device->GetImmediateContext(&context);
+  CD3D11_TEXTURE2D_DESC frame(DXGI_FORMAT_NV12, 320, 180, 1, 1, D3D11_BIND_RENDER_TARGET);
+  ComPtr<ID3D11Texture2D> target;
+  Check(device->CreateTexture2D(&frame, nullptr, &target), "CreateTexture2D");
+  hw_share::ToNv12(device).Convert(view.Get(), target.Get(), 320, 180, part);
+  frame.BindFlags = 0;
+  frame.Usage = D3D11_USAGE_STAGING;
+  frame.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  ComPtr<ID3D11Texture2D> readable;
+  Check(device->CreateTexture2D(&frame, nullptr, &readable), "CreateTexture2D");
+  context->CopyResource(readable.Get(), target.Get());
+  D3D11_MAPPED_SUBRESOURCE mapped;
+  Check(context->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Map");
+  bool is_white = true;
+  for (int y = 0; y < 180; ++y) {
+    const uint8_t* const row =
+        static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch;
+    is_white &= std::all_of(row, row + 320, [](uint8_t value) { return value >= 234; });
+  }
+  context->Unmap(readable.Get(), 0);
+  Expect(is_white, "an enlarged part fills the frame, and nothing else is in it");
+
+  hw_share::SmallPicture shrinker(device);
+  shrinker.Begin(view.Get(), kWidth, kHeight, 640, 360, part);
+  bool is_right = false;
+  const auto look = [&](const uint8_t* rows, int stride, int width, int height) {
+    is_right = width == 640 && height == 360;
+    // The pixels at the edge are made larger together with their neighbors.
+    for (int y = 2; is_right && y < height - 2; ++y) {
+      const uint8_t* const row = rows + static_cast<size_t>(y) * stride;
+      is_right = std::all_of(row + 8, row + (width - 2) * 4,
+                             [](uint8_t value) { return value >= 254; });
+    }
+  };
+  bool is_there = false;
+  for (int i = 0; i < 200 && !is_there; ++i) {
+    is_there = shrinker.Take(look);
+    if (!is_there) Sleep(10);
+  }
+  Expect(is_there && is_right, "the small picture shows the enlarged part too");
+}
+
 // Runs one part of the test, and goes on with the next if it fails.
 template <typename Part>
 void Try(const char* what, Part part) {
@@ -680,6 +743,7 @@ int Run() {
     std::printf("Graphics card: %ls\n", about.Description);
     if (!first) first = adapter;
     Try("the small picture", [&] { CheckSmall(MakeDevice(adapter.Get()).Get()); });
+    Try("the enlarged part", [&] { CheckEnlarged(MakeDevice(adapter.Get()).Get()); });
     Try("this card", [&] {
       if (IsThere(adapter.Get(), "NVENC", Nvenc(hw_share::kBestPreset))) {
         ++working;
@@ -718,6 +782,7 @@ int Run() {
   Try("the processor", [&] {
     const auto device = MakeDevice(first.Get());
     CheckSmall(device.Get());
+    CheckEnlarged(device.Get());
     CheckPictures(device.Get(), OpenProcessor);
     Measure(device.Get(), OpenProcessor, kSizes[0], false);
   });

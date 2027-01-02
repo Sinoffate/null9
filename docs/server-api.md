@@ -43,6 +43,7 @@ wording:
 | 409 | `ai_off`, `ai_not_here` | See [the host's own AI](#the-hosts-own-ai) |
 | 429 | `ai_waiting`, `ai_busy`, `ai_too_many` | The same |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
+| 429 | `clearing_limit` | See [what takes up space](#what-takes-up-space) |
 | 429 | `deletion_limit` | See [deleting many at once](#deleting-many-at-once) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
@@ -690,8 +691,9 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
 `has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
-[reactions to a stream](#reactions-to-a-stream), and `has_shared_list`, for those with the
-[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), and `has_dice` is
+[reactions to a stream](#reactions-to-a-stream), `has_shared_list`, for those with the
+[list of files and links](#files-and-links-of-a-channel), and `has_clearing`, for those where
+[old files can be cleared](#what-takes-up-space). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), and `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `newcomer_checks` says which [checks for new members](#checks-for-new-members) are on, and is missing
@@ -1184,6 +1186,8 @@ or name of a person.
 | `link_preview_removed` | `message_id`. Never the link. Only when someone removes a preview from another person's message |
 | `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
+| `files_cleared`, `files_brought_back` | `files` (how many) and `size` in bytes. Files were [cleared](#what-takes-up-space) or came back |
+| `cleared_files_freed` | The same. The host ended the 7 days early. `actor_id` is `null` |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
 | `board_cleared`, `board_deleted` | None. Only when a moderator does it to a [whiteboard](#whiteboards) that someone else opened. `user_id` is who opened it |
 | `picture_taken_off` | `message_id`, `pictures` (how many). When a moderator takes another person's picture off the [wall](#photo-wall) that they did not put up, or when someone sends `shows_me`. The second has `shows_me: true`, and `actor_id` is `null`, because the log never says who it was. `user_id` is who posted it |
@@ -3631,7 +3635,8 @@ To share a file:
    be left out.
 
 - A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
-  [words](#words-in-pictures) to ask for.
+  [words](#words-in-pictures) to ask for. One that was [cleared](#what-takes-up-space) has
+  `cleared`: `true`, which is left out otherwise.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -3690,6 +3695,53 @@ before it sends the message. Search then finds the picture. The server never rea
 - Nothing extra is stored. A deleted message is gone from the list, and `message_created` and
   `message_updated` tell an open list what to change. When someone can no longer see the channel,
   the answer is `404`.
+
+### What takes up space
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/space` | | `manage_messages` in a channel |
+| `POST /servers/{server}/space/files` | `larger_than` in bytes, `older_than` in days, `channel_id`? | The same |
+| `POST /servers/{server}/space/clearings` | `file_ids`, `pinned_file_ids`? | The same |
+| `DELETE /servers/{server}/space/clearings/{clearing}` | | The same |
+| `GET /space` | | `is_admin` |
+| `POST /space/free` | `up_to` | `is_admin` |
+
+Everything under `/servers` is only about files in channels where the caller has `manage_messages`. Without
+such a channel the answer is `403`.
+
+- The first has the sum of all `files` and their `size`, and the same for each of the `channels`, `people` and
+  `kinds`, the largest first. The kinds are `pictures`, `voice_messages` and `files`, as in the
+  [list of a channel](#files-and-links-of-a-channel). `cleared` lists what can still come back: `id`, `cleared_by`,
+  `cleared_by_name`, `cleared_at`, `until`, `files` and `size`.
+- The second lists `files` to clear, the largest first: `id`, `name`, `size`, `channel_id`, `message_id`, `author_id`,
+  `author_name`, `sent_at` and `pinned`. It has up to 500, and `has_more` says whether that was all. `older_than`
+  is at most 36,500.
+- **Rank counts,** as for [deleting many at once](#deleting-many-at-once): only the caller's own files, and those of
+  people whom they rank above [in that channel](#roles-in-one-channel-or-group), are on the list and can be cleared. The
+  sums in the first have them all.
+- **Files in a talk of a [game club](#game-clubs)** that is closed for the caller are in none of these, neither as a name nor in a sum,
+  and can't be cleared.
+- **Clearing** takes the ids of up to 500 files, so that nothing goes that was not on the list. A file whose message is
+  pinned stays, unless `pinned_file_ids` has it too. Pictures on the [photo wall](#photo-wall) are not
+  on the list and always stay, until someone takes them off. Files that were deleted or cleared meanwhile are left
+  out. The answer has the `id` of the clearing, and how many `files` and how much `size` went. If that
+  is none, `id` is `null`.
+- **One account can clear 5,000 files in a day,** on each server. A request that would go over that clears nothing and answers
+  `429` with the code `clearing_limit`. Bringing files back does not make room for more.
+- **The message stays,** and apps get a `message_updated` for it. Loading a cleared file answers `410` with "This
+  file was cleared to save space.", which an older app shows with the file.
+- **For 7 days** a cleared file still takes up space, and `DELETE` on the clearing brings its files back. After that,
+  the answer is `410`. The server looks every hour for files whose time is over, and then takes them off
+  the disk.
+- **Undoing follows rank too.** `cleared` only has the caller's own clearings, and those of people who rank below them in the
+  server. For any other, `DELETE` answers `410`. Each is one sum, never split by channel.
+- **For the host,** `GET /space` has the `size` of everything on the disk, the `most` that it may be, and `files` and `size` for
+  each of the `servers`, for `private` messages with their locked backups, and for what is `cleared`. It has no names of files,
+  channels or people. `size` can be more than the rest together, because files that a [report](#reports) keeps only count
+  there. `POST /space/free` ends the 7 days early on every server, for all that was cleared up to
+  the `up_to` of `cleared`.
+- A file that a report keeps stays with that report. Nothing here tells moderators that there is one.
 
 ### Photo wall
 
@@ -4440,7 +4492,8 @@ server never sees call keys.
 sharing a screen. `null` means no limit, and all three start that way. The app must
 apply them before a share starts, and again when `server_updated` arrives. They spare
 the owner's connection, but a changed app could ignore them: the media server cannot
-see inside encrypted video. In the answer of a call or a share, each is the lower of the server's
+see inside encrypted video. The [light size](watch-keys.md#two-sizes) of a share comes on top, with up to
+1200 kbps. In the answer of a call or a share, each is the lower of the server's
 and the one in the person's own [`limits`](#limits-for-roles). Elsewhere they are the server's alone, and
 the app compares them with `share_height`, `share_fps` and `share_kbps` itself. Setting `screen_limits` replaces all three.
 

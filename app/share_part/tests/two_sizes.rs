@@ -86,6 +86,41 @@ async fn loses_nothing_of_either_size() {
     }
 }
 
+/// The media server takes AV1 for one stream with both sizes in it, unless it is told otherwise.
+#[tokio::test(flavor = "multi_thread")]
+async fn does_the_same_with_av1() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let other = Viewer::join(&room, "other", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let mut app = App::start_with(|part| part.env("ENCODED_FOR", "600"));
+    app.choose_with("av1", two_sizes());
+    app.join(&room);
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    encrypt(&mut app);
+    friend.sees_more().await;
+    friend.wants(High, 360).await;
+    for (quality, height) in [(Low, 180), (High, 360), (Low, 180)] {
+        other.sees_more().await;
+        other.wants(quality, height).await;
+        for viewer in [&watcher, &stranger] {
+            viewer.ask_for(quality);
+        }
+        app.wait(1).await;
+        assert_eq!(friend.size.load(Relaxed), 360);
+    }
+    let before = [friend.right(), other.right()];
+    app.wait(4).await;
+    for (viewer, before) in [&friend, &other].into_iter().zip(before) {
+        let count = viewer.right() - before;
+        assert!(count > 100, "{count} of 120 pictures with {} lines", viewer.size.load(Relaxed));
+    }
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+}
+
 /// The media library works out the lines of the smaller size anew, and may round them.
 #[tokio::test(flavor = "multi_thread")]
 async fn tells_sizes_apart_that_are_as_close_as_allowed() {

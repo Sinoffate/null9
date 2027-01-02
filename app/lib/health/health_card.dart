@@ -6,6 +6,43 @@ import 'health_chart.dart';
 import 'health_text.dart';
 import 'machine_health.dart';
 
+/// Says in a word how something does. Null stands for something that is off.
+class HealthSign extends StatelessWidget {
+  const HealthSign(this.state, {super.key});
+
+  final HealthState? state;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(
+          switch (state) {
+            HealthState.fine => Icons.check_circle_outline,
+            HealthState.watch || null => Icons.info_outline,
+            HealthState.act => Icons.warning_amber_rounded,
+          },
+          size: 18,
+          color: switch (state) {
+            HealthState.watch => palette.warning,
+            HealthState.act => palette.danger,
+            _ => palette.muted,
+          },
+        ),
+        Text(switch (state) {
+          HealthState.fine => 'Fine',
+          HealthState.watch => 'Watch',
+          HealthState.act => 'Act now',
+          null => 'Off',
+        }, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+}
+
 /// One number about the machine.
 class HealthCard extends StatelessWidget {
   const HealthCard({
@@ -77,28 +114,7 @@ class HealthCard extends StatelessWidget {
                 Expanded(
                   child: Text(title, style: const TextStyle(fontSize: 15)),
                 ),
-                if (state case final state?) ...[
-                  Icon(
-                    switch (state) {
-                      HealthState.fine => Icons.check_circle_outline,
-                      HealthState.watch => Icons.info_outline,
-                      HealthState.act => Icons.warning_amber_rounded,
-                    },
-                    size: 18,
-                    color: state == HealthState.fine ? palette.muted : colour,
-                  ),
-                  Text(
-                    switch (state) {
-                      HealthState.fine => 'Fine',
-                      HealthState.watch => 'Watch',
-                      HealthState.act => 'Act now',
-                    },
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+                if (state case final state?) HealthSign(state),
               ],
             ),
             Text(value, style: palette.heading(24)),

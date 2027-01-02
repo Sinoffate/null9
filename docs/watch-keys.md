@@ -241,9 +241,10 @@ Someone who is not in the call connects to the channel's room as
   the shares it watches, and to nothing else. People in the call also get only the shares
   that they opened.
 - Someone who is in a call and watches a share elsewhere has two connections, and the picture
-  could squeeze the voice. When the voice of the call suffers, the app pauses the picture,
-  because a share has only one quality to choose from. It tries again after 15 seconds, and
-  waits longer each time that this does not help, up to 2 minutes.
+  could squeeze the voice. When the voice of the call suffers, the app asks for the light size of
+  the picture, if [there are two](#two-sizes). If there is one, or that is not enough, it pauses
+  the picture. It tries again after 15 seconds, and waits longer each time that this does not
+  help, up to 2 minutes.
 - With several pictures, half of them pause, then half of the rest if the voice still
   suffers. They come back one by one. The one that the person made large is the last to
   pause. The first one of their own call never does, because it shares the connection of the
@@ -262,6 +263,34 @@ Someone who is not in the call connects to the channel's room as
 - The connection never counts as someone in the call: not in `presence`, not for the limit
   of a temporary channel, and not for keeping an empty one alive. Apps never list it.
 - The media server does not hide it from the others in the room.
+
+## Two sizes
+
+A share that a graphics card encodes in H.264 or AV1 can go out in two sizes: the one that the sharer
+chose, and a light one of 540 lines with up to 1.2 Mbps. One encryptor with one key does both, as
+[call keys](call-keys.md) says. So both reach the same people, and nobody else.
+
+**The sharer's app** asks the share part for the light size only if the
+check of the upload leaves room for both, or nobody knows the upload. The
+[share part](../app/share_part/README.md#two-sizes) ends it when there turns out to be no room. It also ends when the
+sharer's voice suffers. It then stays away until the next connection. It comes on top of
+the bitrate that the server allows for a share, because no viewer gets more than that from it.
+
+**The viewer's app** chooses for each picture, and the viewer can choose "Sharp" or "Light" instead
+of "Automatic":
+
+- Up to 648 lines on the screen, it asks for the light size. From 720 lines on, it asks for the sharp
+  one. In between it changes nothing, and it waits for 3 seconds before it goes down, so that dragging
+  a window does not make the picture jump.
+- When the voice of a call suffers, pictures on "Automatic" go to the light size first. If that is not enough, or
+  none of them can, some of them pause.
+- It only ever says what it wants at most. The media server sends the light size anyway while the
+  viewer's connection is too slow for the sharp one.
+- When the pictures stop for half a second, the app asks for the other size by itself, because the media
+  server takes longer to notice. After 10 seconds it goes back to what it wanted, and later each
+  time that this was too early.
+- It counts the pictures of at most 4 shares every half a second, in turns, because counting costs
+  the computer some work.
 
 ## Permissions
 
@@ -353,6 +382,11 @@ H.265 at once.
 - **People in the call who don't open the share** don't see who watches it.
 - **The media server** sees which of the open shares stand on a viewer's screen right now,
   because it sends only those.
+- **The media server** learns which size of a share each viewer gets, and when their app asks for
+  another. So it learns roughly how large the picture stands on their screen, whether their
+  connection is slow, and whether they chose a size. It could see before how much data each
+  viewer gets. Our app says nothing else about the screen or the connection for this, and the
+  Null9 server writes none of it down.
 - **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
   they talk, as for a voice in a call.
 - **A viewer** can record the picture or pass it on.

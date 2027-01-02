@@ -207,6 +207,42 @@ void main() {
     expect(part.said.last, 'use 2');
   });
 
+  testShare('sends nothing in another network until both answers are there', (
+    tester,
+  ) async {
+    say('watch_started');
+    change(['ben:1']);
+    await tester.pump(const Duration(seconds: 2));
+    final part = FakeKeyHolder();
+    final keys = picture.used.single!.keys;
+    await keys.lend(part, keys.me);
+    expect(own.maySend, isTrue);
+
+    encryption.isHeld = true;
+    watching.networkChanged();
+    expect(own.maySend, isFalse);
+    expect(part.said.last, 'use null');
+    watching.reconnected();
+    say('watch_resumed', {'epoch': groups.last.now});
+    say('watch_proposals', {
+      'epoch': groups.last.now,
+      'proposals': <Object?>[],
+      'commit_now': false,
+      'taken_out': false,
+    });
+    await tester.pump();
+    expect(own.keys.maySend, isTrue);
+    // The call itself has no answer yet.
+    expect(own.maySend, isFalse);
+    expect(part.said.last, 'use null');
+
+    encryption.isHeld = false;
+    own.update();
+    await tester.pump();
+    expect(own.maySend, isTrue);
+    expect(part.said.last, 'use 1');
+  });
+
   group('from a program that sends sound too', () {
     setUp(() => isWithSound = true);
     tearDown(() => isWithSound = false);

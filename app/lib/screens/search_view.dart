@@ -2,15 +2,20 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/models.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
 import '../direct/direct_words.dart';
+import '../game_shelf/shelf.dart' show FoundSection;
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../message_body/message_body.dart';
+import '../permissions/parts.dart' show Muted;
 import '../permissions/ranks.dart';
 import '../quick_switcher/quick_switcher.dart' show KeySign;
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'message_tile.dart';
 import 'parts.dart';
@@ -22,6 +27,7 @@ class SearchView extends StatefulWidget {
     required this.session,
     required this.onOpen,
     required this.onOpenChat,
+    required this.onOpenSection,
     this.words = '',
     this.onJump,
     this.jumpKey,
@@ -32,6 +38,9 @@ class SearchView extends StatefulWidget {
 
   /// Opens a private conversation at a message.
   final void Function(DirectChat chat, DirectMessage message) onOpenChat;
+
+  /// Opens a section on the game shelf.
+  final void Function(FoundSection section) onOpenSection;
 
   /// What it looks for at once. Empty to wait for someone to type.
   final String words;
@@ -54,6 +63,10 @@ class _SearchViewState extends State<SearchView> {
   List<Message>? _found;
   bool _hasMore = false;
   Set<String> _foundInPictures = const {};
+
+  /// The sections on the game shelf that have these words.
+  List<FoundSection> _foundOnShelf = const [];
+  bool _isShelfMissing = false;
 
   /// Whether to look in private conversations, which only this device can.
   bool _isHere = false;
@@ -83,7 +96,9 @@ class _SearchViewState extends State<SearchView> {
     _found = null;
     _foundHere = null;
     _foundInPictures = const {};
-    await (_isHere ? _look() : _load());
+    _foundOnShelf = const [];
+    _isShelfMissing = false;
+    await (_isHere ? _look() : Future.wait([_load(), _loadShelf()]));
   }
 
   Future<void> _load() async {
@@ -108,6 +123,20 @@ class _SearchViewState extends State<SearchView> {
       _problem = error.message;
     }
     setState(() => _isBusy = false);
+  }
+
+  Future<void> _loadShelf() async {
+    final session = widget.session;
+    final serverId = session.serverId!;
+    if (!session.shelves.isThereOn(serverId)) return;
+    final query = _query;
+    bool isOld() => !mounted || query != _query || _isHere;
+    try {
+      final found = await session.api.shelf.search(serverId, query);
+      if (!isOld()) setState(() => _foundOnShelf = found);
+    } on ApiException {
+      if (!isOld()) setState(() => _isShelfMissing = true);
+    }
   }
 
   /// Looks in what is stored on this device.
@@ -139,6 +168,8 @@ class _SearchViewState extends State<SearchView> {
       _problem = null;
       _found = null;
       _foundHere = null;
+      _foundOnShelf = const [];
+      _isShelfMissing = false;
       _hasMore = false;
     });
   }
@@ -189,6 +220,7 @@ class _SearchViewState extends State<SearchView> {
         nameColour: context.palette.roleOnMain(
           session.colourRoleOf(message.authorId)?.color,
         ),
+        isServer: message.kind == MessageKind.celebration && session.triesLater,
         news: session.showsGameNews ? message.news : null,
         time: message.createdAt,
         detail: place,
@@ -253,6 +285,20 @@ class _SearchViewState extends State<SearchView> {
           child: FilledButton(onPressed: _start, child: const Text('Search')),
         ),
         const SizedBox(height: 16),
+        if (_foundOnShelf.isNotEmpty) ...[
+          const PageHeading('On the game shelf', size: 16),
+          const SizedBox(height: 8),
+          for (final section in _foundOnShelf)
+            _ShelfLine(
+              section: section,
+              onTap: () => widget.onOpenSection(section),
+            ),
+          const SizedBox(height: 16),
+        ] else if (_isShelfMissing)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Muted('The game shelf could not be searched.'),
+          ),
         if (found != null)
           Semantics(
             liveRegion: true,
@@ -298,6 +344,23 @@ class _SearchViewState extends State<SearchView> {
       ],
     );
   }
+}
+
+class _ShelfLine extends StatelessWidget {
+  const _ShelfLine({required this.section, required this.onTap});
+
+  final FoundSection section;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    shape: RoundedRectangleBorder(borderRadius: context.palette.corners),
+    leading: const Icon(gamesIcon),
+    title: Text(StreamerScope.safeText(context, section.title)),
+    subtitle: Text(StreamerScope.safeText(context, section.gameName)),
+    onTap: onTap,
+  );
 }
 
 class _JumpLine extends StatelessWidget {

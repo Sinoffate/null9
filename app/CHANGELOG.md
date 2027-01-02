@@ -277,6 +277,7 @@ The first version of the app, for testing calls between a few people.
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Linux, the app no longer ends now and then when you leave a stream or a camera goes away.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
 - On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
@@ -352,6 +353,8 @@ The first version of the app, for testing calls between a few people.
   again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
+- Setting up a server of your own takes one command and five questions now. It gets the finished server, and says what
+  your machine still needs: "Set it up with one command" in the self-hosting guide.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 

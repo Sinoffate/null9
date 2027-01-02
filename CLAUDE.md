@@ -39,6 +39,7 @@ python3 -I deploy/test_updates.py
 # The same, as root. They also need openssl, and the second curl.
 python3 -I deploy/test_spare.py
 python3 -I deploy/test_move.py
+python3 -I deploy/test_install.py
 # After a change in deploy/invite.html or deploy/Caddyfile. Also needs Chrome or Chromium.
 python3 -I deploy/test_invite.py
 # After a change in tests/media/. Set up first, as its README says.
@@ -70,6 +71,8 @@ python3 -I tests/saved-pages/trial.py <browser>
 (cd tests/networks && python3 -m unittest)
 # After a change in tests/battery/. The whole test is in its README.
 (cd tests/battery && python3 -m unittest)
+# After a change in tests/plex/.
+python3 -I tests/plex/test_trial.py
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.

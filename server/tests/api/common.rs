@@ -245,14 +245,32 @@ impl TestServer {
         sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = change(config(files.clone(), 200_000, roomy()));
+        let (address, stop, running) = Self::run(db.clone(), config).await;
+        Self { address, db, files, stop: Some(stop), running: Some(running) }
+    }
+
+    /// Stops it, and starts it again with the same files, and with this space for them.
+    pub async fn restart(&mut self, max_file_bytes: i64) {
+        self.stop().await;
+        let config = config(self.files.clone(), max_file_bytes, roomy());
+        let (address, stop, running) = Self::run(self.db.clone(), config).await;
+        self.address = address;
+        self.stop = Some(stop);
+        self.running = Some(running);
+    }
+
+    async fn run(
+        db: PgPool,
+        config: Config,
+    ) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<std::io::Result<()>>) {
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
-        let app = App::new(db.clone(), config);
+        let app = App::new(db, config);
         let running = tokio::spawn(serve(app, listener, async {
             let _ = stopped.await;
         }));
-        Self { address, db, files, stop: Some(stop), running: Some(running) }
+        (address, stop, running)
     }
 
     /// Lets the test change this table by itself without an event.

@@ -191,6 +191,7 @@ void main() {
     double volumeBefore = 1,
     bool isPaused = false,
     bool isPausedBySharer = false,
+    bool hasTwoSizes = false,
     int id = 1,
     String user = 'mako',
     String name = 'Mako',
@@ -212,6 +213,7 @@ void main() {
     volumeBefore: volumeBefore,
     isPausedBySharer: isPausedBySharer,
     isPaused: isPaused,
+    hasTwoSizes: hasTwoSizes,
   );
 
   Future<void> show(
@@ -283,6 +285,22 @@ void main() {
       expect(find.text('Viewers, 3'), findsNothing);
       await tapOn(tester, find.text('3 viewers'));
       expect(find.text('Viewers, 3'), findsOneWidget);
+    });
+
+    _testDesktop('chooses how sharp a share is, if it comes in two sizes', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      final size = find.bySemanticsLabel("Sharpness of Mako's screen");
+      expect(size, findsNothing);
+      await show(tester, [share(hasTwoSizes: true)]);
+      await tapOn(tester, size);
+      await tapOn(tester, find.text('Light'));
+      expect(watching().asked.last, 'size 1 light');
+      handle.dispose();
     });
 
     _testDesktop('chooses how loud the sound of a share is', (tester) async {

@@ -1055,6 +1055,7 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
         "takeover",
         "shelf",
         "spot-sets",
+        "space",
     ];
     let others = ["register", "setup", "sign-in", "sign-out"];
     for address in &all {

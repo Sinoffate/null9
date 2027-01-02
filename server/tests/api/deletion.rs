@@ -160,6 +160,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("newcomers.invited_by", "emptied"),
     ("newcomers.user_id", "goes with the row"),
     ("overrides.user_id", "goes with the row"),
+    ("clearings.cleared_by", "emptied"),
     ("picks.choice", "goes with the row"),
     ("picks.user_id", "goes with the row"),
     ("picture_words.search", "follows the words"),
@@ -345,8 +346,10 @@ const OTHERS: &str = "
     direct_put_back: conversation_id session_id number
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at subject_ids
+    clearings: id server_id cleared_at files
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup shelf_of section_id world_id is_save sha256
+        clearing_id cleared_at gone_at
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -536,7 +539,8 @@ async fn delete(person: &Client) {
 
 /// Waits until the server has erased everything that they wrote.
 pub async fn wait_until_gone(db: &PgPool) {
-    for _ in 0..200 {
+    // A busy machine can take far longer than the second or so that it usually takes.
+    for _ in 0..1_200 {
         let left = "SELECT count(*) FROM users WHERE being_deleted";
         if sqlx::query_scalar::<_, i64>(left).fetch_one(db).await.unwrap() == 0 {
             return;
@@ -769,6 +773,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
     let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
     zan.post_message(channel, json!({ "roll": "d6 zanzibar" })).await.ok(201);
+    let cleared = json!({ "file_ids": [files[0]] });
+    zan.post(&format!("/servers/{id}/space/clearings"), cleared).await.ok(200);
 
     let mut theirs = plan(&voice, "Zanzibar's night", 2);
     theirs["words"] = json!("Zanzibar brings food");

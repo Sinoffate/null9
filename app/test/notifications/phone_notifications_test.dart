@@ -328,6 +328,15 @@ void main() {
     expect(quiet.sockets, hasLength(1));
   });
 
+  test('tells of an answer of the AI without calling it a person', () async {
+    await start(onScreen: false);
+    await show([
+      {..._notice(5, thread: 't'), 'author_name': 'AI', 'is_ai_answer': true},
+    ]);
+    expect(system.visible.values.single.title, startsWith('The AI answered'));
+    expect(system.visible.values.single.body, 'Open Null9 to read it.');
+  });
+
   test('starts with the phone, and does not let go before it looked', () async {
     await start(onScreen: false);
     expect(phone.releases, 0);

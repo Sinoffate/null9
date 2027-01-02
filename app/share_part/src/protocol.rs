@@ -73,6 +73,10 @@ pub enum Command {
     Preview(Option<PreviewSize>),
     /// Show this instead of the screen from now on, or the screen again. Not for a stream.
     Cover(Option<Covering>),
+    /// Enlarge the part around the mouse from now on, or show everything again. It does nothing
+    /// without [`Settings::may_zoom`], where the share part can't know the mouse's place, and while
+    /// the processor encodes on Windows. Not for a stream.
+    Zoom(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -103,6 +107,7 @@ impl Command {
             | Command::Cover(_)
             | Command::Format(_)
             | Command::Hold(_)
+            | Command::Zoom(_)
             | Command::Preview(None)
             | Command::Alive
             | Command::Stop => true,
@@ -132,6 +137,10 @@ pub struct Settings {
     /// app, which plays the call.
     #[serde(default)]
     pub sound_without: Option<NonZeroU32>,
+    /// Whether [`Command::Zoom`] may come. A desktop on Linux has to hear of it at the start, and
+    /// then leaves it to us to draw the mouse.
+    #[serde(default)]
+    pub may_zoom: bool,
 }
 
 fn best_preset() -> u8 {
@@ -326,8 +335,8 @@ pub enum Report {
     /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
     Problem { what: Problem },
     /// These encoders work, best first, and all of them make H.264. `newer` has each one again
-    /// with every other format that it can make.
-    Encoders { work: Vec<Encoder>, newer: Vec<(Encoder, Format)> },
+    /// with every other format that it can make. `zooms` says whether [`Command::Zoom`] can work here.
+    Encoders { work: Vec<Encoder>, newer: Vec<(Encoder, Format)>, zooms: bool },
     /// This encodes the pictures from now on. Before the first of these, it is the processor.
     /// The format is only there if it is newer than H.264.
     EncodedBy {
@@ -445,15 +454,17 @@ mod tests {
             preset: 5,
             format: Format::H264,
             sound_without: None,
+            may_zoom: false,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
             preset: 3,
             format: Format::Av1,
             sound_without: NonZeroU32::new(77),
+            may_zoom: true,
             ..settings
         };
         assert_eq!(
@@ -512,6 +523,7 @@ mod tests {
             Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"zoom":true}}"#), Ok(Command::Zoom(true)));
         assert_eq!(
             read(r#"{"n":1,"do":{"preview":{"width":1920,"height":1080}}}"#),
             Ok(Command::Preview(Some(PreviewSize { width: 1920, height: 1080 })))
@@ -659,8 +671,9 @@ mod tests {
             text(Report::Encoders {
                 work: vec![Encoder::Nvenc, Encoder::Card],
                 newer: vec![(Encoder::Nvenc, Format::Av1)],
+                zooms: true,
             }),
-            r#"{"is":"encoders","work":["nvenc","card"],"newer":[["nvenc","av1"]]}"#
+            r#"{"is":"encoders","work":["nvenc","card"],"newer":[["nvenc","av1"]],"zooms":true}"#
         );
         assert_eq!(
             text(Report::EncodedBy { encoder: Encoder::Processor, format: None }),

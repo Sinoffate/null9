@@ -12,6 +12,7 @@ import '../tabletop/table_parts.dart' show diceIcon;
 import '../teams/split_window.dart';
 import '../theme/palette.dart';
 import '../timer/start_timer.dart';
+import '../watch_together/start_video.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -133,6 +134,25 @@ CallActivity? _endingOf(Session session) {
   );
 }
 
+/// Starts a video that everyone watches at the same moment. Null if the server of the call is
+/// too old for that.
+CallActivity? _videoOf(Session session) {
+  final channel = session.callChannel;
+  if (channel == null || !session.hasVideos(channel.id)) return null;
+  return (
+    icon: Icons.ondemand_video,
+    text: 'Watch together',
+    whyNot: mayStartVideoIn(channel)
+        ? null
+        : 'You may not stream with sound here.',
+    start: (context) async {
+      final places = CallPlaces.of(context);
+      final video = await showStartVideo(context, session, channels: [channel]);
+      if (video != null) places.openStream(video.id);
+    },
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
@@ -154,6 +174,7 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
               ?_timingOf(session),
             ],
           ),
+          (title: 'Together', activities: [?_videoOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
       ];

@@ -57,6 +57,11 @@ struct Null9Wanted {
   int32_t light_height;
   int32_t light_kbps;
   bool light_key_frame;
+  // The part of the screen or window to show, from 0 to 1. It has the shape of the whole, and is
+  // enlarged to the same size. The cover is always shown whole, and so is what the processor encodes.
+  float part_left;
+  float part_top;
+  float part_size;
   // In microseconds, until the next call is due. Waits about so long for a new picture and for the
   // encoder, so that each picture goes out as soon as it is done.
   int64_t wait_us;
@@ -103,6 +108,8 @@ using Null9Take = void (*)(void* context, const Null9Picture* picture);
 Null9Capture* null9_capture_open(const Null9Source* source);
 Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, Null9Take take,
                               void* context);
+// Where the mouse is in what is captured, from 0 to 1. False while it is hidden or outside.
+bool null9_capture_mouse(const Null9Capture* capture, double* across, double* down);
 void null9_capture_close(Null9Capture* capture);
 
 // Whether an encoder works on any graphics card of this computer, and makes this format.

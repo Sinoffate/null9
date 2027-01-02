@@ -1090,10 +1090,16 @@ async fn the_new_owner_reads_nothing_of_the_old_one(db: PgPool) {
 /// Number 11: whatever the owner did, the others read the same until the time is over.
 #[sqlx::test]
 async fn nobody_else_learns_when_the_owner_was_there(db: PgPool) {
-    let g = Group::waiting(db).await;
+    let mut g = Group::new(db).await;
     let mut live = [g.bob.live(json!({})).await, g.dan.live(json!({})).await];
     for live in &mut live {
         live.next_of("ready").await;
+    }
+    g.pick(&g.bob).await.ok(204);
+    g.accept().await.ok(204);
+    // On a slow machine, this news would otherwise come later and look like a sign of Ann.
+    for _ in ["picked", "accepted"] {
+        live[0].next_of("stand_ins_changed").await;
     }
     let read = async || {
         let mut answers = Vec::new();

@@ -101,6 +101,16 @@ void main() {
       entry('message_pinned', user: 'tess', channel: 'netcode'):
           'pinned a message by Tess in netcode',
       entry('channel_copied', channel: 'netcode'): 'saved a copy of netcode',
+      entry('shelf_game_added', details: {'name': 'Factorio'}):
+          'put Factorio on the game shelf',
+      entry(
+        'shelf_section_updated',
+        details: {
+          'game': 'Factorio',
+          'title': 'How to join',
+          ...change('roles', ['Lead'], null),
+        },
+      ): 'changed who can read How to join of Factorio on the game shelf',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
@@ -318,6 +328,16 @@ void main() {
         },
       ): 'changed whether people may record calls and changed how many people '
           'outside a call can watch a shared screen',
+      entry('files_cleared', details: {'files': 2, 'size': 184000000}):
+          'cleared 2 files, 184 MB to save space',
+      entry('files_brought_back', details: {'files': 1, 'size': 5000000}):
+          'brought back 1 file, 5.0 MB',
+      entry(
+        'cleared_files_freed',
+        by: null,
+        details: {'files': 37, 'size': 1900000000},
+      ): 'freed the space of 37 files, 1.9 GB that had been cleared, before the '
+          '7 days were over',
       entry('from_a_newer_server'):
           'did something that this version of the app does not know',
     };
