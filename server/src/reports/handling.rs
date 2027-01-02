@@ -18,6 +18,7 @@ use crate::{
     files::File,
     free_times,
     log::{self, Entry},
+    message_rules,
     messages::{self, Message},
     overrides::{self, Place},
     permissions::Permissions,
@@ -62,6 +63,25 @@ pub struct Shown {
     closed_by: Option<Uuid>,
     outcome: Option<Outcome>,
     note: String,
+    /// The rule for messages that made it. Empty if people reported it.
+    rule: Option<message_rules::Kind>,
+    /// How many messages the rule found.
+    times: i32,
+    /// The newest of them, the newest first. `body` and `message_id` are of the first one.
+    messages: sqlx::types::Json<Vec<Found>>,
+}
+
+/// A message that a rule found, as it was then.
+#[derive(Serialize, Deserialize)]
+struct Found {
+    /// Empty for one that was held back, or that is gone.
+    message_id: Option<Uuid>,
+    body: String,
+    /// The names of its files.
+    files: Vec<String>,
+    was_held: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    sent_at: OffsetDateTime,
 }
 
 #[derive(Deserialize)]
@@ -96,6 +116,11 @@ pub async fn list(
     let mut reports: Vec<Shown> = sqlx::query_as(
         "SELECT r.code, r.kind, r.created_at, r.user_id, r.channel_id, r.message_id, r.file_id,
              r.body, r.sent_at, r.excerpt, r.closed_at, r.closed_by, r.outcome, r.note,
+             r.rule, r.times,
+             coalesce((SELECT json_agg(json_build_object('message_id', f.message_id, 'body', f.body,
+                     'files', f.files, 'was_held', f.was_held, 'sent_at', f.sent_at)
+                     ORDER BY f.sent_at DESC)
+                 FROM report_messages f WHERE f.report_id = r.id), '[]') AS messages,
              CASE WHEN r.id <> ALL($5) THEN r.taken_by END AS taken_by,
              ARRAY(SELECT reason FROM report_senders WHERE report_id = r.id
                    GROUP BY reason ORDER BY min(created_at)) AS reasons,

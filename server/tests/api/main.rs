@@ -35,6 +35,7 @@ mod lockdown;
 mod log;
 mod login_service;
 mod looks;
+mod message_rules;
 mod messages;
 mod move_in;
 mod notifications;

@@ -16,7 +16,7 @@ use crate::{
     free_times, gifs,
     keys::Phone,
     looks::banner,
-    picks,
+    message_rules, picks,
     planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
@@ -120,6 +120,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
     ("report_files.name", "goes with the row, and the file with it"),
+    ("report_messages.body", "emptied"),
+    ("report_messages.files", "emptied"),
     ("report_senders.user_id", "emptied"),
     ("report_senders.words", "emptied, also when someone else wrote it about them"),
     ("reports.body", "emptied"),
@@ -246,6 +248,10 @@ const OTHERS: &str = "
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
     mentions: message_id channel_id seq
+    message_rules: server_id kind mode holds tells timeout_minutes words most minutes days version
+        trial_since by_owner rank_role_id
+    message_rule_catches: server_id kind message_id caught_at
+    message_rule_exceptions: server_id kind channel_id group_id role_id
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
     owner_changes: server_id by_host hours old_owner_saw new_owner_saw
@@ -267,10 +273,12 @@ const OTHERS: &str = "
     recovery_codes: code_hash
     removed_files: id
     report_files: report_id file_id position size kept
+    report_messages: report_id message_id was_held sent_at
     report_openings: report_id opened_at what
     report_senders: report_id reason created_at
     reports: id code server_id for_host kind username rank_role_id channel_id was_open
         message_id file_id sent_at created_at taken_at passed_on_as closed_at outcome handled_at keep_until
+        rule times
     roles: id server_id name position permissions always never color hidden_in_list
         own_only givers protect_remove protect_time_out protect_mute protect_move protect_whisper
         limit_timeout_minutes
@@ -298,7 +306,7 @@ const OTHERS: &str = "
     themes: id server_id created_at
     thread_follows: root_id seq
     tie_codes: code_hash expires_at
-    timeouts: server_id created_at until
+    timeouts: server_id created_at until rule
     tournament_entrants: tournament_id number
     tournament_players: tournament_id server_id number
     tournament_results: tournament_id number version is_decided winner score_first score_second
@@ -377,6 +385,12 @@ async fn every_column_is_on_a_list(db: PgPool) {
 /// Gives the person something in every column about people.
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
+    // A rule stops them while they have no role yet. It is off again for the rest.
+    message_rules::set(ann, id, "words", json!({ "words": ["zanzi*"], "tells": true })).await;
+    let named = zan.announce(channel, "zanzibar.txt", 1).await;
+    let stopped = json!({ "body": "zanzibar", "file_ids": [named] });
+    zan.post_message(channel, stopped).await.ok(403);
+    message_rules::set(ann, id, "words", json!({ "mode": "off" })).await;
     zan.set_picture(picture()).await.ok(200);
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
     let theme_of_theirs = json!({ "settings": { "theme.zanzibar": "Zanzibar" } });

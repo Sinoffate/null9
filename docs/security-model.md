@@ -315,6 +315,27 @@ those who should act on it.
 
 [Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
 
+## Rules for messages
+
+A server can check messages in channels [by itself](server-api.md#rules-for-messages). That is no new reader:
+the server sees these messages anyway. Private messages and calls stay out of its reach.
+
+- Nobody is checked in secret. Whoever is stopped hears which rule it was, and whether moderators can
+  read what they wrote.
+- A message that is held back is stored nowhere, unless the rule tells the moderators. Then their entry has a
+  copy, and who may read that is decided in the same place as for reports.
+- While a rule is tried out, the server stores which messages it would have found, never their text.
+  Only people with `set_message_rules` see them, and only from channels that they can see.
+- To find the same message again, the server keeps a number made from it, with a key that changes at each start,
+  in memory for at most an hour.
+- Neither the blocked words nor a message reach the log or the server's own output. The refusal names the
+  word that was found. That helps people who did nothing wrong, and also someone who looks for a way around.
+- Checking takes time in proportion to the length of the message, whatever words are blocked. There are no
+  patterns but a star at the end, because others could be made to slow the server down.
+- A rule can hold messages back and time someone out for up to a day, but never remove or ban anyone. It
+  reaches only people below the rank of whoever saved it.
+- These rules are for order, not for safety. Someone who wants to get around a list of words can.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs

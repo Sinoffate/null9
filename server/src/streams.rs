@@ -22,6 +22,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     keys,
+    message_rules::{self, Written},
     messages::{self, Message, NONCE_USED},
     permissions::Permissions,
     planned, stream_follows, text,
@@ -128,6 +129,13 @@ pub async fn create(
     }
     // Its title is a message that everyone in the channel sees.
     access.require_open(channel_id)?;
+    let written = Written { text: title.clone(), is_title: true, ..Written::default() };
+    let checked = message_rules::check(&app, &mut tx, &access, channel_id, written).await?;
+    if checked.is_held() {
+        let refusal = checked.hold_back(&app, &mut tx, &access).await?;
+        tx.commit().await?;
+        return Err(refusal);
+    }
 
     let before: Vec<Uuid> = sqlx::query_scalar(
         "SELECT message_id FROM streams WHERE session_id = $1 AND ended_at IS NULL",
@@ -177,6 +185,7 @@ pub async fn create(
     if body.is_planned {
         planned::stream_started(&mut tx, caller.user_id, channel_id, id).await?;
     }
+    checked.let_through(&app, &mut tx, &access, id).await?;
     let message = messages::by_id(&mut tx, id, caller.user_id).await?;
     tx.commit().await?;
     app.keys.end_streams(&before);

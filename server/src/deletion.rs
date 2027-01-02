@@ -223,6 +223,7 @@ async fn erase_all(app: &App) -> Result<()> {
         app.predictions.forget(user_id);
         app.passes.forget(user_id);
         app.rounds.forget(user_id);
+        app.recent.forget(user_id);
         // One that keeps failing must not hold up the others.
         match erase(&app.db, user_id).await {
             Ok(()) => app.wake_file_removal(),

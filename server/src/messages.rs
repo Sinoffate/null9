@@ -21,6 +21,7 @@ use crate::{
     forms,
     free_times::{self, FreeTimes},
     log::Entry,
+    message_rules::{self, Written},
     overrides::Place,
     permissions::Permissions,
     picture_words, pins, polls,
@@ -477,6 +478,26 @@ pub async fn create(
             access.require_in(channel_id, Permissions::ATTACH_FILES)?;
         }
     }
+    // First, so that a message that can't be sent yet counts for no rule.
+    slow_mode::require(&mut tx, &access, channel_id, slow_mode_seconds).await?;
+    let written = Written {
+        text: match (&form, &poll, &roll) {
+            (Some(form), ..) => form.typed(),
+            (_, Some(poll), _) => format!("{}\n{}", poll.question, poll.answers.join("\n")),
+            // Nobody typed what the dice show.
+            (.., Some(_)) => String::new(),
+            _ => body.body.clone(),
+        },
+        mentions: mentioned(&body.body),
+        file_ids: &body.file_ids,
+        ..Written::default()
+    };
+    let checked = message_rules::check(&app, &mut tx, &access, channel_id, written).await?;
+    if checked.is_held() {
+        let refusal = checked.hold_back(&app, &mut tx, &access).await?;
+        tx.commit().await?;
+        return Err(refusal);
+    }
     slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
@@ -518,6 +539,7 @@ pub async fn create(
         let reply = threads::Reply { root_id, channel_id, seq };
         threads::follow_after_reply(&mut tx, reply, &access, mentioned).await?;
     }
+    checked.let_through(&app, &mut tx, &access, id).await?;
     let message =
         by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
@@ -554,6 +576,26 @@ pub async fn update(
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
     // The title of a stream tells nobody, and is only text.
     let text = if message.is_stream { "" } else { &new };
+    // Someone who only opens and saves an old message is not checked again.
+    let checked = if new == message.body {
+        None
+    } else {
+        let written = Written {
+            text: new.clone(),
+            mentions: mentioned(text),
+            changes: Some(message_id),
+            is_title: message.is_stream,
+            ..Written::default()
+        };
+        let place = message.channel_id;
+        let checked = message_rules::check(&app, &mut tx, &access, place, written).await?;
+        if checked.is_held() {
+            let refusal = checked.hold_back(&app, &mut tx, &access).await?;
+            tx.commit().await?;
+            return Err(refusal);
+        }
+        Some(checked)
+    };
     let before = message.emoji.map(|names| names.0).unwrap_or_default();
     let emoji = emoji::in_text(&mut tx, access.server_id, text, &before).await?;
     let changed = sqlx::query(
@@ -572,6 +614,9 @@ pub async fn update(
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
         threads::follow(&mut tx, reply, &access, mentioned).await?;
+    }
+    if let Some(checked) = checked {
+        checked.let_through(&app, &mut tx, &access, message_id).await?;
     }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
     events::emit(&mut tx, access.server_id, event).await?;

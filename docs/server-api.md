@@ -15,7 +15,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
   [sound pack](#sound-packs), an [emoji](#emoji) or a [GIF](#gifs),
-  [testing the upload](#testing-the-upload), or [moving in](#moving-in) with `POST /servers` or
+  [testing the upload](#testing-the-upload), saving a [rule for messages](#rules-for-messages), or [moving in](#moving-in) with `POST /servers` or
   `move-in`.
 
 Errors look like this. `message` is written for people. Check `code`, not the
@@ -37,6 +37,7 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
+| 403 | `held_back` | See [rules for messages](#rules-for-messages) |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
@@ -647,6 +648,9 @@ see it, in the account, the profile and the list of members:
 | `PATCH /servers/{server}/lockdown` | `minutes`?, `read_only`? | `lock_down` |
 | `DELETE /servers/{server}/lockdown` | | `lock_down` |
 | `GET /servers/{server}/joined-lately?hours=&before=` | | `lock_down` |
+| `GET /servers/{server}/message-rules` | | `set_message_rules` |
+| `PUT /servers/{server}/message-rules/{kind}` | See [rules for messages](#rules-for-messages) | `set_message_rules`, and `time_out_members` for a rule that is on and times people out |
+| `GET /servers/{server}/message-rules/{kind}/caught?before=` | | `set_message_rules` |
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
@@ -654,7 +658,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_message_rules`, for those with [rules for messages](#rules-for-messages), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -790,6 +794,8 @@ leave, and delete their own messages.
 - Leaving the server and coming back does not end it.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
+- One that a [rule for messages](#rules-for-messages) gave has the kind of that rule as `rule` in
+  the list, and `null` as `given_by`. `GET /servers/{server}` has it as `timed_out_by_rule`.
 
 ### Lockdown
 
@@ -971,10 +977,11 @@ or name of a person.
 | `banner_turned_off`, `banner_allowed` | |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
-| `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
+| `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one. By a [rule for messages](#rules-for-messages): `minutes`, `until`, and `rule` instead of a reason |
 | `timeout_ended` | `until` and `reason` of the timeout |
 | `lockdown_started`, `lockdown_ended` | `until`, `read_only`. One that ends by itself adds no entry |
 | `lockdown_changed` | Changed: `until`, `read_only` |
+| `message_rule_changed` | `rule`, and what changed: `mode`, `holds`, `tells`, `timeout_minutes`, `most`, `minutes`, `days`. `words_added` and `words_removed` are only numbers, and `left_out_changed` doesn't say what was left out |
 | `member_muted`, `member_unmuted`, `member_camera_stopped`, `member_camera_allowed`, `member_taken_out`, `member_let_in` | |
 | `visitor_let_in` | None. Someone inside let the person into a voice channel that their roles don't open, [for one visit](#knocking) |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
@@ -1138,7 +1145,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `set_message_rules`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -1148,6 +1155,9 @@ A few reach further than their name says:
 - `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
   to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
   moderators does. See [lockdown](#lockdown).
+- `set_message_rules` lets someone set the [rules for messages](#rules-for-messages), read the
+  blocked words, and see what a rule that is being tried out would have found in the channels that
+  they can see. No role has it at first, and the ready-made one for moderators doesn't either.
 - `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
   someone who doesn't rank below, or from a channel that the person can't see.
   [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it
@@ -1321,7 +1331,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
-  `make_events`, `invite_guests` and `lock_down` belong to none either, but any app can change them.
+  `make_events`, `invite_guests`, `lock_down` and `set_message_rules` belong to none either, but any app can change them.
 
 ### Limits for roles
 
@@ -2158,6 +2168,83 @@ In a channel with slow mode, each person can write once every so many seconds.
 - Sending the same `nonce` again after a lost answer still answers `200`.
 - Deleting the message, or leaving and coming back, does not end the wait.
 
+### Rules for messages
+
+A server can check messages by itself. There are four rules, and all of them are off at first.
+Nothing about this leaves the server.
+
+| `kind` | What it finds | What can be set |
+| --- | --- | --- |
+| `words` | Blocked words and phrases | `words`, up to 1,000 with 30,000 characters together |
+| `links` | Links from people who joined lately | `days` since they joined, 1 to 90, at first 3 |
+| `mentions` | A message that mentions more than `most` people | `most`, 1 to 50, at first 5 |
+| `repeats` | The same message more than `most` times within `minutes`, in all channels together | `most`, 1 to 20, at first 3. `minutes`, 1 to 60, at first 5 |
+
+`GET` lists all four as `rules`. Each also has:
+
+| Field | What it is |
+| --- | --- |
+| `mode` | `off`, `trial` to [try it out](#trying-a-rule-out), or `on` |
+| `holds` | Whether it holds the message back. At first `true` |
+| `tells` | Whether it tells the moderators, with an entry among the [reports](#reports) |
+| `timeout_minutes` | How long it times someone out once it has found something by them 3 times in an hour. 1 to 1,440 (a day), or `null` for not at all |
+| `left_out` | Where and for whom it doesn't count: the ids of `channels`, `groups` and `roles`. A group stands for every channel in it, also in its inner groups |
+| `version` | Goes up with each change |
+| `trial_since` | Since when it is being tried out, or `null` |
+
+`PUT` takes all of this but `trial_since`, and answers with the rule as it is now.
+
+- It needs the `version` that the caller saw. If someone else saved meanwhile, it answers `409`.
+- At least one of `holds`, `tells` and `timeout_minutes` has to be set.
+- Channels and groups that the caller can't see are missing from `left_out`. They stay left out
+  when the caller saves. Everyone, the role that all members have, can't be left out.
+- **Whoever has `manage_messages` in a channel** is always left out there, and so is the owner.
+- **Words:** capitals, accents and signs that nobody can see make no difference, and neither do the
+  signs that format a text. Only whole words count, so a harmless word that has a blocked one inside
+  it is fine. A `*` at the end also finds longer words. It needs 3 letters before it. In scripts
+  without spaces, such as Chinese and Japanese, a word is found anywhere. Empty entries are
+  skipped. For one that can't be used, `message` names its line.
+- **Links** are addresses with `http://` or `https://`, those that start with `www.`, and names such
+  as `example.org/page` or `example.org` with a common ending.
+- **The same message** is the same words, whatever the capitals, spaces and signs between them. Of what
+  people send, the server remembers only a number made from it, in memory, for an hour at most.
+- **A timeout by a rule** reaches only people who rank below whoever saved the rule last, so saving a
+  rule that is on and times people out also needs `time_out_members`, within the caller's own
+  [limits](#limits-for-roles). Nobody is timed out who has a role that
+  [says who may do that](#who-may-act-on-a-role-and-who-may-give-it).
+
+The rules check messages, replies, edits, the titles of streams, the question and answers of polls, what
+people type into forms, and the names of files with a message. For the title of a stream, only
+`words` and `links` count. What was written before a rule came stays, until someone edits it. Private
+messages are encrypted, so no rule reads them. Other texts, such as the titles of events, tasks and
+tournaments, are not checked yet.
+
+**A message that is held back** answers `403` with the code `held_back`. It is stored nowhere, except in
+the entry for the moderators if the rule tells them. `message` says everything for apps that don't know
+the code. The error also has:
+
+| Field | What it is |
+| --- | --- |
+| `rule` | The `kind` of the rule. The first in the order above, if there are several |
+| `word` | With `words`: the entry of the list that was found |
+| `link_possible_at` | With `links`: when the person can post links |
+| `most`, `minutes` | With `mentions` and `repeats` |
+| `moderators_told` | Whether moderators can read the message now. Apps must always show that |
+| `timed_out_until` | When the [timeout](#timeouts) ends that this message led to, or `null` |
+
+An edit that is held back leaves the message as it was. Sending the same `nonce` again after a lost answer
+counts for no rule if the message was sent.
+
+#### Trying a rule out
+
+With `mode` set to `trial`, a rule holds nothing back and tells nobody. `caught` lists the `messages` that it
+would have found in the last 7 days, the newest first, 50 at a time, with `has_more`. For the next ones,
+pass the last `seq` as `before`. `count` is the number on all pages. Messages in channels that the
+caller can't see are in neither.
+
+The server stores only which message it was. One that is deleted leaves the list, and so does one that is
+edited so that the rule no longer finds it. Saving the rule empties the list.
+
 ## Reports
 
 Every member can report a message, a file or a person. Moderators work through the reports in
@@ -2245,6 +2332,19 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   hidden, `hidden` says whether to `delete` or `show` it, and leaving that out answers `409`.
   The `note` is only for others who can read the report.
 - Everyone who reported it hears once that it was looked at, never with an outcome.
+
+#### Entries by a rule
+
+A [rule for messages](#rules-for-messages) that tells the moderators makes an entry in the same list. Nobody
+sent it, so `reasons` and `words` are empty. `rule` has the kind of the rule, and is `null` in reports from
+people.
+
+- What one person writes against one rule in one channel stays one entry for an hour, unless it is closed or
+  its message is hidden. Each channel has its own, because not everyone may see each of them.
+- `times` says how many messages the rule found. `messages` has the newest 5, the newest first, each with
+  `body`, `files` (only their names), `sent_at`, `was_held`, and the `message_id` if it was sent. `body`,
+  `message_id` and `sent_at` of the entry are those of the newest.
+- `reports_changed` has `is_new` only for the first entry about a person and rule within an hour.
 
 A closed report is erased after 90 days, and one that nobody closed after a year. If someone
 deletes their account, reports about them lose the name, text, files, words and note. Those for
