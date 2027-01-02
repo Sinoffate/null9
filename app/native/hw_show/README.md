@@ -51,6 +51,20 @@ No video gets closer to the driver than before. It only sees finished pictures, 
 decoder. It never sees what came over the network. [Decoding](../hw_watch/README.md) happens in a
 program of its own.
 
+## What it saves
+
+Measured on 2027-01-02 in one short run of the test below, in percent of one processor core. Flutter's
+own extra copy, which is gone too, isn't counted in "before".
+[All lines](https://github.com/Sinoffate/null9/pull/1176#issuecomment-8303024208) are in the pull
+request.
+
+| Streams | RTX 4090, before | now | AMD built in, before | now |
+| --- | --- | --- | --- | --- |
+| 1920 x 1080 at 60 | 7.1 | 2.7 | 9.8 | 3.5 |
+| 3440 x 1440 at 60 | 17.2 | 1.2 | 28.6 | 3.5 |
+| 3840 x 2160 at 60 | 31.7 | 3.1 | 38.4 | 3.5 |
+| 15 of 640 x 360 at 30 | 3.9 | 4.7 | 7.1 | 3.5 |
+
 ## The parts
 
 | File | What is in it |

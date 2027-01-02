@@ -269,6 +269,8 @@ The first version of the app, for testing calls between a few people.
 - On Windows, your graphics card can decode the streams you watch, in H.264 or AV1, when the
   person who shares encodes on theirs. The processor takes over when that doesn't work. You can
   turn it off in Null9 settings, under Streams.
+- On Windows, showing large streams takes much less work from your processor, because your
+  graphics card now makes their colors.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
