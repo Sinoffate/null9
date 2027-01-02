@@ -13,6 +13,8 @@ use super::{
     CHANGED, Change, Game, Readers, State, are_same, check_readers, kept_for, may_read, names,
     roles_of,
     sections::{self, Section},
+    world_notices::{notified, tell_notified},
+    worlds::{self, World},
 };
 use crate::{
     App,
@@ -20,7 +22,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     events,
-    extract::{Json, Path, Upload, present},
+    extract::{Json, Path, Query, Upload, present},
     files,
     log::Entry,
     permissions::Permissions,
@@ -63,6 +65,7 @@ pub struct Page {
     #[serde(flatten)]
     game: Game,
     sections: Vec<Section>,
+    worlds: Vec<World>,
 }
 
 /// Finds a game that is on the shelf, for someone who may see it.
@@ -103,7 +106,8 @@ async fn page(db: &mut PgConnection, id: Uuid, caller: Caller) -> Result<Page> {
     let (access, game) = find(db, id, caller).await?;
     let sections = sections::visible(db, &access, id).await?;
     let can_edit = access.server.contains(Permissions::EDIT_SHELF);
-    Ok(Page { server_id: access.server_id, can_edit, game, sections })
+    let worlds = worlds::visible(db, &access, Some(id)).await?.remove(&id).unwrap_or_default();
+    Ok(Page { server_id: access.server_id, can_edit, game, sections, worlds })
 }
 
 pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Page>> {
@@ -183,6 +187,8 @@ pub async fn update(
         let (roles_before, roles) =
             (names(&mut tx, &old.role_ids).await?, names(&mut tx, &readers).await?);
         let change = Change::start(&mut tx, id).await?;
+        let worlds = worlds::ids_of(&mut tx, id).await?;
+        let before = notified(&mut tx, &worlds).await?;
         sqlx::query(
             "UPDATE shelf_games SET name = $2, role_ids = $3, revision = gen_random_uuid()
              WHERE id = $1",
@@ -196,26 +202,43 @@ pub async fn update(
         let entry = entry.change("name", &old.name, &name).change("roles", roles_before, roles);
         entry.add(&mut tx, &access).await?;
         change.tell(&mut tx, access.server_id).await?;
+        tell_notified(&mut tx, &worlds, before).await?;
     }
     let page = page(&mut tx, id, caller).await?;
     tx.commit().await?;
     Ok(Json(page))
 }
 
-/// It can come back for 30 days, with everything in it.
-pub async fn take_off(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+#[derive(Deserialize)]
+pub struct TakeOff {
+    /// How many shared worlds the person was told would go for good.
+    #[serde(default)]
+    worlds: i64,
+}
+
+/// It can come back for 30 days, with its sections. Its shared worlds can't, because their saves
+/// are large.
+pub async fn take_off(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Query(known): Query<TakeOff>,
+) -> Result<StatusCode> {
     app.limits.shelf(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (access, game) = lock(&mut tx, id, caller).await?;
     let change = Change::start(&mut tx, id).await?;
+    let worlds = worlds::delete_all(&mut tx, id, known.worlds).await?;
     sqlx::query("UPDATE shelf_games SET deleted_at = now(), deleted_by = $2 WHERE id = $1")
         .bind(id)
         .bind(caller.user_id)
         .execute(&mut *tx)
         .await?;
-    Entry::new("shelf_game_deleted").detail("name", game.name).add(&mut tx, &access).await?;
+    let entry = Entry::new("shelf_game_deleted").detail("name", game.name);
+    entry.detail_if("worlds", worlds).add(&mut tx, &access).await?;
     change.tell(&mut tx, access.server_id).await?;
     tx.commit().await?;
+    files::wake_remover(&app);
     Ok(StatusCode::NO_CONTENT)
 }
 

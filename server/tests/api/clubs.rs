@@ -657,6 +657,11 @@ async fn who_may_start_change_and_end_one(db: PgPool) {
     s.ann.put(&path, json!({ "minutes": 5 })).await.ok(200);
     let me = format!("/clubs/{}/me", club.id);
     s.bob.put(&me, json!({ "shares": false })).await.ok(403);
+    // Nor while they are new and only read.
+    s.ann.delete(&path).await.ok(204);
+    s.server.only_reads(&s.bob, true).await;
+    let refused = s.bob.put(&me, json!({ "shares": false })).await.ok(403);
+    assert_eq!(refused["error"]["code"], "new_here");
 }
 
 #[sqlx::test]

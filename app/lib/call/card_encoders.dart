@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'call_service.dart';
+import 'separate_share.dart';
 import 'share_part.dart';
 import 'share_support.dart';
 
@@ -42,6 +43,39 @@ class CardEncoders {
   Future<bool> canZoom() async {
     await (_found ?? find());
     return _zooms;
+  }
+
+  /// Captures all of [source] for the person until [show] is done. It is a share that never
+  /// connects, so nothing of it can go out. False if that does not work.
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  ) async {
+    final screen = await sourceFor(source, const EncoderChoice());
+    if (screen == null || screen.isWindow) return false;
+    final SharePart part;
+    try {
+      part = await SharePart.start(_sharePart!);
+    } on ProcessException {
+      return false;
+    }
+    var hasShown = false;
+    await SeparateShare(
+      name: 'look',
+      part: part,
+      askForPlace: () async => null,
+      onChanged: () {},
+    ).start(
+      const PartLimits(frameRate: 5, height: null, kbps: 1000),
+      source: screen,
+      encoder: const EncoderChoice(),
+      pickPart: (look) async {
+        hasShown = true;
+        await show(look);
+        return null;
+      },
+    );
+    return hasShown;
   }
 
   /// What the share part has to capture, or null if the kit has to share [source].

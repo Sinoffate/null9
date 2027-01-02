@@ -2,7 +2,8 @@
 
 Six more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **[Seasons](#seasons) are built** and come after 0.5.0. The
+plan and its places the same day. **[Seasons](#seasons) are built** and come after 0.5.0. Of
+[shared costs](../server-api.md#shared-costs), only the server part is built. **Nothing else is built.** The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -109,7 +110,7 @@ points above.
 - **One currency for each list.** Amounts are kept in the smallest unit, such as cents, so nothing gets lost by rounding.
 - **Nobody is reminded or shown as late.** The sums are there for whoever opens the list.
 - **If someone leaves or deletes their account,** their name goes. What was open stays as one sum without a name, so that the sums of the
-  others remain right. Whoever would get the money can let it go.
+  others remain right. Each of them can let their own sum go, also someone who owes it.
 - **Whoever runs the server can read it,** and the app says so.
 - **Left out:** exchange rates, pictures of receipts, and exports for taxes.
 

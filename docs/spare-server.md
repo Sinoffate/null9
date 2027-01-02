@@ -133,10 +133,12 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
-- taking a game or a section off the [game shelf](server-api.md#game-shelf), or choosing who sees it
+- taking a game, a section or a shared world off the [game shelf](server-api.md#game-shelf), or choosing who sees it
 - no longer sharing [games](server-api.md#games-in-common), all of them or one
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
+- taking someone off a list of [shared costs](server-api.md#shared-costs), leaving one, and deleting one
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
+- refusing someone who asks to be let in, and changing the [checks for new members](server-api.md#checks-for-new-members)
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
 - leaving the [stats of a group](security-model.md#stats-of-a-group), because otherwise the server counts that person again

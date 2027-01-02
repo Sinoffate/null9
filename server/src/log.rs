@@ -36,12 +36,22 @@ pub struct Entry {
     role: Option<Uuid>,
     place: Option<Place>,
     report: Option<Uuid>,
+    /// The highest role that the person had, if they left the server with this.
+    rank: Option<Uuid>,
     details: Map<String, Value>,
 }
 
 impl Entry {
     pub fn new(action: &'static str) -> Self {
-        Self { action, person: None, role: None, place: None, report: None, details: Map::new() }
+        Self {
+            action,
+            person: None,
+            role: None,
+            place: None,
+            report: None,
+            rank: None,
+            details: Map::new(),
+        }
     }
 
     pub fn person(mut self, id: impl Into<Option<Uuid>>) -> Self {
@@ -63,6 +73,12 @@ impl Entry {
     /// Hides the entry from everyone who cannot read this report.
     pub fn report(mut self, id: Uuid) -> Self {
         self.report = Some(id);
+        self
+    }
+
+    /// Keeps the entry, in someone's history, from people who did not rank above them.
+    pub fn rank(mut self, role: Option<Uuid>) -> Self {
+        self.rank = role;
         self
     }
 
@@ -128,19 +144,20 @@ pub async fn add_all(
 ) -> Result<Vec<Uuid>> {
     let ids: Vec<Uuid> = entries.iter().map(|_| Uuid::now_v7()).collect();
     let reports: Vec<_> = entries.iter().map(|entry| entry.report).collect();
+    let ranks: Vec<_> = entries.iter().map(|entry| entry.rank).collect();
     let (channels, groups): (Vec<_>, Vec<_>) =
         entries.iter().map(|entry| entry.place.map_or((None, None), Place::ids)).unzip();
     sqlx::query(
         "INSERT INTO log
              (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details,
-              by_server, report_id, role_name, place_name)
+              by_server, report_id, role_name, place_name, rank_role_id)
          SELECT e.id, $1, $2, action, person, role, channel, grp, e.details, $2 IS NULL, report,
              (SELECT name FROM roles WHERE id = role),
              coalesce((SELECT name FROM channels WHERE id = channel),
-                 (SELECT name FROM channel_groups WHERE id = grp))
+                 (SELECT name FROM channel_groups WHERE id = grp)), rank
          FROM unnest($3::uuid[], $4::text[], $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[],
-             $9::jsonb[], $10::uuid[])
-             e (id, action, person, role, channel, grp, details, report)",
+             $9::jsonb[], $10::uuid[], $11::uuid[])
+             e (id, action, person, role, channel, grp, details, report, rank)",
     )
     .bind(server_id)
     .bind(actor)
@@ -152,6 +169,7 @@ pub async fn add_all(
     .bind(groups)
     .bind(entries.into_iter().map(|entry| Value::Object(entry.details)).collect::<Vec<_>>())
     .bind(reports)
+    .bind(ranks)
     .execute(db)
     .await?;
     Ok(ids)
@@ -161,7 +179,7 @@ pub async fn add_all(
 /// kept out of it. Otherwise only the owner and administrators still see them.
 pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Place) -> Result<()> {
     let everyone = roles::everyone(db, server_id).await?;
-    let member = Access::of_role(db, server_id, everyone).await?;
+    let member = Access::of_roles(db, server_id, &[everyone]).await?;
     let (held, rules) = match place {
         Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
         Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),

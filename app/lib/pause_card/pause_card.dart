@@ -36,6 +36,12 @@ class PauseCard {
       !_call.isStreaming && _call.shares.any((share) => share.isMine),
   };
 
+  /// Whether viewers must not see the screen again now, however that is asked for.
+  bool Function() mustStay = () => false;
+
+  /// Whether [uncover] does something.
+  bool get canUncover => covering.isOn && !mustStay();
+
   /// What viewers see now. See [CallState.covering].
   Covering get covering => _stream.isOn ? _stream.covering : _call.covering;
 
@@ -94,10 +100,11 @@ class PauseCard {
     put(picture);
   }
 
-  /// Viewers see the screen again.
+  /// Viewers see the screen again, unless it [mustStay] hidden.
   void uncover() {
+    if (!canUncover) return;
     _turn++;
-    if (covering.isOn) _put(null);
+    _put(null);
   }
 
   void _put(Cover? cover) =>

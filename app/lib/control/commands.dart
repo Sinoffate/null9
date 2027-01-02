@@ -264,6 +264,11 @@ class CommandRunner {
   CommandResult _uncover() {
     final card = _session.pauseCard;
     final isNews = card.covering.isOn;
+    if (isNews && !card.canUncover) {
+      return const CommandRefused(
+        'you have to look at the frame around your part of the screen first',
+      );
+    }
     card.uncover();
     return CommandDone('took your pause card away', isNews: isNews);
   }

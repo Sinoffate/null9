@@ -19,7 +19,7 @@ use crate::{
     extract::{Json, Path, Upload},
     files,
     looks::{Frame, NameEffect},
-    members, png,
+    members, newcomers, png,
     statuses::Status,
     text,
 };
@@ -144,15 +144,18 @@ pub async fn remove_picture(app: State, caller: Caller) -> Result<Json<Account>>
 }
 
 pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Response> {
+    let mut db = app.db.acquire().await?;
+    let is_shown = newcomers::shows_picture(&mut db, id, caller).await?;
     let image: Vec<u8> = sqlx::query_scalar(
         "SELECT p.image FROM pictures p
-         WHERE p.id = $1 AND (p.user_id = $2 OR EXISTS (
+         WHERE p.id = $1 AND ($3 OR p.user_id = $2 OR EXISTS (
              SELECT FROM members a JOIN members b USING (server_id)
              WHERE a.user_id = p.user_id AND b.user_id = $2))",
     )
     .bind(id)
     .bind(caller.user_id)
-    .fetch_one(&app.db)
+    .bind(is_shown)
+    .fetch_one(&mut *db)
     .await?;
     Ok(show_picture(image))
 }

@@ -47,6 +47,7 @@ import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/in_reach.dart';
 import '../timer/timer_sign.dart';
+import '../screen_part/part_choice.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -164,6 +165,7 @@ Future<void> pickShare(
       maySendSound: session.callChannel?.may('share_sound') ?? true,
       offersFormats: session.triesLater,
       mayHaveLight: session.triesLater,
+      offersPart: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
@@ -205,6 +207,7 @@ Future<void> pickShare(
       encoder: (choice.encoder ?? const EncoderChoice()).zooming(
         mayZoom: session.triesLater,
       ),
+      pickPart: pickPartOf(context, choice),
     ),
   );
 }
@@ -285,7 +288,7 @@ class CallActions {
 
   Future<void> Function()? get uncover {
     final card = _session.pauseCard;
-    return _canCover && card.covering.isOn ? () async => card.uncover() : null;
+    return _canCover && card.canUncover ? () async => card.uncover() : null;
   }
 
   bool get _canCover => _settings.triesLater && _session.pauseCard.canCover;

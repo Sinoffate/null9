@@ -17,6 +17,7 @@
 
 #include "encoder.h"
 #include "hdr_share.h"
+#include "line.h"
 #include "part.h"
 #include "small_picture.h"
 #include "to_nv12.h"
@@ -64,6 +65,29 @@ struct Size {
     return width == other.width && height == other.height;
   }
 };
+
+// A part of a screen of a certain size.
+struct Area {
+  int left = 0;
+  int top = 0;
+  Size size = {};
+  Size of = {};
+  bool operator==(const Area& other) const {
+    return left == other.left && top == other.top && size == other.size && of == other.of;
+  }
+  // Whether it lies in a screen of this size, and belongs to one.
+  bool Counts(const Size& screen) const {
+    return size.width > 0 && size.height > 0 && of == screen && left >= 0 && top >= 0 &&
+           left <= screen.width - size.width && top <= screen.height - size.height;
+  }
+};
+
+Area AreaOf(const Null9Wanted& wanted) {
+  return {wanted.area_left,
+          wanted.area_top,
+          {wanted.area_width, wanted.area_height},
+          {wanted.area_of_width, wanted.area_of_height}};
+}
 
 // What to show of the picture or the cover.
 Part PartOf(const Null9Wanted& wanted) {
@@ -130,6 +154,7 @@ struct Null9Capture {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
     const auto ends = Clock::now() + std::chrono::microseconds(wanted.wait_us) - kSpare;
     bool is_same = false;
+    ShowLine(wanted);
     // There may be no picture this time.
     is_key_due_ |= wanted.key_frame;
     is_light_key_due_ |= wanted.light_key_frame;
@@ -140,13 +165,22 @@ struct Null9Capture {
     }
     Answer answer;
     if (is_on_card_) {
-      answer = Look();
+      answer = Look(wanted);
       // What is behind the cover changes nothing.
       if (answer == Answer::kSame && picture_ && !wanted.cover && !MustEncode(wanted)) {
-        answer = WaitForNew(ends, take, context);
+        answer = WaitForNew(wanted, ends, take, context);
       }
       // The encoder can have failed for good meanwhile.
-      if (is_on_card_ && (answer == Answer::kNew || answer == Answer::kSame) && picture_) {
+      const bool has_picture = whole_ && (answer == Answer::kNew || answer == Answer::kSame);
+      if (has_picture && !picture_) {
+        Null9Picture withheld = {};
+        withheld.encoder = kWithheld;
+        withheld.width = whole_size_.width;
+        withheld.height = whole_size_.height;
+        take(context, &withheld);
+      }
+      // The cover keeps the size that went out last.
+      if (is_on_card_ && has_picture && (picture_ || (wanted.cover && size_.width > 0))) {
         shown_ = wanted.cover ? Cover(wanted) : picture_;
         // Without the cover, there is no picture. The screen must not take its place.
         if (shown_) {
@@ -157,9 +191,11 @@ struct Null9Capture {
             is_same = true;
           }
           Collect(ends, take, context);
-          if (is_on_card_) Shrink(wanted, take, context);
         }
+      } else {
+        shown_.Reset();
       }
+      if (is_on_card_ && has_picture) Shrink(wanted, take, context);
     } else {
       const auto give = [&](const hdr_share::Planes& planes) {
         Null9Picture picture = {};
@@ -237,22 +273,98 @@ struct Null9Capture {
   };
 
   // Takes the newest picture, if there is one.
-  Answer Look() {
-    return share_->NextOnCard([this](const hdr_share::OnCard& picture) {
-      size_ = {picture.width, picture.height};
-      picture_ = picture.picture;
+  Answer Look(const Null9Wanted& wanted) {
+    const Answer answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
+      whole_size_ = {picture.width, picture.height};
+      whole_ = picture.picture;
       if (device_.Get() != picture.device) {
         Close();
         to_nv12_.reset();
         small_.reset();
         cover_.reset();
+        cut_.Reset();
         device_ = picture.device;
       }
     });
+    Cut(wanted, answer == Answer::kNew);
+    return answer;
+  }
+
+  // Draws a line on the screen around what may go out.
+  void ShowLine(const Null9Wanted& wanted) {
+    // A window moves, and the app offers no part of one on Windows.
+    if (source_.window || !wanted.is_in_part) return;
+    const Area area = AreaOf(wanted);
+    const auto lies = share_->Lies();
+    // As for the picture. On a screen of another size it would be around something else.
+    if (!lies || !area.Counts({lies->right - lies->left, lies->bottom - lies->top})) {
+      if (line_) line_->Hide();
+      return;
+    }
+    if (!line_) line_ = std::make_unique<Line>();
+    const RECT screen = {lies->left, lies->top, lies->right, lies->bottom};
+    const LONG left = lies->left + area.left;
+    const LONG top = lies->top + area.top;
+    line_->Show({left, top, left + area.size.width, top + area.size.height}, screen);
+  }
+
+  // Sets what may go out of the last picture. Nothing outside the area gets into any other step.
+  void Cut(const Null9Wanted& wanted, bool is_new) {
+    if (!wanted.is_in_part) {
+      picture_ = whole_;
+      size_ = whole_size_;
+      return;
+    }
+    const Area area = AreaOf(wanted);
+    if (!is_new && picture_ && area == area_) return;
+    picture_.Reset();
+    if (!whole_ || !area.Counts(whole_size_)) return;
+    ComPtr<ID3D11Resource> from;
+    whole_->GetResource(&from);
+    ComPtr<ID3D11Texture2D> whole;
+    if (FAILED(from.As(&whole))) return;
+    D3D11_TEXTURE2D_DESC about = {};
+    whole->GetDesc(&about);
+    // Nothing may be read or written beyond its edge.
+    if (static_cast<int>(about.Width) < whole_size_.width ||
+        static_cast<int>(about.Height) < whole_size_.height) {
+      return;
+    }
+    D3D11_TEXTURE2D_DESC before = {};
+    if (cut_) cut_->GetDesc(&before);
+    about.Width = area.size.width;
+    about.Height = area.size.height;
+    if (before.Width != about.Width || before.Height != about.Height ||
+        before.Format != about.Format) {
+      about.MipLevels = about.ArraySize = 1;
+      about.SampleDesc = {1, 0};
+      about.Usage = D3D11_USAGE_DEFAULT;
+      about.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      about.CPUAccessFlags = about.MiscFlags = 0;
+      if (FAILED(device_->CreateTexture2D(&about, nullptr, cut_.ReleaseAndGetAddressOf()))) return;
+    }
+    D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
+    whole_->GetDesc(&view);
+    ComPtr<ID3D11ShaderResourceView> picture;
+    if (FAILED(device_->CreateShaderResourceView(cut_.Get(), &view, &picture))) return;
+    const D3D11_BOX box = {static_cast<UINT>(area.left),
+                           static_cast<UINT>(area.top),
+                           0,
+                           static_cast<UINT>(area.left + area.size.width),
+                           static_cast<UINT>(area.top + area.size.height),
+                           1};
+    ComPtr<ID3D11DeviceContext> context;
+    device_->GetImmediateContext(&context);
+    context->CopySubresourceRegion(cut_.Get(), 0, 0, 0, 0, whole.Get(), 0, &box);
+    picture_ = picture;
+    size_ = area.size;
+    is_changed_ |= !(area == area_);
+    area_ = area;
   }
 
   // Waits for a new picture, and gives what the encoder has done meanwhile.
-  Answer WaitForNew(Clock::time_point ends, Null9Take take, void* context) {
+  Answer WaitForNew(const Null9Wanted& wanted, Clock::time_point ends, Null9Take take,
+                    void* context) {
     for (;;) {
       const auto left =
           std::chrono::duration_cast<std::chrono::microseconds>(ends - Clock::now());
@@ -265,7 +377,7 @@ struct Null9Capture {
       } else if (!share_->WaitForNew(left)) {
         return Answer::kSame;
       }
-      const Answer answer = Look();
+      const Answer answer = Look(wanted);
       if (answer != Answer::kSame || !sharp_) return answer;
     }
   }
@@ -326,8 +438,12 @@ struct Null9Capture {
       }
       if (wanted.small_width <= 0 || wanted.small_height <= 0) return;
       if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
-      small_->Begin(shown_.Get(), size_.width, size_.height, wanted.small_width,
-                    wanted.small_height, PartOf(wanted));
+      const bool is_whole = wanted.small_is_whole;
+      const auto& from = is_whole ? whole_ : shown_;
+      if (!from) return;
+      const Size size = is_whole ? whole_size_ : size_;
+      small_->Begin(from.Get(), size.width, size.height, wanted.small_width, wanted.small_height,
+                    is_whole ? Part{} : PartOf(wanted));
     } catch (const Failure&) {
       small_.reset();
       small_failed_ = true;
@@ -532,8 +648,15 @@ struct Null9Capture {
   int failures_ = 0;
   // The last picture that was captured, and the card that it is on.
   ComPtr<ID3D11Device> device_;
+  ComPtr<ID3D11ShaderResourceView> whole_;
+  Size whole_size_ = {};
+  // What may go out of that, if anything may, and the size of what did last.
   ComPtr<ID3D11ShaderResourceView> picture_;
   Size size_ = {};
+  // The copy of only this part, for a share in part.
+  ComPtr<ID3D11Texture2D> cut_;
+  Area area_;
+  std::unique_ptr<Line> line_;
   // That picture or the cover, whichever goes out now.
   ComPtr<ID3D11ShaderResourceView> shown_;
   std::optional<OnCardCover> cover_;
