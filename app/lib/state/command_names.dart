@@ -1,6 +1,7 @@
 /// The name of every command, also of those that are not there now. Nobody can give one of
 /// them to a text of their own. A new command belongs in here too.
 const commandNames = {
+  'aside',
   'away',
   'brb',
   'call',

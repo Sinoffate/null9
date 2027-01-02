@@ -16,7 +16,8 @@ use super::{
     wire::{Bytes, Code, To, What, WhisperEnd, WhisperSay},
 };
 
-const GROUPS: usize = 10;
+/// Ten that the person set up, and one for stepping aside.
+const GROUPS: usize = 11;
 /// Besides those that the speaker is in.
 const CHANNELS: usize = 4;
 const GROUPS_HEARD: usize = 50;

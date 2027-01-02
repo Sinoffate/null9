@@ -26,6 +26,7 @@ class SceneCaller {
       closed = host.session.closedIn(channel.id, id),
       hand = host.session.signs.handOf(channel.id, id),
       breakMinutes = host.session.signs.breakOf(channel.id, id),
+      isAside = host.session.aside.isAsideIn(channel.id, id),
       isMutedByModerator = caller.isMuted,
       isRecording =
           caller.isRecording ||
@@ -69,6 +70,9 @@ class SceneCaller {
   /// The place of their raised hand, and the minutes of their break. Null without.
   final int? hand;
   final int? breakMinutes;
+
+  /// Whether the call does not hear them, because they talk with a few others.
+  final bool isAside;
   final bool isMutedByModerator;
   final bool isRecording;
   final bool isPriority;
@@ -94,7 +98,7 @@ class SceneCaller {
     if (isRecording) 'Recording this call',
     if (isPriority) 'Priority speaker',
     if (isSharing) 'Sharing a screen',
-    ...signWords(hand: hand, breakMinutes: null),
+    ...signWords(hand: hand, breakMinutes: null, isAside: false),
     if (devices.isNotEmpty) ...{
       for (final device in devices) ...[
         if (device.isBlocked) soundBlocked,
@@ -103,7 +107,7 @@ class SceneCaller {
     } else ...[
       if (isTalking) 'Talking',
       ?sign?.words,
-      ...signWords(hand: null, breakMinutes: breakMinutes),
+      ...signWords(hand: null, breakMinutes: breakMinutes, isAside: isAside),
       if (closed == Closed.everything) 'Deafened',
       if (isMutedByModerator)
         'Muted by a moderator'
@@ -247,6 +251,7 @@ class CallerSigns extends StatelessWidget {
         context,
         hand: caller.hand,
         breakMinutes: caller.breakMinutes,
+        isAside: caller.isAside,
         isOnBar: true,
       ),
       ...closedSigns(

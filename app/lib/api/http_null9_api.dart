@@ -1892,6 +1892,40 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('POST', '/channels/$channelId/call/knocks/$userId/let-in');
 
   @override
+  Future<({String id, Set<String> notAsked})> askAside(
+    String channelId,
+    Set<String> people,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/call/aside',
+      body: {'people': people.toList()},
+    ),
+    (json) => (
+      id: json['id'] as String,
+      notAsked: {for (final id in json['not_asked'] as List) id as String},
+    ),
+  );
+
+  @override
+  Future<void> answerAside(String channelId, String id, {required bool yes}) =>
+      _ask(
+        'POST',
+        '/channels/$channelId/call/aside/$id/answer',
+        body: {'yes': yes},
+      );
+
+  @override
+  Future<void> comeBack(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/aside');
+
+  @override
+  Future<AsideView> aside(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/call/aside'),
+    AsideView.fromJson,
+  );
+
+  @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>
       _ask(
         'POST',

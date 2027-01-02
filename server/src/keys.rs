@@ -38,7 +38,7 @@ use self::{
 use crate::{
     App,
     access::Access,
-    direct,
+    aside, direct,
     error::{Error, Result},
     guests, knocks,
     limits::Limits,
@@ -922,6 +922,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.signs.keep_only(id, &people);
     app.lines.keep_only(id, &people);
     knocks::update(app, id, &people);
+    aside::update(app, id);
     if let Room::Conversation(id) = room {
         direct::follow_call(app, id, &people).await;
     }
@@ -1027,6 +1028,9 @@ pub async fn watch(app: App) {
         }
         if let Err(error) = check_whispers(&app, None).await {
             tracing::warn!(?error, "could not check the whispers, trying again");
+        }
+        if let Err(error) = aside::check(&app).await {
+            tracing::warn!(?error, "could not check who is aside, trying again");
         }
         app.keys.watch(|all| all.tick(Instant::now()));
         if let Err(error) = check_watching(&app).await {

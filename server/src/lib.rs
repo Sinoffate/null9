@@ -33,6 +33,7 @@ mod access;
 pub mod accounts;
 mod activity;
 pub mod ai;
+mod aside;
 pub mod auth;
 mod away;
 mod backgrounds;
@@ -234,6 +235,8 @@ pub struct Shared {
     lines: call_lines::Lines,
     knocks: knocks::Knocks,
     knock_news: broadcast::Sender<knocks::Told>,
+    asides: aside::Asides,
+    aside_news: broadcast::Sender<aside::Told>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     activities: activity::Said,
@@ -275,6 +278,8 @@ impl App {
             lines: call_lines::Lines::default(),
             knocks: knocks::Knocks::default(),
             knock_news: broadcast::Sender::new(256),
+            asides: aside::Asides::default(),
+            aside_news: broadcast::Sender::new(256),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
@@ -737,6 +742,11 @@ fn router(app: App) -> Router {
             put(knocks::knock).get(knocks::mine).delete(knocks::take_back),
         )
         .route("/channels/{channel}/call/knocks", get(knocks::list))
+        .route(
+            "/channels/{channel}/call/aside",
+            post(aside::ask).get(aside::get).delete(aside::come_back),
+        )
+        .route("/channels/{channel}/call/aside/{corner}/answer", post(aside::answer))
         .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))
         .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
         .route(

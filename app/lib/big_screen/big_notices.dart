@@ -197,7 +197,9 @@ class _PadGone extends StatelessWidget {
       builder: (context, _) {
         final state = session.calls.state.value;
         final call = session.callChannel;
-        final isHeard = state.isMicrophoneOpen && !state.isMuted;
+        final isHeard =
+            (state.isMicrophoneOpen || (state.aside?.isOpen ?? false)) &&
+            !state.isMuted;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
           child: Note(

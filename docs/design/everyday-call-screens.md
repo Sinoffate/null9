@@ -19,7 +19,7 @@ too. The app parts are [#631](https://github.com/Sinoffate/null9/issues/631) (ha
 - **Nothing covers the call buttons, "Encrypted" or a warning.** Questions stand in the call panel,
   between the signs and the buttons, and push the panel upwards. So mute, deafen and leave never move.
 - **One question at a time** in the panel, in this order: anything about encryption or being moved, the
-  last minute of the sleep timer, a knock, a ready check, "Lower your hand?", the camera during a break, the microphone. The next one waits.
+  last minute of the sleep timer, a knock, someone who asks you to step aside, a ready check, "Lower your hand?", the camera during a break, the microphone. The next one waits.
 - **Nothing takes the keyboard focus,** so that no Enter meant for something else lets a person in.
 - **The microphone never opens by itself.** Every way back from a break leaves it closed until the
   person opens it.
@@ -52,11 +52,16 @@ The call's page has five buttons, and no more get added: "Microphone", "Speaker"
 back" and "Activities". The last one is what the [game night screens](game-night-screens.md) call "Game night". In "More"
 in the call panel, raise hand, be right back and the sleep timer come first. Type to talk and step aside join below them.
 
+**Step aside** has one entry, "Step aside…". For someone with whispers it is called "Talk to a few…", and its
+window also leads to "Who hears your whispers", so that the menu gets no longer. While someone is aside, the
+call panel says with whom, with "Come back" as the only button. If it ends without them, the same place says why, with
+"Stay muted" and "Unmute". There is no hotkey for it. It is on computers only, until the Android app can show who whispers.
+
 ## Signs beside a name
 
 ![The signs in the channel list, in the call, on a tile and on a camera](desktop-name-signs.png)
 
-- **The order never changes:** hand, break, microphone, sound.
+- **The order never changes:** hand, break, stepped aside, microphone, sound.
 - **When it gets narrow,** the minutes of a break go first, and then the name is cut off. A sign is never
   dropped. In the narrowest channel list with every sign at once, about four letters of a name are left. The
   tooltip and the screen reader have all of it.
@@ -64,6 +69,7 @@ in the call panel, raise hand, be right back and the sleep timer come first. Typ
   goes up.
 - **The break** is a cup with the minutes, blue and not yellow, because it asks nobody for anything. It is
   another sign than the moon of [the status "Away"](social-screens.md#a-status).
+- **Stepped aside** is an arrow that splits in two. It doesn't say with whom.
 - **The muted sign stays** during a break. It stays coral if a moderator did it.
 - **People outside the call** see the same signs in the channel list.
 

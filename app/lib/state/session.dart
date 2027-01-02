@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../aside/step_aside.dart';
 import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
@@ -251,6 +252,7 @@ class Session extends ChangeNotifier {
     timer = CallTimers(this);
     teams.addListener(notifyListeners);
     knocks = Knocks(this);
+    aside = StepAside(this);
   }
 
   final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
@@ -313,6 +315,9 @@ class Session extends ChangeNotifier {
 
   /// Who knocks on this person's own call, and where this person knocked.
   late final Knocks knocks;
+
+  /// Whom this person stepped aside with, and who asks them to.
+  late final StepAside aside;
 
   final Settings? _settings;
 
@@ -1605,6 +1610,7 @@ class Session extends ChangeNotifier {
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
         knocks.reconnected();
+        aside.reconnected();
       case LiveSignInRests(:final at):
         _restsAt = at;
         _lookWhetherItRests();
@@ -1765,6 +1771,10 @@ class Session extends ChangeNotifier {
         knocks.onEnded(channelId, userId, by: by);
       case LiveLetIn(:final channelId, :final by, :final secondsLeft):
         knocks.onLetIn(channelId, by: by, secondsLeft: secondsLeft);
+      case LiveAside(:final channelId, :final view):
+        aside.onView(channelId, view);
+      case LiveAsideEnded(:final channelId, :final id, :final why):
+        aside.onEnded(channelId, id, why);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2174,7 +2184,10 @@ class Session extends ChangeNotifier {
   /// this person's own call only the app's own measurement counts.
   bool isTalkingIn(String channelId, String userId) {
     if (_isIn(channelId)) {
-      return calls.state.value.people.any(
+      final state = calls.state.value;
+      // What those say whom this person stepped aside with reaches no one else.
+      if (state.aside?.talking.contains(userId) ?? false) return true;
+      return state.people.any(
         (person) =>
             person.userId == userId && person.isTalking && !person.isMuted,
       );
@@ -3015,6 +3028,10 @@ class Session extends ChangeNotifier {
   bool get callHasSigns => _callHasSigns;
   bool _callHasSigns = false;
 
+  /// Whether people can step aside there.
+  bool get callHasAside => _callHasAside;
+  bool _callHasAside = false;
+
   /// Whether it knows the line of what is going on there.
   bool _callHasLine = false;
 
@@ -3574,6 +3591,7 @@ class Session extends ChangeNotifier {
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
     _callHasLine = grant.hasLine;
+    _callHasAside = grant.hasAside;
     teams.isKnown = grant.hasTeams;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
@@ -3797,9 +3815,10 @@ class Session extends ChangeNotifier {
   }
 
   /// What goes along to the next call. A phone call deafens them only for as long as it
-  /// lasts, and the microphone stays closed after it.
+  /// lasts, and the microphone stays closed after it. Whoever was aside has not said that the
+  /// next call may hear them.
   static _Closed _closedByPerson(CallState state) => (
-    isMuted: state.isMuted,
+    isMuted: state.isMuted || state.aside != null,
     isDeafened: state.phone.isBusy ? state.phone.wasDeafened : state.isDeafened,
   );
 
@@ -3946,6 +3965,7 @@ class Session extends ChangeNotifier {
     if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
     signs.dispose();
     knocks.dispose();
+    aside.dispose();
     streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)

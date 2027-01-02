@@ -293,6 +293,18 @@ abstract interface class CallService {
   /// Sets how loud whispers to this person are, for this call and later ones. 1 is normal.
   Future<void> setWhisperVolume(double volume);
 
+  /// Lets only [people] in this call hear this person from now on, by user id, until
+  /// [comeBack]. The person must have agreed to each of them. The others get quiet, except
+  /// priority speakers. Muting works as always. Calling it again changes who hears them.
+  ///
+  /// The microphone is closed for the call before this returns, also if nobody hears them yet.
+  Future<void> stepAside(Set<String> people);
+
+  /// Ends that. [wentBack] says that the person did it on this device. Then the call hears
+  /// them again if it did before and they have not muted themselves since. For any other
+  /// reason, and if something broke, they stay muted until they unmute themselves.
+  Future<void> comeBack({required bool wentBack});
+
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 
@@ -407,6 +419,7 @@ class CallState {
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
     this.whispers = const CallWhispers(),
+    this.aside,
     this.isPriorityHeard = false,
     this.recordings = const [],
     this.ownRecording,
@@ -480,6 +493,10 @@ class CallState {
   final String? notice;
 
   final CallWhispers whispers;
+
+  /// Set while this person has stepped aside with others. Their microphone is then closed for
+  /// the call, and [isMicrophoneOpen] is false.
+  final CallAside? aside;
 
   /// Whether a priority speaker talks, so that everyone else is quieter on this device.
   final bool isPriorityHeard;

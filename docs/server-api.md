@@ -4712,6 +4712,45 @@ server. [whisper-keys.md](whisper-keys.md) explains how, and
 - A whisper connection never shows in `presence`. It does not count as being in the call.
 - Blocking someone also ends a [friendship](#friends) with them.
 
+### Stepping aside
+
+Two to four people in a call who talk among themselves. They hear each other through whispers,
+which the apps set up. [whisper-keys.md](whisper-keys.md#stepping-aside) has the rules for the
+microphone.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/call/aside` | `people` | This device in the call, and the same as for whispering there |
+| `POST /channels/{channel}/call/aside/{corner}/answer` | `yes` | This device in the call, and the same if it says yes |
+| `DELETE /channels/{channel}/call/aside` | | |
+| `GET /channels/{channel}/call/aside` | | This device in the call |
+
+- `POST` asks 1 to 3 people in the call. It answers `201` with the `id` of the corner and `not_asked`, those
+  who can't be asked now. It never says why: they may have left, be aside already, not accept whispers, lack a
+  permission, or one of those involved blocked another. If nobody can be asked, it answers `409`, and also if
+  the person is aside or has asked already.
+- The question waits for 60 seconds. The corner begins with the first yes, and the others can still
+  come until the time is up. An answer to a question that is over, or that wasn't for the person,
+  gives `409`.
+- Saying yes counts as no to every other question, and takes back what the person asked themselves.
+- `DELETE` is for going back to the call, or for taking a question back. It works also when there is
+  nothing to end.
+- `GET` returns `mine` and `asks`. `mine` is `null`, or has the `id`, who is `inside`, this
+  person too, and who is still `waiting` to answer. Each entry in `asks` has the `id`, who asks in
+  `by`, everyone it is about in `people`, and `seconds_left`. Ask for it after a new connection, because nothing is sent again.
+- The live message `aside` has the same whenever it changes. `aside_ended` comes right before it when a corner
+  ended for this device and the person did not do it: `reason` is `alone` when everyone else went,
+  `nobody_came`, or `removed` when they may not be there any more.
+- **The app must not open the microphone** on any of these messages. It also lets only those people hear the person
+  whom they picked or said yes to, whatever `inside` says.
+- Every second, the server takes out whoever may not whisper there any more, was muted by a moderator, turned whispers
+  off or blocked someone in the corner. Leaving the call ends it for that person too.
+- `presence` has `aside` for each person who is aside, for everyone who sees the channel. It doesn't say with whom.
+- It is in memory only, and never stored or logged. It ends when this server restarts.
+- The answer to [joining the call](#calls) has `has_aside` set to `true`. Older servers leave it out, and
+  the app then doesn't offer it.
+- Asking is limited to 10 at once, then one every 10 seconds.
+
 ## Friends
 
 Two people who both agreed. Only they are told of it, or of a request.
@@ -4822,6 +4861,8 @@ a `resync` instead. The server then sends:
 | `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `hand_lowered` | `by` lowered the hand that the person had [raised](#raised-hands-and-breaks) in `channel_id` | Say who did it |
+| `aside` | `channel_id`, `mine` and `asks`: who [stepped aside](#stepping-aside) with this person and who asks them to, in place of what came before | Show it. Never open the microphone for it |
+| `aside_ended` | `channel_id`, `id`, `reason`: the person is not aside any more, and did not go back themselves | Mute them, and say why |
 | `knock` | `user_id` [knocks](#knocking) at the call of `channel_id` that this device is in, with `user_name`, `username`, `message`, which may be empty, and `seconds_left` | Show it, with a way to let them in |
 | `knock_ended` | The knock of `user_id` at `channel_id` is over before its time. `by` let them in, or is `null` if they took it back or got in without help | Take it away. Ignore one that the app doesn't know |
 | `knock_let_in` | `by` let this person into `channel_id`. They have `seconds_left` to join | Offer to join, with the microphone off |
@@ -4937,6 +4978,7 @@ a `resync` instead. The server then sends:
 - `priority` means that the person is a [priority speaker](#priority-speakers) now.
 - `raised_hand` and `break_minutes` are there while the person [raised a hand or takes a
   break](#raised-hands-and-breaks).
+- `aside` is there, and `true`, while the person [stepped aside](#stepping-aside), so the call does not hear them.
 - `let_in_by` is there while the person is in the call only because someone [let them
   in](#knocking), and says who did.
 - `recording` means that one of the person's devices [records the call](#recording), as its app

@@ -199,7 +199,9 @@ class BigWatchState extends State<BigWatch> {
           EncryptionStep.testKey,
         }.contains(status.step);
     final microphone = MicrophoneSign(voice: session.voice, state: state);
-    final isHeard = state.isMicrophoneOpen && !state.isMuted;
+    final isHeard =
+        (state.isMicrophoneOpen || (state.aside?.isOpen ?? false)) &&
+        !state.isMuted;
     final talking = [
       for (final one in partyOf(host))
         if (one.isTalking && !one.person.isMe) one.person.name,

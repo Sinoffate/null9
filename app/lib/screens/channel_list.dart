@@ -1769,6 +1769,7 @@ class _CallerRow extends StatelessWidget {
     final guest = session.guestSignOf(id);
     final hand = session.signs.handOf(channel.id, id);
     final breakMinutes = session.signs.breakOf(channel.id, id);
+    final isAside = session.aside.isAsideIn(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
@@ -1784,7 +1785,11 @@ class _CallerRow extends StatelessWidget {
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
-        for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
+        for (final words in signWords(
+          hand: hand,
+          breakMinutes: breakMinutes,
+          isAside: isAside,
+        ))
           words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
         if (session.triesLater && caller.terminals.isNotEmpty)
@@ -1943,6 +1948,7 @@ class _CallerRow extends StatelessWidget {
                     context,
                     hand: hand,
                     breakMinutes: breakMinutes,
+                    isAside: isAside,
                     isOnBar: true,
                     hasTime: !isTight && hand == null && !caller.isSharing,
                   ),

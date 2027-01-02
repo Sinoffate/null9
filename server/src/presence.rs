@@ -80,6 +80,9 @@ pub struct InCall {
     /// For how many full minutes they have been on a break. Only while they are muted.
     #[serde(skip_serializing_if = "Option::is_none")]
     break_minutes: Option<u64>,
+    /// They talk with a few others, and the rest of the call does not hear them.
+    #[serde(skip_serializing_if = "is_false")]
+    aside: bool,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub watch_groups: BTreeSet<Uuid>,
@@ -520,6 +523,11 @@ async fn find(
             let signs = app.signs.show(channel, Instant::now(), |user| {
                 people.get(&user).is_some_and(|person| person.self_muted)
             });
+            for user in app.asides.people_aside(channel) {
+                if let Some(in_call) = people.get_mut(&user) {
+                    in_call.aside = true;
+                }
+            }
             let mut place = 0;
             for user in signs.hands {
                 if let Some(in_call) = people.get_mut(&user) {

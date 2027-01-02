@@ -478,6 +478,7 @@ class FakeCallService implements CallService {
     OwnRecording? Function()? own,
     FinishedRecording? end,
     CallWhispers? whispers,
+    CallAside? Function()? aside,
     PhoneBreak? phone,
     Set<String>? overdue,
     Covering? covering,
@@ -501,6 +502,7 @@ class FakeCallService implements CallService {
       notPrivate: old.notPrivate,
       recordings: recordings ?? old.recordings,
       whispers: whispers ?? old.whispers,
+      aside: aside == null ? old.aside : aside(),
       overdue: overdue ?? old.overdue,
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
@@ -597,6 +599,38 @@ class FakeCallService implements CallService {
 
   /// Says what the whispers are now.
   void showWhispers(CallWhispers whispers) => _change(whispers: whispers);
+
+  /// Says whether those whom this person stepped aside with hear them.
+  void showAside({bool isReady = true, WhisperProblem? problem}) {
+    final people = state.value.aside!.people;
+    _change(
+      aside: () => CallAside(
+        people: people,
+        hearing: isReady ? people : const {},
+        isReady: isReady,
+        isOpen: isReady && !state.value.isMuted,
+        problem: problem,
+      ),
+    );
+  }
+
+  bool _wasMutedBeforeAside = false;
+
+  @override
+  Future<void> stepAside(Set<String> people) async {
+    whisperLog.add('aside ${(people.toList()..sort()).join(' ')}');
+    if (state.value.aside == null) _wasMutedBeforeAside = state.value.isMuted;
+    _change(aside: () => CallAside(people: people));
+  }
+
+  @override
+  Future<void> comeBack({required bool wentBack}) async {
+    whisperLog.add('back $wentBack');
+    _change(
+      aside: () => null,
+      isMuted: wentBack && !_wasMutedBeforeAside ? null : true,
+    );
+  }
 
   @override
   Future<void> setWhisperTargets(List<WhisperTarget> targets) async =>

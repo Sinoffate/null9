@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../aside/aside_parts.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../guests/guest_mark.dart';
@@ -60,7 +61,12 @@ class PersonInCall {
     channel.id,
     person.userId,
   );
-  late final bool isTalking = person.isTalking && !person.isMuted;
+  late final bool isAside = session.aside.isAsideIn(channel.id, person.userId);
+
+  /// To the call, or to this person where both stepped aside.
+  late final bool isTalking =
+      person.isTalking && !person.isMuted ||
+      (state.aside?.talking.contains(person.userId) ?? false);
   late final bool isPriority = priority.isOne(person.userId);
   late final bool isRecording = recordings.isRecording(person.userId);
   late final bool isMutedByModerator = _caller?.isMuted ?? false;
@@ -119,6 +125,7 @@ class PersonInCall {
       if (letInBy case final by?) 'Here for this visit, let in by $by',
       if (isTalking) 'Talking',
       if (breakMinutes case final minutes?) breakWords(minutes),
+      if (isAside) asideWords,
       if (isDeafened) 'Deafened',
       if (person.isMe && !maySpeak)
         session.muteReason(channel)
@@ -159,13 +166,13 @@ class PersonInCall {
     return [
       if (hasTrustSign)
         TrustIcon(trust, place: isOnBar ? SignPlace.list : SignPlace.window),
-      if (hand != null || breakMinutes != null)
-        ...handAndBreak(
-          context,
-          hand: hand,
-          breakMinutes: breakMinutes,
-          isOnBar: isOnBar,
-        ),
+      ...handAndBreak(
+        context,
+        hand: hand,
+        breakMinutes: breakMinutes,
+        isAside: isAside,
+        isOnBar: isOnBar,
+      ),
       ...closedSigns(
         isDeafened
             ? Closed.everything
@@ -245,7 +252,8 @@ class PersonInCall {
           [
             about.isNotEmpty
                 ? about
-                : person.isMe && state.isMicrophoneOpen
+                : person.isMe &&
+                      (state.isMicrophoneOpen || (state.aside?.isOpen ?? false))
                 ? 'Mic on'
                 : 'Listening',
             ?until,

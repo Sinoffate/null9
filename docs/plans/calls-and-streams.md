@@ -193,6 +193,8 @@ call moves from the computer to the phone without a gap that the others notice.
 - **Desktop first.** The Android app refuses whispers until it can show who whispers.
 - **Done when:** the tests for whispers also pass for corners: the call gets no sound from them, also
   when the connection breaks or someone comes and goes quickly.
+- **Built** as the rules under [stepping aside](../whisper-keys.md#stepping-aside) say. The last one left is
+  muted too, because the microphone must not open on the server's word.
 - **Left out:** corners across channels. A temporary channel is better for more people or a longer talk.
 
 ## Livelier streams

@@ -78,6 +78,10 @@ without the switch "Try what comes after 0.5.0", which
   notification that you can answer from there. The sound has its own volume, and can be turned off. For a channel that not
   everyone may join, someone who may change its permissions turns this on in the channel's settings. In
   streamer mode, knocks are held back unless you ask to be told of them without a name.
+- **Step aside.** Talk with up to three people while the rest of the call doesn't hear you. Pick "Step aside…" under
+  "More" in the panel of the call. If you have whispers, it is under "Talk to a few…" there, beside who hears them. Once someone says yes, you hear each other as usual and the
+  others quietly, and everyone sees who stepped aside. "Come back" leaves your microphone as it was before. If everyone
+  else goes back or something breaks, you are muted and told so. Not on Android yet.
 - **Say what is going on.** Anyone in a call who may speak can write one line, such as "Last round",
   below the title of the call's page. It stands below the channel's name for everyone who sees the
   channel, so they know before they join, and goes when the call ends. It is not encrypted, and

@@ -74,13 +74,18 @@ class _Person {
   Future<void> join() async {
     app.state.addListener(() {
       final state = app.state.value;
-      hasMixed |= state.isMicrophoneOpen && state.whispers.isHeard;
+      hasMixed |=
+          state.isMicrophoneOpen &&
+          (state.whispers.isHeard || state.aside != null);
     });
     await app.join(await server.access());
   }
 
   String get id => server.id;
   CallWhispers get whispers => app.state.value.whispers;
+
+  /// Whether those whom they stepped aside with hear them.
+  bool get isAside => app.state.value.aside?.isOpen ?? false;
 
   bool isInCallWith(int others) {
     final state = app.state.value;
@@ -696,6 +701,177 @@ void main() {
     expect(a.whispers.isHeard, isFalse);
     await pause.end(opensAgain: true);
     await _until('it goes on', () => a.whispers.isHeard);
+  });
+
+  /// Two of them step aside, and hear each other.
+  Future<void> stepAside(_Person a, _Person b) async {
+    await Future.wait([
+      a.app.stepAside({b.id}),
+      b.app.stepAside({a.id}),
+    ]);
+    for (final one in [a, b]) {
+      // At once, also before anyone hears them there.
+      expect(one.app.state.value.isMicrophoneOpen, isFalse);
+    }
+    await _until('they hear each other', () => a.isAside && b.isAside);
+  }
+
+  testWidgets('those who stepped aside hear each other, and the call hears '
+      'nothing of them (1)', (tester) async {
+    final [a, b, c] = await three();
+    expect(a.app.state.value.isMicrophoneOpen, isTrue);
+    await stepAside(a, b);
+    expect(a.app.state.value.aside!.hearing, {b.id});
+    // It is nobody's whisper on the screens.
+    expect(a.whispers.sent, isEmpty);
+    expect(b.whispers.toMe, isEmpty);
+    expect(c.whispers.toMe, isEmpty);
+
+    // A changed media server sends it to c too.
+    await _until('c knows it', () => c.from(a, whispers: true).isNotEmpty);
+    final stolen = c.from(a, whispers: true).single;
+    expect(stolen.subscribed, isFalse);
+    await stolen.subscribe();
+    await _until('c gets it', () => stolen.track != null);
+    // What was said just before is still on its way.
+    await _wait(1000);
+    final [ofA, ofB, normalOfA, normalOfB] = await Future.wait([
+      _Person.during(() => b.from(a, whispers: true)),
+      _Person.during(() => a.from(b, whispers: true)),
+      _Person.during(() => c.from(a, whispers: false)),
+      _Person.during(() => c.from(b, whispers: false)),
+    ]);
+    for (final heard in [ofA, ofB]) {
+      expect(heard.decoded, greaterThan(48000));
+      expect(heard.energy, greaterThan(0));
+    }
+    for (final normal in [normalOfA, normalOfB]) {
+      expect(normal.packets, greaterThan(2));
+      expect(normal.energy, lessThan(1e-6));
+    }
+    await _until(
+      'b sees who talks',
+      () => b.app.state.value.aside!.talking.contains(a.id),
+    );
+    final seen = c.app.state.value.people.firstWhere(
+      (person) => person.userId == a.id,
+    );
+    expect((seen.isTalking, seen.isMuted), (false, false));
+
+    // Every key that c holds, on the track with the whisper.
+    final receiver = stolen.track!.receiver!;
+    for (final person in c.app.state.value.people) {
+      await c.app.encryption!.keys!.place(receiver.receiverId, person.id);
+      final got = await _Person.during(() => [stolen], milliseconds: 1000);
+      expect(got.packets, greaterThan(20));
+      expect(got.decoded, 0);
+    }
+
+    // One goes back themselves, which leaves the other one alone.
+    await a.app.comeBack(wentBack: true);
+    await b.app.comeBack(wentBack: false);
+    expect(a.app.state.value.isMicrophoneOpen, isFalse);
+    await _until('it is open', () => a.app.state.value.isMicrophoneOpen);
+    await _wait(1000);
+    expect(b.app.state.value.isMuted, isTrue);
+    final [again, nothing] = await Future.wait([
+      _Person.during(() => c.from(a, whispers: false)),
+      _Person.during(() => c.from(b, whispers: false)),
+    ]);
+    expect(again.energy, greaterThan(0));
+    expect(nothing.energy, lessThan(1e-6));
+  });
+
+  testWidgets('the call never hears those who stepped aside, whatever '
+      'happens to them (5)', (tester) async {
+    final [a, b, c] = await three();
+    final d = await call.person();
+    others.add(d);
+    await _KeyThief.join(d);
+    // Back and forth quickly. What a says before and after is for the call.
+    for (var i = 0; i < 20; i++) {
+      await a.app.stepAside({if (i.isEven) b.id else d.id});
+      expect(a.app.state.value.isMicrophoneOpen, isFalse);
+      await _wait(i % 7 * 15);
+      await a.app.comeBack(wentBack: true);
+      expect(a.app.state.value.aside, isNull);
+      await _wait(i % 5 * 60);
+    }
+
+    await stepAside(a, b);
+    await _wait(1000);
+    // The person keeps talking all the time from here.
+    final phases = <CallPhase>{};
+    a.app.state.addListener(() {
+      final state = a.app.state.value;
+      phases.add(state.phase);
+      if (state.aside != null) expect(state.isMicrophoneOpen, isFalse);
+    });
+    var before = await _Person.got(c.from(a, whispers: false));
+    Future<void> expectSilence() async {
+      expect(a.app.state.value.isMicrophoneOpen, isFalse);
+      final now = await _Person.got(c.from(a, whispers: false));
+      expect(now.energy - before.energy, lessThan(1e-6));
+    }
+
+    // Someone comes and goes.
+    for (var i = 0; i < 5; i++) {
+      await a.app.stepAside({b.id, d.id});
+      await _wait(i * 100);
+      await a.app.stepAside({b.id});
+      await _wait(i * 50);
+    }
+    await _until('they hear each other again', () => a.isAside);
+    await expectSilence();
+
+    await a.app.setMuted(true);
+    expect(a.isAside, isFalse);
+    await a.app.setMuted(false);
+    await _until('b hears a again', () => a.isAside);
+    await expectSilence();
+
+    await a.server.disconnect();
+    await _wait(500);
+    await expectSilence();
+    await a.server.connect();
+    await _until('it goes on', () => a.isAside);
+
+    await a.app.useMicrophone((await a.app.microphones()).first);
+    await _wait(500);
+    await expectSilence();
+
+    // Everything is sent again on a new connection.
+    await a.app.room!.sendSimulateScenario(fullReconnect: true);
+    await _until(
+      'it reconnects',
+      () => phases.contains(CallPhase.reconnecting),
+    );
+    await _until('b hears a again', () => a.isAside, seconds: 40);
+    // The new track counts from zero.
+    before = (packets: 0, decoded: 0, energy: 0);
+    await _wait(2000);
+    await expectSilence();
+    final ofB = await _Person.during(() => b.from(a, whispers: true));
+    expect(ofB.decoded, greaterThan(48000));
+
+    // It ends without a having said so.
+    await a.app.comeBack(wentBack: false);
+    await _wait(1000);
+    expect(a.app.state.value.isMuted, isTrue);
+    await expectSilence();
+  });
+
+  testWidgets('someone muted by a moderator is not heard aside either (6)', (
+    tester,
+  ) async {
+    final [a, b, _] = await three();
+    await stepAside(a, b);
+    await call.moderate('PUT', a.id, 'mute');
+    await _until('it stops', () => !a.isAside);
+    await _until(
+      'nothing is sent',
+      () => a.app.room!.localParticipant!.audioTrackPublications.isEmpty,
+    );
   });
 
   final measure = Platform.environment['NULL9_MEASURE_WHISPERS'] != null;
