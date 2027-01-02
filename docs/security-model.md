@@ -678,6 +678,8 @@ they press "Sync now", and at most once a day if they turn that on. Steam then s
 address. The key stays in the system's key store, goes to Steam in a header and never in an address,
 and follows no redirect. Null9's servers get neither the key nor the Steam account. Without a key store,
 the app asks for the key each time.
+When they open "Games in common", the app also asks Steam's store which of their own Steam games are for
+several people, without the key. That address is not in Steam's documents. The app reads nothing else from the answer.
 
 If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
