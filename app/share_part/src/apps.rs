@@ -184,8 +184,14 @@ pub enum Hides {
 }
 
 impl Gate {
-    /// Whether a picture from before this check may go out.
-    pub fn passes(&mut self, found: Result<Option<Sign>, Failed>, now: Instant) -> bool {
+    /// Looks, and says whether a picture from before that may go out.
+    pub fn check(&mut self, look: impl FnOnce() -> Result<Option<Sign>, Failed>) -> bool {
+        let found = look();
+        // Only now. On a busy computer the look can take long, and the app can be there until its end.
+        self.passes(found, Instant::now())
+    }
+
+    fn passes(&mut self, found: Result<Option<Sign>, Failed>, now: Instant) -> bool {
         self.state = match (found, self.state) {
             (Err(Failed), _) | (_, State::Stopped) => State::Stopped,
             (Ok(Some(sign)), _) => State::Held { sign, last: now, was_there: true },
@@ -282,6 +288,19 @@ mod tests {
         assert!(!gate.passes(CLEAN, start + ms(1600)));
         gate.open();
         assert!(gate.passes(CLEAN, start + ms(1700)));
+    }
+
+    #[test]
+    fn a_slow_look_does_not_shorten_the_rest() {
+        let mut gate = Gate::default();
+        assert!(!gate.check(|| MAIL));
+        let mut gone = None;
+        assert!(!gate.check(|| {
+            std::thread::sleep(ms(50));
+            gone = Some(Instant::now());
+            CLEAN
+        }));
+        assert!(!gate.is_over(gone.unwrap() + REST - ms(1)));
     }
 
     #[test]

@@ -321,12 +321,11 @@ impl<'a> Watch<'a> {
 
     /// Whether what was captured until now may go out.
     fn passes(&mut self, screen: Option<RECT>) -> bool {
-        let found = match &mut self.guard {
+        let passes = self.gate.check(|| match &mut self.guard {
             Some(guard) => guard.look(screen),
             None if !self.watched.is_empty() => Err(Failed),
             None => Ok(None),
-        };
-        let passes = self.gate.passes(found, Instant::now());
+        });
         // Until then, it would not be true.
         let sign = self.gate.sign().filter(|_| self.is_covered);
         self.shown = match (sign, screen) {
