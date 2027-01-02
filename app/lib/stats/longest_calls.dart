@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../profiles/person_picture.dart';
-import '../screens/parts.dart';
+import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'models.dart';
@@ -106,9 +106,10 @@ class _CallRow extends StatelessWidget {
   }
 
   void _open(BuildContext context) => unawaited(
-    showDialog<void>(
-      context: context,
-      builder: (_) => _CallWindow(session: session, call: call),
+    showCallWindow<void>(
+      context,
+      _CallWindow(session: session, call: call),
+      keepsCall: true,
     ),
   );
 }
@@ -123,40 +124,28 @@ class _CallWindow extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = session.loadedChannel(call.channelId)?.name;
     final month = monthInWords(call.month);
-    return AlertDialog(
-      scrollable: true,
-      title: Text(_length(call.minutes), style: windowTitle(context)),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Text(
-              channel == null ? month : '$month, in $channel',
-              style: TextStyle(fontSize: 15, color: context.palette.muted),
-            ),
-            for (final id in call.people)
-              Row(
-                spacing: 10,
-                children: [
-                  PersonPicture(id: id, name: session.nameOf(id), size: 28),
-                  Expanded(
-                    child: Text(
-                      _name(session, id),
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                  ),
-                ],
+    return CallWindow(
+      title: _length(call.minutes),
+      width: 360,
+      close: 'Close',
+      children: [
+        Text(
+          channel == null ? month : '$month, in $channel',
+          style: TextStyle(fontSize: 15, color: context.palette.muted),
+        ),
+        for (final id in call.people)
+          Row(
+            spacing: 10,
+            children: [
+              PersonPicture(id: id, name: session.nameOf(id), size: 28),
+              Expanded(
+                child: Text(
+                  _name(session, id),
+                  style: const TextStyle(fontSize: 16),
+                ),
               ),
-          ],
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
+            ],
+          ),
       ],
     );
   }

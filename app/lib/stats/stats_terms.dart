@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -63,7 +64,8 @@ class StatsTerms extends StatelessWidget {
           Icons.schedule,
           'Your hours in calls',
           'One total for each month. Only you see your own, and it is part of '
-              'the total of the group.',
+              'the total of the group. In a small group, others could work out '
+              'roughly how much is yours.',
         ),
         _part(
           palette,
@@ -98,7 +100,8 @@ class StatsTerms extends StatelessWidget {
                   'Apart from those calls, the server does not keep who was '
                   'with whom. It never keeps the days or times. Whoever runs '
                   'the server could look at all of it. Your totals and your '
-                  'name on calls are deleted after a year, or when you leave.',
+                  'name on calls are deleted after a year, or when you leave '
+                  'the stats or the server.',
                   style: TextStyle(fontSize: 15, color: palette.text),
                 ),
               ),
@@ -117,16 +120,12 @@ class JoinStatsButton extends StatefulWidget {
     required this.session,
     required this.serverId,
     this.onJoined,
-    this.isWide = false,
     this.beside,
   });
 
   final Session session;
   final String serverId;
   final VoidCallback? onJoined;
-
-  /// Whether the button takes the whole width.
-  final bool isWide;
   final Widget? beside;
 
   @override
@@ -163,15 +162,12 @@ class _JoinStatsButtonState extends State<JoinStatsButton> {
       spacing: 10,
       children: [
         if (_problem case final problem?) Problem(problem),
-        if (widget.isWide)
-          button
-        else
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [button, ?widget.beside],
-          ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [button, ?widget.beside],
+        ),
       ],
     );
   }
@@ -183,39 +179,29 @@ Future<void> showStatsTerms(
   Session session,
   String serverId, {
   required bool asks,
-}) => showDialog<void>(
-  context: context,
-  builder: (context) => AlertDialog(
-    scrollable: true,
-    title: Text('What is counted', style: windowTitle(context)),
-    content: SizedBox(
+}) => showCallWindow<void>(
+  context,
+  Builder(
+    builder: (context) => CallWindow(
+      title: 'What is counted',
       width: 560,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 18,
-        children: [
-          StatsTerms(hasJoined: !asks),
-          if (asks)
-            JoinStatsButton(
-              session: session,
-              serverId: serverId,
-              onJoined: () => Navigator.pop(context),
-              beside: OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Not now'),
-              ),
+      close: asks ? null : 'Close',
+      children: [
+        StatsTerms(hasJoined: !asks),
+        if (asks)
+          JoinStatsButton(
+            session: session,
+            serverId: serverId,
+            onJoined: () => Navigator.pop(context),
+            beside: OutlinedButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Not now'),
             ),
-        ],
-      ),
+          ),
+      ],
     ),
-    actions: [
-      if (!asks)
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-    ],
   ),
+  keepsCall: true,
 );
 
 /// Asks whether to leave the stats, and does it.
@@ -225,34 +211,37 @@ Future<void> leaveStats(
   String serverId,
 ) async {
   final messenger = ScaffoldMessenger.of(context);
-  final isSure = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Leave the stats?'),
-      content: const SizedBox(
+  final isSure = await showCallWindow<bool>(
+    context,
+    Builder(
+      builder: (context) => CallWindow(
+        title: 'Leave the stats?',
         width: 420,
-        child: Text(
-          "Your totals are deleted, and your name goes off the longest calls. "
-          "The hours of games stay in the group's numbers, without your name.",
-          style: TextStyle(fontSize: 16),
-        ),
-      ),
-      actionsOverflowButtonSpacing: 8,
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Stay'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Stay'),
           ),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Leave and delete'),
-        ),
-      ],
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Leave and delete'),
+          ),
+        ],
+        children: const [
+          Text(
+            "Your totals are deleted, and your name goes off the longest "
+            "calls. The hours of games stay in the group's numbers, without "
+            "your name.",
+            style: TextStyle(fontSize: 16),
+          ),
+        ],
+      ),
     ),
+    keepsCall: true,
   );
   if (isSure != true) return;
   try {

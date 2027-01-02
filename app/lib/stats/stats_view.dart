@@ -27,8 +27,7 @@ class StatsView extends StatefulWidget {
   /// Opens the setting that shows others which game this person plays.
   final VoidCallback onChangeGames;
 
-  /// Whether the month is above the numbers, and the button to join in a bar below, instead of
-  /// beside the title.
+  /// Whether the month is above the numbers instead of beside the title.
   final bool hasBar;
 
   @override
@@ -74,7 +73,7 @@ class _StatsViewState extends State<StatsView> {
 
   Widget _before(BuildContext context, String serverId) {
     final palette = context.palette;
-    final page = ListView(
+    return ListView(
       padding: palette.page(top: 16),
       children: [
         Align(
@@ -87,38 +86,17 @@ class _StatsViewState extends State<StatsView> {
               children: [
                 const PageHeading('See what your group did together'),
                 const StatsTerms(),
-                if (!widget.hasBar)
-                  JoinStatsButton(
-                    session: _session,
-                    serverId: serverId,
-                    beside: Text(
-                      'You can leave at any time.',
-                      style: TextStyle(fontSize: 15, color: palette.muted),
-                    ),
+                // At the end, so that nobody joins in before they get to it.
+                JoinStatsButton(
+                  session: _session,
+                  serverId: serverId,
+                  beside: Text(
+                    'You can leave at any time.',
+                    style: TextStyle(fontSize: 15, color: palette.muted),
                   ),
+                ),
               ],
             ),
-          ),
-        ),
-      ],
-    );
-    if (!widget.hasBar) return page;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(child: page),
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: palette.inset,
-            vertical: 12,
-          ),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: palette.line)),
-          ),
-          child: JoinStatsButton(
-            session: _session,
-            serverId: serverId,
-            isWide: true,
           ),
         ),
       ],

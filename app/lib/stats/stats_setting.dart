@@ -17,11 +17,36 @@ class StatsSetting extends StatefulWidget {
 }
 
 class _StatsSettingState extends State<StatsSetting> {
+  /// The servers that were asked since the last connection.
+  final _asked = <String>{};
+  late final StreamSubscription<void> _reconnections;
+
+  Session get _session => widget.session;
+
   @override
   void initState() {
     super.initState();
-    for (final server in widget.session.serversWithStats) {
-      unawaited(widget.session.stats.load(server.id));
+    _session.addListener(_ask);
+    _reconnections = _session.reconnections.listen((_) {
+      _asked.clear();
+      _ask();
+    });
+    // It tells those who listen, and they may be building now.
+    scheduleMicrotask(_ask);
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_ask);
+    unawaited(_reconnections.cancel());
+    super.dispose();
+  }
+
+  /// The details of a server can come later than this page.
+  void _ask() {
+    if (!mounted) return;
+    for (final server in _session.serversWithStats) {
+      if (_asked.add(server.id)) unawaited(_session.stats.reload(server.id));
     }
   }
 

@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/activity/activity_page.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/call_places.dart';
 import 'package:null9/stats/models.dart';
 import 'package:null9/stats/stats_view.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
@@ -97,7 +100,9 @@ void main() {
         'One total for each month.',
         'It stays if you leave.',
         'ten longest calls of each voice channel',
+        'others could work out roughly how much is yours',
         'Whoever runs the server could look at all of it.',
+        'when you leave the stats or the server',
       ]) {
         expect(find.textContaining(words), findsOneWidget, reason: words);
       }
@@ -150,7 +155,7 @@ void main() {
     testDesktop('names those in a call after a press', (tester) async {
       await openStats(tester);
       await tapOn(tester, find.text('6 h 12 min'));
-      final window = find.byType(AlertDialog);
+      final window = find.byType(CallWindow);
       for (final words in ['Ann (you)', 'Mako', 'Tess']) {
         expect(
           find.descendant(of: window, matching: find.text(words)),
@@ -319,6 +324,54 @@ void main() {
     });
   });
 
+  testWidgets('windows leave the buttons of the call in reach on a phone', (
+    tester,
+  ) async {
+    await it.open(tester, size: phone);
+    await it.session.joinCall(it.session.channelHere('room')!);
+    it.calls.state.value = const CallState(phase: CallPhase.inCall);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Memories'));
+    Future<void> check(Finder close) async {
+      expect(find.byType(CallWindow), findsOneWidget);
+      for (final label in ['Mute', 'Leave']) {
+        expect(
+          find
+              .descendant(of: find.byType(CallBar), matching: find.text(label))
+              .hitTestable(),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      await tapOn(tester, close);
+      expect(find.byType(CallWindow), findsNothing);
+    }
+
+    await chooseInMenu(tester, 'What is counted');
+    await check(find.byTooltip('Back').last);
+    await chooseInMenu(tester, 'Leave the stats…');
+    await check(button('Stay'));
+    await tapOn(tester, find.text('6 h 12 min'));
+    await check(find.byTooltip('Back').last);
+  });
+
+  testDesktop('hides an invite in the name of a game in streamer mode', (
+    tester,
+  ) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    it.api.statsList = const [
+      GroupStats(
+        month: '2026-12',
+        months: ['2026-12'],
+        hours: 20,
+        games: [PlayedGame(name: 'Come to voice.example.org', hours: 20)],
+      ),
+    ];
+    await openStats(tester);
+    expect(find.textContaining('voice.example.org'), findsNothing);
+    expect(find.text('Come to (address hidden)'), findsOneWidget);
+  });
+
   testDesktop('says again what is counted', (tester) async {
     await openStats(tester);
     await chooseInMenu(tester, 'What is counted');
@@ -350,7 +403,37 @@ void main() {
       await tapOn(tester, choice);
       await tapOn(tester, button('Join in'));
       expect(it.api.log, contains('join stats s1 1'));
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(CallWindow), findsNothing);
+      expect(isOn(tester), isTrue);
+    });
+
+    testDesktop('works for a server whose details come later', (tester) async {
+      it.api.serverList = [serverWith()];
+      await it.open(tester);
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Account').first);
+      expect(choice, findsNothing);
+      it.api.serverList = [serverWith(hasStats: true)];
+      it.live.event('server_updated', 101);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(choice);
+      expect(isOn(tester), isTrue);
+      expect(tester.widget<SwitchListTile>(choice).onChanged, isNotNull);
+    });
+
+    testDesktop('asks again after a reconnect', (tester) async {
+      await it.open(tester);
+      it.api.failure = const ApiException(
+        ApiProblem.offline,
+        'Check your connection.',
+      );
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Account').first);
+      await tester.ensureVisible(choice);
+      expect(tester.widget<SwitchListTile>(choice).onChanged, isNull);
+      it.api.failure = null;
+      it.live.ready({'s1': 100});
+      await tester.pumpAndSettle();
       expect(isOn(tester), isTrue);
     });
 
@@ -374,7 +457,7 @@ void main() {
         await openStats(tester, size: phone);
         final page = find.byType(StatsView);
         expect(page, findsOneWidget);
-        await tester.drag(page, const Offset(0, -3000));
+        await tester.fling(page, const Offset(0, -3000), 9000);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         if (!hasJoined) expect(button('Join in').hitTestable(), findsOneWidget);

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'models.dart';
 import 'stats_parts.dart';
@@ -73,8 +74,9 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final isLittle = game.hours == 0;
+    final shown = StreamerScope.safeText(context, game.name);
     final name = Text(
-      game.name,
+      shown,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(fontSize: 16),
@@ -113,8 +115,7 @@ class _Bar extends StatelessWidget {
     );
     return Semantics(
       container: true,
-      label:
-          '${game.name}, ${isLittle ? 'under 10' : 'about ${game.hours}'} hours',
+      label: '$shown, ${isLittle ? 'under 10' : 'about ${game.hours}'} hours',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
