@@ -697,7 +697,8 @@ their server.
 People who run a server can see its version in the server's settings, and press "Check for
 updates" there. That is the same request, from their app, and says nothing about the server.
 The server's machine contacts GitHub only if its host turned on
-[updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
+[updates from the app](#updating-a-server-from-the-app) and someone pressed the button, and once when the host
+[sets it up with one command](#setting-up-a-server-with-one-command). It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
 It contacts a second place only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
@@ -805,6 +806,20 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   The key for stable versions is offline. The one for test versions is at GitHub, so breaking
   into our GitHub account would be enough there. A host has to choose test versions on the
   machine, and is told this.
+
+## Setting up a server with one command
+
+`deploy/install.sh` [sets up a server](self-hosting.md#set-it-up-with-one-command), most often as root.
+
+- **It holds our public keys,** so they never come from the place of the download. It gets minisign in a fixed version, compares its hash, and
+  checks the signed list with it, then the package with the list. Nothing of the package is unpacked before that.
+- The list has to name the version that it stands for, so an older one can't pass for a new one. Someone who controls our
+  releases can still hide the newest versions.
+- **Which kind of version it takes is written in the script,** and not decided by what GitHub shows. Until the first stable version
+  that is the test version, and breaking into our GitHub account is enough to sign a harmful one. The script and the guide say so.
+- **The script itself is the weak point.** It comes from the repository, as the guide with its hash does, so whoever can change `main` can
+  change both. The hash finds a download that is broken or not the one of the guide. This is the same trust as in building from the source.
+- It opens nothing to the internet by itself but the server, and never changes a firewall, other containers or a server that is there.
 
 ## Game servers
 

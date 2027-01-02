@@ -352,6 +352,8 @@ The first version of the app, for testing calls between a few people.
   again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
+- Setting up a server of your own takes one command and five questions now. It gets the finished server, and says what
+  your machine still needs: "Set it up with one command" in the self-hosting guide.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 

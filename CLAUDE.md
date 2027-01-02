@@ -39,6 +39,7 @@ python3 -I deploy/test_updates.py
 # The same, as root. They also need openssl, and the second curl.
 python3 -I deploy/test_spare.py
 python3 -I deploy/test_move.py
+python3 -I deploy/test_install.py
 # After a change in deploy/invite.html or deploy/Caddyfile. Also needs Chrome or Chromium.
 python3 -I deploy/test_invite.py
 # After a change in tests/media/. Set up first, as its README says.
