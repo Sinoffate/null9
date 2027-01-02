@@ -73,6 +73,11 @@ const logActions = {
   'shelf_section_deleted': 'Sections of games deleted',
   'shelf_section_restored': 'Sections of games brought back',
   'shelf_section_reverted': 'Sections of games back to an older text',
+  'shelf_world_added': 'Shared worlds added',
+  'shelf_world_updated': 'Shared worlds changed',
+  'shelf_world_released': 'Shared worlds released',
+  'shelf_world_deleted': 'Shared worlds deleted',
+  'shelf_save_made_newest': 'Saves made the newest again',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
@@ -135,6 +140,7 @@ String logText(Session session, LogEntry entry) {
   final badge = [?text('emoji'), ?text('name')].join(' ');
   final game = text('game') ?? 'a game';
   final section = text('title') ?? 'a section';
+  final world = '${text('name') ?? ''} of $game';
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -251,6 +257,18 @@ String logText(Session session, LogEntry entry) {
         'moved $section of $game on the game shelf',
       null => 'changed $section of $game on the game shelf',
     },
+    'shelf_world_added' =>
+      'added the shared world ${text('name') ?? ''} to $game',
+    'shelf_world_deleted' => 'deleted the shared world $world',
+    'shelf_world_released' =>
+      'released the shared world $world, which $whom had',
+    'shelf_world_updated' => switch (_change(details, 'name')) {
+      (final from, final to) =>
+        'renamed the shared world $from of $game to $to',
+      null => 'changed who can see the shared world $world',
+    },
+    'shelf_save_made_newest' =>
+      'made a save by $whom the newest of the shared world $world',
     'board_cleared' => 'cleared the whiteboard of $whom in $place',
     'board_deleted' => 'deleted the whiteboard of $whom in $place',
     'daily_message_set' => 'wrote the message of the day',

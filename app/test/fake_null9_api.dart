@@ -50,6 +50,7 @@ import 'guests/fake_guest_api.dart';
 
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
+import 'shared_saves/fake_world_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
@@ -153,6 +154,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeShelfApi shelf = FakeShelfApi(this);
+
+  @override
+  late final FakeWorldApi worlds = FakeWorldApi(this);
 
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
@@ -2733,6 +2737,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   /// Files that no message has yet.
   final Map<String, SharedFile> announced = {};
 
+  /// Runs before a file is given out, and can throw.
+  void Function()? beforeContent;
+
   /// Runs before each part of an upload is taken.
   Future<void> Function()? onUpload;
 
@@ -2862,6 +2869,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async {
     _check('read $fileId');
+    beforeContent?.call();
     await holdFiles?.future;
     final content = contents[fileId];
     if (content == null) {

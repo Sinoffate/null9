@@ -1,8 +1,8 @@
 # Shared saves, looks and extensions
 
 Six more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Of shared saves, the [server's part](../server-api.md#shared-worlds) and the
-[unpacking](../security-model.md#shared-saves) are built, but no screens yet.** Each feature gets its issues when its turn comes. The
+the same day. **[Shared saves](../server-api.md#shared-worlds) are built, and the app shows them behind the
+switch for what comes after 0.5.0.** Each feature gets its issues when its turn comes. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |

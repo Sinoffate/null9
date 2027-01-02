@@ -48,6 +48,7 @@ import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
 import '../whispers/saved_whisper.dart';
 import '../places/people_places.dart';
+import '../shared_saves/world_places.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
 import 'known_devices.dart';
@@ -77,6 +78,7 @@ class AppModel extends ChangeNotifier {
     this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
     CopyPlaces? copyPlaces,
+    WorldPlaces? worldPlaces,
     this.playRecordingSound,
     this.idleTime,
     this.networks,
@@ -105,6 +107,7 @@ class AppModel extends ChangeNotifier {
     this.sectionDrafts,
     DebugLog? log,
   }) : copyPlaces = copyPlaces ?? CopyPlaces.forThisSystem(),
+       worldPlaces = worldPlaces ?? WorldPlaces.forThisSystem(),
        _log = log ?? debugLog,
        _steam = steam ?? HttpSteam(),
        _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -162,6 +165,9 @@ class AppModel extends ChangeNotifier {
 
   /// Where copies of channels go. Null where they can't be saved yet.
   final CopyPlaces? copyPlaces;
+
+  /// Where shared worlds are. Null where no game keeps a world in a folder.
+  final WorldPlaces? worldPlaces;
 
   /// Says by ear that a call is recorded, and completes when the sound has ended.
   final Future<bool> Function()? playRecordingSound;

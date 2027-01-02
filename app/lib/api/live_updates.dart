@@ -275,6 +275,7 @@ sealed class LiveUpdate {
       message: json['message'] as String,
     ),
     'shelf_changed' => LiveShelfChanged(json['server_id'] as String),
+    'world_notices_changed' => const LiveWorldNoticesChanged(),
     'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
     'dice_rolled' => LiveDiceRolled(
       json['channel_id'] as String,
@@ -712,6 +713,11 @@ class LiveBadgesChanged extends LiveUpdate {
 class LiveShelfChanged extends LiveUpdate {
   const LiveShelfChanged(this.serverId);
   final String serverId;
+}
+
+/// There is news about a shared world that this person has or had, or it is no longer news.
+class LiveWorldNoticesChanged extends LiveUpdate {
+  const LiveWorldNoticesChanged();
 }
 
 /// A device changed something that all of the person's devices have in common.

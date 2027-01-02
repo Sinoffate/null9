@@ -26,6 +26,7 @@ import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
+import '../shared_saves/world_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
@@ -53,6 +54,9 @@ abstract interface class Null9Api implements FileSource {
   /// The days that people want celebrated.
   CelebrationApi get celebrations;
   ShelfApi get shelf;
+
+  /// Shared worlds, which belong to games on the shelf.
+  WorldApi get worlds;
   TournamentApi get tournaments;
   GameNewsApi get gameNews;
 
@@ -983,6 +987,23 @@ enum ApiProblem {
 
   /// The name that a guest typed looks like that of someone there.
   nameInUse,
+
+  /// Someone has the shared world.
+  worldTaken,
+
+  /// The person no longer has the shared world that they want to give back.
+  worldReleased,
+
+  /// Their save builds on another one than they took.
+  saveOutdated,
+  saveTooLarge,
+
+  /// No app would unpack the save.
+  saveRefused,
+
+  /// Shared worlds would go for good, and the person doesn't know of them.
+  worldsWouldGo,
+
   // These are only about private messages.
 
   /// The person has not approved this device yet.

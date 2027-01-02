@@ -14,6 +14,7 @@ class SaveLimits {
     this.all = 2 << 30,
     this.packedFrom = 64 << 20,
     this.packedTimes = 100,
+    this.names = 4 << 20,
   });
 
   /// Together with the folders.
@@ -27,6 +28,9 @@ class SaveLimits {
   /// large as it was. Smaller ones do no harm, and an empty map packs very well.
   final int packedFrom;
   final int packedTimes;
+
+  /// Of the list with all names, in bytes. The server takes no longer one.
+  final int names;
 }
 
 /// A file or folder in a save. Its name was checked.
@@ -84,7 +88,7 @@ class SaveArchive {
     for (final piece in entry._isPacked ? _unpack(entry) : _pieces(entry)) {
       left -= piece.length;
       if (left < 0) refuse();
-      crc = _addToCrc(crc, piece);
+      crc = addToCrc(crc, piece);
       yield piece;
     }
     if (left != 0 || crc ^ 0xFFFFFFFF != entry._crc) refuse();
@@ -138,7 +142,8 @@ final _crcTable = Uint32List.fromList([
         .fold(byte, (crc, _) => crc.isOdd ? (crc >> 1) ^ 0xEDB88320 : crc >> 1),
 ]);
 
-int _addToCrc(int crc, List<int> bytes) {
+/// Goes on with a CRC-32 that began as 0xFFFFFFFF. The result is its opposite.
+int addToCrc(int crc, List<int> bytes) {
   final table = _crcTable;
   var sum = crc;
   for (var i = 0; i < bytes.length; i++) {
@@ -195,7 +200,9 @@ class _Reader {
       _refuse();
     }
     if (count == 0) _refuse();
-    if (count > _limits.files) _refuse(SaveProblem.tooLarge);
+    if (count > _limits.files || listLength > _limits.names) {
+      _refuse(SaveProblem.tooLarge);
+    }
     if (listLength > count * (_listHead + _longestName)) _refuse();
 
     final list = _view(listStart, listLength);

@@ -267,6 +267,13 @@ without the switch "Try what comes after 0.5.0", which
 - If two people change the same section, no text is lost. Earlier versions, and what was deleted, can come back
   for 30 days.
 - Whoever runs the server can read all of it, also the passwords.
+- **Share a world without sending files around.** A game can have shared worlds. Press "Take it", and Null9 puts the newest save
+  into the folder that you picked. Play, and press "Give it back". Meanwhile the others see that you have it, so nobody
+  overwrites anyone.
+- What was in your folder is put aside first. The last 5 saves stay on the server, and each can be made the newest again.
+- Null9 reminds you if you still have a world after a day. Someone who may edit the shelf can release it, and then you can
+  keep yours as a copy.
+- Shared worlds are for Windows and Linux. On Android you see who has one.
 
 ## At the table
 

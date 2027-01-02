@@ -850,6 +850,7 @@ class Session extends ChangeNotifier {
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _voteNotices = StreamController<VoteNotice>.broadcast();
+  final _worldNews = StreamController<void>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
@@ -1005,6 +1006,9 @@ class Session extends ChangeNotifier {
 
   /// What the server tells this person about votes on a game night.
   Stream<VoteNotice> get voteNotices => _voteNotices.stream;
+
+  /// Something changed about the notices of shared worlds, or may have.
+  Stream<void> get worldNews => _worldNews.stream;
 
   /// What the server warns about, if this person runs it. Tells its listeners each time that
   /// the server says it.
@@ -1792,6 +1796,7 @@ class Session extends ChangeNotifier {
         _missHealth();
         _notificationChanges.add(null);
         _settingsChanges.add(null);
+        if (triesLater) _worldNews.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
         aiLine.reconnected();
@@ -1944,6 +1949,8 @@ class Session extends ChangeNotifier {
         if (_cursors.containsKey(serverId)) _badgeChanges.add(serverId);
       case LiveShelfChanged(:final serverId):
         if (_cursors.containsKey(serverId)) shelves.miss(serverId);
+      case LiveWorldNoticesChanged():
+        if (triesLater) _worldNews.add(null);
       case LiveReportsChanged(:final serverId, :final isNew) when triesNext:
         reports.changed(serverId);
         if (isNew) _reportUpdates.add(update);
@@ -2607,6 +2614,8 @@ class Session extends ChangeNotifier {
           unawaited(_loadMembers(serverId));
           channelPeople.changed();
           shelves.miss(serverId);
+          // Nobody is told of a world that they can no longer see.
+          if (triesLater) _worldNews.add(null);
         }
         if (event.kind == 'server_updated') _serverChanges.add(serverId);
         streams.miss(serverId);
@@ -2673,6 +2682,9 @@ class Session extends ChangeNotifier {
     areShownOn: (serverId) =>
         triesLater && (_details[serverId]?.hasShelf ?? false),
   );
+
+  /// Whether games on the shelf can have shared worlds.
+  bool get hasSharedWorlds => triesLater && (server?.hasSharedWorlds ?? false);
 
   /// What the page with the games of the server on screen is called. With one part only, it
   /// has the name of that. Null if there is none.
@@ -4413,6 +4425,7 @@ class Session extends ChangeNotifier {
       _readyMatches,
       _eventNotices,
       _voteNotices,
+      _worldNews,
       _reads,
       _taskNews,
       _deletions,

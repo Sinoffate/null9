@@ -38,6 +38,7 @@ import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
+import '../shared_saves/world_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
@@ -100,6 +101,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final ShelfApi shelf = HttpShelfApi(_ask, _send, _readAll);
+
+  @override
+  late final WorldApi worlds = HttpWorldApi(_ask);
 
   @override
   late final GuestApi guests = HttpGuestApi(
@@ -302,6 +306,12 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'nobody_there' => ApiProblem.nobodyThere,
         'too_many_guests' => ApiProblem.tooManyGuests,
         'name_in_use' => ApiProblem.nameInUse,
+        'world_taken' => ApiProblem.worldTaken,
+        'world_released' => ApiProblem.worldReleased,
+        'save_outdated' => ApiProblem.saveOutdated,
+        'save_too_large' => ApiProblem.saveTooLarge,
+        'save_refused' => ApiProblem.saveRefused,
+        'worlds_would_go' => ApiProblem.worldsWouldGo,
         _ => ApiProblem.refused,
       };
       if (sent != null &&

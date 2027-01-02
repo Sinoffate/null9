@@ -23,6 +23,7 @@ import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/screenshots/screen_camera.dart';
+import 'package:null9/shared_saves/world_places.dart';
 import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/sounds/tones.dart';
 import 'package:null9/state/app_model.dart';
@@ -128,10 +129,12 @@ ServerDetails serverWith({
   bool hasClearing = false,
   bool hasCelebrations = false,
   bool hasShelf = false,
+  bool hasSharedWorlds = false,
   bool hasPredictions = false,
 }) => ServerDetails(
   hasClearing: hasClearing,
   hasShelf: hasShelf,
+  hasSharedWorlds: hasSharedWorlds,
   hasPredictions: hasPredictions,
   hasForms: hasForms,
   hasCelebrations: hasCelebrations,
@@ -296,6 +299,9 @@ class OpenApp {
   /// Where copies of channels go. Null as on a phone, unless a test sets it.
   CopyPlaces? copyPlaces;
 
+  /// Where shared worlds are. Null unless a test sets it.
+  WorldPlaces? worldPlaces;
+
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
 
@@ -387,6 +393,7 @@ class OpenApp {
       settings: settings,
       recordingFiles: recordingFiles,
       copyPlaces: copyPlaces,
+      worldPlaces: worldPlaces,
       playRecordingSound: () async {
         recordingSounds++;
         return await recordingSound?.call() ?? true;

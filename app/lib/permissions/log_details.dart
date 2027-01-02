@@ -36,6 +36,7 @@ const _labels = {
   'temporary': 'Temporary',
   'topic': 'Topic',
   'messages': 'Messages deleted with it',
+  'worlds': 'Shared worlds deleted with it',
   'color': 'Color',
   'hidden_in_list': 'Hidden in the people list',
   'position': 'Rank',

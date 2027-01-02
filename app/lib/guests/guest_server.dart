@@ -12,6 +12,7 @@ import '../game_shelf/shelf_api.dart';
 import '../game_news/game_news_api.dart';
 import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
+import '../shared_saves/world_api.dart';
 import '../tasks/task_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../welcome/models.dart';
@@ -30,6 +31,8 @@ class _NoPermissions with _Closed implements PermissionApi {}
 class _NoAi with _Closed implements AiApi {}
 
 class _NoShelf with _Closed implements ShelfApi {}
+
+class _NoWorlds with _Closed implements WorldApi {}
 
 class _NoTasks with _Closed implements TaskApi {}
 
@@ -92,6 +95,8 @@ class GuestServer with _Closed implements Null9Api {
   final PermissionApi permissions = _NoPermissions();
   @override
   final ShelfApi shelf = _NoShelf();
+  @override
+  final WorldApi worlds = _NoWorlds();
   @override
   final TaskApi tasks = _NoTasks();
   @override

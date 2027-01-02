@@ -421,7 +421,7 @@ has to say.
 
 ## Shared saves
 
-In the app, only the unpacking is built, and nothing uses it yet. A save is a zip file that another member
+The app has it behind the switch for what comes after 0.5.0. A save is a zip file that another member
 made, so the app treats it like any stranger's file:
 
 - **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
@@ -439,8 +439,8 @@ made, so the app treats it like any stranger's file:
 - **Names** that Windows changes or takes for a device are refused on every system, and so are two names
   that differ only in capital letters, and signs that turn text around.
 - **Shortcuts, and files that Windows or Linux acts on by itself,** such as `.lnk`, `.url`, `.desktop`
-  and `desktop.ini`, are refused with the whole save. The app has to say which file it was. Whatever sends
-  a save has to leave them out.
+  and `desktop.ini`, are refused with the whole save, and the app says which file it was. They are left out when someone
+  sends a save, and the app says that too.
 - **Null9 never opens or starts anything from it.** No file gets the right to run on Linux. On Windows
   each gets the mark for files from the internet.
 - **Whole drives, home folders, and folders of the system** can't be used, nor can folders with keys such
@@ -448,10 +448,25 @@ made, so the app treats it like any stranger's file:
   asks Windows where someone moved Documents and the like. The list can't know every such folder.
 - **If the power goes while a save takes its place,** the old one can be left next to where it was, with
   nothing in its place. The app can find it there.
-- **Not promised:** that the game reads a save safely. A bad one could still harm the game, and the app
-  has to say so and name who made it.
+- **Not promised:** that the game reads a save safely. A bad one could still harm the game. The app
+  says so and names who made it, the first time and whenever a save is from someone whose saves this person
+  has not taken on this computer.
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
+What the app sends is the whole folder that someone picked, so a wrong folder would be the worst mistake:
+
+- **The app checks the folder again each time** before it reads one file, with the same rules as for unpacking, also
+  for where links lead. It also refuses names that are only in a home folder or on a whole drive.
+- **Links are never followed.** Those that stay inside the folder are left out, and the app says so. One that leads out of it
+  stops everything.
+- **The window says how much goes, and to how many people.** "Look" lists the files. Nothing is sent without a
+  press, apart from a transfer that was cut off and goes on.
+- **No times go along.** Each file in the zip file has the same made-up date.
+- **If a file changes while the app reads it,** nothing is sent.
+- **On the device** the app keeps which folder belongs to which world, and the ids of the people whose saves were taken
+  there. A packed save and the few words with it wait in the app's own folder until the server has them.
+- **On a locked phone** a notification names no world, game or person. Both kinds wait while streamer mode is on.
 
 The server has [its part](server-api.md#shared-worlds):
 
@@ -466,7 +481,7 @@ The server has [its part](server-api.md#shared-worlds):
   can check it too.
 - **Who can't see a world** gets no name, size or count of it, no change and no file. Whoever loses the role while
   they have a world loses sight of it too, and an editor can free it.
-- **Everyone who sees a world can load all of its saves,** and so can people with `edit_shelf`. The app has to say how many that are
+- **Everyone who sees a world can load all of its saves,** and so can people with `edit_shelf`. The app says how many that are
   before it sends one.
 - **Nobody alone can push out what the others made.** The last 5 saves stay, and if all are from one person, the newest
   one from someone else too. Two people together could still do it.

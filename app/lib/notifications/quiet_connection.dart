@@ -11,6 +11,8 @@ import '../events/planned_event.dart';
 import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
+import '../shared_saves/world.dart' show WorldNotice;
+import '../shared_saves/world_api.dart' show readWorldNotices;
 import '../game_news/game_news.dart';
 import '../state/session.dart';
 import '../tasks/task_news.dart';
@@ -36,6 +38,7 @@ class QuietConnection {
     required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
+    this._onWorlds,
     this._onConnected,
     this._onCalls,
   });
@@ -58,6 +61,9 @@ class QuietConnection {
 
   /// The same for votes on a game night.
   final void Function(List<VoteNotice> notices) _onVotes;
+
+  /// The same for shared worlds that the person has or had.
+  final void Function(List<WorldNotice> notices)? _onWorlds;
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
@@ -144,6 +150,7 @@ class QuietConnection {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
             _onVotes(readVoteNotices(json));
+            _onWorlds?.call(readWorldNotices(json['worlds']));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
           if (json['calls'] case final Json calls) _onCalls?.call(calls);

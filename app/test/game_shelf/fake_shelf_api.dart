@@ -161,6 +161,7 @@ class FakeShelfApi implements ShelfApi {
               for (final section in _seen(game))
                 (id: section.id, title: section.contents.title),
             ],
+            worlds: _server.worlds.of(game.id),
           ),
       ]..sort((a, b) => a.name.compareTo(b.name)),
     );
@@ -179,6 +180,7 @@ class FakeShelfApi implements ShelfApi {
       roleIds: game.roleIds,
       revision: '${game.revision}',
       sections: [for (final section in _seen(game)) _full(section)],
+      worlds: _server.worlds.of(game.id),
     );
     await holdGame?.future;
     return found;
@@ -262,8 +264,11 @@ class FakeShelfApi implements ShelfApi {
   }
 
   @override
-  Future<void> takeOffGame(String gameId) async {
+  Future<void> takeOffGame(String gameId, {int worlds = 0}) async {
     _check('take off $gameId', isChange: true);
+    if (_server.worlds.of(gameId).length != worlds) {
+      throw const ApiException(ApiProblem.worldsWouldGo, 'Worlds would go.');
+    }
     _game(gameId).isOff = true;
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../shared_saves/world.dart';
 
 /// The same limits as on the server.
 const longestShelfTitle = 80;
@@ -64,6 +65,10 @@ class ShelfChange {
 /// people who may edit the shelf see it.
 List<String>? _roles(Json json) => (json['role_ids'] as List?)?.cast<String>();
 
+/// Older servers have none.
+List<World> _worlds(Json json) =>
+    listOf(json['worlds'] ?? const <Object>[], World.fromJson);
+
 /// A game as it stands on the shelf.
 @immutable
 class ListedGame {
@@ -74,6 +79,7 @@ class ListedGame {
     this.picture,
     this.roleIds,
     this.sections = const [],
+    this.worlds = const [],
     this.lastChange,
   });
 
@@ -87,6 +93,7 @@ class ListedGame {
         for (final section in (json['sections'] as List).cast<Json>())
           (id: section['id'] as String, title: section['title'] as String),
       ],
+      worlds = _worlds(json),
       lastChange = switch (json['last_change']) {
         final Json change => ShelfChange.fromJson(change),
         _ => null,
@@ -102,6 +109,9 @@ class ListedGame {
 
   /// Those that this person can see, in the order of the group.
   final List<({String id, String title})> sections;
+
+  /// The same for shared worlds, by name.
+  final List<World> worlds;
   final ShelfChange? lastChange;
 }
 
@@ -168,6 +178,7 @@ class ShelfGame {
     this.picture,
     this.roleIds,
     this.sections = const [],
+    this.worlds = const [],
   });
 
   ShelfGame.fromJson(Json json)
@@ -178,7 +189,8 @@ class ShelfGame {
       picture = json['picture'] as String?,
       roleIds = _roles(json),
       revision = json['revision'] as String,
-      sections = listOf(json['sections'], ShelfSection.fromJson);
+      sections = listOf(json['sections'], ShelfSection.fromJson),
+      worlds = _worlds(json);
 
   final String id;
   final String serverId;
@@ -189,23 +201,34 @@ class ShelfGame {
   final String revision;
   final List<ShelfSection> sections;
 
-  /// This without the sections that are not in [ids].
-  ShelfGame withOnly(Set<String> ids) =>
-      sections.every((section) => ids.contains(section.id))
-      ? this
-      : ShelfGame(
-          id: id,
-          serverId: serverId,
-          name: name,
-          revision: revision,
-          canEdit: canEdit,
-          picture: picture,
-          roleIds: roleIds,
-          sections: [
-            for (final section in sections)
-              if (ids.contains(section.id)) section,
-          ],
-        );
+  /// Those that this person can see, by name.
+  final List<World> worlds;
+
+  /// This with only what [listed] still has, which is newer.
+  ShelfGame withOnly(ListedGame listed) {
+    final ids = {for (final section in listed.sections) section.id};
+    return _with([
+      for (final section in sections)
+        if (ids.contains(section.id)) section,
+    ], listed.worlds);
+  }
+
+  /// This with [world] in place of what it was.
+  ShelfGame withWorld(World world) => _with(sections, [
+    for (final one in worlds) one.id == world.id ? world : one,
+  ]);
+
+  ShelfGame _with(List<ShelfSection> sections, List<World> worlds) => ShelfGame(
+    id: id,
+    serverId: serverId,
+    name: name,
+    revision: revision,
+    canEdit: canEdit,
+    picture: picture,
+    roleIds: roleIds,
+    sections: sections,
+    worlds: worlds,
+  );
 
   ShelfSection? section(String? id) =>
       sections.where((section) => section.id == id).firstOrNull;
