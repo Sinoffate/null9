@@ -53,7 +53,9 @@ class StartNote extends StatelessWidget {
 
 /// Says in the call panel why the person is in a call that they did not join just now.
 class StartSign extends StatelessWidget {
-  const StartSign({super.key});
+  const StartSign(this.reason, {super.key});
+
+  final String reason;
 
   @override
   Widget build(BuildContext context) {
@@ -64,10 +66,7 @@ class StartSign extends StatelessWidget {
       children: [
         Icon(Icons.info_outline, size: 16, color: colour),
         Flexible(
-          child: Text(
-            'Joined when Null9 started',
-            style: TextStyle(fontSize: 14, color: colour),
-          ),
+          child: Text(reason, style: TextStyle(fontSize: 14, color: colour)),
         ),
       ],
     );

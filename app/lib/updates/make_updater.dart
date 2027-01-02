@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../call/call_key_library.dart';
 import '../call/call_service.dart';
 import '../call/keys/updates.dart';
+import '../start/call_return.dart';
 import '../start/start_choice.dart';
 import '../state/settings.dart';
 import 'release_source.dart';
@@ -18,7 +19,11 @@ import 'updater.dart';
 
 /// The updater for this device. Null where the app can't update itself: on other
 /// systems, when something else installed it, or without keys to check with.
-Future<Updater?> makeUpdater(CallService calls, Settings settings) async {
+Future<Updater?> makeUpdater(
+  CallService calls,
+  Settings settings, {
+  CallReturn? callReturn,
+}) async {
   final installed = (await loadPatchNotes()).first.version;
   final installer = switch (Platform.operatingSystem) {
     'linux' => LinuxInstaller.find(installed),
@@ -49,6 +54,7 @@ Future<Updater?> makeUpdater(CallService calls, Settings settings) async {
     download: download,
     installer: installer,
     calls: calls.state,
+    callReturn: callReturn,
     beforeRestart: (version) => settings.restartsAs('$version'),
     quit: () => ServicesBinding.instance.exitApplication(AppExitType.required),
   );

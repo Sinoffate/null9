@@ -460,6 +460,10 @@ class Settings extends ChangeNotifier {
 
   bool _isSaving = false;
   bool _saveAgain = false;
+  Future<void> _saving = Future.value();
+
+  /// Done once every change so far is on the disk, or could not be written.
+  Future<void> whenSaved() => _saving;
 
   void _changed() {
     notifyListeners();
@@ -468,7 +472,7 @@ class Settings extends ChangeNotifier {
 
   void _saveSoon() {
     _saveAgain = true;
-    if (!_isSaving) unawaited(_save());
+    if (!_isSaving) _saving = _save();
   }
 
   Future<void> _save() async {

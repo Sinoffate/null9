@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/ui/app.dart';
+import 'package:null9/start/call_return.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/release_source.dart';
 import 'package:null9/updates/update_checks.dart';
@@ -41,6 +42,15 @@ Release _release(String version, String change) => Release(
   version: AppVersion.tryParse(version)!,
   notes: [(kind: NoteKind.item, text: change)],
 );
+
+class _Return implements CallReturn {
+  @override
+  bool get isPossible => true;
+  @override
+  bool get endsMore => true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late _FakeSource source;
@@ -239,6 +249,45 @@ void main() {
     await tester.pumpAndSettle();
     expect((installer.installs, quits), (1, 1));
   });
+
+  for (final system in [UpdateSystem.windows, UpdateSystem.android]) {
+    testWidgets('says what happens to the call on ${system.name}', (
+      tester,
+    ) async {
+      final calls = FakeCallService();
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      source.releases = [_release('9999.0.0', 'A change')];
+      final checks = UpdateChecks(Settings(FakeSettingsStore()))
+        ..updater = Updater(
+          installed: const AppVersion(0, 2, 0),
+          download: FakeDownload(),
+          installer: FakeInstaller()..system = system,
+          calls: calls.state,
+          quit: () async {},
+          callReturn: _Return(),
+          source: source,
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UpdateScope(
+            checks: checks,
+            child: Scaffold(body: UpdatesView(source: source)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await check(tester);
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('puts you back'), findsOneWidget);
+      expect(find.textContaining('record ends'), findsOneWidget);
+      expect(find.textContaining('has ended'), findsNothing);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton).last).enabled,
+        isTrue,
+      );
+    });
+  }
 
   testWidgets('says on Android what Android will do', (tester) async {
     source.releases = [_release('9999.0.0', 'A change')];

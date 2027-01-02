@@ -1,14 +1,52 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/start/call_return.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/update_download.dart';
+import 'package:null9/updates/update_file.dart';
 import 'package:null9/updates/updater.dart';
 
 import '../fake_call_service.dart';
 import '../fake_releases.dart';
 import '../fake_updates.dart';
+
+class _FakeReturn implements CallReturn {
+  _FakeReturn(this.calls, this.log);
+
+  final FakeCallService calls;
+  final List<String> log;
+  Exception? joinError;
+
+  @override
+  bool isPossible = true;
+  @override
+  bool endsMore = false;
+
+  @override
+  Future<void> keep() async => log.add(
+    calls.state.value.phase == CallPhase.idle
+        ? 'keep nothing'
+        : 'keep ${calls.state.value.isMuted ? 'muted' : 'open'}',
+  );
+
+  @override
+  void forget() => log.add('forget');
+
+  @override
+  Future<void> leave() async {
+    log.add('leave');
+    calls.state.value = const CallState();
+  }
+
+  @override
+  Future<void> comeBack() async {
+    log.add('come back');
+    if (joinError case final error?) throw error;
+  }
+}
 
 void main() {
   late FakeCallService calls;
@@ -72,7 +110,7 @@ void main() {
     expect((releases.withTests, download.backTo), (true, oldest));
   });
 
-  test('waits until a call ends', () async {
+  test('waits until a call ends that it can not come back to', () async {
     await updater.download();
     calls.state.value = const CallState(phase: CallPhase.reconnecting);
     expect(updater.isInCall, isTrue);
@@ -142,5 +180,98 @@ void main() {
       (updater.phase, updater.problem),
       (UpdatePhase.idle, 'No libsecret.'),
     );
+  });
+
+  group('during a call', () {
+    late List<String> log;
+    late _FakeReturn back;
+
+    setUp(() async {
+      log = [];
+      back = _FakeReturn(calls, log);
+      installer
+        ..onInstall = (() => log.add('install'))
+        ..onStart = () => log.add('start');
+      updater = Updater(
+        installed: const AppVersion(0, 2, 0),
+        download: download,
+        installer: installer,
+        calls: calls.state,
+        quit: () async => log.add('quit'),
+        callReturn: back,
+        source: releases,
+      );
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      await updater.download();
+    });
+
+    test('leaves it as late as possible, and only once it is kept', () async {
+      expect(log, isEmpty, reason: 'the download changes nothing');
+      await updater.restart();
+      expect(log, ['install', 'keep open', 'leave', 'start', 'quit']);
+    });
+
+    test('keeps what the person changed while it installed', () async {
+      installer.onInstall = () => calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        isMuted: true,
+      );
+      await updater.restart();
+      expect(log.first, 'keep muted');
+    });
+
+    test('waits if it can not come back to it', () async {
+      back.isPossible = false;
+      expect(updater.canRestart, isFalse);
+      await updater.restart();
+      expect(log, isEmpty);
+    });
+
+    test('stays in it when the update can not be unpacked', () async {
+      installer.error = const UpdateException('No libsecret.');
+      await updater.restart();
+      expect(log, ['forget']);
+      expect(calls.state.value.phase, CallPhase.inCall);
+    });
+
+    test('joins it again when the new version does not start', () async {
+      installer.startError = const UpdateException('Not started.');
+      await updater.restart();
+      expect(log.sublist(3), ['start', 'forget', 'come back']);
+      expect(updater.problem, 'Not started.');
+    });
+
+    test('says so if that fails too', () async {
+      installer.startError = const UpdateException('Not started.');
+      back.joinError = const ApiException(ApiProblem.offline, 'No answer.');
+      await updater.restart();
+      await pumpEventQueue();
+      expect(updater.problem, contains('could not join it again. No answer.'));
+    });
+
+    test('goes on while Android asks', () async {
+      installer.system = UpdateSystem.android;
+      installer.onStart = () {
+        log.add('start');
+        calls.state.value = const CallState(
+          phase: CallPhase.inCall,
+          isMuted: true,
+        );
+        calls.state.value = const CallState();
+      };
+      installer.isAllowed = false;
+      await updater.restart();
+      expect(log, [
+        'install',
+        'keep open',
+        'start',
+        'keep muted',
+        'keep nothing',
+        'forget',
+      ]);
+      log.clear();
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      expect(log, isEmpty, reason: 'the person said no');
+    });
   });
 }

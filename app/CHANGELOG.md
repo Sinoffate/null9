@@ -304,6 +304,9 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Update during a call. Null9 leaves it for a moment and puts you back in the voice channel when
+  it has restarted, muted or deafened as you were. On Android, open Null9 again yourself within
+  10 minutes. What you share, stream or record ends.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.

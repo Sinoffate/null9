@@ -62,6 +62,10 @@ class FakeInstaller implements UpdateInstaller {
   /// Runs while it installs.
   void Function()? onInstall;
 
+  /// Runs as the new version starts.
+  void Function()? onStart;
+  Exception? startError;
+
   /// What the person says when Android asks.
   bool isAllowed = true;
 
@@ -78,6 +82,8 @@ class FakeInstaller implements UpdateInstaller {
   @override
   Future<bool> start(CheckedUpdate update) async {
     starts++;
+    onStart?.call();
+    if (startError case final error?) throw error;
     return isAllowed;
   }
 }

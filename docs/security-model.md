@@ -505,13 +505,34 @@ A person can have Null9 join their usual voice channel when they start it. It is
 - **Others see them in the channel at once.** The settings say so below the choice.
 - **Only a start by the person counts.** A notification, a link, a restart for an update and the start of
   the phone join nothing. On Android, any other app can open Null9 the way the home screen does. That
-  leads at most to the chosen call, muted.
+  leads at most to the chosen call, muted. An update during a call
+  [has its own rules](#back-in-a-call-after-an-update).
 - **It never takes a call away.** Null9 first waits until the server says who is in which call. If the
   person is in one on another device, it only shows the channel.
 - **It tries once.** If that fails or takes more than 20 seconds, it joins nothing later, because the person may
   have left by then.
 - **The choice stays on this device,** with the channel's name, and the server is not told of it. It goes when
   the account is deleted. Signing out keeps it.
+
+## Back in a call after an update
+
+When someone updates the app during a call, it leaves the call, restarts, and joins the same channel
+again.
+
+- **Their press starts it.** Nothing updates or restarts by itself, and the page says what happens to the call.
+- **The microphone is as they left it** for 2 minutes after the update began. Whoever was muted or
+  deafened still is. After 2 minutes they come back muted, and after 10 the app joins nothing. A clock
+  that went backwards counts as too late.
+- **It is the only join that can open a microphone without a new press.** The app also plays the sound
+  for joining, and says for a minute why they are in the call.
+- **It counts for one start and one account.** The app writes the channel, its name, the time and whether
+  they were muted to the settings file on this device. The next start erases that. The server is
+  not told.
+- **All checks start anew.** The app asks the server for the call as with any join, so bans, timeouts, a
+  full channel and a moderator's mute count. Call keys are never written down, and the app gets new ones.
+- **It doesn't come back if they are in another channel by then,** on another device.
+- **On Android,** the person opens the app again. Another app could do that in their place, and at most
+  brings them back to this call within those minutes.
 
 ## Short commands
 

@@ -52,7 +52,9 @@ can change a release can change those too.
    size. The address is built from the version and file names fixed in the app. Redirects
    may only go, over HTTPS, to the GitHub download hosts that the app lists by name.
 6. It checks the size and hash. A file that fails is deleted and the person is told.
-7. It offers **Restart to update**. During a call it waits until the call ends.
+7. It offers **Restart to update**. During a call, the app leaves it just before the restart,
+   and [the new version joins it again](../security-model.md#back-in-a-call-after-an-update). A call
+   that it can't join again holds the update up until it ends.
 
 Step 3 matters when a key was replaced. An app that missed that release cannot verify
 newer ones, so it installs that release first and the newest one after it. A test covers

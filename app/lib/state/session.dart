@@ -1848,6 +1848,13 @@ class Session extends ChangeNotifier {
     (channels) => channels.values.any((call) => call.containsKey(account.id)),
   );
 
+  /// The same for any channel but [channelId].
+  bool isInCallOutside(String channelId) => _calls.values.any(
+    (channels) => channels.entries.any(
+      (call) => call.key != channelId && call.value.containsKey(account.id),
+    ),
+  );
+
   /// Who the server says is in the call that this device is in.
   Map<String, Caller> get callersInCall =>
       _calls[_callServerId]?[_callChannelId] ?? const {};
@@ -2903,10 +2910,47 @@ class Session extends ChangeNotifier {
   ///
   /// Throws the [ApiException] if the server lets them not in. [callNotice] says what went
   /// wrong after that. Says nothing if they did something else meanwhile.
-  Future<void> joinMuted(Channel channel) async {
+  Future<void> joinMuted(Channel channel) =>
+      _joinUnasked(channel, (isMuted: true, isDeafened: false));
+
+  /// What is needed to join the call of this device again after a restart. Null without one.
+  ({String serverId, Channel channel, bool isMuted, bool isDeafened})?
+  get callToKeep {
+    final channel = callChannel;
+    if (channel == null) return null;
+    final state = calls.state.value;
+    final closed = state.phase == CallPhase.idle
+        // The state does not know this call yet.
+        ? _closed ?? (isMuted: true, isDeafened: false)
+        : _closedByPerson(state);
+    return (
+      serverId: _callServerId!,
+      channel: channel,
+      isMuted: closed.isMuted,
+      isDeafened: closed.isDeafened,
+    );
+  }
+
+  /// Joins the call in [channel] that an update cut off, as muted or deafened as the person
+  /// was. Otherwise like [joinMuted].
+  Future<void> joinAgain(
+    Channel channel, {
+    required bool isMuted,
+    required bool isDeafened,
+  }) => _joinUnasked(channel, (
+    isMuted: isMuted || channel.isMutedHere,
+    isDeafened: isDeafened,
+  ));
+
+  Future<void> _joinUnasked(Channel channel, _Closed closed) async {
     _sayOfCall(null);
     _sinceAsking = null;
-    final joining = _joinCall(_serverOf(channel.id), channel, isMuted: true);
+    final joining = _joinCall(
+      _serverOf(channel.id),
+      channel,
+      isMuted: closed.isMuted,
+      isDeafened: closed.isDeafened,
+    );
     final attempt = _callAttempt;
     void fail(String message, [CallTrouble? trouble]) {
       if (attempt != _callAttempt) return;
@@ -2917,7 +2961,7 @@ class Session extends ChangeNotifier {
           channelId: channel.id,
           wasIn: false,
           trouble: trouble,
-          closed: (isMuted: true, isDeafened: false),
+          closed: closed,
         ),
       );
     }
@@ -3109,6 +3153,7 @@ class Session extends ChangeNotifier {
     String? serverId,
     Channel channel, {
     required bool isMuted,
+    bool isDeafened = false,
     void Function(_LeftCall call)? onLeft,
   }) async {
     _lostCall = null;
@@ -3177,7 +3222,7 @@ class Session extends ChangeNotifier {
       await voice.join(
         access,
         isMuted: isMuted || (closed?.isMuted ?? false),
-        isDeafened: closed?.isDeafened ?? false,
+        isDeafened: isDeafened || (closed?.isDeafened ?? false),
         isCancelled: () => _runningJoin != join,
       );
     } on CallException {
