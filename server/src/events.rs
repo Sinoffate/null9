@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     direct::{self, News},
     error::{Error, Result},
+    space,
 };
 
 const CHANNEL: &str = "null9";
@@ -339,6 +340,35 @@ async fn record(
     Ok(seq)
 }
 
+/// The same for many messages at once, each with its channel first.
+pub async fn emit_messages_updated(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    messages: impl IntoIterator<Item = (Uuid, Uuid)>,
+) -> Result<()> {
+    let (channels, messages): (Vec<Uuid>, Vec<Uuid>) = messages.into_iter().unzip();
+    let last: Option<i64> = sqlx::query_scalar(
+        "WITH next AS (
+             UPDATE servers SET last_event = last_event + cardinality($2)
+             WHERE id = $1 RETURNING last_event - cardinality($2) AS before),
+         added AS (
+             INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
+             SELECT $1, before + number, 'message_updated', channel, message
+             FROM next, unnest($2, $3) WITH ORDINALITY AS m (channel, message, number)
+             RETURNING seq)
+         SELECT max(seq) FROM added",
+    )
+    .bind(server_id)
+    .bind(channels)
+    .bind(messages)
+    .fetch_one(&mut *db)
+    .await?;
+    match last {
+        Some(seq) => notify(db, format!("server:{server_id}:{seq}")).await,
+        None => Ok(()),
+    }
+}
+
 /// For a server that was deleted, and so cannot have events of its own.
 pub async fn wake_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
     notify(db, format!("server:{server_id}:{}", i64::MAX)).await
@@ -551,6 +581,8 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // An app that was away for longer than this starts over.
         "DELETE FROM board_changes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM board_changes WHERE created_at < now() - interval '1 day' LIMIT 5000))",
+        space::CLEAN_UP[0],
+        space::CLEAN_UP[1],
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

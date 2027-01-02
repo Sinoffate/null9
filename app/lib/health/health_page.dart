@@ -14,6 +14,7 @@ import 'health_chart.dart';
 import 'health_text.dart';
 import 'health_week.dart';
 import 'machine_health.dart';
+import 'machine_space.dart';
 
 /// How the machine of a server does, for the people who run it. It looks again by itself.
 class HealthPage extends StatefulWidget {
@@ -157,6 +158,8 @@ class _HealthPageState extends State<HealthPage> {
       ),
       for (final warning in health.warnings) _note(warning, health, rows),
       _grid(_cards(health)),
+      if (widget.session.server?.hasClearing ?? false)
+        MachineSpaceView(session: widget.session),
       if (health.knowsBackups) ..._backups(context, health),
       if (isPhone)
         OutlinedButton(

@@ -1400,6 +1400,61 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<ServerSpace> space(String serverId) =>
+      readAnswer(_ask('GET', '/servers/$serverId/space'), ServerSpace.fromJson);
+
+  @override
+  Future<(List<OldFile>, bool)> oldFiles(
+    String serverId, {
+    required int largerThan,
+    required int olderThan,
+    String? channelId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/space/files',
+      body: {
+        'larger_than': largerThan,
+        'older_than': olderThan,
+        'channel_id': ?channelId,
+      },
+    ),
+    (json) =>
+        (listOf(json['files'], OldFile.fromJson), json['has_more'] as bool),
+  );
+
+  @override
+  Future<FilesTotal> clearFiles(
+    String serverId,
+    List<String> ids, {
+    List<String> pinnedIds = const [],
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/space/clearings',
+      body: {'file_ids': ids, 'pinned_file_ids': pinnedIds},
+    ),
+    FilesTotal.fromJson,
+  );
+
+  @override
+  Future<FilesTotal> bringBack(String serverId, String clearingId) =>
+      readAnswer(
+        _ask('DELETE', '/servers/$serverId/space/clearings/$clearingId'),
+        FilesTotal.fromJson,
+      );
+
+  @override
+  Future<MachineSpace> machineSpace() =>
+      readAnswer(_ask('GET', '/space'), MachineSpace.fromJson);
+
+  @override
+  Future<FilesTotal> freeCleared(String upTo) => readAnswer(
+    _ask('POST', '/space/free', body: {'up_to': upTo}),
+    FilesTotal.fromJson,
+  );
+
+  @override
   Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
     _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
     Message.fromJson,

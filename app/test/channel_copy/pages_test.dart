@@ -295,10 +295,12 @@ void main() {
               SharedFile(id: 'b', name: 'gone.png', size: 3),
               SharedFile(id: 'c', name: 'later.png', size: 3),
               SharedFile(id: 'd', name: 'run.exe', size: 2000000),
+              SharedFile(id: 'e', name: 'old.mkv', size: 9),
             ],
           ),
         ],
         files: const {
+          'e': MissingFile(WhyMissing.cleared),
           'a': MissingFile(WhyMissing.tooLarge),
           'b': MissingFile(WhyMissing.gone),
           'd': SavedFile('files', 'run.exe.saved', _other),
@@ -315,6 +317,7 @@ void main() {
       month,
       contains('gone.png, 3 bytes. Not here, because it was deleted.'),
     );
+    expect(month, contains('Not here, because it was cleared to save space.'));
     expect(
       month,
       contains(

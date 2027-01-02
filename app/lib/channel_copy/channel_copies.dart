@@ -339,7 +339,12 @@ class ChannelCopy {
 
   /// Files that were deleted meanwhile, or could not be read.
   int get missing => _files.values
-      .where((one) => one is MissingFile && one.why != WhyMissing.tooLarge)
+      .where(
+        (one) => switch (one) {
+          MissingFile(why: WhyMissing.gone || WhyMissing.unreadable) => true,
+          _ => false,
+        },
+      )
       .length;
 
   /// What the files here take.
@@ -683,6 +688,11 @@ class ChannelCopy {
         mayBePicture(file) ? picturesDone++ : othersDone++;
     for (final file in _wanted) {
       _checkStop();
+      // One that was saved before someone cleared it stays.
+      if (file.isCleared && _files[file.id] is! SavedFile) {
+        _files[file.id] = const MissingFile(WhyMissing.cleared);
+        continue;
+      }
       final largest = _begun.largest;
       if (largest != null && file.size > largest) {
         _files[file.id] = const MissingFile(WhyMissing.tooLarge);

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../files/file_list.dart' show filesText, sizeText;
 import '../state/session.dart';
 import 'limits.dart';
 import 'models.dart';
@@ -41,6 +42,9 @@ const logActions = {
   'report_shown': 'Reported messages shown again',
   'report_closed': 'Reports closed',
   'report_reopened': 'Reports opened again',
+  'files_cleared': 'Files cleared',
+  'files_brought_back': 'Cleared files brought back',
+  'cleared_files_freed': 'Cleared files gone early',
   'theme_removed': 'Themes taken out',
   'board_cleared': 'Whiteboards cleared',
   'board_deleted': 'Whiteboards deleted',
@@ -174,6 +178,11 @@ String logText(Session session, LogEntry entry) {
     'report_closed' => 'closed report ${text('code') ?? ''} about $whom',
     'report_reopened' =>
       'opened report ${text('code') ?? ''} about $whom again',
+    'files_cleared' => 'cleared ${_files(details)} to save space',
+    'files_brought_back' => 'brought back ${_files(details)}',
+    // Whoever runs the machine did it, and the log does not name them.
+    'cleared_files_freed' =>
+      'freed the space of ${_files(details)} that had been cleared, before the 7 days were over',
     'emoji_added' => 'added the emoji :${text('name') ?? ''}:',
     'emoji_removed' => 'removed the emoji :${text('name') ?? ''}:',
     'emoji_renamed' => switch (_change(details, 'name')) {
@@ -449,6 +458,14 @@ String _overrideChange(
   return 'changed what $whom can do in $place'
       '${parts.isEmpty ? '' : '. ${_capital(parts.join('; '))}'}';
 }
+
+String _files(Map<String, Object?> details) => switch ((
+  details['files'],
+  details['size'],
+)) {
+  (final int files, final int size) => '${filesText(files)}, ${sizeText(size)}',
+  _ => 'files',
+};
 
 String _capital(String text) => text[0].toUpperCase() + text.substring(1);
 

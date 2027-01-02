@@ -434,6 +434,7 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
             .bind(report_id)
             .fetch_one(&mut *db)
             .await?;
+    hold_files(db, report_id).await?;
     let room = Room::new(&store.config, for_host);
     let waiting: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT k.file_id, k.size FROM report_files k JOIN reports r ON r.id = k.report_id
@@ -451,7 +452,7 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
                      SELECT DISTINCT k.file_id, k.size, r.for_host, r.user_id
                      FROM report_files k JOIN reports r ON r.id = k.report_id WHERE k.kept)
                  SELECT EXISTS (SELECT FROM held WHERE file_id = $1),
-                     EXISTS (SELECT FROM files WHERE id = $1),
+                     EXISTS (SELECT FROM files WHERE id = $1 AND gone_at IS NULL),
                      (SELECT coalesce(sum(size), 0)::bigint
                       FROM (SELECT DISTINCT file_id, size FROM held) each),
                      coalesce(sum(size) FILTER (WHERE for_host = $2), 0)::bigint,
@@ -476,6 +477,18 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
     Ok(all_kept)
 }
 
+/// Makes a cleared file wait that would go from the disk at this moment, or waits for it.
+async fn hold_files(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
+    sqlx::query(
+        "SELECT FROM files WHERE id IN (SELECT file_id FROM report_files WHERE report_id = $1)
+         ORDER BY id FOR SHARE",
+    )
+    .bind(report_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Keeps one file of a report, or all of them, without asking whether there is room.
 async fn set_kept(
     db: &mut PgConnection,
@@ -483,10 +496,11 @@ async fn set_kept(
     report_id: Uuid,
     one: Option<Uuid>,
 ) -> Result<()> {
+    hold_files(db, report_id).await?;
     let now_kept: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE report_files k SET kept = true
          WHERE report_id = $1 AND ($2::uuid IS NULL OR file_id = $2) AND NOT kept
-             AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id)
+             AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gone_at IS NULL)
                   OR EXISTS (SELECT FROM report_files o WHERE o.file_id = k.file_id AND o.kept))
          RETURNING file_id",
     )

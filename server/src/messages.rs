@@ -235,8 +235,9 @@ macro_rules! select_messages {
                  m.emoji, m.roll, m.form, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
-                         'size', f.size, 'has_words',
-                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
+                         'size', f.size, 'cleared', f.clearing_id IS NOT NULL, 'has_words',
+                         f.clearing_id IS NULL
+                             AND EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  coalesce((SELECT json_agg(json_build_object('file_id', f.id,
@@ -989,7 +990,8 @@ pub async fn search(
              (SELECT id FROM messages
               WHERE id IN (
                       SELECT f.message_id FROM picture_words w JOIN files f ON f.id = w.file_id
-                      WHERE w.search @@ websearch_to_tsquery('simple', $1))
+                      WHERE w.search @@ websearch_to_tsquery('simple', $1)
+                          AND f.clearing_id IS NULL)
                   AND channel_id = ANY($2)
                   AND ($3::uuid IS NULL OR author_id = $3) AND seq < $4 AND deleted_at IS NULL
               ORDER BY seq DESC LIMIT $5)))

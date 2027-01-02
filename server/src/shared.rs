@@ -41,6 +41,16 @@ impl Kind {
     }
 }
 
+/// Tells the kind of a file `f` in SQL, by its name. Links are not files.
+macro_rules! file_kind {
+    () => {
+        "CASE WHEN f.name ~* '\\.(jpe?g|png|gif|webp)$' THEN 'pictures'
+              WHEN f.name ~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$' THEN 'voice_messages'
+              ELSE 'files' END"
+    };
+}
+pub(crate) use file_kind;
+
 /// Sent as a body, not in the address, so that names stay out of proxy logs.
 #[derive(Deserialize)]
 pub struct Filter {
@@ -93,7 +103,7 @@ pub async fn list(
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let limit = messages::page_size(filter.limit);
     // Each half stops by itself after one page. The title of a stream is only text.
-    let mut found: Vec<Found> = sqlx::query_as(
+    let mut found: Vec<Found> = sqlx::query_as(concat!(
         "WITH shared AS (
              (SELECT f.message_id AS id, array_agg(f.id ORDER BY f.position) AS file_ids,
                   false AS links
@@ -101,14 +111,10 @@ pub async fn list(
               WHERE f.channel_id = $1 AND f.message_id < $2
                   AND ($3::uuid IS NULL OR f.uploader_id = $3)
                   AND ($4::text IS NULL OR strpos(lower(f.name), lower($4)) > 0)
-                  AND CASE $5::text
-                      WHEN 'links' THEN false
-                      WHEN 'pictures' THEN f.name ~* '\\.(jpe?g|png|gif|webp)$'
-                      WHEN 'voice_messages'
-                          THEN f.name ~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$'
-                      WHEN 'files' THEN f.name !~* '\\.(jpe?g|png|gif|webp)$'
-                          AND f.name !~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$'
-                      ELSE true END
+                  AND f.clearing_id IS NULL
+                  AND ($5::text IS NULL OR $5 = ",
+        file_kind!(),
+        ")
               GROUP BY f.message_id ORDER BY f.message_id DESC LIMIT $6)
              UNION ALL
              (SELECT m.id, '{}', true FROM messages m
@@ -121,7 +127,7 @@ pub async fn list(
          SELECT id, coalesce(max(file_ids) FILTER (WHERE NOT links), '{}') AS file_ids,
              bool_or(links) AS links
          FROM shared GROUP BY id ORDER BY id DESC LIMIT $6",
-    )
+    ))
     .bind(channel_id)
     .bind(filter.before.unwrap_or(Uuid::max()))
     .bind(filter.author_id)
@@ -177,6 +183,7 @@ pub async fn people(
         "SELECT u.id AS user_id, u.username, u.display_name AS name FROM users u
          WHERE u.id IN (
              SELECT uploader_id FROM files WHERE channel_id = $1 AND message_id IS NOT NULL
+                 AND clearing_id IS NULL
              UNION
              SELECT author_id FROM messages m WHERE m.channel_id = $1 AND m.body ~* 'https?://'
                  AND NOT EXISTS (SELECT FROM streams s WHERE s.message_id = m.id))

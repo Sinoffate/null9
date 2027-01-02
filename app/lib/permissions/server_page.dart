@@ -11,6 +11,7 @@ import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/covered.dart';
 import 'models.dart';
+import 'navigation.dart';
 import 'parts.dart';
 import 'ranks.dart';
 import 'timeouts.dart' show minutesText;
@@ -473,6 +474,17 @@ class _ServerPageState extends State<ServerPage> {
                   : null,
               child: const Text('Save'),
             ),
+            if (widget.session.mayOpen(const SpacePlace())) ...[
+              const SectionTitle('What takes up space'),
+              const Muted(
+                'How much the files here take, and which large old ones could go.',
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    ServerNavigation.of(context)(const SpacePlace()),
+                child: const Text('See what takes up space'),
+              ),
+            ],
             if (widget.session.triesLater &&
                 widget.session.account.knowsMovingIn &&
                 (may('make_channels') || may('manage_roles'))) ...[

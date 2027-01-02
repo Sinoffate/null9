@@ -18,6 +18,7 @@ import 'people_page.dart';
 import 'preview_page.dart';
 import 'roles_page.dart';
 import 'server_page.dart';
+import 'space_page.dart';
 import 'why_page.dart';
 
 /// The parts of the server's settings, as the list names them, under their headings. Which
@@ -27,6 +28,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Server',
     [
       ('Server', Icons.dns_outlined, OverviewPlace()),
+      ('What takes up space', Icons.pie_chart_outline, SpacePlace()),
       ('Emoji and GIFs', Icons.emoji_emotions_outlined, EmojiPlace()),
     ],
   ),
@@ -58,16 +60,23 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
 ];
 
 extension ServerSettings on Session {
+  /// Whether [place] stands in the list itself. What takes up space is behind "Server" for whoever
+  /// may open that.
+  bool _lists(ServerPlace place) =>
+      mayOpen(place) &&
+      !(place is SpacePlace && mayOpen(const OverviewPlace()));
+
   /// What the person may open, the first of it on top.
   List<ServerPlace> get serverPlaces => [
     for (final (_, parts) in _headings)
       for (final (_, _, place) in parts)
-        if (mayOpen(place)) place,
+        if (_lists(place)) place,
   ];
 }
 
 /// Whether [place] is found under [part] of the list.
 bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
+  SpacePlace() => part is OverviewPlace || part is SpacePlace,
   WhyPlace() || PreviewPlace() => part is ChannelsPlace,
   null => false,
   _ => part.runtimeType == place.runtimeType,
@@ -99,7 +108,7 @@ class ServerSettingsList extends StatelessWidget {
         for (final (heading, parts) in _headings)
           ...underHeading(heading, [
             for (final (title, icon, place) in parts)
-              if (session.mayOpen(place))
+              if (session._lists(place))
                 ListButton(
                   icon: icon,
                   text: title,
@@ -171,6 +180,7 @@ class ServerSettingsView extends StatelessWidget {
               style: TextStyle(fontSize: 16),
             )
           : switch (place) {
+              SpacePlace() => SpacePage(session: session),
               OverviewPlace() => ServerPage(session: session),
               RolesPlace(:final roleId) => RolesPage(
                 session: session,

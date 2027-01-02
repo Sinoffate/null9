@@ -292,7 +292,8 @@ async fn candidates(
     let mut pictures: Vec<Candidate> = sqlx::query_as(
         "SELECT f.id, f.name, w.put_at, w.put_by, coalesce(w.stays_off, false) AS stays_off,
              coalesce(w.for_good, false) AS for_good
-         FROM files f LEFT JOIN wall w ON w.file_id = f.id WHERE f.message_id = $1",
+         FROM files f LEFT JOIN wall w ON w.file_id = f.id
+         WHERE f.message_id = $1 AND f.clearing_id IS NULL",
     )
     .bind(message_id)
     .fetch_all(db)

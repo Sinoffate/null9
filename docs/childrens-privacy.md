@@ -25,7 +25,7 @@ before opening a server to the public.
 | Signed-in devices, with the name each one gave, and whether its app ever said that someone uses it | Signing out, or 30 days without use |
 | If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
 | That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
-| Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Messages, filled in forms, files, voice messages and reactions | Someone deletes them. Of a file that was cleared to save space, the name and size stay with the message. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
 | The title, a few words and a small picture of pages that they sent a link to, unless they turn that off | The message or the preview is deleted, the link is edited out, or their account is deleted |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
@@ -67,6 +67,7 @@ before opening a server to the public.
 | That they asked [the host's own AI](own-ai.md) something, the answers, and which messages each answer was given | The question, the answer or one of those messages is deleted, or the account of whoever wrote one is |
 | That they allowed the AI in a channel or turned it off there | The channel or their account is deleted. The line in the channel then stays without their name |
 | That they put themselves on the list of [who picks next](server-api.md#who-picks-next) in a voice channel, their place on it, the day of their last turn and what they chose then. Only the last turn is kept, and whoever can see the channel can see it | They take themselves off or leave the server, a moderator takes them off, or the channel or their account is deleted |
+| Which files they cleared to save space, and when | 7 days, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
