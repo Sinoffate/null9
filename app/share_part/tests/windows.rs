@@ -32,6 +32,10 @@ use windows_sys::w;
 
 use common::{App, FIRST, NAME, SECOND, Viewer, limits, room, two_sizes};
 
+/// The tests run side by side. One that counts the pictures of each second can't do so while another
+/// one takes and reads a whole screen, which a machine without a card has hardly time for.
+static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A window of one color, which the viewers know.
 struct Window(isize);
 
@@ -288,6 +292,7 @@ async fn goes_on_after_a_cover_that_the_card_can_not_draw() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shows_a_moving_window_without_pauses() {
+    let _alone = BUSY.lock().await;
     let room = room();
     let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
     let window = Window::open();
@@ -447,6 +452,7 @@ async fn enlarges_the_part_around_the_mouse() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shares_only_a_part_of_a_screen() {
+    let _alone = BUSY.lock().await;
     for encoder in ["card", "processor"] {
         let room = room();
         // The darkest dot of each picture. Inside the frame it is yellow, and around it blue.
