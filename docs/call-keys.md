@@ -383,7 +383,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | App | Not for OBS: show a preview of at most this size, or stop that |
+| App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
+| Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
@@ -533,7 +535,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   silence until encryption works. The server can't start a sound by unmuting it, and can't
   ask for pauses in it, which would give away which sound it is. The track has a name that
   marks it as a soundboard. If the media server puts that name on a voice, or takes it away
-  here, the app tries the wrong key and plays nothing.
+  here, the app tries the wrong key and plays nothing. Lines that someone typed, in a
+  computer's voice, [go out on this track too](security-model.md#typed-lines-in-calls).
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 on Android, and anything marked unencrypted.

@@ -460,6 +460,7 @@ class ChannelCopy {
       await drop(Directory(p.join(folder, name)));
     }
     await drop(here);
+    await _dropState();
     _all.forget(this);
   }
 

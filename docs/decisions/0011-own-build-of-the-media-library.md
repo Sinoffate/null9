@@ -48,6 +48,10 @@ For the decoder:
   `webrtc-m150.7871.10-4` can receive it, but only while the app gives a decoder for it. The parts
   of `libwebrtc` that decode it inside the app are taken out. The decoder is the separate
   program here, too, and it passes on plain H.265 only.
+- For streams in AV1 ([#1149](https://github.com/Sinoffate/null9/issues/1149)), builds after
+  `webrtc-m150.7871.10-5` can take a decoder of the app's, too. It is the same separate program. Its
+  filter reads the whole header of each frame, and the driver gets only checked values and the
+  compressed tiles. Where the card can't go on, WebRTC's decoder for AV1 in the app does, as before.
 - Since 2026-12-30 a patch also puts two steps of ours around the encryption, because encrypted
   AV1 gives no picture without them. They know no key and leave the encryption itself as it is.
 - Since 2026-12-30 another patch passes on an opening that WebRTC has itself: frames that are

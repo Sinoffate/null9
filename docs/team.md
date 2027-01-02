@@ -82,6 +82,10 @@ cancelled or failed. Only the checks of the latest commit count. Give a new work
 `concurrency` group as the others, so that replaced commits don't hold up finished ones. Only
 "WebRTC build" has none, because a later run can count on the build of an earlier one.
 
+On main, the server's checks and those of the call keys always finish once they run. One that
+still waits makes way for a newer commit, so a failure there can come from any commit since the
+last one that passed.
+
 If something can only be checked after the merge, the pull request says "Refs"
 instead of "Closes", and the assigned engineer records the result on the issue and
 closes it.
@@ -92,9 +96,10 @@ and the role name, and names the commit reviewed. A second reviewer adds "(secon
 reviewer)" after the role name. The same words from any other account count for nothing.
 
 The comment alone does not show which agent wrote it. So `qc-reviewer` counts a security
-approval only once the `security-engineer` lead's own thread has also named the commit in a
-message to it. For an independent review or a second reviewer, that message comes from the
-thread that did the review. One message can name several commits.
+approval only once the `security-engineer` lead has also named the full commit, in a message to
+`qc-reviewer` or, as the owner agreed on 2027-01-01, in a reply in the lead's own thread. For an
+independent review or a second reviewer, the thread that did the review sends a message. One
+message or reply can name several commits.
 
 The owner can install a [small plugin](../scripts/review-comments/README.md) that lets
 finished reviews be posted without a permission prompt.

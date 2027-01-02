@@ -24,6 +24,7 @@ import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
 import '../games_in_common/steam_link.dart';
 import '../call_signs/call_signs.dart';
+import '../call_signs/knocks.dart';
 import '../direct/direct_messages.dart';
 import '../guests/models.dart';
 import '../events/planned_event.dart';
@@ -58,6 +59,7 @@ import 'channel_people.dart';
 import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
+import 'counters.dart';
 import 'known_devices.dart';
 import 'settings.dart';
 import 'slow_wait.dart';
@@ -241,6 +243,7 @@ class Session extends ChangeNotifier {
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
     teams.addListener(notifyListeners);
+    knocks = Knocks(this);
   }
 
   final ServerAddress address;
@@ -296,6 +299,9 @@ class Session extends ChangeNotifier {
 
   /// The raised hands and breaks in this person's own call.
   late final CallSigns signs;
+
+  /// Who knocks on this person's own call, and where this person knocked.
+  late final Knocks knocks;
 
   final Settings? _settings;
 
@@ -448,6 +454,7 @@ class Session extends ChangeNotifier {
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
+  late final counters = Counters(api);
 
   /// When people are free, for the questions that are open, with what the person marked.
   late final ownTimes = OwnTimesBook(
@@ -463,6 +470,7 @@ class Session extends ChangeNotifier {
   late final reports = ReportNews(api.reports.reports);
   late final pictures = ProfilePictures(api);
   late final emojiPictures = ProfilePictures.emoji(api);
+  late final banners = ProfilePictures.banners(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
@@ -1541,6 +1549,7 @@ class Session extends ChangeNotifier {
     _timelines.removeWhere((_, timeline) => closing.contains(timeline));
     _closedThreads.removeWhere((_, timeline) => closing.contains(timeline));
     _disposeLater(closing);
+    counters.forget(channelIds);
     if (!_isDisposed) channelIds.forEach(_lostChannels.add);
   }
 
@@ -1569,6 +1578,7 @@ class Session extends ChangeNotifier {
         _tableMisses.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
+        knocks.reconnected();
       case LiveSignInRests(:final at):
         _restsAt = at;
         _lookWhetherItRests();
@@ -1607,6 +1617,7 @@ class Session extends ChangeNotifier {
         tournaments.changed(serverId);
         decisions.lists.allChanged();
         final channels = _details[serverId]?.channels ?? const [];
+        counters.miss([for (final channel in channels) channel.id]);
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
         }
@@ -1669,6 +1680,8 @@ class Session extends ChangeNotifier {
         if (_cursors.containsKey(serverId)) {
           _connections.hear(serverId, channels);
         }
+      case LiveCounters(:final serverId, :final channelId, counters: final all):
+        if (_cursors.containsKey(serverId)) counters.apply(channelId, all);
       case LiveTyping():
         typing.onNews(update);
       case LiveTable():
@@ -1711,6 +1724,12 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveKnock(:final channelId, :final knock):
+        knocks.onKnock(channelId, knock);
+      case LiveKnockEnded(:final channelId, :final userId, :final by):
+        knocks.onEnded(channelId, userId, by: by);
+      case LiveLetIn(:final channelId, :final by, :final secondsLeft):
+        knocks.onLetIn(channelId, by: by, secondsLeft: secondsLeft);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2027,6 +2046,10 @@ class Session extends ChangeNotifier {
   Map<String, Caller> callers(String channelId, {String? serverId}) =>
       _calls[serverId ?? _serverId]?[channelId] ?? const {};
 
+  /// The same for a channel of any server.
+  Map<String, Caller> callersAnywhere(String channelId) =>
+      _calls[_serverOf(channelId)]?[channelId] ?? const {};
+
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
     for (final MapEntry(:key, :value) in (_calls[serverId] ?? const {}).entries)
@@ -2192,6 +2215,10 @@ class Session extends ChangeNotifier {
         streams.miss(server.id);
         events.miss(server.id);
         _missEmoji(server.id);
+        counters.miss([
+          for (final channel in _details[server.id]?.channels ?? const [])
+            channel.id,
+        ]);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
@@ -2529,6 +2556,30 @@ class Session extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The words for how someone's name and picture look. Both are null if they chose
+  /// nothing, or share no server any more.
+  ({String? effect, String? frame}) lookOf(String userId) {
+    if (userId == account.id) {
+      return (effect: account.nameEffect, frame: account.frame);
+    }
+    for (final members in _members.values) {
+      if (members[userId] case final member?) {
+        return (effect: member.nameEffect, frame: member.frame);
+      }
+    }
+    return (effect: null, frame: null);
+  }
+
+  /// The id of someone's banner on the server on screen. Their profile belongs to no server,
+  /// and does not say that a moderator turned the banner off here.
+  String? bannerOf(String userId) => memberOf(userId)?.banner;
+
+  /// The servers where a moderator turned off this person's own banner.
+  List<ServerSummary> get serversWithoutMyBanner => [
+    for (final server in servers)
+      if (_members[server.id]?[account.id]?.isBannerOff ?? false) server,
+  ];
 
   /// Loads the sound that someone in the call chose for joining. Null if they have none, or
   /// a moderator of the server that the call is on turned it off.
@@ -2914,7 +2965,11 @@ class Session extends ChangeNotifier {
   /// Whether choosing [channel] would bring this person into its call. Not if
   /// they are there, or on their way.
   bool canJoin(Channel channel) =>
-      mayTalkIn(channel) && _callChannelId != channel.id && !isJoining(channel);
+      mayTalkIn(channel) &&
+      // A full one, where the page offers to knock.
+      knocks.reasonAt(channel) == null &&
+      _callChannelId != channel.id &&
+      !isJoining(channel);
 
   /// Whether this person may join the call in [channel].
   bool mayTalkIn(Channel channel) =>
@@ -2943,6 +2998,10 @@ class Session extends ChangeNotifier {
   ServerDetails? get callServer => _details[_callServerId];
 
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
+
+  /// Whether someone let this person into a call that their roles don't open. They can't
+  /// share or watch a screen there, or let others in.
+  bool get isVisiting => callChannel?.may('connect') == false;
 
   /// Whether the server of the call lets people record it.
   bool get mayRecordCall =>
@@ -3121,6 +3180,13 @@ class Session extends ChangeNotifier {
     final here = on([?server]);
     return here.isNotEmpty ? here : on(_details.values);
   }
+
+  /// Whether this person is in a timeout on the server of a channel.
+  bool isTimedOutAt(String channelId) =>
+      _details[_serverOf(channelId)]?.timedOutUntil != null;
+
+  /// The server of a channel, if it is loaded.
+  String? serverIdOf(String channelId) => _serverOf(channelId);
 
   /// Joins the call in [channel] for someone who did not ask for it just now. They are muted
   /// until they unmute themselves, whatever they chose for their microphone.
@@ -3406,8 +3472,11 @@ class Session extends ChangeNotifier {
         onLeft?.call((serverId: from, channelId: id, closed: closed));
       }
       _endCall();
+      final hadNightVoice = calls.nightVoice.isOn;
       await calls.leave();
       if (isOff()) return;
+      // Moving to another channel is not leaving.
+      if (hadNightVoice) calls.nightVoice.turnOn();
     }
     final closed = _closed;
     _callServerId = serverId;
@@ -3428,6 +3497,7 @@ class Session extends ChangeNotifier {
       );
     } on CallException {
       if (_runningJoin != join) return;
+      calls.nightVoice.turnOff();
       _endCall();
       if (isOff()) return;
       rethrow;
@@ -3784,6 +3854,7 @@ class Session extends ChangeNotifier {
     _idleNews?.dispose();
     if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
     signs.dispose();
+    knocks.dispose();
     streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
@@ -3805,6 +3876,7 @@ class Session extends ChangeNotifier {
     _ownCall.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
+    counters.dispose();
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
@@ -3814,6 +3886,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     events.dispose();
     emojiPictures.dispose();
+    banners.dispose();
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();

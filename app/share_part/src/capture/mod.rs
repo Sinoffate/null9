@@ -1,9 +1,11 @@
 //! Captures what the person chose in the desktop's own window.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
 use crate::protocol::{Encoder, Format, Limits, Settings, Why};
@@ -13,13 +15,15 @@ mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// Gets each captured picture, and says what it wants from now on.
-pub type Show = Box<dyn FnMut(Picture) -> Wanted + Send>;
+/// Gets each captured picture, and says what it wants from now on. Whoever has no picture asks
+/// without one. Otherwise a source that can't draw the cover would never hear that it is gone.
+pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 
 /// A captured picture. A source can change from one kind to the other, for example when the
 /// graphics card fails. The share then connects again, so this should be rare.
 pub enum Picture {
-    /// The media library makes it smaller, and encodes it with the processor.
+    /// The media library makes it smaller, and encodes it with the processor. It always shows the
+    /// screen, and the share puts the cover in its place.
     Plain(I420Buffer),
     /// The graphics card did both already.
     Encoded {
@@ -32,11 +36,13 @@ pub enum Picture {
         captured: (u32, u32),
         /// When it was captured, in microseconds.
         time: i64,
+        /// What it shows.
+        mark: Mark,
     },
 }
 
 /// What a source should capture and encode.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Wanted {
     /// The most pictures in a second.
     pub frame_rate: u32,
@@ -48,6 +54,10 @@ pub struct Wanted {
     pub key_frame: bool,
     /// What to encode as, if there is a card that can.
     pub format: Format,
+    /// The turn for the marks of encoded pictures from now on.
+    pub turn: u64,
+    /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
+    pub cover: Option<Arc<Cover>>,
 }
 
 /// The formats that turned out not to work in this share. H.264 takes their place.
@@ -69,7 +79,13 @@ impl Wanted {
     /// What to begin with.
     fn first(settings: &Settings) -> Self {
         let Limits { frame_rate, height, kbps } = settings.limits;
-        Self { frame_rate, height, kbps, key_frame: false, format: settings.format }
+        let format = settings.format;
+        Self { frame_rate, height, kbps, key_frame: false, format, turn: 0, cover: None }
+    }
+
+    /// The mark for an encoded picture that shows the cover, if there is one.
+    pub fn mark(&self) -> Mark {
+        Mark { turn: self.turn, is_cover: self.cover.is_some() }
     }
 }
 

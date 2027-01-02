@@ -241,8 +241,8 @@ def at_most_one(*machines):
     return found
 
 
-# What a host with a login service of their own has. The server only reads it once settings.env names one.
-LOGIN = {"login-client-secret": "made up: $1 'x'\n", "login-ca.pem": "made up\n" * 700}
+# What a host with a login service and an AI of their own has. The server only uses it once settings.env names them.
+LOGIN = {"login-client-secret": "made up: $1 'x'\n", "login-ca.pem": "made up\n" * 700, "ai-key": "a made up key\n"}
 
 
 def begin(old):
@@ -584,7 +584,7 @@ def erased(old, new):
 def nothing_leaks(machines, said, file, key, disk):
     """[10]"""
     logs = "".join(machine.compose("logs").stdout for machine in machines) + said
-    secrets = [key, PASSWORD, "before the move", "soon on another machine", LOGIN["login-client-secret"].strip()]
+    secrets = [key, PASSWORD, "before the move", "soon on another machine", LOGIN["login-client-secret"].strip(), LOGIN["ai-key"].strip()]
     for machine in machines:
         secrets += [(machine.folder / "secrets" / name).read_text().strip() for name in ("two-factor-key", "spare-key", "call-signing-key")
                     if (machine.folder / "secrets" / name).exists()]

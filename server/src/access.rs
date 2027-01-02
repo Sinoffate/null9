@@ -503,6 +503,11 @@ impl Access {
         if self.keeps_quiet(self.without_lockdown(channel_id)) { Err(READ_ONLY) } else { Ok(()) }
     }
 
+    /// The same for what the whole server sees.
+    pub fn require_server_not_read_only(&self) -> Result<()> {
+        if self.keeps_quiet(self.from_roles) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
     fn layers(&self, place: Uuid) -> Layers {
         self.overrides.get(&place).copied().unwrap_or(self.no_overrides)
     }
@@ -1088,7 +1093,8 @@ mod tests {
         assert_eq!(old[LAST_OLD as usize], Permissions::PRIORITY_SPEAKER);
         let old_ones = old.iter().fold(Permissions::NONE, |all, p| all | *p);
         // Added since, by migrations of their own.
-        let later = Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS;
+        let later =
+            Permissions::MANAGE_EMOJI | Permissions::TURN_OFF_BANNERS | Permissions::EDIT_WELCOME;
         let parts = Permissions::PARTS.map(|(broad, parts)| (broad, parts & !later));
 
         // Different settings each time, the same in every run.

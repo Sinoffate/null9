@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../state/session.dart';
@@ -44,13 +45,7 @@ class CallMessage extends StatelessWidget {
       style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
     );
     final body = Text(text, style: const TextStyle(fontSize: 16, height: 1.5));
-    final close = onClose == null
-        ? null
-        : IconButton(
-            tooltip: 'Close this message',
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
-          );
+    final close = onClose == null ? null : CloseButtonOf(onPressed: onClose);
     Widget words(Widget child) =>
         Semantics(container: true, liveRegion: true, child: child);
     return Container(
@@ -67,7 +62,7 @@ class CallMessage extends StatelessWidget {
         borderRadius: palette.corners,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth < 600
+        builder: (context, box) => box.maxWidth < 600 || LargeForm.of(context)
             // The text gets the whole width, or this would fill much of a phone.
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,9 +183,11 @@ class CallEnded extends StatelessWidget {
           children: [
             ...buttons,
             if (session.isArrival) _Unmute(session: session),
-            OutlinedButton(
-              onPressed: session.dismissCallNotice,
-              child: const Text('OK'),
+            Careful(
+              child: OutlinedButton(
+                onPressed: session.dismissCallNotice,
+                child: const Text('OK'),
+              ),
             ),
           ],
         ),

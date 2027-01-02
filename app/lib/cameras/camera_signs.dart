@@ -1,6 +1,7 @@
 import 'package:camera_background/camera_background.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/cameras.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -270,10 +271,9 @@ class _CameraNoteState extends State<CameraNote> {
                 onPressed: widget.onAgain,
                 child: const Text('Turn on again'),
               ),
-            IconButton(
+            CloseButtonOf(
               tooltip: 'Close',
               onPressed: () => setState(() => _read = ended),
-              icon: const Icon(Icons.close),
             ),
           ],
         ),

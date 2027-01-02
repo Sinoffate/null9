@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
@@ -320,9 +321,11 @@ class ViewerQuestion extends StatelessWidget {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton(
-                    onPressed: () => watching.answer(device, mayWatch: false),
-                    child: const Text('Keep out'),
+                  Careful(
+                    child: FilledButton(
+                      onPressed: () => watching.answer(device, mayWatch: false),
+                      child: const Text('Keep out'),
+                    ),
                   ),
                   OutlinedButton(
                     onPressed: () => watching.answer(device, mayWatch: true),

@@ -204,6 +204,11 @@ sealed class LiveUpdate {
             userId: ConnectionNews.read(numbers as Json),
         },
     }),
+    'counters' => LiveCounters(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      counters: listOf(json['counters'], Counter.fromJson),
+    ),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -277,6 +282,17 @@ sealed class LiveUpdate {
     'hand_lowered' => LiveHandLowered(
       json['channel_id'] as String,
       by: json['by'] as String,
+    ),
+    'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
+    'knock_ended' => LiveKnockEnded(
+      json['channel_id'] as String,
+      userId: json['user_id'] as String,
+      by: json['by'] as String?,
+    ),
+    'knock_let_in' => LiveLetIn(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+      secondsLeft: json['seconds_left'] as int,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
@@ -517,6 +533,19 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// All counters that a channel has now. The newest one always comes last.
+class LiveCounters extends LiveUpdate {
+  const LiveCounters({
+    required this.serverId,
+    required this.channelId,
+    required this.counters,
+  });
+
+  final String serverId;
+  final String channelId;
+  final List<Counter> counters;
+}
+
 /// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
 class LiveTyping extends LiveUpdate {
   const LiveTyping({
@@ -655,6 +684,40 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone knocks on the call that this device is in.
+class LiveKnock extends LiveUpdate {
+  const LiveKnock(this.channelId, this.knock);
+
+  final String channelId;
+  final Knock knock;
+}
+
+/// A knock is over before its time. It can be one that this app never heard of.
+class LiveKnockEnded extends LiveUpdate {
+  const LiveKnockEnded(this.channelId, {required this.userId, this.by});
+
+  final String channelId;
+  final String userId;
+
+  /// Who let them in. Null if they took it back, or got in without help.
+  final String? by;
+}
+
+/// Someone let this person in after they had knocked.
+class LiveLetIn extends LiveUpdate {
+  const LiveLetIn(
+    this.channelId, {
+    required this.by,
+    required this.secondsLeft,
+  });
+
+  final String channelId;
+  final String by;
+
+  /// How long they have to join.
+  final int secondsLeft;
 }
 
 /// Another device changed a notification setting.

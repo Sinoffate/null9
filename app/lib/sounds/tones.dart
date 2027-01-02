@@ -28,8 +28,17 @@ enum Tone {
   /// Someone else raised a hand. Two high notes, the second one just above.
   hand('Raised hand', [880, 988], minVolume: 0),
 
+  /// Someone knocks on the call. Two low taps on the same note.
+  knock('Knock', [262, 262], minVolume: 0),
+
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
-  stillThere('Still there?', [523, 523, 659]);
+  stillThere('Still there?', [523, 523, 659]),
+
+  /// A hotkey changed a counter. Someone in a game sees no number.
+  counted('A hotkey counted', [659, 880], minVolume: 0),
+
+  /// It did not, for example without a connection.
+  notCounted('A hotkey did not count', [392, 330], minVolume: 0);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 

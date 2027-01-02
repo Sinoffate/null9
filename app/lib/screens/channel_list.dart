@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_service.dart';
 import '../channel_copy/save_copy_dialog.dart';
 import '../guests/guest_mark.dart';
 import '../guests/models.dart';
 import '../guests/passes.dart';
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
@@ -23,6 +25,7 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -35,6 +38,7 @@ import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
+import '../type_to_talk/reading_sign.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -390,6 +394,16 @@ class _ChannelListState extends State<ChannelList> {
     // A whisper can reach the other channels too.
     final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
+    final playing = !isInCall
+        ? null
+        : state.people
+              .where(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+              .firstOrNull;
     return _CallerRow(
       session: session,
       volumes: widget.volumes,
@@ -403,19 +417,16 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
-      sound:
-          isInCall &&
-              state.people.any(
-                (person) =>
-                    person.userId == id &&
-                    person.isPlayingSound &&
-                    person.volume > 0,
-              )
-          ? (id == session.account.id
-                    ? SoundboardScope.of(context)?.playing?.name
-                    : null) ??
-                'Playing a sound'
-          : null,
+      sound: switch (playing) {
+        null => null,
+        CallPerson(isReadingOut: true) => 'Reads out',
+        _ =>
+          (id == session.account.id
+                  ? SoundboardScope.of(context)?.playing?.name
+                  : null) ??
+              'Playing a sound',
+      },
+      isReadingOut: playing?.isReadingOut ?? false,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       badConnection: switch (session.connectionOf(channel.id, id)) {
@@ -616,6 +627,16 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.knocks.reasonAt(channel) != null)
+        [
+          // The page has the words to send, and says what it means.
+          MenuAction(
+            knockIcon,
+            'Knock',
+            spoken: 'Knock on ${channel.name}',
+            () => widget.onShown(channel),
+          ),
+        ],
       if (session.comparesGames && channel.kind == ChannelKind.voice)
         [
           MenuAction(
@@ -1618,6 +1639,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.isReadingOut = false,
     this.whisper,
     this.isRecording = false,
     this.isMissing = false,
@@ -1647,8 +1669,9 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
-  /// What to say while their soundboard plays.
+  /// What to say while their soundboard plays, or a line that they typed.
   final String? sound;
+  final bool isReadingOut;
 
   /// What a whisper between them and this person does now.
   final String? whisper;
@@ -1705,7 +1728,7 @@ class _CallerRow extends StatelessWidget {
           )
         : sound != null
         ? (
-            icon: Icons.play_arrow_outlined,
+            icon: isReadingOut ? readsOutIcon : Icons.play_arrow_outlined,
             words: sound!,
             colour: palette.listAccent,
           )
@@ -1737,7 +1760,7 @@ class _CallerRow extends StatelessWidget {
         if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
-        if (sound != null) 'playing a sound',
+        if (sound != null) isReadingOut ? 'reads out' : 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
@@ -1802,13 +1825,19 @@ class _CallerRow extends StatelessWidget {
                       spacing: 6,
                       children: [
                         Flexible(
-                          child: Text(
+                          child: PersonName(
                             isLeaving ? '$name, not yet removed' : name,
+                            id: id,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 15,
-                              color: colour ?? palette.listMuted,
+                              color: palette.listMuted,
                             ),
+                            // A warning has no effects.
+                            roleColour: isLeaving
+                                ? colour ?? palette.listMuted
+                                : colour,
+                            isOnList: true,
                           ),
                         ),
                         if (sign
