@@ -3349,6 +3349,17 @@ void main() {
       });
     }
 
+    testWidgets('is not asked where F-Droid updates the app', (tester) async {
+      updates = UpdateChecks(
+        settings,
+        source: releases,
+        packageManager: 'F-Droid',
+      );
+      await open(tester);
+      expect(find.text('Check for new versions?'), findsNothing);
+      expect(releases.checks, 0);
+    });
+
     testWidgets('counts closing the question as no', (tester) async {
       askAgain();
       await open(tester);

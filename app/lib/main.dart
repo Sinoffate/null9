@@ -64,6 +64,7 @@ import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'theme/reading.dart';
+import 'updates/installed_by.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
@@ -249,7 +250,8 @@ Future<void> main(List<String> arguments) async {
   } else if (settings.isStartedByPerson(arguments, version: '$version')) {
     app.starter.personStarted();
   }
-  final updates = UpdateChecks(settings);
+  final packageManager = await findPackageManager();
+  final updates = UpdateChecks(settings, packageManager: packageManager);
   notifications = AppNotifications(
     app: app,
     device: settings,
@@ -287,11 +289,13 @@ Future<void> main(List<String> arguments) async {
     ),
   );
   unawaited(updates.start());
-  unawaited(
-    makeUpdater(
-      voice.calls,
-      settings,
-    ).then((updater) => updates.updater = updater),
-  );
+  if (packageManager == null) {
+    unawaited(
+      makeUpdater(
+        voice.calls,
+        settings,
+      ).then((updater) => updates.updater = updater),
+    );
+  }
   await app.start();
 }

@@ -35,6 +35,7 @@ class UpdateChecks extends ChangeNotifier {
     this._settings, {
     this._source = const GitHubReleases(),
     this._now = DateTime.now,
+    this.packageManager,
   });
 
   static const _isOnName = 'updates.checkAtStart';
@@ -46,6 +47,10 @@ class UpdateChecks extends ChangeNotifier {
   final Settings _settings;
   final ReleaseSource _source;
   final DateTime Function() _now;
+
+  /// What updates this copy of Null9 in place of the app, such as "F-Droid". Then the app
+  /// neither asks nor looks by itself.
+  final String? packageManager;
 
   Updater? _updater;
 
@@ -65,8 +70,10 @@ class UpdateChecks extends ChangeNotifier {
 
   /// Whether to offer test versions too. Until the person chooses, only a test version
   /// does, so nobody with a stable one gets them unasked.
-  bool getsTests(AppVersion installed) =>
-      _settings.choice<bool>(_testsName) ?? installed.isTest;
+  /// A package manager has a list of its own for each kind.
+  bool getsTests(AppVersion installed) => packageManager == null
+      ? _settings.choice<bool>(_testsName) ?? installed.isTest
+      : installed.isTest;
 
   void chooseTests(bool getsTests) {
     _settings.setChoice(_testsName, getsTests);
@@ -96,7 +103,7 @@ class UpdateChecks extends ChangeNotifier {
   /// Asks GitHub, unless the person did not say yes or it did so a short
   /// while ago: a day, or an hour for test versions, which come out more often.
   Future<void> start() async {
-    if (isOn != true) return;
+    if (isOn != true || packageManager != null) return;
     final installed = (await loadPatchNotes()).first.version;
     final pause = getsTests(installed) ? _testPause : _pause;
     final now = _now();
