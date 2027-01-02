@@ -166,6 +166,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
   steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
   yours alone: no theme changes it, and it is not shared with one.
+- **Keep it light.** For a slow computer or phone, or if you like it calm: with the switch at the top of "Look",
+  nothing in Null9 moves by itself. Moving pictures show their first picture and play when you ask. Your own
+  choices come back when you turn it off. Null9 offers it once where it runs slowly.
 - **Tell signs apart without their color.** What a moderator muted or stopped now stands on a filled ground,
   and your own mute stays a plain microphone. The sign for the encryption has another icon for each state,
   and the theme and the interface that you chose have a tick.

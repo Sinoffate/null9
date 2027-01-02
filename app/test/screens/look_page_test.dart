@@ -11,6 +11,7 @@ import 'package:null9/screens/theme_files.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
@@ -55,6 +56,9 @@ void main() {
   late _FakePicker picker;
   final ember = Look.readyMade[2];
 
+  // Easier reading loads it where it is offered.
+  setUpAll(Reading.loadFont);
+
   setUp(() {
     store = FakeSettingsStore();
     settings = Settings(store);
@@ -88,6 +92,57 @@ void main() {
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  final light = find.widgetWithText(SwitchListTile, 'Keep it light');
+
+  testWidgets('has "Keep it light" first, and gives the own choices back', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(light, findsNothing);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..pictureMotion = PictureMotion.always;
+    await tester.pumpAndSettle();
+    final switches = tester.widgetList(find.byType(SwitchListTile));
+    expect(switches.first, tester.widget(light));
+    await tapOn(tester, light);
+    expect(settings.keepsLight, isTrue);
+
+    final always = find.text('Always');
+    await findOnLook(tester, always);
+    expect(find.textContaining('because Null9 keeps it light'), findsOneWidget);
+    await tester.tap(find.text('Never'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(settings.pictureMotion, PictureMotion.always);
+
+    settings.keepsLight = false;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('because Null9 keeps it light'), findsNothing);
+    expect(settings.pictureMotion, PictureMotion.always);
+    await tester.tap(find.text('Never'));
+    await tester.pumpAndSettle();
+    expect(settings.pictureMotion, PictureMotion.never);
+  });
+
+  testWidgets('says that the system already asks for less motion', (
+    tester,
+  ) async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    final dispatcher = tester.platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+    await open(tester);
+    expect(
+      find.textContaining('Your system asks for less motion'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('starts from a ready-made theme and saves a new one', (
     tester,

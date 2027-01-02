@@ -196,7 +196,9 @@ Viewers can press an emoji, and it floats up over the picture for everyone who w
   costs a viewer's computer no more than that.
 - **Each person can turn them off,** in the panel with the emoji or in the panel of their own stream. That
   holds on this device, for all streams.
-- **Without animations,** as set in the system, they stand still for a moment.
+- **Without animations,** as set in the system or with ["Keep it light"](design/main-screens.md#keep-it-light),
+  they stand in one line at the lower right of the picture, each with a number. One goes 10 seconds after
+  the last of its kind came.
 - **The server can read them,** like the chat, and stores none. [Nobody is told who sent
   one](server-api.md#reactions-to-a-stream).
 - They need `add_reactions` in the voice channel. Taking someone out of the stream ends theirs too.

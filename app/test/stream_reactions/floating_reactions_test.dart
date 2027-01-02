@@ -118,13 +118,39 @@ void main() {
     }
   });
 
-  testWidgets('without animations they stand still', (tester) async {
+  testWidgets('without animations they stand in one line with their number', (
+    tester,
+  ) async {
     await open(tester, isStill: true);
-    await hear(tester, [_of('🔥')]);
+    await hear(tester, [_of('🔥', 3), _of('👍')]);
     final start = tester.getCenter(find.text('🔥'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(tester.getCenter(find.text('🔥')), start);
-    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('👍')).dy, start.dy);
+    for (var n = 0; n < 9; n++) {
+      await tester.binding.delayed(const Duration(seconds: 1));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    }
+    await hear(tester, [_of('🔥', 9)]);
+    expect(find.text('12'), findsOneWidget);
+    expect(tester.getCenter(find.text('🔥')).dy, start.dy);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('👍'), findsNothing);
+    expect(find.text('🔥'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
     expect(find.text('🔥'), findsNothing);
+  });
+
+  testWidgets('a flood without animations stays in its line', (tester) async {
+    for (final size in const [Size(800, 450), Size(390, 219)]) {
+      await open(tester, size: size, isStill: true);
+      await hear(tester, [for (var n = 0; n < 40; n++) _of('$n', 250)]);
+      expect(tester.takeException(), isNull);
+      expect(find.text('39'), findsOneWidget);
+      expect(
+        find.text('250').evaluate().length,
+        lessThan(FloatingReactions.most),
+      );
+      await tester.pump(const Duration(seconds: 11));
+      expect(find.text('250'), findsNothing);
+    }
   });
 }

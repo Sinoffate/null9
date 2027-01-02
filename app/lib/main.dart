@@ -35,6 +35,7 @@ import 'hotkeys/hotkeys.dart';
 import 'interfaces/interface_frame.dart';
 import 'interfaces/page_look.dart';
 import 'interfaces/scene_fonts.dart';
+import 'keep_light/stillness.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'phone_call/making_way.dart';
 import 'phone_call/phone_system.dart';
@@ -76,7 +77,7 @@ import 'whispers/saved_whisper.dart';
 
 /// [arguments] can hold the link of an invite, on a desktop.
 Future<void> main(List<String> arguments) async {
-  WidgetsFlutterBinding.ensureInitialized();
+  Null9Binding.ensureInitialized();
   watchInterfaces();
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [

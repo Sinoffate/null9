@@ -19,7 +19,9 @@ class Segments<T extends Object> extends StatelessWidget {
 
   final T value;
   final Map<T, String> choices;
-  final ValueChanged<T> onChanged;
+
+  /// Null where nothing can be chosen now.
+  final ValueChanged<T>? onChanged;
 
   /// Whether they take the whole width.
   final bool fills;
@@ -77,7 +79,10 @@ class Segments<T extends Object> extends StatelessWidget {
             ButtonSegment(value: key, label: Text(text)),
         ],
         selected: {value},
-        onSelectionChanged: (picked) => onChanged(picked.single),
+        onSelectionChanged: switch (onChanged) {
+          final onChanged? => (picked) => onChanged(picked.single),
+          null => null,
+        },
       );
     },
   );

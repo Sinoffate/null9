@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../keep_light/stillness.dart';
+
 /// Lets the cursor of the text field in [child] stop blinking, and stay visible, when nobody
 /// has used the field for a while. Each blink draws the whole window again, and the box for
 /// messages has the keyboard most of the time.
@@ -48,7 +50,8 @@ class _RestingCursorState extends State<RestingCursor> {
 
   void _onUse() {
     _untilRest?.cancel();
-    _untilRest = widget.focusNode.hasFocus
+    // Where everything stays light, it never blinks.
+    _untilRest = widget.focusNode.hasFocus && !LightAnimations.isLight
         ? Timer(RestingCursor.after, () => _startAnew(isResting: true))
         : null;
     // The field sees the same change, and lets the cursor blink again.
@@ -73,7 +76,7 @@ class _RestingCursorState extends State<RestingCursor> {
       EditableText.debugDeterministicCursor = isResting;
       setState(() => _isOn = true);
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => EditableText.debugDeterministicCursor = false,
+        (_) => EditableText.debugDeterministicCursor = LightAnimations.isLight,
       );
     });
   }

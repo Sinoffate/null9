@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../debug_log/debug_log_page.dart';
+import '../keep_light/waiting.dart';
 import '../message_body/message_body.dart' show OpenLink, openInBrowser;
 import '../state/settings.dart';
 import '../tour/tour.dart';
@@ -222,7 +223,7 @@ class _UpdatesViewState extends State<UpdatesView> {
   @override
   Widget build(BuildContext context) {
     if (_installed.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: WaitingRing());
     }
     final theme = Theme.of(context);
     // Only the real app checks at start. The test client has no switch for it.
@@ -445,7 +446,7 @@ class _UpdateSteps extends StatelessWidget {
         ...switch (updater.phase) {
           UpdatePhase.idle => idle,
           UpdatePhase.downloading => [
-            LinearProgressIndicator(
+            WaitingBar(
               value: updater.progress == 0 ? null : updater.progress,
               semanticsLabel: 'Downloading the update',
             ),

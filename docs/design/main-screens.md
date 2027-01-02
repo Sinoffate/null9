@@ -849,6 +849,33 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
+### Keep it light
+
+For [#1103](https://github.com/Sinoffate/null9/issues/1103). The app shows it only with the switch "Try what
+comes after 0.5.0".
+
+"Keep it light" is the first thing on the page. With it on, nothing in the app moves by itself, and a window
+that nobody touches draws nothing new. Everything still works.
+
+- Backdrops, interfaces, windows that come in and the cursor in a text field stand still. So does the ring
+  for something that takes a moment.
+- A GIF, a moving emoji and a moving profile picture show their first picture. A GIF, and the picture in an
+  open profile, have a button that plays them once.
+- Reactions to a stream stand in [one line](../streams.md#reactions).
+- What says something goes on: clocks, countdowns, who talks, and streams and cameras themselves.
+- What the person chose for each of these is kept, and is back when the switch goes off. Until then those
+  choices are dimmed, and say why.
+- It stays on this device, because it depends on the computer.
+
+Where Null9 draws slowly for ten seconds while the person uses it, it asks once, in the shared notices above
+the interface: "Null9 runs slowly here. Keep it light?" The notice covers nothing and takes no focus. It waits
+while another notice is there, and never comes during the person's own stream or share. After "No" it never
+comes again. Left alone, it comes at most once each time Null9 starts. Where the system already asks for less
+motion, it doesn't come. The app measures this itself, tells nobody, and keeps only the switch and the "No".
+
+A part of the app that moves looks at `MediaQuery.disableAnimationsOf`. That covers the system's own setting
+and this one. `every_interface_still_test.dart` fails where one doesn't.
+
 ### Easier reading
 
 More space in text, in three steps, and the font OpenDyslexic. It is the first part of

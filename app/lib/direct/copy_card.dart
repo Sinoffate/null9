@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../keep_light/waiting.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 
@@ -26,7 +27,7 @@ class CopyCard extends StatelessWidget {
     );
     Widget progress(String what) => Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: LinearProgressIndicator(
+      child: WaitingBar(
         value: copy.part,
         semanticsLabel: what,
         semanticsValue: switch (copy.part) {

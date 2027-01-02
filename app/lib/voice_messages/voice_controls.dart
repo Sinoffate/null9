@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:voice_messages/voice_messages.dart';
 
+import '../keep_light/waiting.dart';
 import '../theme/palette.dart';
 import 'voice_file.dart';
 import 'voice_player.dart';
@@ -85,9 +86,7 @@ class _VoiceControlsState extends State<VoiceControls> {
         child: Center(
           child: SizedBox.square(
             dimension: 24,
-            child: CircularProgressIndicator(
-              semanticsLabel: 'Loading the voice message',
-            ),
+            child: WaitingRing(semanticsLabel: 'Loading the voice message'),
           ),
         ),
       );

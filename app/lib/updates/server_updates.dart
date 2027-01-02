@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
+import '../keep_light/waiting.dart';
 import '../message_body/message_body.dart';
 import '../own_login/models.dart';
 import '../permissions/parts.dart';
@@ -349,7 +350,7 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
-        const LinearProgressIndicator(semanticsLabel: 'Updating the server'),
+        const WaitingBar(semanticsLabel: 'Updating the server'),
         Semantics(
           liveRegion: true,
           child: Text(

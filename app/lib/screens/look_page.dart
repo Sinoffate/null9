@@ -12,6 +12,7 @@ import '../interfaces/app_interface.dart';
 import '../interfaces/interface_picker.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_theme.dart';
+import '../keep_light/light_switch.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
@@ -420,17 +421,22 @@ class _LookPageState extends State<LookPage> {
                 : 'Pointed at',
             PictureMotion.never: 'Never',
           },
-          onChanged: (motion) => _settings.pictureMotion = motion,
+          onChanged: _settings.keepsLight
+              ? null
+              : (PictureMotion motion) => _settings.pictureMotion = motion,
         ),
-        Text(
-          MediaQuery.disableAnimationsOf(context)
-              ? 'Your system asks apps to move less, so they stay still.'
-              : _settings.triesNext
-              ? 'They also move in an open profile, unless you choose Never. That also '
-                    'holds emoji and GIFs still until you play one.'
-              : 'They also move in an open profile, unless you choose Never.',
-          style: TextStyle(fontSize: 14, color: context.palette.muted),
-        ),
+        if (_settings.keepsLight)
+          const StandsStill()
+        else
+          Text(
+            MediaQuery.disableAnimationsOf(context)
+                ? 'Your system asks apps to move less, so they stay still.'
+                : _settings.triesNext
+                ? 'They also move in an open profile, unless you choose Never. That also '
+                      'holds emoji and GIFs still until you play one.'
+                : 'They also move in an open profile, unless you choose Never.',
+            style: TextStyle(fontSize: 14, color: context.palette.muted),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Show role colors'),
@@ -477,9 +483,15 @@ class _LookPageState extends State<LookPage> {
     ],
   );
 
-  /// First, so that someone who reads the page with effort finds it without scrolling.
-  Widget? _easierReading() =>
-      _settings.triesLater ? EasierReading(settings: _settings) : null;
+  /// First, so that someone finds them without scrolling on a slow computer, or who reads the
+  /// page with effort.
+  List<Widget> _first() => [
+    if (_settings.triesLater) ...[
+      LightSwitch(settings: _settings),
+      const Divider(height: 32),
+      EasierReading(settings: _settings),
+    ],
+  ];
 
   List<Widget> _editor() => [
     if (offeredInterfaces.isNotEmpty) ...[
@@ -542,7 +554,7 @@ class _LookPageState extends State<LookPage> {
           return ListView(
             padding: inset,
             children: [
-              ?_easierReading(),
+              ..._first(),
               SizedBox(height: 260, child: preview),
               const SizedBox(height: 20),
               ..._editor(),
@@ -556,7 +568,7 @@ class _LookPageState extends State<LookPage> {
               width: 470,
               child: ListView(
                 padding: inset,
-                children: [?_easierReading(), ..._editor()],
+                children: [..._first(), ..._editor()],
               ),
             ),
             Expanded(
@@ -770,7 +782,9 @@ class _Choice<T extends Object> extends StatelessWidget {
   final String label;
   final T value;
   final Map<T, String> choices;
-  final ValueChanged<T> onChanged;
+
+  /// Null where nothing can be chosen now.
+  final ValueChanged<T>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -784,7 +798,13 @@ class _Choice<T extends Object> extends StatelessWidget {
         spacing: 12,
         children: [
           ExcludeSemantics(
-            child: Text(label, style: const TextStyle(fontSize: 16)),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 16,
+                color: onChanged == null ? context.palette.muted : null,
+              ),
+            ),
           ),
           Segments(
             value: value,

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
 import '../files/outgoing_file.dart';
+import '../keep_light/waiting.dart';
 import '../theme/palette.dart';
 import 'outgoing_words.dart';
 import 'words_scope.dart';
@@ -56,7 +57,7 @@ class _AttachedWordsState extends State<AttachedWords> {
                 SizedBox.square(
                   dimension: 16,
                   child: ExcludeSemantics(
-                    child: CircularProgressIndicator(
+                    child: WaitingRing(
                       strokeWidth: 2,
                       color: context.palette.muted,
                     ),
