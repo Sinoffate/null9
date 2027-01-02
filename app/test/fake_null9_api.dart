@@ -2549,6 +2549,42 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
 
+  /// What the next answer about knocking is instead of success.
+  ApiException? knockFailure;
+
+  /// Where the own knock stands. Null once it is over.
+  OwnKnockNews? ownKnockNow;
+  List<Knock> knocking = [];
+
+  void _checkKnock(String what) {
+    _check(what);
+    if (knockFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> knock(String channelId, {String message = ''}) async =>
+      _checkKnock('knock $channelId $message');
+
+  @override
+  Future<void> takeKnockBack(String channelId) async =>
+      _checkKnock('take knock back $channelId');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    _check('own knock $channelId');
+    return ownKnockNow;
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) async {
+    _check('knocks $channelId');
+    return knocking;
+  }
+
+  @override
+  Future<void> letIn(String channelId, String userId) async =>
+      _checkKnock('let in $channelId $userId');
+
   @override
   Future<void> poke(
     String serverId,

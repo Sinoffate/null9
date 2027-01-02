@@ -80,6 +80,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.sayKnock,
     this.games,
     this.screenCamera,
     this._steamKey,
@@ -174,6 +175,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
+
+  /// Plays the sound for someone who knocks on the call.
+  final void Function()? sayKnock;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

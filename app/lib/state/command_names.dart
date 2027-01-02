@@ -15,6 +15,7 @@ const commandNames = {
   'guest',
   'hand',
   'join',
+  'knock',
   'leave',
   'mute',
   'normal',

@@ -259,6 +259,7 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null

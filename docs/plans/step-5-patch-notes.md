@@ -30,7 +30,7 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   computer, and you can add others by name. Nothing is shared until you say so, and only people who
   share theirs can compare. The person who runs the server has to update it first.
 - Connect Steam with a key of your own to find every game on your account. The key stays on your
-  device, and is sent only to Steam.
+  device, and is sent only to Steam. Games that several people can play then say so, and come first.
 - The settings page "Activity" is now called "Games".
 - Servers can keep GIFs that everyone there can send: press GIFs in the
   window of the emoji button. Private messages can have GIFs of every server you are on. Whoever

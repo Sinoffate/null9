@@ -2514,6 +2514,42 @@ void main() {
       expect(requests.last.$2, '/api/v1/pictures/p1');
     });
 
+    test('knocks, takes it back, and lets people in', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.knock('c1', message: 'Hi');
+      await api.takeKnockBack('c1');
+      await api.letIn('c1', 'u2');
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'PUT /api/v1/channels/c1/call/knock',
+          'DELETE /api/v1/channels/c1/call/knock',
+          'POST /api/v1/channels/c1/call/knocks/u2/let-in',
+        ],
+      );
+      answer = (request, _) =>
+          reply(request, 200, {'let_in_by': 'u2', 'seconds_left': 40});
+      expect(await api.ownKnock('c1'), (letInBy: 'u2', secondsLeft: 40));
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.ownKnock('c1'), null);
+      answer = (request, _) => reply(request, 200, [
+        {
+          'user_id': 'u2',
+          'user_name': 'Dax',
+          'username': 'dax',
+          'message': '',
+          'seconds_left': 100,
+        },
+      ]);
+      final knock = (await api.knocks('c1')).single;
+      expect(
+        (knock.name, knock.username, knock.secondsLeft),
+        ('Dax', 'dax', 100),
+      );
+    });
+
     test('raises and lowers hands, and starts and ends breaks', () async {
       answer = (request, _) => reply(request, 204);
       await api.setHand('c1', isUp: true);

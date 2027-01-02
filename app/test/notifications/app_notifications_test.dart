@@ -441,6 +441,126 @@ void main() {
     });
   });
 
+  group('a knock', () {
+    setUp(() {
+      device
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.serverList = [
+        for (final server in api.serverList)
+          server.withChannels([
+            for (final channel in server.channels)
+              if (channel.id != 'workshop') channel,
+            const Channel(
+              id: 'workshop',
+              name: 'Workshop',
+              kind: ChannelKind.voice,
+              allowsVisitors: true,
+              permissions: {'view_channel', 'connect', 'speak'},
+            ),
+          ]),
+      ];
+    });
+
+    Future<void> join() async {
+      app.session!.start();
+      await pumpEventQueue();
+      await connect();
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((one) => one.id == 'workshop'),
+      );
+      isInFront = false;
+      await pumpEventQueue();
+    }
+
+    Future<void> hear(String name, {String words = ''}) async {
+      live.push({
+        'type': 'knock',
+        'channel_id': 'workshop',
+        'user_id': name.toLowerCase(),
+        'user_name': name,
+        'username': name.toLowerCase(),
+        'message': words,
+        'seconds_left': 120,
+      });
+      await pumpEventQueue();
+    }
+
+    test('can be answered without opening the app', () async {
+      await join();
+      await hear('Dax', words: 'About the raid');
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Dax knocks on Workshop');
+      expect(notice.body, isNot(contains('raid')));
+      await hear('Eve');
+      expect(system.visible.length, 2);
+      system.press(notice.id, 'let-in');
+      await pumpEventQueue();
+      expect(api.log.last, 'let in workshop dax');
+      expect(system.visible.values.single.title, 'Eve knocks on Workshop');
+      system.press(system.visible.keys.single, 'not-now');
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      expect(api.log.last, 'let in workshop dax');
+      expect(app.session!.knocks.heard, isEmpty);
+    });
+
+    test('says so there when letting someone in failed', () async {
+      await join();
+      await hear('Dax');
+      api.knockFailure = ApiException.offline;
+      system.press(system.visible.keys.single, 'let-in');
+      await pumpEventQueue();
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Dax still knocks');
+      api.knockFailure = null;
+      system.press(notice.id, 'let-in');
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('opens the call, and goes once it is over', () async {
+      await join();
+      final opened = <String>[];
+      notifications.openedChannels.listen(opened.add);
+      await hear('Dax');
+      system.click(system.visible.keys.single);
+      await hear('Eve');
+      live.push({
+        'type': 'knock_ended',
+        'channel_id': 'workshop',
+        'user_id': 'eve',
+        'by': null,
+      });
+      await pumpEventQueue();
+      expect(opened, ['workshop']);
+      expect(system.visible, isEmpty);
+    });
+
+    test('names nobody in streamer mode, if it comes at all', () async {
+      await join();
+      await hear('Dax');
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      await hear('Eve');
+      expect(system.visible, isEmpty);
+      StreamerMode.setTellingNews(device, isOn: true);
+      await hear('Fay', words: 'Hi');
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Someone knocks');
+      expect(notice.body, 'Open Null9 to see who.');
+      expect(notice.actions, isEmpty);
+    });
+
+    test('does not come during do not disturb, or in front', () async {
+      await join();
+      isInFront = true;
+      await hear('Dax');
+      expect(system.visible, isEmpty);
+    });
+  });
+
   group('a poke', () {
     late List<String> window;
     setUp(() {

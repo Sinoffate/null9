@@ -70,6 +70,14 @@ without the switch "Try what comes after 0.5.0", which
   people can lower any hand. The sound for it has its own volume, and can be turned off.
 - **Be right back.** One press mutes you and shows others a cup, with how long you have been gone. It
   ends when you unmute or press your talk key. "I'm back" ends it and leaves you muted.
+- **Knock on a channel.** Where you can't just join, because a temporary channel is full or because
+  you may not, "Knock" on the page of the channel asks the people inside, with a few words if you like. Anyone of
+  them can let you in for that one visit. You then get two minutes to join, with your microphone off.
+  If nobody does, you don't learn who saw it.
+- **Let people in.** Who knocks shows above the people in the call, in the panel of the call and in a
+  notification that you can answer from there. The sound has its own volume, and can be turned off. For a channel that not
+  everyone may join, someone who may change its permissions turns this on in the channel's settings. In
+  streamer mode, knocks are held back unless you ask to be told of them without a name.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show

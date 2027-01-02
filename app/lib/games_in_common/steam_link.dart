@@ -39,6 +39,7 @@ class SteamLink {
   static String _listOf(String accountId) => 'my_games.steam.$accountId';
   String get _list => _listOf(_accountId);
   String get _tried => 'my_games.steam_tried.$_accountId';
+  String get _several => 'my_games.steam_several.$_accountId';
   String get _daily => 'my_games.steam_daily.$_accountId';
 
   /// Changes whenever what is under way no longer counts.
@@ -57,6 +58,7 @@ class SteamLink {
       _listOf(accountId),
       'my_games.steam_daily.$accountId',
       'my_games.steam_tried.$accountId',
+      'my_games.steam_several.$accountId',
     ]) {
       settings.setChoice(name, null);
     }
@@ -137,6 +139,83 @@ class SteamLink {
     _check(turn);
     if (typed != null) await _keep(typed, turn);
     _save(steamId, games);
+  }
+
+  /// What Steam's store said about games for several people. Empty once it is a month old, because
+  /// games change.
+  ({int at, Set<int> asked, Set<int> several}) get _signs {
+    final now = _clock().millisecondsSinceEpoch;
+    try {
+      if (jsonDecode(_settings.choice<String>(_several) ?? 'null')
+          case {
+            'at': final int at,
+            'asked': final List<Object?> asked,
+            'several': final List<Object?> several,
+          }
+          when now - at < const Duration(days: 30).inMilliseconds) {
+        return (
+          at: at,
+          asked: {...asked.whereType<int>()},
+          several: {...several.whereType<int>()},
+        );
+      }
+    } on FormatException {
+      // It asks again.
+    }
+    return (at: now, asked: {}, several: {});
+  }
+
+  /// The folded names of this person's games on Steam that are for several people, as far as
+  /// this device knows.
+  Set<String> get forSeveral {
+    final several = _signs.several;
+    if (several.isEmpty) return const {};
+    return {
+      for (final game in last?.games ?? const <SharedGame>[])
+        if (several.contains(game.steamApp)) game.folded,
+    };
+  }
+
+  Future<void>? _finding;
+
+  /// Asks Steam's store about the person's games that it was not asked about yet. It asks about all
+  /// of them and not only those in common, which would tell Steam what a group looks at. Without an answer,
+  /// the games only have no sign.
+  Future<void> findSeveral() =>
+      _finding ??= _findSeveral().whenComplete(() => _finding = null);
+
+  Future<void> _findSeveral() async {
+    final from = last;
+    if (from == null) return;
+    var signs = _signs;
+    final left = {
+      for (final game in from.games)
+        if (!signs.asked.contains(game.steamApp)) game.steamApp!,
+    }.toList();
+    for (var at = 0; at < left.length; at += SteamApi.mostAtOnce) {
+      final part = left.skip(at).take(SteamApi.mostAtOnce).toList();
+      final Set<int> several;
+      try {
+        several = await _api.forSeveral(part);
+      } on SteamException {
+        return;
+      }
+      // The person may have disconnected or signed out meanwhile.
+      if (last?.steamId != from.steamId) return;
+      signs = (
+        at: signs.at,
+        asked: {...signs.asked, ...part},
+        several: {...signs.several, ...several},
+      );
+      _settings.setChoice(
+        _several,
+        jsonEncode({
+          'at': signs.at,
+          'asked': [...signs.asked],
+          'several': [...signs.several],
+        }),
+      );
+    }
   }
 
   /// Forgets the key and the games. Answers whether nothing is left of the key.

@@ -2,8 +2,7 @@
 
 How a group can see which games all of them have. Each person collects their games from the
 stores they use, and Null9 compares the lists ([#539](https://github.com/Sinoffate/null9/issues/539)).
-**It is built, except the sign for games that several people can play.** Test versions of the app show
-it to people who turn on "Try what is coming in 0.5.0".
+**It is built.** Test versions of the app show it to people who turn on "Try what is coming in 0.5.0".
 
 ## What people get
 
@@ -13,6 +12,7 @@ it to people who turn on "Try what is coming in 0.5.0".
 - **Games that all of them have** come first, then those that only one of them lacks, with that
   person's name. People who don't share their games are named as "not sharing", and don't count
   as lacking a game.
+- **"For several people"** under a game, for people who connected Steam. Those games come first.
 - **"My games"** on that page, and under "Games" in the settings, with every game, where it came
   from, and which ones are shared.
 
@@ -118,10 +118,15 @@ less work for each person, but the server would know everyone's Steam account an
   names or numbers.
 - **Null9 does not know whether people can play together across stores.** So the app says "check
   that it works between Steam and Epic" rather than promise it.
-- **Which games are for several people** is in Steam's store. One of its addresses gave it without a
-  key when we tried on 30 December 2026, but Steam does not document that address. The app would ask it for
-  the person's own games, without the key, and keep the answers. If it stops working, games are shown without
-  that sign.
+- **Which games are for several people** is in Steam's store. One of its addresses gives it without a
+  key, last tried on 2 January 2027, but Steam does not document that address.
+  - The app asks when someone who connected Steam opens "Games in common", 100 games at a time.
+  - It asks about all of their games on Steam that it doesn't know yet, and not only about those in
+    common. Otherwise Steam could see what a group looks at.
+  - It keeps the answers on the device for a month, or until they disconnect or sign out.
+  - A game that only the others have on Steam has no sign, and neither has one from another store.
+    So a game without the sign may still be for several people.
+  - If the address stops working, games are shown without the sign.
 - How many people fit in a game is not in what Steam gives. Null9 does not guess it.
 
 ## What `security-engineer` asks for
@@ -143,6 +148,8 @@ From [the review of this design](https://github.com/Sinoffate/null9/pull/541):
    added by hand. This is useful alone, and contacts no outside company.
 2. Connecting Steam.
 3. The sign for games that several people can play.
+
+All three are built.
 
 ## Out of scope
 
