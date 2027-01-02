@@ -16,6 +16,7 @@ import '../theme/palette.dart';
 import '../updates/server_updates.dart';
 import '../welcome/welcome_settings.dart';
 import 'channels_page.dart';
+import 'history_page.dart';
 import 'invites_page.dart';
 import 'log_view.dart';
 import 'navigation.dart';
@@ -91,6 +92,7 @@ extension ServerSettings on Session {
 bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
   SpacePlace() => part is OverviewPlace || part is SpacePlace,
   WhyPlace() || PreviewPlace() => part is ChannelsPlace,
+  HistoryPlace() => part is PeoplePlace,
   null => false,
   _ => part.runtimeType == place.runtimeType,
 };
@@ -180,6 +182,7 @@ class ServerSettingsView extends StatelessWidget {
       place.runtimeType,
       switch (place) {
         HealthPlace(:final showsWeek) => showsWeek,
+        HistoryPlace(:final userId) => userId,
         _ => false,
       },
     )),
@@ -216,12 +219,24 @@ class ServerSettingsView extends StatelessWidget {
                 subject: subject,
                 heldIn: heldIn,
               ),
-              PeoplePlace() => PeoplePage(session: session),
+              PeoplePlace(:final userId) => PeoplePage(
+                session: session,
+                userId: userId,
+              ),
+              HistoryPlace(:final userId, :final name) => PersonHistory(
+                session: session,
+                userId: userId,
+                name: name,
+              ),
               EmojiPlace() => EmojiAndGifsPage(session: session),
               WelcomePlace() => WelcomeSettings(session: session),
               InvitesPlace() => InvitesPage(session: session),
               BadgesPlace() => BadgesPage(session: session),
-              ReportsPlace() => ReportsPage(session: session),
+              ReportsPlace(:final code, :final isClosed) => ReportsPage(
+                session: session,
+                code: code,
+                isClosed: isClosed,
+              ),
               LogPlace() => LogView(session: session),
               GameNewsPlace() => GameNewsPage(session: session),
               HealthPlace(:final showsWeek) => HealthPage(

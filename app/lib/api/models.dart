@@ -262,6 +262,7 @@ class ServerDetails extends ServerSummary {
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
     this.hasCelebrations = false,
+    this.hasHistory = false,
     this.ai,
   });
 
@@ -320,6 +321,7 @@ class ServerDetails extends ServerSummary {
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       hasCelebrations = json['has_celebrations'] as bool? ?? false,
+      hasHistory = json['has_history'] as bool? ?? false,
       ai = switch (json['ai']) {
         final Json ai => ServerAi.fromJson(ai),
         _ => null,
@@ -493,6 +495,9 @@ class ServerDetails extends ServerSummary {
   /// Whether people can have days celebrated.
   final bool hasCelebrations;
 
+  /// Whether it can list what moderators did about one person.
+  final bool hasHistory;
+
   /// Null if the host has connected none, or the server is too old for that.
   final ServerAi? ai;
 
@@ -561,6 +566,7 @@ class ServerDetails extends ServerSummary {
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasCelebrations: hasCelebrations,
+    hasHistory: hasHistory,
     ai: ai,
     hasSharedList: hasSharedList,
     hasClearing: hasClearing,

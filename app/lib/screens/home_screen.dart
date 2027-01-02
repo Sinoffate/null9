@@ -2011,6 +2011,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _isTool = true;
   });
 
+  /// The person whose history is on screen, which belongs to "People".
+  HistoryPlace? get _shownHistory => switch (_serverPlace) {
+    final HistoryPlace place when _pane == _Pane.server => place,
+    _ => null,
+  };
+
   void _openServerSettings({required bool isPhone}) {
     _isTool = false;
     _openServer(isPhone ? null : _session.serverPlaces.firstOrNull);
@@ -2371,6 +2377,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _openAllChats();
     } else if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
+    } else if (_shownHistory case final history?) {
+      _openServer(PeoplePlace(history.userId));
     } else if (_pane == _Pane.server && _serverPlace != null && !_isTool) {
       _openServer(switch (_serverPlace) {
         HealthPlace(showsWeek: true) => const HealthPlace(),
@@ -3144,7 +3152,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PageHeader(
           title: title,
           detail: detail!,
-          onBack: isPhone || eventId != null ? _back : null,
+          onBack: isPhone || eventId != null || _shownHistory != null
+              ? _back
+              : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),

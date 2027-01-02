@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../guests/models.dart';
 import '../theme/theme_file.dart';
+import 'history.dart';
 import 'models.dart';
 import 'permission_api.dart';
 import 'protection.dart';
@@ -514,6 +515,21 @@ class HttpPermissionApi implements PermissionApi {
       },
     ),
     LogPage.fromJson,
+  );
+
+  @override
+  Future<HistoryPage> history(
+    String serverId,
+    String userId, {
+    HistoryKind kind = HistoryKind.everything,
+    String? before,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/history/$userId',
+      query: {'kind': ?kind.name, 'before': ?before},
+    ),
+    HistoryPage.fromJson,
   );
 
   static String _inCall(String channelId, String userId) =>

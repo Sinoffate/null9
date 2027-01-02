@@ -100,6 +100,10 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - The tools for moderators and admins are in the list on the left, in a part called "Moderation":
   reports, people, invites and the log. You see those that you may use.
   Press the heading to open the part. It shows how many new reports there are.
+- See what moderators did about a person before you decide something. With the permission to time people out,
+  press someone in "People", or choose "History" in their menu. The page shows when they joined, their
+  timeouts, removals and bans, and the reports about them. You see only what your roles allow, and nothing
+  about people who rank as high as you. The person who runs the server has to update it first.
 - Put groups of channels inside other groups, one level deep. Right click or hold a group's heading
   and choose "Make a group in", or drag a group below another heading. The person who runs the
   server has to update it first.

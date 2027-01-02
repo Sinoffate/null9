@@ -23,9 +23,18 @@ import 'report_window.dart' show InfoBox;
 
 /// What people on a server reported, for those who handle it.
 class ReportsPage extends StatefulWidget {
-  const ReportsPage({super.key, required this.session});
+  const ReportsPage({
+    super.key,
+    required this.session,
+    this.code,
+    this.isClosed = false,
+  });
 
   final Session session;
+
+  /// The report to open at first, and whether it was closed.
+  final String? code;
+  final bool isClosed;
 
   @override
   State<ReportsPage> createState() => _ReportsPageState();
@@ -36,8 +45,14 @@ class _ReportsPageState extends State<ReportsPage> {
   late String _serverId;
   late int _version;
 
-  bool _areClosed = false;
-  String? _chosen;
+  late bool _areClosed = widget.isClosed;
+  late String? _chosen = widget.code;
+
+  /// The report to look for, until the first list is there.
+  late String? _sought = widget.code;
+
+  /// The one that was not found.
+  String? _missing;
 
   List<Report>? _reports;
   Map<String, LogPerson> _people = const {};
@@ -81,7 +96,7 @@ class _ReportsPageState extends State<ReportsPage> {
 
   void _startAgain() {
     setState(() {
-      _chosen = null;
+      _chosen = _sought = _missing = null;
       _reports = null;
     });
     unawaited(_load());
@@ -106,9 +121,16 @@ class _ReportsPageState extends State<ReportsPage> {
         if (!mounted || attempt != _attempt) return;
         found.addAll(page.reports);
         people.addAll(page.people);
-      } while (page.hasMore && found.length < wanted);
+      } while (page.hasMore &&
+          (found.length < wanted ||
+              _sought != null &&
+                  !found.any((report) => report.code == _sought)));
       _session.reports.heard(serverId, page.newOnes);
       setState(() {
+        if (_sought case final code?) {
+          _missing = found.any((report) => report.code == code) ? null : code;
+          _sought = null;
+        }
         _reports = found;
         _people = people;
         _hasMore = page.hasMore;
@@ -152,6 +174,12 @@ class _ReportsPageState extends State<ReportsPage> {
           ),
         ),
       if (_reports case final reports?) ...[
+        if (_missing case final code?)
+          Note(
+            text:
+                'Report $code is not in this list any more. Someone may have '
+                'closed it, opened it again or passed it on.',
+          ),
         if (reports.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -647,6 +675,18 @@ class _ReportDetail extends StatelessWidget {
             )
           else
             _copy(context, name),
+          if (report.userId case final userId?
+              when session.mayOpen(HistoryPlace(userId, name: name)))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => ServerNavigation.of(context)(
+                  HistoryPlace(userId, name: name),
+                ),
+                icon: const Icon(Icons.history),
+                label: Text('History of $name'),
+              ),
+            ),
           if (report.words.isNotEmpty)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
