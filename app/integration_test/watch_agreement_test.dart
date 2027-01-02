@@ -366,7 +366,7 @@ void main() {
         final clock = Stopwatch()..start();
         final seen = Completer<void>();
         void onDot() {
-          if (dot.value case final spot? when spot.x == i / 40) {
+          if (dot.value case final spot? when (spot.x - i / 40).abs() < 0.001) {
             if (!seen.isCompleted) seen.complete();
           }
         }

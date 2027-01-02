@@ -441,6 +441,11 @@ every app, with a 1080p screen, on 27 December 2026. Each line is one run.
 - Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
   opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
 
+Pointing was measured with `integration_test/watch_agreement_test.dart` on 2 January 2027, with both
+servers and all apps on one Linux computer. In two times 40 places, a dot reached the sharer and another
+viewer after 3 ms in the middle and 5 ms at most. An app sends a place every 50 ms at most, and
+the way through the internet comes on top.
+
 The voice of the sharer was measured with `integration_test/viewer_voice_test.dart` on Linux on
 28 December 2026, with a tone in the microphone and two others in the shared program. The
 voice held 0.01% or less of the program, and the sound of the share as little of the voice. With
