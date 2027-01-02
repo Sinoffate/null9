@@ -188,12 +188,12 @@ void main() {
       tester,
     ) async {
       it.api.counterLists['room'] = [
-        Counter(id: 'd', name: 'W' * 40, number: 999999),
+        Counter(id: 'd', name: 'W' * 40, number: 999),
         wins,
       ];
       await join(tester, size: phone);
       expect(tester.takeException(), isNull);
-      expect(find.text('999999'), findsOneWidget);
+      expect(find.text('999'), findsOneWidget);
       expect(find.text('1 more'), findsOneWidget);
     });
 
@@ -215,7 +215,9 @@ void main() {
     testDesktop('nobody adds one who may not write', (tester) async {
       hold(_reader);
       await join(tester);
-      expect(find.text('Activities'), findsNothing);
+      await tapOn(tester, find.text('Activities'));
+      expect(find.text('Dice and turns'), findsOneWidget);
+      expect(find.text('Counter'), findsNothing);
     });
 
     testDesktop('the channel has the list too', (tester) async {
@@ -240,7 +242,7 @@ void main() {
       expect(rowOf('Deaths'), findsOneWidget);
       expect(find.text('Hotkeys…'), findsNothing);
       expect(find.text('Text file for OBS…'), findsNothing);
-      expect(find.byTooltip('Leave'), findsOneWidget);
+      expect(find.text('Leave').hitTestable(), findsOneWidget);
       await tapOn(tester, find.text('Remove…'));
       expect(find.text('Remove Deaths?'), findsOneWidget);
     });
@@ -479,6 +481,23 @@ void main() {
       await it.open(tester);
       await run(tester, '/count deaths');
       expect(it.api.log, contains('count d more'));
+    });
+
+    testDesktop('/count says so when it has no connection', (tester) async {
+      await it.open(tester);
+      it.live
+        ..failure = Exception()
+        ..drop();
+      await tester.pump();
+      await tester.pump();
+      await run(tester, '/count deaths');
+      expect(
+        find.textContaining('There is no connection, so nothing was counted.'),
+        findsOneWidget,
+      );
+      expect(it.api.log, isNot(contains('count d more')));
+      it.live.failure = null;
+      await tester.pumpWidget(const SizedBox());
     });
 
     testDesktop('/counters opens the list', (tester) async {

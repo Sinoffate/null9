@@ -34,13 +34,16 @@ void main() {
       ..counterLists['room'] = const [deaths];
   });
 
-  Future<void> openMenu(WidgetTester tester) async {
+  Future<void> openMenu(WidgetTester tester, {bool onWayland = false}) async {
     hotkeys = it.hotkeys = Hotkeys(
       voice: it.voice,
       watchers: KeyWatchers(
         talk: FakeWatcher(),
         held: FakeHeldKeysWatcher(),
         hotkeys: FakeHotkeyWatcher(),
+        onChosen: onWayland
+            ? ({required talkKey, required held, required hotkeys}) {}
+            : null,
       ),
       save: (_) {},
     );
@@ -81,6 +84,23 @@ void main() {
       expect(it.app.keptCounters!.nameOf('d'), 'Deaths');
       await tapOn(tester, find.byTooltip('Options of Deaths'));
       expect(find.text('F9'), findsOneWidget);
+    });
+
+    testDesktop('a Wayland desktop says that they need a call', (tester) async {
+      await openMenu(tester, onWayland: true);
+      await tapOn(tester, find.text('Hotkeys…'));
+      final note = find.text('On this desktop they work only during a call.');
+      expect(note, findsOneWidget);
+      // With a key for screenshots, the desktop is asked for all keys at any time.
+      hotkeys.takesScreenshots = true;
+      await hotkeys.change(
+        hotkeys.choices.having(
+          HotkeyAction.screenshot,
+          const Hotkey(HoldKey.f10),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
     });
 
     testDesktop('without a key nothing is kept', (tester) async {

@@ -6,6 +6,9 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/counters/counter_on_stream.dart';
 
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
+
 import '../permissions/open_app.dart';
 
 const _deaths = Counter(id: 'd', name: 'Deaths', number: 47);
@@ -47,7 +50,7 @@ void main() {
     it.api.posted.add(_stream());
     await it.open(tester, size: size);
     await tapOn(tester, find.text('Streams').first);
-    await tapOn(tester, find.text('Racing in the hills').first);
+    await tapOn(tester, button('Chat'));
     it.calls.watching.state.value = const WatchState(
       watched: [
         WatchedShare(
@@ -113,6 +116,7 @@ void main() {
 
   testDesktop('it is gone once the picture is covered', (tester) async {
     await watch(tester);
+    expect(chip, findsOneWidget);
     final share = it.calls.watching.state.value.watched.single;
     it.calls.watching.state.value = WatchState(
       watched: [
@@ -135,6 +139,7 @@ void main() {
 
   testDesktop('it is gone once the counter is removed', (tester) async {
     await watch(tester);
+    expect(chip, findsOneWidget);
     it.live.push({
       'type': 'counters',
       'server_id': 's1',
@@ -199,6 +204,7 @@ void main() {
     Future<Size> sizeIn(WidgetTester tester, Size picture) async {
       await tester.pumpWidget(
         MaterialApp(
+          theme: Palette.of(Look.standard).theme,
           home: Center(
             child: SizedBox.fromSize(
               size: picture,
@@ -227,6 +233,7 @@ void main() {
     testDesktop('a long name leaves room', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
+          theme: Palette.of(Look.standard).theme,
           home: Center(
             child: SizedBox(
               width: 330,

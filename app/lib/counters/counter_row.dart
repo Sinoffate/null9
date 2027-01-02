@@ -140,10 +140,6 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
               minimumSize: const Size(0, 24),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               foregroundColor: palette.muted,
-              textStyle: const TextStyle(
-                fontSize: 14,
-                decoration: TextDecoration.underline,
-              ),
             ),
             onPressed: _isBusy
                 ? null
@@ -152,6 +148,11 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
             label: Text(
               'Undo',
               semanticsLabel: 'Undo your last change of ${counter.name}',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.normal,
+                decoration: TextDecoration.underline,
+              ),
             ),
           ),
       ],
@@ -177,6 +178,7 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
           widget.channel,
           counter,
           before: widget.before,
+          overflowAxis: widget.opensMenu ? Axis.horizontal : Axis.vertical,
         );
         final row = Row(
           children: [

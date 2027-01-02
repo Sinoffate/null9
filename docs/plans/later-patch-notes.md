@@ -149,6 +149,14 @@ without the switch "Try what comes after 0.5.0", which
   a computer changes nothing. Each person hears a short sound at the end from their own app, never
   through the call, and can turn it off. The person who started the timer can stop it, and so can
   anyone who may move people. In the command line interface, type `/timer 15`.
+- **Counters.** Count deaths, wins or dropped eggs together. Each channel can have up to 20, and two people
+  who press at once both count. Start one with "Counter" under "Activities" in a call, or with "Add a counter" in the
+  plus of a text channel. The last person who changed one can undo it. The server keeps
+  the name, the number and who changed it last.
+- Set a hotkey to count while a game is in front. A short sound, which only you hear, says that it worked.
+  On a Linux desktop with Wayland it works only during a call.
+- Show a counter at the corner of your stream. Everyone who watches can hide it for themselves. For
+  OBS, Null9 can keep the number in a text file on your computer.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new

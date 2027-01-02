@@ -65,6 +65,7 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
   is refused, with what it does. They work while Null9 is connected, also outside the call.
 - **On a Wayland desktop** they work only during a call, and the window says so. The desktop has to be
   asked for all of Null9's keys at once. Outside a call that would keep the key for talking from every other app.
+  Someone who set a key for screenshots has accepted that, so their counter keys work outside a call too.
 - **A short sound** tells the person that a hotkey counted, and a lower one that it did not, for
   example without a connection. The sounds never go into the call, and have a switch with the other
   sounds. A press without a connection is not sent later.
@@ -72,20 +73,21 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
   restarts, until "Stop the text file", which takes the entry's place in the menu. The file is named after the
   counter, with only its letters and numbers, and keeps that name if the counter is renamed, so
   that OBS still finds it. If the file can't be written, the window says so and why.
-- **Removing** asks first, because it can't be undone.
+- **Removing** asks first, because it can't be undone. Everyone's hotkeys for it go with it.
 
 ### On a stream
 
 ![A counter at the corner of a stream, seen by someone who watches](desktop-counter-stream.png)
 
 - **The person who streams** picks one counter of the voice channel that the stream belongs to, and a
-  corner, from the counter's menu or in the window for sharing. A run timer stands at the same corner, below it. Everyone who can watch can see that channel, so a counter gives nothing away. For a
+  corner, from the counter's menu. Picking it in the window for sharing is not built yet. A run timer stands at the same corner, below it. Everyone who can watch can see that channel, so a counter gives nothing away. For a
   counter of another channel, the menu has no "Show on my stream".
 - **The app of each viewer draws it** over the picture. It is not part of the stream, and is gone from the
   picture if the counter is removed.
 - **"Hide the counter"** shows when the pointer is over the picture, or by keyboard. It hides it for
   this stream on this device. "Show the counter" is then in "More" below the picture.
 - **The person who streams** sees it in their own preview too, with "Take it off" in the menu.
+- **At a top corner** it stands 56 pixels lower, so that it never lies under the buttons there.
 - It has a dark background of its own, so it is readable on any picture. It gets smaller
   with the picture, down to 14 pixels for the text, and is left out below a width of 320.
 - **Nothing covers a warning.** Warnings about a stream stand above it, and the counter goes away while

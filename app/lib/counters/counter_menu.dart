@@ -14,13 +14,15 @@ import 'counters_scope.dart';
 import 'obs_file.dart';
 import 'on_my_stream.dart';
 
-/// What this person can do with [counter] beside counting. [before] is called first.
+/// What this person can do with [counter] beside counting. [before] is called first, and
+/// [overflowAxis] is as in [MenuRow].
 List<List<Widget>> counterMenu(
   BuildContext context,
   Session session,
   Channel channel,
   Counter counter, {
   VoidCallback? before,
+  Axis overflowAxis = Axis.horizontal,
 }) {
   final scope = CountersScope.of(context);
   final kept = scope?.kept;
@@ -36,6 +38,7 @@ List<List<Widget>> counterMenu(
     [
       if (hotkeys != null && kept != null && mayCount(channel))
         MenuRow(
+          overflowAxis: overflowAxis,
           icon: Icons.keyboard_outlined,
           text: 'Hotkeys…',
           typed:
@@ -59,6 +62,7 @@ List<List<Widget>> counterMenu(
       if (stream != null)
         isOnStream
             ? MenuRow(
+                overflowAxis: overflowAxis,
                 icon: Icons.desktop_access_disabled_outlined,
                 text: 'Take it off my stream',
                 onPressed: () {
@@ -73,6 +77,7 @@ List<List<Widget>> counterMenu(
                 },
               )
             : MenuRow(
+                overflowAxis: overflowAxis,
                 icon: Icons.desktop_windows_outlined,
                 text: 'Show on my stream…',
                 onPressed: opens(
@@ -87,6 +92,7 @@ List<List<Widget>> counterMenu(
       if (kept != null)
         kept.fileOf(counter.id) == null
             ? MenuRow(
+                overflowAxis: overflowAxis,
                 icon: Icons.insert_drive_file_outlined,
                 text: 'Text file for OBS…',
                 onPressed: opens(
@@ -99,6 +105,7 @@ List<List<Widget>> counterMenu(
                 ),
               )
             : MenuRow(
+                overflowAxis: overflowAxis,
                 icon: Icons.insert_drive_file_outlined,
                 text: 'Stop the text file',
                 onPressed: () => kept.stopFile(counter.id),
@@ -107,6 +114,7 @@ List<List<Widget>> counterMenu(
     if (mayChangeCounters(channel))
       [
         MenuRow(
+          overflowAxis: overflowAxis,
           icon: Icons.edit_outlined,
           text: 'Change the name or number…',
           onPressed: opens(
@@ -114,6 +122,7 @@ List<List<Widget>> counterMenu(
           ),
         ),
         MenuRow(
+          overflowAxis: overflowAxis,
           icon: Icons.delete_outline,
           text: 'Remove…',
           isHarmful: true,
