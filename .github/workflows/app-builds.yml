@@ -36,11 +36,46 @@ defaults:
     shell: bash
 
 jobs:
+  # Says which of the jobs below a pull request needs. Releases and test versions need them all.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      bridge: ${{ steps.compare.outputs.bridge }}
+      signing: ${{ steps.compare.outputs.signing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request merged into its base, and that base to compare with.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: See which files changed
+        run: |
+          needed() {
+            # Pointing a pull request at another base starts no new run, so only a comparison
+            # with main may leave something out.
+            if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ "$GITHUB_BASE_REF" != main ]; then
+              echo true
+              return
+            fi
+            changed=$(git diff --name-only HEAD^1 HEAD -- "$@") || exit 1
+            if [ -n "$changed" ]; then echo true; else echo false; fi
+          }
+          bridge=$(needed call-keys app/lib/call/keys app/flutter_rust_bridge.yaml app/pubspec.yaml \
+            app/pubspec.lock app/analysis_options.yaml .github/workflows/app-builds.yml)
+          signing=$(needed release app/release-keys app/android app/CHANGELOG.md app/pubspec.yaml \
+            app/pubspec.lock server/Dockerfile .dockerignore scripts/opus_notice.sh \
+            .github/workflows/app-builds.yml)
+          printf 'bridge=%s\nsigning=%s\n' "$bridge" "$signing" | tee -a "$GITHUB_OUTPUT"
+
   # A generated file that was edited by hand, or not made again, could give the app other
   # calls than the ones that were reviewed. Not for releases: the generator has no place there.
   bridge:
     name: Call key bridge
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.bridge == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -400,9 +435,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # For updates from the app, which docs/decisions/0012 describes.
+  # For updates from the app, which docs/decisions/0012 describes. "Server package" packs every
+  # change of the server the same way, so pull requests need this only for the signing script.
   server:
     name: Server
+    needs: changes
+    if: needs.changes.outputs.signing == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -426,7 +464,8 @@ jobs:
 
   signing:
     name: Signing script
-    needs: [build, server]
+    needs: [changes, build, server]
+    if: needs.changes.outputs.signing == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

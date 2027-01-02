@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
+      arch: ${{ steps.compare.outputs.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,13 +36,18 @@ jobs:
         name: See if anything covered here has changed
         run: |
           needed=true
+          arch=true
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             changed=$(git diff --name-only HEAD^1 HEAD -- deploy server call-keys .dockerignore docs/self-hosting.md release/server_package.sh release/sign.py app/release-keys .github/workflows/server-package.yml)
             [ -n "$changed" ] || needed=false
+            # The server runs in the same image everywhere. What differs on Arch Linux is what
+            # starts it, so a change of only the server gets that test once it is on main.
+            changed=$(git diff --name-only HEAD^1 HEAD -- deploy .dockerignore server/Dockerfile docs/self-hosting.md release/server_package.sh .github/workflows/server-package.yml)
+            [ -n "$changed" ] || arch=false
           fi
-          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+          printf 'needed=%s\narch=%s\n' "$needed" "$arch" | tee -a "$GITHUB_OUTPUT"
 
   call:
     needs: changes
@@ -203,7 +209,7 @@ jobs:
   # install command is the one in docs/self-hosting.md.
   arch:
     needs: changes
-    if: needs.changes.outputs.needed == 'true'
+    if: needs.changes.outputs.arch == 'true'
     concurrency:
       group: server-package-arch-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -242,9 +248,17 @@ jobs:
       - name: Check the results of the other jobs
         env:
           NEEDED: ${{ needs.changes.outputs.needed }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          ARCH: ${{ needs.changes.outputs.arch }} ${{ needs.arch.result }}
+          RESULTS: >-
+            ${{ needs.changes.result }} ${{ needs.call.result }} ${{ needs.image.result }}
+            ${{ needs.updates.result }} ${{ needs.spare.result }} ${{ needs.move.result }}
+            ${{ needs.tunnel.result }}
         run: |
-          echo "Needed: $NEEDED. Results: $RESULTS"
+          echo "Needed: $NEEDED. Arch Linux: $ARCH. Results: $RESULTS"
+          case "$ARCH" in
+            "true success" | "false skipped") ;;
+            *) exit 1 ;;
+          esac
           case "$NEEDED $RESULTS" in
             *failure* | *cancelled*) exit 1 ;;
             "true "*skipped*) exit 1 ;;
