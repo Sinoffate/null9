@@ -897,6 +897,7 @@ class Caller {
     this.raisedHand,
     this.breakMinutes,
     this.letInBy,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -916,7 +917,10 @@ class Caller {
       ],
       raisedHand = json['raised_hand'] as int?,
       breakMinutes = json['break_minutes'] as int?,
-      letInBy = json['let_in_by'] as String?;
+      letInBy = json['let_in_by'] as String?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -957,6 +961,9 @@ class Caller {
   /// Who let them in after a knock. Null for who is there without that.
   final String? letInBy;
 
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -972,7 +979,8 @@ class Caller {
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
       other.letInBy == letInBy &&
-      listEquals(other.watchGroups, watchGroups);
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -989,13 +997,14 @@ class Caller {
     raisedHand,
     breakMinutes,
     letInBy,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes, $letInBy)';
+      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
 }
 
 @immutable

@@ -42,6 +42,7 @@ import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -155,6 +156,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this._connectTerminal,
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
@@ -246,6 +248,7 @@ class Session extends ChangeNotifier {
     knocks = Knocks(this);
   }
 
+  final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
   final ServerAddress address;
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
@@ -4060,6 +4063,12 @@ class _WatchServer implements WatchServer {
         if (stream.userId == userId) stream.watchGroup,
     },
   ];
+  @override
+  List<String> terminalsOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.terminals ?? const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async =>
+      _session._connectTerminal?.call(groupId);
   @override
   Map<String, String> streamsIn(String channelId) => {
     for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)

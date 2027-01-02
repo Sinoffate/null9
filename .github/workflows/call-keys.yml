@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ["call-keys/**", ".github/workflows/call-keys.yml"]
+    paths: ["call-keys/**", "app/terminal_part/picture/**", ".github/workflows/call-keys.yml"]
   # New vulnerabilities turn up in code that has not changed.
   schedule:
     - cron: "27 6 * * 1"
@@ -46,7 +46,7 @@ jobs:
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
-            changed=$(git diff --name-only HEAD^1 HEAD -- call-keys .github/workflows/call-keys.yml)
+            changed=$(git diff --name-only HEAD^1 HEAD -- call-keys app/terminal_part/picture .github/workflows/call-keys.yml)
             [ -n "$changed" ] || needed=false
           fi
           echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"

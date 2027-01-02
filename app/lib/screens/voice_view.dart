@@ -193,14 +193,17 @@ class _Join extends StatelessWidget {
               ],
               for (final MapEntry(key: id, value: caller)
                   in session.callers(channel.id).entries)
-                if (caller.isSharing || caller.watchGroups.isNotEmpty)
+                if (caller.isSharing ||
+                    caller.watchGroups.isNotEmpty ||
+                    session.triesLater && caller.terminals.isNotEmpty)
                   Row(
                     spacing: 11,
                     children: [
                       Avatar(id: id, name: session.nameOf(id)),
                       Expanded(
                         child: Text(
-                          '${session.nameInWords(id)} shares a screen',
+                          '${session.nameInWords(id)} shares '
+                          '${caller.isSharing || caller.watchGroups.isNotEmpty ? 'a screen' : 'a terminal'}',
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),

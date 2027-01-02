@@ -34,6 +34,7 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.watchTerminal,
     required this.table,
     required this.openTable,
     required this.openEvent,
@@ -73,6 +74,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
+
+  /// Shows the terminal that someone shows in the call, and starts to watch it if needed.
+  final void Function(String channelId, String userId) watchTerminal;
 
   /// Shows an event on the server on screen.
   final void Function(String eventId) openEvent;
@@ -121,10 +125,16 @@ class CallPlaces extends InheritedWidget {
     watch: (channelId, userId) => leave(() => watch(channelId, userId)),
     openWatched: () => leave(openWatched),
     openStream: (id) => leave(() => openStream(id)),
+    watchTerminal: (channelId, userId) =>
+        leave(() => watchTerminal(channelId, userId)),
     openEvent: (id) => leave(() => openEvent(id)),
     openSummary: (summary) => leave(() => openSummary(summary)),
     child: child,
   );
+
+  /// The same places for [child], which stands in another window.
+  CallPlaces around(Widget child) =>
+      above(sheet: sheet, leave: (open) => open(), child: child);
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
