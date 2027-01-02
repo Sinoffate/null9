@@ -368,6 +368,7 @@ void main() {
     await start();
     await go(AppLifecycleState.paused);
     await show([_notice(1001)]);
+    api.ended = ApiProblem.signedOut;
     quiet.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
@@ -389,10 +390,28 @@ void main() {
 
   test('so does a server that no longer knows the session', () async {
     await start();
+    api.ended = ApiProblem.signedOut;
     quiet.failure = const ApiException(ApiProblem.signedOut, '');
     await go(AppLifecycleState.paused);
     expect(app.session, isNull);
     expect(phone.isHeld, isFalse);
+  });
+
+  test('a paused server keeps the session, and is tried again', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    api.ended = ApiProblem.resting;
+    quiet.drop(4003);
+    await pumpEventQueue();
+    expect(app.session!.isResting, isTrue);
+    expect(phone.isHeld, isTrue);
+    final tries = quiet.attempts;
+    api.ended = null;
+    phone.wake(isNewNetwork: false).ignore();
+    await pumpEventQueue();
+    expect(quiet.attempts, tries + 1);
+    await go(AppLifecycleState.resumed);
+    expect(app.session!.isResting, isFalse);
   });
 
   test('waking up replaces the connection', () async {

@@ -21,6 +21,7 @@ import 'package:livekit_client/livekit_client.dart'
         TrackSource,
         TrackType;
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
@@ -261,6 +262,69 @@ void main() {
     await outside.expectPictures();
   });
 
+  testWidgets('the last seconds of a share are kept while it may be shown', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    await inside.watch(sharer, call.channel);
+    await outside.watch(sharer, call.channel);
+    KeptNow? keptBy(WatchPerson one) => one.watching.keptOf(one.watched);
+
+    // Nothing is kept unasked.
+    expect(keptBy(inside), isNull);
+    expect(keptBy(outside), isNull);
+    final keyFrames = await outside.incoming('keyFramesDecoded');
+    for (final one in [inside, outside]) {
+      one.watching.keep(one.watched, isKept: true);
+      await until(
+        'twelve seconds are kept',
+        () => (keptBy(one)?.length ?? Duration.zero).inSeconds >= 12,
+        () => '${keptBy(one)}',
+      );
+      debugPrint('kept: ${keptBy(one)}');
+      expect(keptBy(one)!.pictures, greaterThan(20));
+      expect(keptBy(one)!.bytes, lessThan(KeptStreams.bytes));
+      await one.expectPictures();
+    }
+    // The buffer asks for them.
+    expect(
+      await outside.incoming('keyFramesDecoded'),
+      greaterThan(keyFrames + 2),
+    );
+
+    // Coming into the call, the picture moves to another connection, and starts anew.
+    final before = keptBy(outside)!.length;
+    await outside.join(call.channel);
+    await until(
+      'it starts again',
+      () => keptBy(outside) != null && keptBy(outside)!.length < before,
+    );
+    await until('it fills', () => keptBy(outside)!.pictures > 20);
+
+    sharer.watching.takeOut(outside.id);
+    await until(
+      'they are out',
+      () => outside.watched.end == WatchEnd.takenOut,
+      outside.describe,
+    );
+    expect(keptBy(outside), isNull);
+
+    inside.watching.keep(inside.watched, isKept: false);
+    expect(keptBy(inside), isNull);
+    inside.watching.keep(inside.watched, isKept: true);
+    await until('it fills', () => (keptBy(inside)?.pictures ?? 0) > 20);
+    await sharer.service.stopShare();
+    await until(
+      'it is over',
+      () => inside.watched.end == WatchEnd.over,
+      inside.describe,
+    );
+    expect(keptBy(inside), isNull);
+  });
+
   testWidgets('a voice stays clean while the share has sound', (tester) async {
     await addMicrophoneInRoom('Null9TestVoice');
     // Steady, so the noise suppression takes it for noise.
@@ -325,6 +389,17 @@ void main() {
           );
         }
         expect(sharer.service.state.value.shareNotice, isNull);
+        // Its sound is kept with it, also for someone who turned it down.
+        outside.watching
+          ..setVolume(outside.watched, 0)
+          ..keep(outside.watched, isKept: true);
+        await until(
+          'sound is kept',
+          () =>
+              (outside.watching.keptOf(outside.watched)?.samples ?? 0) > 100000,
+          () => '${outside.watching.keptOf(outside.watched)}',
+        );
+        outside.watching.setVolume(outside.watched, 1);
         await Future<void>.delayed(const Duration(seconds: 3));
 
         final alone =

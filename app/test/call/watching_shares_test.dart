@@ -9,6 +9,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
+import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
@@ -129,6 +130,10 @@ class _Receiver implements ShareConnection {
   @override
   void applyVolumes() => volumes = [for (final one in watches) one.volume];
   @override
+  KeptNow? keptOf(Watch watch) => watch.isKept
+      ? (bytes: 5, pictures: 1, length: Duration.zero, samples: 0)
+      : null;
+  @override
   Future<void> close() async => isClosed = true;
 }
 
@@ -232,6 +237,25 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('keeps the last seconds of a share only when asked', (
+    tester,
+  ) async {
+    await open(tester);
+    bool isKept() => alone['here']!.watches.single.isKept;
+    expect(isKept(), isFalse);
+    watching.keep(shown(), isKept: true);
+    expect(isKept(), isTrue);
+    expect(watching.keptOf(shown()), (
+      bytes: 5,
+      pictures: 1,
+      length: Duration.zero,
+      samples: 0,
+    ));
+    watching.keep(shown(), isKept: false);
+    expect(isKept(), isFalse);
+    expect(watching.keptOf(shown()), isNull);
   });
 
   testWatching('watches a stream of someone who is not in the call', (

@@ -781,7 +781,7 @@ class LiveKitCallService implements CallService {
       _whispers?.lost(event.publication.track);
       _sounds?.lost(event.publication.track);
       _shareSound?.lost(event.publication.track);
-      cameras.lost(event.publication.track);
+      cameras.onMuted(event.publication.track);
       _refresh();
     });
     on<TrackStreamStateUpdatedEvent>(

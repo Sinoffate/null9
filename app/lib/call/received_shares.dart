@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'call_encryption.dart';
 import 'incoming_tracks.dart';
+import 'kept_streams.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
 import 'share_support.dart';
@@ -24,6 +26,9 @@ abstract interface class ShareReceiver {
 
   /// Plays the sound of each share, and the voice, as loud as its [Watch.volume] says now.
   void applyVolumes();
+
+  /// What is kept of a share with [Watch.isKept]. Null while there is nothing.
+  KeptNow? keptOf(Watch watch);
 }
 
 /// A connection that only receives shares.
@@ -35,8 +40,15 @@ abstract interface class ShareConnection implements ShareReceiver {
 /// for: not a share that nobody opened, and not the voices.
 class ReceivedShares implements ShareReceiver {
   /// Sound stays off while [_isDeafened].
-  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never}) {
-    _encryption.onUnreadable = _unreadable;
+  ReceivedShares(
+    this._room,
+    this._encryption, {
+    this._isDeafened = _never,
+    @visibleForTesting KeepLibrary? keepLibrary,
+  }) : _keepLibrary = keepLibrary ?? WebRtcKeepLibrary.here {
+    _encryption
+      ..onClosed = _kept.trackClosed
+      ..onUnreadable = _unreadable;
   }
 
   static bool _never() => false;
@@ -45,6 +57,8 @@ class ReceivedShares implements ShareReceiver {
   final CallEncryption _encryption;
   final bool Function() _isDeafened;
   final _open = <(Watch, WatchTrack), _Received>{};
+  final KeepLibrary? _keepLibrary;
+  late final _kept = KeptStreams(_keepLibrary, show);
 
   /// Call this also when the media server has something else.
   @override
@@ -152,6 +166,7 @@ class ReceivedShares implements ShareReceiver {
   /// Shows and plays each share for as long as its encryption works, and hides it
   /// otherwise.
   void show() {
+    _keep();
     applyVolumes();
     for (final MapEntry(key: (watch, track), value: received)
         in _open.entries) {
@@ -164,6 +179,31 @@ class ReceivedShares implements ShareReceiver {
       };
     }
   }
+
+  /// Keeps only what is shown now. Its sound is kept as it came, however loud it is here.
+  void _keep() => _kept.keep({
+    for (final (watch, track) in _open.keys)
+      if (track == WatchTrack.picture && watch.isKept)
+        if (_trackToKeep(watch, track) case final picture?)
+          watch: (
+            picture: picture,
+            sound: _trackToKeep(watch, WatchTrack.sound),
+          ),
+  });
+
+  KeptTrack? _trackToKeep(Watch watch, WatchTrack kind) {
+    final track = _workingTrack(watch, kind);
+    final received = _open[(watch, kind)];
+    if (track == null || received == null) return null;
+    final keyName = _encryption.ownerOf(received.publication);
+    final id = track.mediaStreamTrack.id;
+    return keyName == received.name && id != null
+        ? KeptTrack(kind, keyName: keyName!, id: id, track: track)
+        : null;
+  }
+
+  @override
+  KeptNow? keptOf(Watch watch) => _kept.read(watch);
 
   bool hasPicture(Watch watch) => trackOf(watch) != null;
 

@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../gifs/gif_picture.dart';
 import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
@@ -126,7 +128,10 @@ class _ChatViewState extends State<ChatView> {
     _writing.requestFocus();
   }
 
-  void _sendVoice(OutgoingFile file) {
+  void _sendGif(ServerGif gif) => _sendAlone(gifToSend(_session.api, gif));
+
+  /// At once, whatever is in the box.
+  void _sendAlone(OutgoingFile file) {
     final replyTo = _replyTo?.id;
     setState(() => _replyTo = null);
     _chat.send('', replyTo: replyTo, files: [file]);
@@ -166,7 +171,7 @@ class _ChatViewState extends State<ChatView> {
         whoCanListen: _chat.isGroup
             ? 'Only the people in this group can listen to this.'
             : 'Only ${nameOfChat(_chat)} and you can listen to this.',
-        onSend: _sendVoice,
+        onSend: _sendAlone,
         orElse: Composer(
           session: _session,
           channelId: null,
@@ -177,7 +182,7 @@ class _ChatViewState extends State<ChatView> {
           voiceDraft: _chat.voiceDraft,
           maxFileBytes: _session.server?.maxFileBytes,
           onMakePoll: null,
-          onSendGif: null,
+          onSendGif: _sendGif,
           onFindTime: null,
           onAddTask: null,
           onSend: _send,
