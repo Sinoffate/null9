@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/card_decoding.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/screens/settings_view.dart';
 import 'package:null9/screens/streams_page.dart';
 import 'package:null9/state/settings.dart';
@@ -13,7 +16,7 @@ void main() {
   test('follows the setting, and hears only of changes to it', () {
     final settings = Settings(FakeSettingsStore());
     final heard = <bool>[];
-    CardDecoding(heard.add).follow(settings);
+    CardDecoding(heard.add, () async => false).follow(settings);
     expect(heard, [true]);
     settings.sharesTyping = false;
     expect(heard, [true]);
@@ -26,8 +29,83 @@ void main() {
     final settings = Settings(FakeSettingsStore());
     CardDecoding.want(settings, false);
     final heard = <bool>[];
-    CardDecoding(heard.add).follow(settings);
+    CardDecoding(heard.add, () async => false).follow(settings);
     expect(heard, [false]);
+  });
+
+  group('H.265', () {
+    tearDown(() => ShareFormat.isH265Played = false);
+
+    Settings trying() => Settings(FakeSettingsStore())
+      ..isTestVersion = true
+      ..triesLater = true;
+
+    test('is only for those who try what comes after 0.5.0', () async {
+      final settings = Settings(FakeSettingsStore())..isTestVersion = true;
+      final heard = <bool>[];
+      var looks = 0;
+      CardDecoding(heard.add, () async {
+        looks++;
+        return true;
+      }).follow(settings);
+      await pumpEventQueue();
+      expect(looks, 0);
+      expect(ShareFormat.isH265Played, isFalse);
+      settings.triesLater = true;
+      await pumpEventQueue();
+      expect(ShareFormat.isH265Played, isTrue);
+      settings.triesLater = false;
+      expect(ShareFormat.isH265Played, isFalse);
+      // H.264 stays on the card all the time.
+      expect(heard, [true]);
+    });
+
+    test(
+      'is played only where the card does it, and the switch is on',
+      () async {
+        final settings = trying();
+        var looks = 0;
+        CardDecoding((_) {}, () async => ++looks == 1).follow(settings);
+        expect(ShareFormat.playedHere, isNot(contains(ShareFormat.h265)));
+        await pumpEventQueue();
+        expect(ShareFormat.playedHere, contains(ShareFormat.h265));
+        CardDecoding.want(settings, false);
+        expect(ShareFormat.playedHere, isNot(contains(ShareFormat.h265)));
+        CardDecoding.want(settings, true);
+        await pumpEventQueue();
+        expect(ShareFormat.playedHere, contains(ShareFormat.h265));
+        expect(looks, 1);
+      },
+    );
+
+    test('is not played when the answer comes after the switch', () async {
+      final settings = trying();
+      final answer = Completer<bool>();
+      CardDecoding((_) {}, () => answer.future).follow(settings);
+      CardDecoding.want(settings, false);
+      answer.complete(true);
+      await pumpEventQueue();
+      expect(ShareFormat.isH265Played, isFalse);
+    });
+
+    test(
+      'is not looked for while the switch is off, or when it fails',
+      () async {
+        final settings = trying();
+        CardDecoding.want(settings, false);
+        var looks = 0;
+        CardDecoding((_) {}, () async {
+          looks++;
+          throw StateError('no such function');
+        }).follow(settings);
+        await pumpEventQueue();
+        expect(looks, 0);
+        CardDecoding.want(settings, true);
+        await pumpEventQueue();
+        expect(looks, 1);
+        expect(ShareFormat.isH265Played, isFalse);
+      },
+    );
   });
 
   test('is only for Windows for now', () {

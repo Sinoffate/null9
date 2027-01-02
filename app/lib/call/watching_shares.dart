@@ -383,10 +383,11 @@ class WatchingShares implements Watching, WatchHost {
 
   /// One that failed stays out until the app starts again.
   @override
-  Set<ShareFormat> playableFormats = ShareFormat.playedHere;
+  Set<ShareFormat> get playableFormats =>
+      ShareFormat.playedHere.difference(_failedFormats);
+  final _failedFormats = <ShareFormat>{};
   @override
-  void cannotPlay(ShareFormat format) =>
-      playableFormats = playableFormats.difference({format});
+  void cannotPlay(ShareFormat format) => _failedFormats.add(format);
   @override
   void send(Map<String, Object?> message) => _server?.send(message);
   @override

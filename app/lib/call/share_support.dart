@@ -25,11 +25,17 @@ enum ShareFormat {
   /// Those that a viewer's app may not play.
   static const newer = {h265, av1};
 
-  /// The newer formats that this app can play. Our build of the media library plays AV1. The
-  /// one on Android does not, because encrypted AV1 needs steps that it lacks. See
+  /// The newer formats that this app can play now. Our build of the media library plays AV1.
+  /// The one on Android does not, because encrypted AV1 needs steps that it lacks. See
   /// `native/av1_frames/README.md`.
-  static final Set<ShareFormat> playedHere =
-      Platform.isWindows || Platform.isLinux ? const {av1} : const {};
+  static Set<ShareFormat> get playedHere => {
+    if (isH265Played) h265,
+    if (Platform.isWindows || Platform.isLinux) av1,
+  };
+
+  /// Whether the graphics card decodes H.265 now, which nothing else here can. Only
+  /// `CardDecoding` changes it.
+  static bool isH265Played = false;
 
   /// The newer format that is called [codec], such as `video/AV1`.
   static ShareFormat? ofCodec(String? codec) => newer
@@ -47,7 +53,7 @@ enum ShareFormat {
 
 /// The newer formats that this version of the app can send, on a computer whose graphics card
 /// makes them.
-const Set<ShareFormat> sendableFormats = {ShareFormat.av1};
+const Set<ShareFormat> sendableFormats = {ShareFormat.h265, ShareFormat.av1};
 
 /// The encoders of the graphics card that work, the best first, each with the newer formats
 /// that it can make too.

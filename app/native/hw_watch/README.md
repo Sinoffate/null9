@@ -4,9 +4,14 @@ Decodes the H.264 of watched streams on the viewer's graphics card, on Windows. 
 takes over whenever that doesn't work. Streams in VP8, which come from the processor of whoever
 shares, always stay on the processor.
 
-It can decode H.265 too, but nothing sends or asks for that yet
-([#508](https://github.com/Sinoffate/null9/issues/508)). And it can decode AV1, which the app
-still decodes on the processor ([#1149](https://github.com/Sinoffate/null9/issues/1149)).
+It decodes H.265 too ([#508](https://github.com/Sinoffate/null9/issues/508)). Nothing else in Null9
+can, so the processor can't take over there. At its start, the app starts the program once to see
+whether the card does it, and only then says to others that it plays H.265. If a stream fails later,
+it asks for H.264. There is no H.265 with "Decode streams on the graphics card" off, or for those
+who don't try what comes after 0.5.0.
+
+It can decode AV1 as well, but the app still decodes that on the processor
+([#1149](https://github.com/Sinoffate/null9/issues/1149)).
 
 ## Why it is a program of its own
 

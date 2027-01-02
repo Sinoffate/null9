@@ -832,17 +832,20 @@ class Watch {
   /// the person who shares then sends H.264. If some of it [hasPlayed], this device can play
   /// it, so the next time it watches a share, it may be [format] again.
   void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
-    if (_end != null || !_playable.contains(format)) return;
+    if (_end != null || !_askedFor.contains(format)) return;
     _stopped.add(format);
-    if (!hasPlayed) _all._host.cannotPlay(format);
+    // Without this, decoding on the graphics card was turned off, and it may come back.
+    if (!hasPlayed && _all._host.playableFormats.contains(format)) {
+      _all._host.cannotPlay(format);
+    }
     _askAgain();
   }
 
+  /// The newer formats that we said we can play.
+  Set<ShareFormat> _askedFor = const {};
+
   /// The formats that stopped playing in this share.
   final _stopped = <ShareFormat>{};
-
-  Set<ShareFormat> get _playable =>
-      _all._host.playableFormats.difference(_stopped);
 
   void _ask() {
     _drop();
@@ -857,7 +860,7 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    final formats = _playable;
+    final formats = _askedFor = _all._host.playableFormats.difference(_stopped);
     _all._tell(_groupId, 'watch_ask', {
       'key_package': base64Encode(package),
       if (formats.isNotEmpty)

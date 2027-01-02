@@ -779,7 +779,7 @@ void main() {
 
       // As an older app, or one on Android.
       final older = await person();
-      older.watching.playableFormats = const {};
+      ShareFormat.playedHere.forEach(older.watching.cannotPlay);
       await older.watch(sharer, call.channel);
       await comesAs(older, 'H264');
       await comesAs(viewer, 'H264');
