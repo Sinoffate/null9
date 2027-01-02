@@ -11,6 +11,7 @@ import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/read_aloud/read_aloud.dart';
 import 'package:null9/requests/seerr_accounts.dart';
@@ -235,6 +236,9 @@ class OpenApp {
   Programs? programs;
   SoundFiles soundFiles = const SystemSoundFiles();
 
+  /// Reads the words in pictures. Null as on a phone, unless a test sets it.
+  WordsReader? words;
+
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
@@ -337,6 +341,7 @@ class OpenApp {
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        words: words,
       ),
     );
     beforeStart?.call(app);

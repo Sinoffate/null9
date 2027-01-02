@@ -483,7 +483,7 @@ const helpGroups = [
       'Add our own emoji',
       words: 'emote custom picture smiley upload',
       needs: {'manage_emoji'},
-      buttons: [HelpButton('Emoji', ToServerPart(EmojiPlace()))],
+      buttons: [HelpButton('Emoji and GIFs', ToServerPart(EmojiPlace()))],
     ),
   ]),
   HelpGroup('Running a server', 'server.md', [

@@ -9,6 +9,7 @@ import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/names.dart';
 import 'package:null9/phone_call/making_way.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/read_aloud/read_aloud.dart';
 
 import '../activity/fake_games.dart';
@@ -79,6 +80,7 @@ Future<OpenApp> openWholeApp(WidgetTester tester, {Size size = desktop}) async {
     final talk = FakeWatcher();
     it
       ..watcher = talk
+      ..words = WordsReader((_) async => '')
       ..hotkeys = Hotkeys(
         voice: it.voice,
         watchers: KeyWatchers(

@@ -59,4 +59,4 @@ Null9 takes the place, the time and the camera out of photos before it sends the
 
 ## Add our own emoji
 
-Open the settings of the server, then **Emoji**, and press **Add emoji**. Everyone on the server can use it.
+Open the settings of the server, then **Emoji and GIFs**, and press **Add emoji**. Everyone on the server can use it.

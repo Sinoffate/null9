@@ -56,6 +56,10 @@ final appPages = [
       'Show others when you are typing',
       words: 'typing indicator privacy is writing',
     ),
+    Setting(
+      'Use the same settings on all your devices',
+      words: 'sync synchronize share cloud phone computer look themes',
+    ),
     Setting('Delete account', words: 'remove close leave forever gdpr data'),
   ]),
   AppPage(
@@ -526,6 +530,12 @@ final appPages = [
       Setting(
         'Load pictures by themselves',
         words: 'images automatic preview data traffic download',
+      ),
+      Setting(
+        'Read the words in pictures that I send',
+        words: 'ocr text recognition search screenshots',
+        on: On.computers,
+        from: From.later,
       ),
       Setting(
         'Take details out of photos you send',

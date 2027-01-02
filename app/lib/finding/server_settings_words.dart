@@ -122,12 +122,18 @@ final serverParts = [
       may: _hearsOfHostReports,
     ),
   ]),
-  const ServerPart(EmojiPlace(), words: 'emotes emoticons smileys custom', [
-    ServerSetting('Add emoji', words: 'upload emote custom picture'),
-  ]),
-  const ServerPart(GifsPlace(), words: 'moving pictures animated tenor', [
-    ServerSetting('Add a GIF', words: 'upload animated picture'),
-  ]),
+  const ServerPart(
+    EmojiPlace(),
+    words: 'emotes emoticons smileys custom moving pictures animated tenor',
+    [
+      ServerSetting('Add emoji', words: 'upload emote custom picture'),
+      ServerSetting(
+        'Add a GIF',
+        words: 'upload animated moving picture',
+        at: 'GIFs',
+      ),
+    ],
+  ),
   const ServerPart(PeoplePlace(), words: 'members users kick timeout owner', [
     ServerSetting('Find by name', words: 'search members users people'),
     ServerSetting('Banned', words: 'bans unban undo ban', may: _seesBans),
@@ -180,6 +186,11 @@ final serverParts = [
   ]),
   const ServerPart(ReportsPlace(), words: 'abuse complaints moderation', []),
   const ServerPart(LogPlace(), words: 'audit history who changed what', []),
+  const ServerPart(
+    AccountsPlace(),
+    words: 'login service sso single sign on tied oidc who signs in',
+    [],
+  ),
   const ServerPart(
     HealthPlace(),
     words: 'disk memory processor full space backups status load',
