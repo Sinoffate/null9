@@ -466,7 +466,7 @@ impl Client {
     }
 
     pub async fn open(&self, path: &str) -> Live {
-        Live(self.connect(path).await.unwrap())
+        Live(self.connect(path).await.unwrap(), Instant::now())
     }
 
     /// A WebSocket, or the status that the server answers instead.
@@ -485,7 +485,8 @@ impl Client {
 
 pub type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
-pub struct Live(Socket);
+/// With when it began.
+pub struct Live(Socket, Instant);
 
 impl Live {
     pub async fn say(&mut self, message: Value) {
@@ -566,6 +567,9 @@ impl Live {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {
+            // Other messages and pings can go on forever while a test waits for one that never
+            // comes. No test takes nearly as long as this.
+            assert!(self.1.elapsed().as_secs() < 300, "waited in vain");
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {
                 Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
