@@ -509,6 +509,17 @@ receive() {
 
 # Prints the unlocked file. What it says about a failure would be about the key.
 unlock() { "$age" -d -i move/key "$file" 2> move/log; }
+# Gives all of it to a command, and fails if either does. If only the empty end of the archive is
+# missing, tar doesn't notice, but age does.
+unlock_for() {
+    rm -f move/cut-off
+    { unlock || touch move/cut-off; } | {
+        result=0
+        "$@" || result=$?
+        cat > /dev/null
+        exit "$result"
+    } && [ ! -e move/cut-off ]
+}
 
 open() {
     if [ ! -e move/placed ]; then
@@ -561,7 +572,7 @@ unpack() {
 
     echo "Looking through the file."
     # Only plain files with a name that Null9 gives, before any of it is on the disk.
-    unlock | tar -tvf - --numeric-owner --quoting-style=escape > move/listing 2> /dev/null || fail "the file is damaged"
+    unlock_for tar -tvf - --numeric-owner --quoting-style=escape > move/listing 2> /dev/null || fail "the file is damaged"
     keys=$(sh spare-parts.sh moved-keys | sed 's/\./\\./g; s/ /|/g')
     wrong=$(awk '{ print substr($1, 1, 1), NF, $6 }' move/listing |
         grep -Evcx -- "- 6 (note|record|sums|database|settings\.env|$keys|files/([0-9a-f]{2}|kept)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})") || true
@@ -572,7 +583,7 @@ unpack() {
     left=$(free_in .)
     [ "$left" -gt "$need" ] || fail "this disk needs $(megabytes "$need") free, and has $(megabytes "$left")"
     echo "Unpacking $(megabytes "$need") at most."
-    unlock | tar -xf - -C move/unpacked --no-same-owner --no-same-permissions 2> move/log || fail "the file could not be unpacked"
+    unlock_for tar -xf - -C move/unpacked --no-same-owner --no-same-permissions 2> move/log || fail "the file could not be unpacked"
     [ -z "$(find move/unpacked ! -type f ! -type d | head -n 1)" ] || fail "there are things in the file that Null9 does not put there"
     (cd move/unpacked && find . -type f ! -path ./sums | sed 's|^\./||' | LC_ALL=C sort) > move/found
     awk '{ print $3 }' move/unpacked/sums | LC_ALL=C sort | cmp -s - move/found || fail "the file is not complete"

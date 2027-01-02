@@ -68,6 +68,7 @@ object AppEngine {
         val headset = HeadsetButtons(context, messenger)
         val phone = PhoneWatch(context, messenger)
         val speech = SpeechChannel(context, messenger)
+        val places = PlacedVoices(context, messenger)
         val madeWidgets = WidgetChannel(context, messenger)
         engine = made
         notices = madeNotices
@@ -107,6 +108,7 @@ object AppEngine {
                     headset.close()
                     phone.close()
                     speech.close()
+                    places.close()
                     madeWidgets.close()
                     engine = null
                     keepsScreenOn = false

@@ -863,11 +863,13 @@ A person can cover what they share or stream with a card, and the app says when 
 
 ## Watching a share
 
-An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
-AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device. The
-server passes it on to the app of the person who shares and to nobody else. It keeps it in
-memory only until that person's app has let the viewer in, and never writes it down. It passes
-on only names that it knows, and refuses a list of more than 8.
+An app that asks to watch says which picture formats it can play besides H.264 and VP8, H.265
+and AV1. Every app for Windows and Linux plays AV1, so that says no more than the kind of device.
+H.265 says that this is a Windows computer whose graphics card decodes it, which most from the
+last ten years do, and that the person left "Decode streams on the graphics card" on and tries
+what comes after 0.5.0. The server passes it on to the app of the person who shares and to nobody
+else. It keeps it in memory only until that person's app has let the viewer in, and never writes
+it down. It passes on only names that it knows, and refuses a list of more than 8.
 
 ## Hearing oneself back
 
@@ -964,6 +966,17 @@ person chooses that, and only during a call.
   screen is off. Its notification shows all that time. It has no names, because everyone can read
   it on a locked phone.
 - Trying the button in the settings changes nothing in a call.
+
+## Pictures that nobody can see
+
+A viewer's app doesn't ask for a picture that is off the screen: scrolled out of sight, on another page,
+or on a phone with its screen off or another app in front.
+
+- **The media server can tell when someone stops looking,** and when they look again. So it can guess when a phone
+  lies dark. If nobody else watches, the app of the person who shares may notice it too. Nobody is told.
+- **The keys, the group and the list of viewers stay as they are.** Someone who doesn't look still counts as a
+  viewer, and their sound goes on.
+- **The checks of the encryption go on** as often as before, also in the dark.
 
 ## Making way for a phone call
 
