@@ -16,6 +16,7 @@ import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
+import '../rounds/round.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
@@ -53,7 +54,26 @@ Future<LiveSocket> connectQuiet(
   required bool withStreams,
 }) => _connect(address.liveNotifications(withStreams: withStreams), token);
 
-Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
+/// The same for one whiteboard. Fails with [ApiProblem.notFound] when it is closed, or this
+/// person can't see it.
+Future<LiveSocket> connectBoard(
+  ServerAddress address,
+  String token,
+  String boardId,
+) => _connect(
+  address.board(boardId),
+  token,
+  pingEvery: const Duration(seconds: 25),
+  gone: const {HttpStatus.notFound, HttpStatus.conflict},
+);
+
+/// Answers in [gone] mean that trying again is of no use.
+Future<LiveSocket> _connect(
+  Uri at,
+  String token, {
+  Duration? pingEvery,
+  Set<int> gone = const {},
+}) async {
   try {
     final socket = await WebSocket.connect(
       '$at',
@@ -70,6 +90,9 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
         ApiProblem.signedOut,
         'You have been signed out. Sign in again.',
       );
+    }
+    if (gone.contains(error.httpStatusCode)) {
+      throw const ApiException(ApiProblem.notFound, 'That is not there.');
     }
     throw ApiException.offline;
   } on HandshakeException catch (error) {
@@ -104,7 +127,13 @@ class _NetworkSocket implements LiveSocket {
   int? get closeCode => _socket.closeCode;
 
   @override
-  void send(String message) => _socket.add(message);
+  void send(String message) {
+    try {
+      _socket.add(message);
+    } on StateError {
+      // It is closing, and nobody would hear it. The reader learns that soon.
+    }
+  }
 
   @override
   void close() => unawaited(_socket.close());
@@ -128,6 +157,7 @@ sealed class LiveUpdate {
       tournamentId: json['tournament_id'] as String?,
       channelId: json['channel_id'] as String?,
       taskId: json['task_id'] as String?,
+      incidentId: json['incident_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -167,6 +197,14 @@ sealed class LiveUpdate {
                 watchGroup: stream['watch_group'] as String,
               ),
           },
+      },
+      boards: {
+        for (final MapEntry(key: channelId, value: board)
+            in (json['boards'] as Json? ?? const {}).entries)
+          channelId: (
+            id: (board as Json)['id'] as String,
+            name: board['name'] as String,
+          ),
       },
       activities: {
         for (final MapEntry(key: userId, value: activity)
@@ -317,6 +355,10 @@ sealed class LiveUpdate {
       json['channel_id'] as String,
       by: json['by'] as String,
     ),
+    'round_changed' => LiveRoundChanged(
+      json['channel_id'] as String,
+      Round.fromJson(json['round'] as Json),
+    ),
     'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
     'knock_ended' => LiveKnockEnded(
       json['channel_id'] as String,
@@ -342,6 +384,12 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'incident_opened' => LiveIncidentOpened(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      incidentId: json['incident_id'] as String,
+    ),
+    'incident_seen' => LiveIncidentSeen(json['incident_id'] as String),
     'welcome_seen' => LiveWelcomeSeen(json['server_id'] as String),
     // The rest of these are about its keys.
     final String type
@@ -372,6 +420,8 @@ class LiveSignInRests extends LiveUpdate {
 /// A stream that others can ask to watch, in the call or not.
 typedef LiveStream = ({String userId, String watchGroup});
 
+typedef OpenBoard = ({String id, String name});
+
 /// What is going on in a call, in the words of someone who was in it then.
 typedef CallLine = ({String text, String userId});
 
@@ -382,6 +432,7 @@ class LivePresence extends LiveUpdate {
     required this.online,
     required this.calls,
     this.streams = const {},
+    this.boards = const {},
     this.activities = const {},
     this.idle = const {},
     this.splits = const {},
@@ -397,6 +448,9 @@ class LivePresence extends LiveUpdate {
 
   /// By channel, and then by the id of the stream.
   final Map<String, Map<String, LiveStream>> streams;
+
+  /// The open whiteboard of each channel that has one.
+  final Map<String, OpenBoard> boards;
 
   /// Which game people play, of those who want others to know.
   final Map<String, GameActivity> activities;
@@ -527,6 +581,7 @@ class LiveEvent extends LiveUpdate {
     this.tournamentId,
     this.channelId,
     this.taskId,
+    this.incidentId,
   });
 
   final String serverId;
@@ -545,6 +600,9 @@ class LiveEvent extends LiveUpdate {
 
   /// The task that it is about, if it is about one.
   final String? taskId;
+
+  /// What broke, if it is about that.
+  final String? incidentId;
 }
 
 /// Too much was missed: load the server again.
@@ -773,6 +831,14 @@ class LiveHandLowered extends LiveUpdate {
   final String by;
 }
 
+/// Something that the people in this device's call do together started, changed or ended.
+class LiveRoundChanged extends LiveUpdate {
+  const LiveRoundChanged(this.channelId, this.round);
+
+  final String channelId;
+  final Round round;
+}
+
 /// Someone knocks on the call that this device is in.
 class LiveKnock extends LiveUpdate {
   const LiveKnock(this.channelId, this.knock);
@@ -837,6 +903,25 @@ class LiveTaskGiven extends LiveUpdate {
 class LiveTaskSeen extends LiveUpdate {
   const LiveTaskSeen(this.taskId);
   final String taskId;
+}
+
+/// Something broke, and this person should know.
+class LiveIncidentOpened extends LiveUpdate {
+  const LiveIncidentOpened({
+    required this.serverId,
+    required this.channelId,
+    required this.incidentId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String incidentId;
+}
+
+/// This person looked at what broke on one of their devices, or it is over.
+class LiveIncidentSeen extends LiveUpdate {
+  const LiveIncidentSeen(this.incidentId);
+  final String incidentId;
 }
 
 /// Another device of this person changed whose whispers they accept.

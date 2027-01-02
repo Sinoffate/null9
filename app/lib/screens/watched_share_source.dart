@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../call/watching.dart';
 import '../state/session.dart';
+import '../counters/counter_on_stream.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/floating_reactions.dart';
 import '../stream_reactions/reactions_button.dart';
@@ -38,6 +39,7 @@ class WatchedShareSource implements StreamSource {
     _watching.state,
     // Also hears when this person turns them off.
     _session.streamReactions,
+    _session.counters,
   ]);
 
   @override
@@ -62,6 +64,7 @@ class WatchedShareSource implements StreamSource {
       session: _session,
       channelId: share.channelId,
       streamId: share.streamId,
+      isCovered: !share.hasPicture,
       child: _watching.pictureOf(share),
     ),
     null => const SizedBox.shrink(),
@@ -85,6 +88,9 @@ class WatchedShareSource implements StreamSource {
         name: name,
         onHold: onHold,
       ),
+    if (_session.streams.find(_share?.streamId ?? '') case final stream?
+        when ShowCounterButton.isNeeded(_session, stream))
+      ShowCounterButton(session: _session, stream: stream),
     if (_share case final share?
         when canReact && share.hasPicture && share.hasTwoSizes)
       PictureSizeButton(watching: _watching, share: share, onHold: onHold),

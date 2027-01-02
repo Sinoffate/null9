@@ -150,6 +150,7 @@ mod sound_packs;
 mod space;
 mod spacers;
 pub mod spare;
+mod spoilers;
 mod spot_sets;
 mod spots;
 pub mod stand_ins;

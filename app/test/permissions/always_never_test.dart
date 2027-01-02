@@ -39,6 +39,8 @@ const _serverOnly = {
   'give_badges',
   'edit_shelf',
   'make_events',
+  'lock_down',
+  'open_incidents',
   'restart_game_servers',
 };
 const _seeing = 'See channels and read them';

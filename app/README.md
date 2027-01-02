@@ -294,9 +294,15 @@ first.
   [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/incidents/` has all about something that broke: the window that opens it, "Broken now", the timeline and the
+  write-up. `write_up_draft.dart` posts in steps: the message, then the tasks, then the end. Each has
+  an id of its own, so trying again makes nothing twice. The line, the entries and the write-up are typed by
+  people, so show them as plain text or through `lib/message_body/`.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
-  person did at once, and ends up with the order that the server gives. No screen opens it yet:
-  the server has no boards so far.
+  person did at once, and ends up with the order that the server gives. `CallBoard` has the one
+  that is open in the call, with a single connection for every place that shows it, and
+  `KeptBoardList` those that were kept in a voice channel. The server can read a board, so
+  nothing here may call it encrypted.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
@@ -334,6 +340,8 @@ first.
   has its sealed file, whose key is in the system's key store. Signing out deletes both, also
   with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
+- `lib/rounds/` has what the people in a call do together, so far the ready check. The server has
+  the round, and `call_rounds.dart` follows it. A new kind of round goes there too.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. With push to talk, that one opens with the next press, not with a key that is
@@ -390,6 +398,9 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
+- `lib/counters/` has the [counters](../docs/server-api.md#counters) of a channel: a sign and a list
+  for them, their hotkeys, the text file for OBS and the one at the corner of a stream. A press sends
+  a step, never a number, and a number shows only once the server tells it.
 - `lib/screenshots/` takes and marks up [screenshots](#screenshots). `packages/screenshot/` cuts
   and covers pixels, and asks a Wayland desktop for a picture.
 - `lib/notifications/` decides what to notify about. `notifier.dart` alone
@@ -648,6 +659,8 @@ with `null9-server create-admin ann` first.
   `python3 integration_test/phone_share.py <folder for screenshots>`, which also presses what
   a person would. It needs `adb`, the two tokens of `call_test.dart`, a phone set to
   English and `adb reverse tcp:7880 tcp:7880`.
+- `ready_check_test.dart` asks whether everyone is ready, and answers with a key. It needs the same as
+  `private_call_test.dart`, X11 with a window manager, and `xdotool`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

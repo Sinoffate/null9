@@ -2,11 +2,14 @@
 /// them to a text of their own. A new command belongs in here too.
 const commandNames = {
   'away',
+  'board',
   'brb',
   'call',
   'camera',
   'check',
   'close',
+  'count',
+  'counters',
   'cover',
   'deafen',
   'decisions',
@@ -24,6 +27,7 @@ const commandNames = {
   'online',
   'open',
   'people',
+  'ready',
   'roll',
   'search',
   'server',

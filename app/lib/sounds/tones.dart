@@ -34,6 +34,12 @@ enum Tone {
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
   stillThere('Still there?', [523, 523, 659]),
 
+  /// Someone asks whether everyone is ready. It asks twice, and stays up.
+  readyCheck('Are you ready?', [587, 880, 587, 880], minVolume: 0),
+
+  /// Everyone is. It dips first, and then goes higher than the question.
+  everyoneReady('Everyone is ready', [880, 659, 880, 1319], minVolume: 0),
+
   /// A round of a timer is over, or all of it. It climbs a whole octave and stays there,
   /// and is the longest of all.
   timeUp('Time is up', [523, 784, 1047, 1047], minVolume: 0),

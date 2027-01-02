@@ -480,6 +480,7 @@ class Timeline extends ChangeNotifier {
           channelId,
           name: file.name,
           size: file.size,
+          spoiler: file.isSpoiler ? file.shape : null,
         );
         var sent = 0;
         await _api.uploadFile(

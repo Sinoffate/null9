@@ -23,6 +23,7 @@ import '../files/attach_files.dart';
 import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
+import '../permissions/lockdown.dart';
 import '../permissions/timeouts.dart';
 import '../short_commands/short_command_window.dart';
 import '../state/line_writer.dart';
@@ -51,7 +52,11 @@ import '../game_votes/vote_view.dart';
 import '../game_votes/vote_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../incidents/incidents_scope.dart';
+import '../incidents/open_window.dart';
+import '../incidents/over_line.dart';
 import '../tasks/tasks_view.dart';
+import '../counters/counter_windows.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
@@ -118,7 +123,7 @@ class _TimelineViewState extends State<TimelineView>
       widget.writer?.text ??
       MessageController(
         text: widget.timeline.draft,
-        hasMoments: () => _session.triesLater,
+        triesLater: () => _session.triesLater,
       );
   late final _writing = widget.writer?.focus ?? FocusNode();
 
@@ -171,6 +176,8 @@ class _TimelineViewState extends State<TimelineView>
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
       _session.shortCommands == null,
+      _session.incidentOf(widget.channel),
+      IncidentsScope.of(context) == null,
       _session.showsGameNews,
       _session.mayOpen(const GameNewsPlace()),
     );
@@ -323,6 +330,7 @@ class _TimelineViewState extends State<TimelineView>
     if (_isAtNewest) {
       _session.inView.add(_timeline);
       _session.markRead(_timeline);
+      if (!_isThread) unawaited(_session.seeIncident(widget.channel));
     } else {
       _session.inView.remove(_timeline);
     }
@@ -538,7 +546,8 @@ class _TimelineViewState extends State<TimelineView>
               message.freeTimes == null &&
               message.gameVote == null &&
               message.form == null &&
-              message.roll == null
+              message.roll == null &&
+              message.writeUp == null
           ? () => _edit(message)
           : null,
       onShowFreeList:
@@ -588,6 +597,20 @@ class _TimelineViewState extends State<TimelineView>
               !message.isSavedCopy
           ? () => unawaited(
               askWhatWasDecided(context, _session, widget.channel, message),
+            )
+          : null,
+      onAddToTimeline:
+          !message.isInTimeline &&
+              !message.isSavedCopy &&
+              _session.incidentOf(widget.channel)?.isOver == false &&
+              widget.channel.may('send_messages')
+          ? () => unawaited(
+              _attempt(
+                () => _session.incidents.addMessage(
+                  widget.channel.incident!.id,
+                  message.id,
+                ),
+              ),
             )
           : null,
       onMakeTask:
@@ -1016,6 +1039,21 @@ class _TimelineViewState extends State<TimelineView>
                                           ),
                                         )
                                       : null,
+                                  onAddCounter:
+                                      _session.hasCountersIn(widget.channel.id)
+                                      ? () => unawaited(
+                                          addCounterIn(
+                                            context,
+                                            _session,
+                                            widget.channel,
+                                          ),
+                                        )
+                                      : null,
+                                  onSomethingBroke: _session.mayOpenIncidents
+                                      ? () => unawaited(
+                                          saySomethingBroke(context, _session),
+                                        )
+                                      : null,
                                   onSendGif: _sendGif,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
@@ -1035,8 +1073,12 @@ class _TimelineViewState extends State<TimelineView>
                       ],
                     ),
                   )
+                : _session.incidentOf(channel)?.isOver ?? false
+                ? OverLine(session: _session, channel: channel)
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
+                : _session.server?.lockdown?.isReadOnly ?? false
+                ? LockdownNote(_session.server!.lockdown!)
                 : Text(
                     'You can read this channel but not write in it. Ask someone '
                     'who manages the server.',
@@ -1347,6 +1389,8 @@ class Composer extends StatelessWidget {
     required this.onFindTime,
     required this.onPlanGameNight,
     required this.onAddTask,
+    required this.onAddCounter,
+    required this.onSomethingBroke,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -1393,6 +1437,12 @@ class Composer extends StatelessWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when nothing can be counted here.
+  final VoidCallback? onAddCounter;
+
+  /// Null for people who can't open channels for that.
+  final VoidCallback? onSomethingBroke;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -1489,6 +1539,8 @@ class Composer extends StatelessWidget {
                 files: files,
                 maxFileBytes: maxFileBytes,
                 asText: pastes.asText,
+                canHide:
+                    channelId != null && (session.server?.hasSpoilers ?? false),
                 wordsFor: switch (channelId) {
                   final id? =>
                     session.server?.channels
@@ -1541,6 +1593,8 @@ class Composer extends StatelessWidget {
                               onFindTime == null &&
                               onPlanGameNight == null &&
                               onAddTask == null &&
+                              onAddCounter == null &&
+                              onSomethingBroke == null &&
                               !session.triesLater
                           ? null
                           : AttachButton(
@@ -1550,11 +1604,19 @@ class Composer extends StatelessWidget {
                               onFindTime: onFindTime,
                               onPlanGameNight: onPlanGameNight,
                               onAddTask: onAddTask,
+                              onAddCounter: onAddCounter,
+                              onSomethingBroke: onSomethingBroke,
                               takesScreenshots: channelId != null,
                               onAddTime: session.triesLater
                                   ? () => unawaited(
                                       addMoment(context, controller, focusNode),
                                     )
+                                  : null,
+                              onHide: session.triesLater
+                                  ? () {
+                                      controller.hide();
+                                      focusNode.requestFocus();
+                                    }
                                   : null,
                             ),
                       suffixIcon: Row(
@@ -1628,7 +1690,7 @@ class EditDialog extends StatefulWidget {
 class _EditDialogState extends State<EditDialog> {
   late final _text = MessageController(
     text: widget.text,
-    hasMoments: () => widget.session.triesLater,
+    triesLater: () => widget.session.triesLater,
   );
   bool _isSaving = false;
   String? _problem;

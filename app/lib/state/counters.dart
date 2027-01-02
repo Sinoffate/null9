@@ -101,13 +101,13 @@ class Counters extends ChangeNotifier {
   }
 
   /// The counter to draw over [stream], if any.
-  Counter? onStream(Message stream) {
+  Counter? onStream(Message stream) =>
+      isHiddenOn(stream.id) ? null : putOn(stream);
+
+  /// The same, whether or not this person hid it.
+  Counter? putOn(Message stream) {
     final shown = stream.streamCounter;
-    if (shown == null ||
-        stream.streamEndedAt != null ||
-        isHiddenOn(stream.id)) {
-      return null;
-    }
+    if (shown == null || stream.streamEndedAt != null) return null;
     return of(stream.channelId)
         ?.where((counter) => counter.id == shown.counterId)
         .firstOrNull;

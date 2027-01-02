@@ -36,6 +36,7 @@ class FakeLive {
     String? user,
     String? channel,
     ({String channel, String task})? task,
+    ({String channel, String incident})? incident,
   }) => push({
     'type': 'event',
     'server_id': server,
@@ -43,8 +44,9 @@ class FakeLive {
     'kind': kind,
     if (message != null) 'message': messageJson(message),
     'user_id': ?user,
-    'channel_id': ?(channel ?? task?.channel),
+    'channel_id': ?(channel ?? task?.channel ?? incident?.channel),
     'task_id': ?task?.task,
+    'incident_id': ?incident?.incident,
   });
 
   void drop([int? code]) {
@@ -65,7 +67,10 @@ class FakeSocket implements LiveSocket {
   Stream<String> get messages => _messages.stream;
 
   @override
-  void send(String message) => sent.add(jsonDecode(message));
+  void send(String message) {
+    if (isClosed) throw StateError('Nobody hears that any more');
+    sent.add(jsonDecode(message));
+  }
 
   @override
   void close() {
@@ -222,6 +227,13 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
       'marked_by': mark.markedBy,
       'marked_by_name': mark.markedByName,
       'replaced_by': mark.replacedBy,
+    },
+  if (message.isInTimeline) 'in_timeline': true,
+  if (message.writeUp case final writeUp?)
+    'write_up': {
+      'began_at': writeUp.beganAt.toUtc().toIso8601String(),
+      'ended_at': writeUp.endedAt.toUtc().toIso8601String(),
+      'incident_id': ?writeUp.incidentId,
     },
   if (message.news case final news?)
     'game_news': {

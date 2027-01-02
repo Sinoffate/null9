@@ -10,6 +10,7 @@ import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
+import '../incidents/incident.dart';
 import '../game_news/game_news.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
@@ -213,6 +214,30 @@ class Away {
   int get hashCode => Object.hash(channelId, minutes);
 }
 
+/// While it is on, a server takes nobody new, and perhaps leaves writing to moderators.
+@immutable
+class Lockdown {
+  const Lockdown({
+    required this.until,
+    required this.isReadOnly,
+    this.startedBy,
+  });
+
+  Lockdown.fromJson(Json json)
+    : until = DateTime.parse(json['until'] as String).toLocal(),
+      isReadOnly = json['read_only'] as bool,
+      startedBy = json['started_by'] as String?;
+
+  /// When it ends by itself.
+  final DateTime until;
+
+  /// Whether only moderators can write.
+  final bool isReadOnly;
+
+  /// Only known to people who may end it.
+  final String? startedBy;
+}
+
 @immutable
 class ServerDetails extends ServerSummary {
   const ServerDetails({
@@ -235,6 +260,7 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPins = false,
+    this.hasSpoilers = false,
     this.hasCopies = false,
     this.hasPolls = false,
     this.hasFreeTimes = false,
@@ -248,6 +274,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasIncidents = false,
     this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
@@ -257,12 +284,15 @@ class ServerDetails extends ServerSummary {
     this.knowsSeerr = false,
     this.hasCounters = false,
     this.hasDice = false,
+    this.hasBoards = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
     this.hasVideos = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.lockdown,
+    this.knowsLockdown = false,
     this.hasCelebrations = false,
     this.ai,
   });
@@ -291,6 +321,7 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
+      hasSpoilers = json['has_spoilers'] as bool? ?? false,
       hasCopies = json['has_copies'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
@@ -307,6 +338,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasIncidents = json['has_incidents'] as bool? ?? false,
       hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
@@ -316,12 +348,18 @@ class ServerDetails extends ServerSummary {
       knowsSeerr = json.containsKey('seerr_address'),
       hasCounters = json['has_counters'] as bool? ?? false,
       hasDice = json['has_dice'] as bool? ?? false,
+      hasBoards = json['has_boards'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
       hasVideos = json['has_videos'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      lockdown = switch (json['lockdown']) {
+        final Json lockdown => Lockdown.fromJson(lockdown),
+        _ => null,
+      },
+      knowsLockdown = json.containsKey('lockdown'),
       hasCelebrations = json['has_celebrations'] as bool? ?? false,
       ai = switch (json['ai']) {
         final Json ai => ServerAi.fromJson(ai),
@@ -395,6 +433,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
 
+  /// Whether the server is new enough to tell others that a picture is hidden.
+  final bool hasSpoilers;
+
   /// Whether the server is new enough to tell a channel that someone saves a copy of it.
   final bool hasCopies;
 
@@ -441,6 +482,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server can open channels for something that broke.
+  final bool hasIncidents;
+
   /// Whether the server has a game shelf.
   final bool hasShelf;
 
@@ -481,6 +525,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to roll dice and keep a list of turns.
   final bool hasDice;
 
+  /// Whether its voice channels can have whiteboards.
+  final bool hasBoards;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -495,6 +542,12 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
+
+  /// The one that is on now.
+  final Lockdown? lockdown;
+
+  /// Whether the server is new enough to have lockdowns.
+  final bool knowsLockdown;
 
   /// Whether people can have days celebrated.
   final bool hasCelebrations;
@@ -551,6 +604,7 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPins: hasPins,
+    hasSpoilers: hasSpoilers,
     hasCopies: hasCopies,
     hasPolls: hasPolls,
     hasFreeTimes: hasFreeTimes,
@@ -575,12 +629,16 @@ class ServerDetails extends ServerSummary {
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasIncidents: hasIncidents,
     hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,
     limits: limits,
+    lockdown: lockdown,
+    knowsLockdown: knowsLockdown,
     hasDice: hasDice,
+    hasBoards: hasBoards,
   );
 }
 
@@ -789,6 +847,7 @@ class Channel implements ListRow {
     this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
+    this.incident,
     this.allowsVisitors,
     this.permissions = const {},
     this.ai,
@@ -827,6 +886,10 @@ class Channel implements ListRow {
       slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
+      incident = switch (json['incident']) {
+        final Json incident => Incident.fromJson(incident),
+        _ => null,
+      },
       allowsVisitors = json['allows_visitors'] as bool?,
       permissions = permissionsIn(json['permissions']),
       ai = switch (json['ai']) {
@@ -888,6 +951,9 @@ class Channel implements ListRow {
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
 
+  /// What broke, if this is the text channel for it. It stays once that is over.
+  final Incident? incident;
+
   /// Whether people in the call here can let in someone who knocks and may not join. Null on
   /// a server that knows no knocking.
   final bool? allowsVisitors;
@@ -903,11 +969,14 @@ class Channel implements ListRow {
 
   Channel withUnreadEvents(int count) => _with(unreadEvents: count);
 
+  Channel withIncident(Incident incident) => _with(incident: incident);
+
   Channel _with({
     int? readSeq,
     int? unread,
     int? unreadEvents,
     int? mentions,
+    Incident? incident,
     Set<String>? permissions,
   }) => Channel(
     id: id,
@@ -932,6 +1001,7 @@ class Channel implements ListRow {
     slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
+    incident: incident ?? this.incident,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
     ai: ai,
@@ -1172,6 +1242,7 @@ class SharedFile {
     this.hasWords = false,
     this.loadBy,
     this.isGone = false,
+    this.spoiler,
     this.isCleared = false,
   });
 
@@ -1182,6 +1253,12 @@ class SharedFile {
       hasWords = json['has_words'] as bool? ?? false,
       loadBy = null,
       isGone = false,
+      spoiler = switch (json['spoiler']) {
+        {'width': final int width, 'height': final int height}
+            when width > 0 && height > 0 =>
+          (width: width, height: height),
+        _ => null,
+      },
       isCleared = json['cleared'] as bool? ?? false;
 
   final String id;
@@ -1201,9 +1278,16 @@ class SharedFile {
   /// Whether nobody can give it to this device any more.
   final bool isGone;
 
+  /// Set for a picture that stays covered until someone asks to see it. As whoever shared
+  /// it says, so it can be wrong.
+  final PictureShape? spoiler;
+
   /// Someone cleared it to save space, so it can't be loaded.
   final bool isCleared;
 }
+
+/// How large a picture is, in pixels.
+typedef PictureShape = ({int width, int height});
 
 /// How a person can count.
 enum CounterStep { more, less, undo }
@@ -1484,6 +1568,8 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.isInTimeline = false,
+    this.writeUp,
     this.celebration,
     this.kind = MessageKind.person,
     this.aiAnswer,
@@ -1556,6 +1642,11 @@ class Message {
       },
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
+        _ => null,
+      },
+      isInTimeline = json['in_timeline'] as bool? ?? false,
+      writeUp = switch (json['write_up']) {
+        final Json writeUp => WriteUp.fromJson(writeUp),
         _ => null,
       },
       celebration = Celebration.read(json['celebration']),
@@ -1654,6 +1745,12 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// Whether it stands in the timeline of what broke.
+  final bool isInTimeline;
+
+  /// Set if [body] tells how something broke and works again.
+  final WriteUp? writeUp;
+
   /// People's days, if it is the server's message about them. [authorId] is nobody's then, and
   /// [body] says the same in a line, for apps that don't know it.
   final Celebration? celebration;
@@ -1705,6 +1802,8 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      isInTimeline: isInTimeline,
+      writeUp: writeUp,
       celebration: celebration,
       kind: kind,
       aiAnswer: aiAnswer,
@@ -2390,6 +2489,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.rounds = const {},
     this.hasLine = false,
     this.hasTimer = false,
     this.hasTeams = false,
@@ -2400,6 +2500,9 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      rounds = {
+        for (final kind in json['rounds'] as List? ?? const []) kind as String,
+      },
       hasLine = json['has_line'] as bool? ?? false,
       hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
@@ -2410,6 +2513,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// The kinds of rounds that the server knows, such as a ready check.
+  final Set<String> rounds;
 
   /// Whether people in the call can write what is going on there. Older servers don't know
   /// of it.
@@ -2478,4 +2584,45 @@ class WhisperGrant {
 
   final String url;
   final String token;
+}
+
+/// What the server says about a board, apart from what is drawn on it.
+@immutable
+class BoardDetails {
+  const BoardDetails({
+    required this.id,
+    required this.channelId,
+    required this.name,
+    required this.openedBy,
+    required this.hasGrid,
+    required this.isKept,
+    required this.isOpen,
+    required this.background,
+    required this.createdAt,
+  });
+
+  BoardDetails.fromJson(Json json)
+    : id = json['id'] as String,
+      channelId = json['channel_id'] as String,
+      name = json['name'] as String,
+      openedBy = json['opened_by'] as String?,
+      hasGrid = json['grid'] as bool,
+      isKept = json['kept'] as bool,
+      isOpen = json['is_open'] as bool,
+      background = json['background'] as String?,
+      createdAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  final String id;
+  final String channelId;
+  final String name;
+
+  /// Null once that person has deleted their account.
+  final String? openedBy;
+  final bool hasGrid;
+  final bool isKept;
+  final bool isOpen;
+
+  /// The file that lies under it.
+  final String? background;
+  final DateTime createdAt;
 }

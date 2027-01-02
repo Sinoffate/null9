@@ -60,6 +60,7 @@ enum HotkeyAction implements HotkeyUse {
   typeToTalk('Type to talk', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),
   readAloud('Read messages to me, or stop', HotkeyReach.call),
+  ready('Say that you are ready', HotkeyReach.call),
   screenshot('Take a screenshot', HotkeyReach.always),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
@@ -76,12 +77,15 @@ enum HotkeyAction implements HotkeyUse {
   String get id => name;
 
   /// Whether it is only for who tries what comes after 0.5.0.
-  bool get isLater =>
-      this == cover ||
-      this == zoom ||
-      this == skipMessage ||
-      this == readAloud ||
-      this == typeToTalk;
+  bool get isLater => const {
+    cover,
+    zoom,
+    skipMessage,
+    readAloud,
+    typeToTalk,
+    ready,
+  }.contains(this);
+
   @override
   bool get isHeld => this == talk || this == zoom;
 }
@@ -289,6 +293,10 @@ class HotkeyChoices {
   Iterable<HotkeyUse> get uses => _keys.keys;
 
   Hotkey? operator [](HotkeyUse action) => _keys[action];
+
+  /// Whether a key counts on the counter with this id.
+  bool hasKeyFor(String counterId) =>
+      uses.any((use) => use is CounterHotkey && use.counterId == counterId);
 
   /// These choices, with [hotkey] for [action]. Null takes its key away.
   HotkeyChoices having(HotkeyUse action, Hotkey? hotkey) {

@@ -37,6 +37,7 @@ class CallPlaces extends InheritedWidget {
     required this.watchTerminal,
     required this.table,
     required this.openTable,
+    required this.openBoard,
     required this.openEvent,
     required this.openSummary,
     required this.sheet,
@@ -93,6 +94,9 @@ class CallPlaces extends InheritedWidget {
   /// Shows them.
   final VoidCallback openTable;
 
+  /// Shows the whiteboard of the call.
+  final VoidCallback openBoard;
+
   /// The call that this person is in as a guest somewhere else, for the bottom of a phone.
   final CallLine? guestCall;
 
@@ -120,6 +124,7 @@ class CallPlaces extends InheritedWidget {
     guestCall: guestCall,
     openCall: () => leave(openCall),
     openTable: () => leave(openTable),
+    openBoard: () => leave(openBoard),
     openSound: () => leave(openSound),
     openVerified: () => leave(openVerified),
     watch: (channelId, userId) => leave(() => watch(channelId, userId)),
@@ -224,6 +229,7 @@ class CallWindow extends StatelessWidget {
     this.list,
     this.close,
     this.before,
+    this.atTop,
     this.actions = const [],
     this.width = 480,
   });
@@ -239,6 +245,9 @@ class CallWindow extends StatelessWidget {
 
   /// A button that stands apart from [actions].
   final Widget? before;
+
+  /// Stands at the top on a phone, in place of [before].
+  final Widget? atTop;
 
   /// The one to press is the last.
   final List<Widget> actions;
@@ -257,7 +266,7 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final buttons = [...actions.reversed, ?before];
+      final buttons = [...actions.reversed, if (atTop == null) ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -289,6 +298,7 @@ class CallWindow extends StatelessWidget {
                               icon: const Icon(Icons.arrow_back),
                             ),
                             Expanded(child: heading),
+                            ?atTop,
                           ],
                         ),
                       ),

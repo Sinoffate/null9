@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:null9/debug_log/debug_log.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -14,6 +15,8 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/counters/kept_counters.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/run_timer/run.dart';
 import 'package:null9/start/start_choice.dart';
 import 'package:null9/own_login/models.dart';
@@ -34,6 +37,9 @@ import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 import '../games_in_common/fake_steam.dart';
+import '../hotkeys/fake_held_keys_watcher.dart';
+import '../hotkeys/fake_hotkey_watcher.dart';
+import '../voice_input/fake_watcher.dart';
 
 class _Log extends DebugLog {
   int cleared = 0;
@@ -49,6 +55,7 @@ void main() {
   late AppModel app;
   late FakeLive live;
   late GameSwitcher games;
+  late Hotkeys hotkeys;
   late Settings settings;
   late FakeSecretStore deviceKey;
   late FakeSecretStore steam;
@@ -81,6 +88,15 @@ void main() {
       steam: steamApi = FakeSteam(),
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voice,
+      hotkeys: hotkeys = Hotkeys(
+        voice: voice,
+        watchers: KeyWatchers(
+          talk: FakeWatcher(),
+          held: FakeHeldKeysWatcher(),
+          hotkeys: FakeHotkeyWatcher(),
+        ),
+        save: (_) {},
+      ),
       gameSwitcher: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -150,8 +166,13 @@ void main() {
 
   test('keeps the counters of an account until it is deleted', () async {
     const deaths = Counter(id: 'd', name: 'Deaths', number: 4);
+    const more = CounterHotkey('d', CounterStep.more);
     await app.start();
     await app.signIn(address, username: 'ann', password: 'long enough');
+    // Without its key, the name would go at the next start.
+    await hotkeys.change(
+      hotkeys.choices.having(more, const Hotkey(HoldKey.f9)),
+    );
     app.keptCounters!.keepName('netcode', deaths);
     await app.signOut();
     expect(app.keptCounters, isNull);
@@ -161,6 +182,7 @@ void main() {
     await app.session!.deleteAccount(const Password('long enough'));
     await pumpEventQueue();
     expect(settings.nameOfCounter('d'), isNull);
+    expect(hotkeys.choices[more], isNull);
   });
 
   test('the session follows the switch for what is coming', () async {

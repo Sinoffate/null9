@@ -183,8 +183,8 @@ class CallSounds {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));
   }
 
-  /// Says that a round or a break of a timer is over. Only this person hears it, and it
-  /// never goes into the call.
+  /// Says that a round or a break of a timer is over, or what a ready check came to. Only
+  /// this person hears it, also on a phone, and it never goes into the call.
   void timer(Tone tone) {
     if (voice.calls.state.value.isDeafened) return;
     if (player != null) return unawaited(_play([tone]));

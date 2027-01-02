@@ -160,6 +160,7 @@ class _GuestRoomState extends State<GuestRoom> {
           openSummary: (_) {},
           openEvent: (_) {},
           openTable: () {},
+          openBoard: () {},
           openSound: () {},
           child: widget.isPhone ? _phone(context) : _desktop(context, palette),
         ),

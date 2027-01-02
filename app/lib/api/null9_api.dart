@@ -19,6 +19,7 @@ import '../guests/models.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
+import '../incidents/incident_api.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../own_login/models.dart';
@@ -32,6 +33,7 @@ import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../rounds/round.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../timer/call_timer.dart';
@@ -60,6 +62,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Channels for something that broke.
+  IncidentApi get incidents;
 
   /// Private messages.
   DirectApi get direct;
@@ -655,11 +660,13 @@ abstract interface class Null9Api implements FileSource {
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
-  /// Makes room for a file in a channel, and answers with its id.
+  /// Makes room for a file in a channel, and answers with its id. A picture with the shape
+  /// of a [spoiler] stays covered until someone asks to see it.
   Future<String> announceFile(
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   });
 
   /// Gives the server the [content] of an announced file, which has to be exactly
@@ -814,6 +821,20 @@ abstract interface class Null9Api implements FileSource {
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
 
+  /// What the people in the call that this device is in do together now. Null if nothing.
+  Future<Round?> round(String channelId);
+
+  /// Asks everyone in the call that this device is in whether they are ready.
+  Future<Round> startReadyCheck(String channelId);
+
+  /// Answers a ready check, or takes the answer back.
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  });
+  Future<void> stopRound(String channelId, String roundId);
+
   /// Says what is going on in the call that this device is in. An empty [text] takes away
   /// what was there.
   Future<void> setCallLine(String channelId, String text);
@@ -865,6 +886,29 @@ abstract interface class Null9Api implements FileSource {
     Stream<List<int>> content, {
     required Future<void> stopped,
   });
+
+  /// The whiteboards of a voice channel: the open one first, then those that were kept.
+  Future<List<BoardDetails>> boards(String channelId);
+
+  /// A whiteboard and what is drawn on it, as the server sent that.
+  Future<(BoardDetails, List<Json>)> board(String boardId);
+
+  /// Opens an empty one. Fails with [ApiProblem.conflict] while another is open there.
+  Future<BoardDetails> makeBoard(String channelId, String name);
+  Future<void> changeBoard(String boardId, {String? name, bool? hasGrid});
+
+  /// So that it is still there after it was closed. Nothing takes that back.
+  Future<void> keepBoard(String boardId);
+
+  /// Puts a picture under it, which was uploaded to its channel, or none.
+  Future<void> setBoardBackground(String boardId, String? fileId);
+
+  /// Opens one that was kept.
+  Future<BoardDetails> openBoard(String boardId);
+
+  /// Closes it for everyone, and deletes it unless it was kept.
+  Future<void> closeBoard(String boardId);
+  Future<void> deleteBoard(String boardId);
 
   /// Opens a private room in which this device hears itself back, for a minute at most.
   /// Meanwhile the server keeps its microphone out of the call. Null where a server is too
@@ -946,6 +990,9 @@ enum ApiProblem {
 
   /// The channel has slow mode, and this person wrote there a moment ago.
   slowMode,
+
+  /// The server takes nobody new right now. The invite still works later.
+  joiningPaused,
 
   /// It clashes with how things are now.
   conflict,

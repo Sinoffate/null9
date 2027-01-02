@@ -30,6 +30,7 @@ void main() {
     ('||**all** of\nit||', 'spoiler'),
     ('||a|| b ||c||', 'spoiler b spoiler'),
     ('`a || b || c`', 'code'),
+    ('||`a||b` ghost|| no', 'spoiler no'),
     ('a || b', 'a || b'),
     // Long rows, and characters that nobody sees.
     ('nooooooooo!!!!!!!!', 'nooo!!!'),

@@ -10,6 +10,9 @@ import '../api/models.dart';
 import '../celebrations/celebration_card.dart';
 import '../celebrations/celebration_words.dart';
 import '../decisions/decisions_scope.dart';
+import '../incidents/incident_parts.dart' show timelineIcon;
+import '../incidents/incidents_scope.dart';
+import '../incidents/write_up_card.dart';
 import '../files/file_list.dart';
 import '../link_previews/preview_cards.dart';
 import '../free_times/free_view.dart';
@@ -23,6 +26,7 @@ import '../game_votes/vote_view.dart';
 import '../game_votes/vote_words.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
+import '../message_body/spoilers.dart';
 import '../permissions/navigation.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
@@ -73,6 +77,7 @@ class MessageTile extends StatefulWidget {
     this.onTakeMineOut,
     this.onPin,
     this.onDecide,
+    this.onAddToTimeline,
     this.onMakeTask,
     this.onShowTask,
     this.onSaveCommand,
@@ -118,6 +123,9 @@ class MessageTile extends StatefulWidget {
 
   /// Marks the message as what was decided.
   final VoidCallback? onDecide;
+
+  /// Puts the message into the timeline of what broke.
+  final VoidCallback? onAddToTimeline;
 
   /// Makes a task from the message.
   final VoidCallback? onMakeTask;
@@ -213,10 +221,12 @@ class _MessageTileState extends State<MessageTile> {
           text: 'The whole message',
           onPressed: () => report(ReportedMessage(message)),
         ),
-        for (final file in message.files)
+        for (final (at, file) in message.files.indexed)
           MenuRow(
             icon: Icons.insert_drive_file_outlined,
-            text: file.name,
+            text: spoilerShape(context, file) == null
+                ? file.name
+                : 'File ${at + 1}, a spoiler',
             onPressed: () => report(ReportedFile(message, file)),
           ),
       ],
@@ -231,6 +241,17 @@ class _MessageTileState extends State<MessageTile> {
     final channel = widget.session.channelHere(widget.message.channelId);
     if (decision == null || show == null || channel == null) return null;
     return () => show(channel, id: decision.id);
+  }
+
+  /// Opens the timeline that the message is in. Null if it is in none.
+  VoidCallback? _showTimeline() {
+    final message = widget.message;
+    final show = IncidentsScope.of(context);
+    final channel = widget.session.channelHere(message.channelId);
+    if (!message.isInTimeline || show == null || channel == null) return null;
+    return widget.session.incidentOf(channel) == null
+        ? null
+        : () => show(channel);
   }
 
   Widget _menu() {
@@ -258,6 +279,12 @@ class _MessageTileState extends State<MessageTile> {
           icon: Icons.check_box_outlined,
           text: 'Make a task',
           onPressed: make,
+        ),
+      if (widget.onAddToTimeline case final add? when !message.isDeleted)
+        MenuRow(
+          icon: timelineIcon,
+          text: 'Add to the timeline',
+          onPressed: add,
         ),
       if (widget.onSaveCommand case final save? when !message.isDeleted)
         MenuRow(
@@ -305,8 +332,8 @@ class _MessageTileState extends State<MessageTile> {
               ),
             ),
           ),
-        if (momentsIn(message.body) case [final first, ...final others]
-            when session.triesLater)
+        if (momentsIn(withoutSpoilers(message.body))
+            case [final first, ...final others] when session.triesLater)
           MenuRow(
             icon: Icons.schedule,
             text: others.isEmpty ? 'Copy the time' : 'Copy the times',
@@ -509,6 +536,9 @@ class _MessageTileState extends State<MessageTile> {
             else if (message.freeTimes case final times?
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
+            else if (message.writeUp case final writeUp?
+                when session.triesLater)
+              WriteUpCard(session: session, message: message, writeUp: writeUp)
             else if (message.gameVote case final vote?
                 when session.showsGameVotes)
               GameVoteView(session: session, message: message, vote: vote)
@@ -526,8 +556,17 @@ class _MessageTileState extends State<MessageTile> {
                 mayRemove: widget.onDelete != null,
               ),
             if (_showDecision() case final show?)
-              _DecisionSign(
-                isReplaced: message.decision!.replacedBy != null,
+              _KeptSign(
+                icon: decisionIcon,
+                text: message.decision!.replacedBy != null
+                    ? 'Decided, replaced later'
+                    : 'Decided',
+                onPressed: show,
+              ),
+            if (_showTimeline() case final show?)
+              _KeptSign(
+                icon: timelineIcon,
+                text: 'In the timeline',
                 onPressed: show,
               ),
             if (message.reactions.isNotEmpty)
@@ -633,6 +672,7 @@ class MessageContent extends StatelessWidget {
             mentionName: session.nameOf,
             emoji: emojiOfMessage(session, message),
             hasMoments: session.triesLater,
+            hasSpoilers: session.triesLater,
           ),
         ),
       if (_files case final files when files.isNotEmpty)
@@ -942,12 +982,16 @@ class _ServerPicture extends StatelessWidget {
   }
 }
 
-/// Says below a message that it is what was decided.
-class _DecisionSign extends StatelessWidget {
-  const _DecisionSign({required this.isReplaced, required this.onPressed});
+/// Says below a message where else it is kept, and leads there.
+class _KeptSign extends StatelessWidget {
+  const _KeptSign({
+    required this.icon,
+    required this.text,
+    required this.onPressed,
+  });
 
-  /// Whether something else was decided later.
-  final bool isReplaced;
+  final IconData icon;
+  final String text;
   final VoidCallback onPressed;
 
   @override
@@ -963,9 +1007,9 @@ class _DecisionSign extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         onPressed: onPressed,
-        icon: const Icon(decisionIcon, size: 16),
+        icon: Icon(icon, size: 16),
         label: Text(
-          isReplaced ? 'Decided, replaced later' : 'Decided',
+          text,
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.normal,
@@ -1066,6 +1110,7 @@ class PendingTile extends StatelessWidget {
                 mentionName: session.nameOf,
                 emoji: session.emojiOf(session.serverId)?.byName,
                 hasMoments: session.triesLater,
+                hasSpoilers: session.triesLater,
               ),
             ),
           for (final file in message.files)

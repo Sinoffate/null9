@@ -507,4 +507,77 @@ void main() {
       ),
     );
   });
+
+  test('starts, changes and ends a lockdown, and asks who joined', () async {
+    await api.startLockdown('s1', minutes: 60, isReadOnly: true);
+    await api.changeLockdown('s1', isReadOnly: false);
+    await api.endLockdown('s1');
+    const path = '/servers/s1/lockdown';
+    expect(
+      [for (final (method, to, body, _) in requests) (method, to, '$body')],
+      [
+        ('POST', path, '{minutes: 60, read_only: true}'),
+        ('PATCH', path, '{read_only: false}'),
+        ('DELETE', path, 'null'),
+      ],
+    );
+    answer = {
+      'joined': [
+        {
+          'user_id': 'u1',
+          'username': 'zed',
+          'display_name': 'Zed',
+          'joined_at': '2026-01-02T09:00:00Z',
+          'seq': 7,
+          'invite_id': 'i1',
+          'invited_by': 'u2',
+        },
+        {
+          'user_id': 'u2',
+          'username': 'lou',
+          'display_name': 'Lou',
+          'joined_at': '2026-01-02T08:00:00Z',
+          'seq': 3,
+          'invite_id': null,
+          'invited_by': null,
+        },
+      ],
+      'has_more': true,
+    };
+    final page = await api.joinedLately('s1', hours: 24, before: 9);
+    expect(requests.last.$2, '/servers/s1/joined-lately');
+    expect(requests.last.$4, {'hours': '24', 'before': '9'});
+    expect(page.hasMore, isTrue);
+    final (first, last) = (page.people.first, page.people.last);
+    expect((first.userId, first.seq, first.invitedBy), ('u1', 7, 'u2'));
+    expect(last.invitedBy, isNull);
+  });
+
+  test('reads the lockdown of a server, unless the server is older', () {
+    const server = {
+      'id': 's1',
+      'name': 'nullHybrid',
+      'seq': 1,
+      'owner_id': 'u1',
+      'permissions': <String>[],
+      'roles': <Json>[],
+      'groups': <Json>[],
+      'channels': <Json>[],
+      'threads': {'unread': 0, 'mentioned': 0},
+      'screen_limits': {'max_height': null, 'max_fps': null, 'max_kbps': null},
+    };
+    expect(ServerDetails.fromJson(server).knowsLockdown, isFalse);
+    final off = ServerDetails.fromJson({...server, 'lockdown': null});
+    expect((off.knowsLockdown, off.lockdown), (true, null));
+    final on = ServerDetails.fromJson({
+      ...server,
+      'lockdown': {
+        'until': '2026-01-02T09:00:00Z',
+        'read_only': true,
+        'started_by': 'u2',
+      },
+    }).inParts.lockdown!;
+    expect(on.until.toUtc(), DateTime.utc(2026, 1, 2, 9));
+    expect((on.isReadOnly, on.startedBy), (true, 'u2'));
+  });
 }

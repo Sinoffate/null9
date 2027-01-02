@@ -29,6 +29,10 @@ without the switch "Try what comes after 0.5.0", which
 - Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
   Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
   full date, or press it on a phone. Nobody sees which time zone is yours.
+- Hide a spoiler. Select text, press the plus in the message box and then "Hide as a spoiler", or type
+  `||text||`. A picture has a switch for it before you send it. Others see a gray cover until they press it, also in
+  the search and in threads, and notifications say "[Spoiler]". It is a courtesy and not a lock: an older app shows it.
+  Titles of streams and answers of polls can't be hidden, and pictures only on a server with this version.
 - **Message of the day.** Put an announcement above the messages of your server, with a last day if
   you like. Everyone sees it once, whichever device they put it away on, and never during a call. To
   read it again, right-click the name of the server at the top, or press the arrow beside it on a phone.
@@ -190,6 +194,17 @@ without the switch "Try what comes after 0.5.0", which
   can be looked up.
 - When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and
   the server's log says so.
+- **Something broke.** When the game server is down, choose "Something broke…" at the end of the plus beside the
+  message box. Say in one line what is wrong, who should know and who is in charge. It makes a text
+  channel and a voice channel that stand first under "Broken now", and tells that role once. It is also in the
+  menu of a game server that doesn't answer.
+- The timeline beside the channel says who did what and when. Add any message to it from the message's menu, or
+  type an entry. Whoever has the permission can take over.
+- "It works again…" opens a write-up with the times already in it. You say what happened, and nothing is written for
+  you. What is left to do becomes tasks. Post it in a channel, or save it as a file. Before
+  you post, it says how many people will read it who couldn't see the channel.
+- Afterwards the channel stays to read, and can be opened again. The owner gives the right to do this to roles,
+  as "Open channels when something breaks". Whoever runs the server has to update it first.
 - **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
   form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
 - Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay
@@ -209,6 +224,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Ready check.** Open "Activities" in a call, or "More" on a phone, and ask everyone whether they
+  are ready. One press answers, from any page, from a notification or with a key that you set under
+  "Hotkeys". The card shows who is missing, and says so after 2 minutes. Each person hears a short sound
+  from their own app, never through the call, and can turn it off. In the command line interface, type
+  `/ready`.
 - **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
   into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
   and "Bring everyone back" ends it. This needs the permission to move people.
@@ -219,6 +239,14 @@ without the switch "Try what comes after 0.5.0", which
   a computer changes nothing. Each person hears a short sound at the end from their own app, never
   through the call, and can turn it off. The person who started the timer can stop it, and so can
   anyone who may move people. In the command line interface, type `/timer 15`.
+- **Counters.** Count deaths, wins or dropped eggs together. Each channel can have up to 20, and two people
+  who press at once both count. Start one with "Counter" under "Activities" in a call, or with "Add a counter" in the
+  plus of a text channel. The last person who changed one can undo it. The server keeps
+  the name, the number and who changed it last.
+- Set a hotkey to count while a game is in front. A short sound, which only you hear, says that it worked.
+  On a Linux desktop with Wayland it works only during a call.
+- Show a counter at the corner of your stream. Everyone who watches can hide it for themselves. For
+  OBS, Null9 can keep the number in a text file on your computer.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -281,6 +309,12 @@ without the switch "Try what comes after 0.5.0", which
   tells you when it is yours, also on other pages.
 - **A game master.** One person can keep the turns and roll dice that only they see. Everyone reads who it is.
 - **Dice in text channels.** `/roll 2d6+3` sends what fell as a message.
+- **A whiteboard in a call.** "Activities" has "Whiteboard". Everyone in the call draws on it at once, with lines,
+  shapes, words and a pointer that fades. Start empty, or on a picture such as a map. On a computer it can have
+  a window of its own or the whole screen. On a phone, turn the phone and fill the screen.
+- Press "Keep", and the board stays in the voice channel under "Kept here", where you can open it again. Any other
+  board is deleted 10 minutes after the last person left the call.
+- Whoever runs the server can read a whiteboard, unlike your voices. The app says so beside its name the whole time.
 
 ## New people
 

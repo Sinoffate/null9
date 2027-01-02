@@ -689,12 +689,12 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_spoilers`, for those that take `spoiler` for a [file](#files), `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), `has_shared_list`, for those with the
 [list of files and links](#files-and-links-of-a-channel), and `has_clearing`, for those where
-[old files can be cleared](#what-takes-up-space). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), and `has_dice` is
-there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
+[old files can be cleared](#what-takes-up-space). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), `has_boards` for
+those with [whiteboards](#whiteboards), and `has_dice` for those that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `newcomer_checks` says which [checks for new members](#checks-for-new-members) are on, and is missing
 on older servers. `writes_in_seconds` is how long the caller can still only read because of them, or `null`.
@@ -2308,7 +2308,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/copy?since=&until=&largest=` | | `save_copies` |
 | `POST /channels/{channel}/copy` | `nonce` | `save_copies` |
 | `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | See [Photo wall](#photo-wall) |
-| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `PUT /messages/{message}/players` | `in`, `spot_id`? | `view_channel`. To be in, also `connect` where people will meet, and no timeout or [lockdown](#lockdown) that stops writing |
@@ -2324,7 +2324,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `DELETE /messages/{message}/previews/{preview}` | | Being the author, or `manage_messages` |
 | `GET /link-previews/{preview}` | | `view_channel`. Answers with the picture |
 | `GET /messages/{message}/free-times` | | `view_channel` |
-| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -2354,6 +2354,9 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   with the same `nonce` does not roll again.
 - **Times** are only text to the server. The app writes "2 January 2027, 17:00 UTC" between U+2068 and
   U+2069, and shows that in the time zone of whoever reads it.
+- **Spoilers** are written `||between bars||`, and the app covers them. Bars in code count for nothing. The
+  server only reads them for the notifications of phones, which get "[Spoiler]" in their place. In the
+  title of a stream and the answers of a poll, the app shows the bars as text.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -3617,7 +3620,7 @@ Each server has a quote book, for things that its members said.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes, `spoiler`? | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel`, or seeing its section or [world](#shared-worlds) on the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
@@ -3637,6 +3640,9 @@ To share a file:
 - A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
   [words](#words-in-pictures) to ask for. One that was [cleared](#what-takes-up-space) has
   `cleared`: `true`, which is left out otherwise.
+- `spoiler` has the `width` and `height` of a picture, up to 16,384. Its message then has it too, and the app
+  covers the picture in that shape until someone asks to see it. Other files don't have the field. The server
+  doesn't check it against the picture, and still sends the file to anyone who may see the message.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -4269,7 +4275,7 @@ kind of message by itself, at the start and whenever it changes:
   server. On a locked phone, say no more than "A shared world".
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
-- `body` holds the first 500 characters. `names` has the people it mentions. A message
+- `body` holds the first 500 characters, with "[Spoiler]" in place of each spoiler. `names` has the people it mentions. A message
   with only files has an empty `body`.
 - `closed_in` is there if the message is in a talk of a [game club](#game-clubs) that is closed for the
   person. It has the `club_id` and `title` of the club. `body` then says only that, and `names` is empty.
@@ -4847,7 +4853,7 @@ While a priority speaker talks, each app plays the others more quietly for its o
 
 A round is something short that the people in one call do together. There are eight kinds: the
 ready check, the wheel, four in a row, the quiz, the [quiz with a buzzer](#quiz-with-a-buzzer), bingo, pick and ban, and [secret roles](#secret-roles). Bingo can also be for the
-people who watch a stream. The app does not use rounds yet.
+people who watch a stream. So far the app uses only the ready check, behind the switch for what comes later.
 
 | Request | Needs |
 | --- | --- |

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:voice_messages/voice_messages.dart';
@@ -70,6 +71,10 @@ bool isNamedLikePicture({required String name, required int size}) =>
       'webp',
     }.contains(name.split('.').last.toLowerCase());
 
+/// The shape of [file] if it is a picture to cover, else null.
+PictureShape? spoilerShape(BuildContext context, SharedFile file) =>
+    FileSettings.of(context)?.triesLater ?? false ? file.spoiler : null;
+
 /// The files that came with a message. Pictures, themes, sound packs, text and voice
 /// messages show as what they are.
 class FileList extends StatelessWidget {
@@ -108,14 +113,27 @@ class FileList extends StatelessWidget {
         else if (file.isGone)
           FileRow(file, note: 'No longer on the server')
         else if (mayBePicture(file))
-          _Picture(
-            key: ValueKey(file.id),
-            api: api,
-            file: file,
-            saver: saver,
-            author: author,
-            words: FileSettings.of(context)?.triesLater ?? false ? words : null,
-          )
+          if (spoilerShape(context, file) case final shape?)
+            _HiddenPicture(
+              key: ValueKey(file.id),
+              shape: shape,
+              api: api,
+              file: file,
+              saver: saver,
+              author: author,
+              words: words,
+            )
+          else
+            _Picture(
+              key: ValueKey(file.id),
+              api: api,
+              file: file,
+              saver: saver,
+              author: author,
+              words: FileSettings.of(context)?.triesLater ?? false
+                  ? words
+                  : null,
+            )
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if ((
@@ -381,6 +399,7 @@ class _Picture extends StatefulWidget {
     required this.saver,
     required this.author,
     required this.words,
+    this.isWanted = false,
   });
 
   final FileSource api;
@@ -389,15 +408,18 @@ class _Picture extends StatefulWidget {
   final String? author;
   final SentWords? words;
 
+  /// Whether the person asked for it already.
+  final bool isWanted;
+
   @override
   State<_Picture> createState() => _PictureState();
 }
 
-class _PictureState extends State<_Picture> {
-  static const _width = 400.0, _height = 300.0;
+const _width = 400.0, _height = 300.0;
 
+class _PictureState extends State<_Picture> {
   /// How often the person asked for it.
-  int _asked = 0;
+  late int _asked = widget.isWanted ? 1 : 0;
 
   void _ask() => setState(() => _asked++);
 
@@ -575,6 +597,136 @@ class _PictureState extends State<_Picture> {
     return _controlsMotion(context)
         ? PictureMotionControl(builder: (_, button) => show(button))
         : show(null);
+  }
+}
+
+/// A picture that nobody sees, or loads, before they ask for it. Its name stays hidden too.
+class _HiddenPicture extends StatefulWidget {
+  const _HiddenPicture({
+    super.key,
+    required this.shape,
+    required this.api,
+    required this.file,
+    required this.saver,
+    required this.author,
+    required this.words,
+  });
+
+  final PictureShape shape;
+  final FileSource api;
+  final SharedFile file;
+  final FileSaver saver;
+  final String? author;
+  final SentWords? words;
+
+  @override
+  State<_HiddenPicture> createState() => _HiddenPictureState();
+}
+
+class _HiddenPictureState extends State<_HiddenPicture> {
+  bool _isOpen = false;
+
+  void _toggle() => setState(() => _isOpen = !_isOpen);
+
+  @override
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, room) => _build(context, room.maxWidth));
+
+  Widget _build(BuildContext context, double room) {
+    final palette = context.palette;
+    final (:width, :height) = widget.shape;
+    final scale = [
+      1.0,
+      min(_width, room) / width,
+      _height / height,
+    ].reduce(min);
+    final size = Size(width * scale, height * scale);
+    if (_isOpen) {
+      final picture = _Picture(
+        api: widget.api,
+        file: widget.file,
+        saver: widget.saver,
+        author: widget.author,
+        words: widget.words,
+        isWanted: true,
+      );
+      final hide = FilledButton.icon(
+        autofocus: true,
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.main,
+          foregroundColor: palette.text,
+        ),
+        icon: const Icon(Icons.visibility_off_outlined),
+        label: const Text('Hide'),
+        onPressed: _toggle,
+      );
+      // Over a small picture, nothing of it would be left to see.
+      return size.width < 200 || size.height < 100
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [picture, hide],
+            )
+          : Stack(
+              children: [
+                picture,
+                Positioned(top: 8, right: 8, child: hide),
+              ],
+            );
+    }
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Container(
+        constraints: BoxConstraints(
+          minWidth: max(size.width, 180),
+          maxWidth: _width,
+          minHeight: max(size.height, 100),
+        ),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: palette.spoiler,
+          borderRadius: palette.corners,
+        ),
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Icon(
+                    Icons.visibility_off_outlined,
+                    size: 20,
+                    color: Palette.signOn(palette.spoiler, palette.text),
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Spoiler, ${sizeText(widget.file.size)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Palette.signOn(palette.spoiler, palette.text),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.main,
+                  foregroundColor: palette.text,
+                ),
+                onPressed: _toggle,
+                child: const Text('Show the picture'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

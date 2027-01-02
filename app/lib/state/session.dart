@@ -42,6 +42,9 @@ import '../game_votes/game_vote.dart';
 import '../game_votes/vote_draft.dart';
 import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
+import '../incidents/broken_now.dart';
+import '../incidents/incident.dart';
+import '../incidents/incidents.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
 import '../pause_card/pause_card.dart';
@@ -54,6 +57,7 @@ import '../message_body/markup.dart';
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
+import '../rounds/call_rounds.dart';
 import '../sounds/join_sounds.dart';
 import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
@@ -185,6 +189,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this.connectBoard,
     this._connectTerminal,
     required this.voice,
     required this._onEnded,
@@ -280,6 +285,7 @@ class Session extends ChangeNotifier {
     _lookForNetworks();
     calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
+    rounds = CallRounds(this);
     signs = CallSigns(this);
     if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
@@ -516,6 +522,9 @@ class Session extends ChangeNotifier {
 
   final bool Function() _triesLater;
 
+  /// Connects to the whiteboard with this id.
+  final Future<LiveSocket> Function(String boardId)? connectBoard;
+
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
 
@@ -577,6 +586,9 @@ class Session extends ChangeNotifier {
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
   late final counters = Counters(api);
+
+  /// What the people in the call of this device do together, such as a ready check.
+  late final CallRounds rounds;
 
   /// When people are free, for the questions that are open, with what the person marked.
   late final ownTimes = OwnTimesBook(
@@ -1331,14 +1343,15 @@ class Session extends ChangeNotifier {
   static const _pause = Duration(seconds: 10);
   final Map<String, Timer> _loadLater = {};
 
-  /// Loads a server again when the person's timeout there ends, because the
+  /// Loads a server again when the person's timeout or a lockdown there ends, because the
   /// server does not say so by itself.
   final Map<String, Timer> _timeouts = {};
 
   void _watchTimeout(ServerDetails server) {
     _timeouts.remove(server.id)?.cancel();
-    final until = server.timedOutUntil;
-    if (until == null) return;
+    final ends = [?server.timedOutUntil, ?server.lockdown?.until]..sort();
+    if (ends.isEmpty) return;
+    final until = ends.first;
     final left = until.difference(DateTime.now());
     // This device's clock may be ahead of the server's.
     final wait = left.isNegative ? const Duration(seconds: 30) : left;
@@ -1855,10 +1868,12 @@ class Session extends ChangeNotifier {
         events.miss(serverId);
         shelves.miss(serverId);
         predictions.reload();
+        if (serverId == _callServerId) unawaited(rounds.load());
         gameNews.miss(serverId);
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
         tasks.missed();
+        incidents.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
         decisions.lists.allChanged();
@@ -1882,6 +1897,7 @@ class Session extends ChangeNotifier {
         :final online,
         :final calls,
         :final streams,
+        :final boards,
         :final activities,
         :final idle,
         :final splits,
@@ -1897,6 +1913,8 @@ class Session extends ChangeNotifier {
         _calls[serverId] = calls;
         final before = _liveStreams[serverId];
         _liveStreams[serverId] = streams;
+        final wereOpen = _boards[serverId];
+        _boards[serverId] = boards;
         final played = _activities[serverId];
         _activities[serverId] = activities;
         final wasIdle = _idle[serverId];
@@ -1918,6 +1936,7 @@ class Session extends ChangeNotifier {
             old != null &&
             areGuestsSame &&
             setEquals(wasIdle, idle) &&
+            mapEquals(wereOpen, boards) &&
             mapEquals(wrote, lines) &&
             mapEquals(played, activities) &&
             mapEquals(timed, timers) &&
@@ -1986,6 +2005,13 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveRoundChanged(:final channelId, :final round):
+        rounds.hear(channelId, round);
+      case LiveIncidentOpened():
+        // The channel comes with an event of its own, and `IncidentNews` waits for that.
+        break;
+      case LiveIncidentSeen(:final incidentId):
+        _wasSeen(incidentId);
       case LiveKnock(:final channelId, :final knock):
         knocks.onKnock(channelId, knock);
       case LiveKnockEnded(:final channelId, :final userId, :final by):
@@ -2209,6 +2235,18 @@ class Session extends ChangeNotifier {
   /// By server, then channel, then stream.
   final Map<String, Map<String, Map<String, LiveStream>>> _liveStreams = {};
 
+  /// The open whiteboards, by server, then channel.
+  final Map<String, Map<String, OpenBoard>> _boards = {};
+
+  /// Null without an open whiteboard in this channel.
+  OpenBoard? boardOf(String channelId) =>
+      _boards[_serverOf(channelId)]?[channelId];
+
+  /// Whether the server of this channel has said what is open, since the connection is there.
+  /// Until then, no answer of [boardOf] means anything.
+  bool knowsBoardsOf(String channelId) =>
+      _boards.containsKey(_serverOf(channelId));
+
   final Map<String, Set<String>> _online = {};
 
   /// By server, then person.
@@ -2389,6 +2427,11 @@ class Session extends ChangeNotifier {
   String nameIn(String channelId, String userId) =>
       nameOf(userId, serverId: _serverOf(channelId));
 
+  /// Whether the server of the call that this device is in knows this kind of round.
+  bool callHasRound(String kind) =>
+      _callChannelId != null && _callRounds.contains(kind);
+  Set<String> _callRounds = const {};
+
   /// By server, and then by channel.
   final Map<String, Map<String, CallTimer>> _timers = {};
 
@@ -2503,6 +2546,7 @@ class Session extends ChangeNotifier {
     _calls.clear();
     _hasFreshCalls = !_isPaused;
     _liveStreams.clear();
+    _boards.clear();
     _lines.clear();
     _online.clear();
     _activities.clear();
@@ -2567,6 +2611,11 @@ class Session extends ChangeNotifier {
           isNew: event.kind == 'message_created' && isNew,
         );
         if (message.isDeleted) _deletions.add(message.id);
+        if (message.isInTimeline || message.isDeleted) {
+          if (loadedChannel(message.channelId)?.incident case final incident?) {
+            incidents.changed(incident.id);
+          }
+        }
         _messageChanges.add(message);
         decisions.onMessage(message);
         if (message.threadRootId != null) _loadSoon(serverId);
@@ -2596,8 +2645,9 @@ class Session extends ChangeNotifier {
         if (event.kind == 'member_left') {
           unawaited(events.load(serverId));
           tournaments.changed(serverId);
-          // Nobody has the tasks of someone who left.
+          // Nobody has the tasks of someone who left, and they lead nothing.
           tasks.missed();
+          incidents.missed();
         }
       case 'tournament_changed':
         tournaments.changed(serverId, event.tournamentId);
@@ -2609,6 +2659,8 @@ class Session extends ChangeNotifier {
         if ((event.channelId, event.taskId) case (final at?, final id?)) {
           tasks.changed(at, id);
         }
+      case 'incident_changed':
+        if (event.incidentId case final id?) incidents.changed(id);
       case 'emoji_changed':
         _missEmoji(serverId);
       case 'welcome_changed':
@@ -2772,6 +2824,158 @@ class Session extends ChangeNotifier {
       triesLater &&
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
+
+  /// Whether the person sees the counters of a channel.
+  bool hasCountersIn(String channelId) =>
+      triesLater &&
+      !isGuest &&
+      (_details[_serverOf(channelId)]?.hasCounters ?? false);
+
+  /// The stream that this person runs in a voice channel, on any of their devices.
+  Message? ownStreamIn(String channelId) => streams
+      .of(_serverOf(channelId))
+      ?.running
+      .where((one) => one.channelId == channelId && one.authorId == account.id)
+      .firstOrNull;
+
+  Future<void> showCounterOn(
+    Message stream,
+    Counter counter,
+    CounterCorner corner,
+  ) async => _takeIn(await api.showCounter(stream.id, counter.id, corner));
+
+  Future<void> hideCounterOn(Message stream) async =>
+      _takeIn(await api.hideCounter(stream.id));
+
+  void _takeIn(Message stream) {
+    final serverId = _serverOf(stream.channelId);
+    if (serverId != null) streams.apply(serverId, stream, isNew: false);
+  }
+
+  /// The timelines of what broke.
+  late final Incidents incidents = Incidents(api.incidents);
+
+  /// Whether the person sees what broke on a server, and not only its channels.
+  bool showsIncidentsOn(String? serverId) =>
+      triesLater && (_details[serverId]?.hasIncidents ?? false);
+
+  /// Whether this person can open channels for something that broke, on this server.
+  bool get mayOpenIncidents =>
+      showsIncidentsOn(_serverId) &&
+      (server?.permissions.contains('open_incidents') ?? false);
+
+  /// Whether this person can end [incident] of the server on screen, and open it again.
+  bool mayEnd(Incident incident) =>
+      incident.inCharge == account.id || mayOpenIncidents;
+
+  /// What broke, if [channel] is the text channel for it.
+  Incident? incidentOf(Channel channel) =>
+      showsIncidentsOn(_serverOf(channel.id)) ? channel.incident : null;
+
+  /// What is broken now on this server, with the channels for it.
+  List<BrokenNow> get brokenNow =>
+      showsIncidentsOn(_serverId) ? brokenOn(server!) : const [];
+
+  /// Opens both channels for something that broke, and shows them. The same [nonce] again
+  /// opens nothing twice. Throws an [ApiException].
+  Future<void> openIncident(
+    String serverId, {
+    required String line,
+    required String roleId,
+    required String inCharge,
+    required String nonce,
+  }) async {
+    final made = await api.incidents.open(
+      serverId,
+      line: line,
+      roleId: roleId,
+      inCharge: inCharge,
+      nonce: nonce,
+    );
+    await _load(serverId);
+    if (!_isDisposed && _serverId == serverId) goToChannel(made.channelId);
+  }
+
+  /// Says that something works again, which closes its text channel. [writeUpId] is the
+  /// message that tells how it went. Null if that worked, or the name of someone else who
+  /// was faster. Throws an [ApiException].
+  Future<String?> endIncident(String id, {String? writeUpId}) async {
+    String? other;
+    try {
+      await api.incidents.end(id, writeUpId: writeUpId);
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.conflict) rethrow;
+      // It may have worked the first time, and only the answer got lost.
+      final timeline = await api.incidents.show(id);
+      if (!timeline.incident.isOver) rethrow;
+      other = endedByOther(timeline);
+    }
+    await _reloadIncident(id);
+    return other;
+  }
+
+  /// The name of whoever said that it works again. Null while it is broken, or if this person
+  /// did.
+  String? endedByOther(IncidentTimeline timeline) {
+    if (!timeline.incident.isOver) return null;
+    final end = timeline.entries
+        .where((entry) => entry.kind == EntryKind.ended)
+        .lastOrNull;
+    return end?.addedBy == account.id ? null : end?.addedByName ?? 'Someone';
+  }
+
+  /// Throws an [ApiException].
+  Future<void> openAgain(String id) async {
+    await api.incidents.openAgain(id);
+    await _reloadIncident(id);
+  }
+
+  Future<void> _reloadIncident(String id) async {
+    if (_isDisposed) return;
+    incidents.changed(id);
+    if (_serverOfIncident(id) case (final serverId, _)) await _load(serverId);
+  }
+
+  (String, Channel)? _serverOfIncident(String id) => [
+    for (final MapEntry(key: serverId, value: server) in _details.entries)
+      for (final channel in server.channels)
+        if (channel.incident?.id == id) (serverId, channel),
+  ].firstOrNull;
+
+  /// The text channel for something that broke, on any server. Null if this person can't
+  /// see it.
+  Channel? channelOfIncident(String id) => _serverOfIncident(id)?.$2;
+
+  /// Every one that this person was told of and has not seen, on all servers.
+  List<(ServerDetails, Channel)> get newIncidents => [
+    for (final server in _details.values)
+      if (showsIncidentsOn(server.id))
+        for (final channel in server.channels)
+          if (channel.incident case final incident?
+              when incident.isNew && !incident.isOver)
+            (server, channel),
+  ];
+
+  /// Notes that the person knows of what broke in [channel].
+  Future<void> seeIncident(Channel channel) async {
+    final id = incidentOf(channel)?.id;
+    final incident = id == null ? null : channelOfIncident(id)?.incident;
+    if (incident == null || !incident.isNew) return;
+    _wasSeen(incident.id);
+    try {
+      await api.incidents.seen(incident.id);
+    } on ApiException {
+      // It is new again after the next load, and then the app says so once more.
+    }
+  }
+
+  void _wasSeen(String id) {
+    final (serverId, channel) = _serverOfIncident(id) ?? (null, null);
+    final incident = channel?.incident;
+    if (serverId == null || incident == null || !incident.isNew) return;
+    _replaceChannel(serverId, channel!.withIncident(incident.asSeen));
+    notifyListeners();
+  }
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
@@ -2986,6 +3190,7 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
+    _boards.remove(serverId);
     _lines.remove(serverId);
     _online.remove(serverId);
     _activities.remove(serverId);
@@ -3494,6 +3699,11 @@ class Session extends ChangeNotifier {
   List<CallCamera> get camerasOfCall =>
       callCameraLimits == null ? const [] : calls.cameras.all;
 
+  /// Those that this person wants to see something of.
+  Iterable<CallCamera> get shownCamerasOfCall => camerasOfCall.where(
+    (camera) => camera.isMine || !calls.cameras.areHidden,
+  );
+
   bool get isCameraOn => callCameraLimits != null && calls.cameras.isOn;
 
   /// What the call panel and the buttons show of the cameras.
@@ -3961,6 +4171,7 @@ class Session extends ChangeNotifier {
     final closed = _closed;
     _callServerId = serverId;
     _callChannelId = channel.id;
+    _callRounds = grant.rounds;
     _callHasTimer = grant.hasTimer;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
@@ -4364,6 +4575,7 @@ class Session extends ChangeNotifier {
     calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
+    rounds.dispose();
     timer.dispose();
     codeChecks.dispose();
     shareFrame.dispose();
@@ -4375,6 +4587,7 @@ class Session extends ChangeNotifier {
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
+    incidents.dispose();
     aiLine.dispose();
     _talking.dispose();
     _connections.dispose();

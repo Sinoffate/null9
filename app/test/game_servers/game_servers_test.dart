@@ -16,6 +16,7 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/page_tab.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 
+import '../incidents/incident_server.dart';
 import '../permissions/open_app.dart';
 
 void main() {
@@ -114,6 +115,43 @@ void main() {
     await it.session.gameServers.load('s1');
     await tester.pumpAndSettle();
   }
+
+  group('something broke', () {
+    setUp(() => it.api.serverList = [incidentServer()]);
+    const silent = GameServer(
+      id: 'wipe',
+      name: 'Saturday wipe',
+      health: GameServerHealth.down,
+    );
+
+    testDesktop('can be said beside one that does not answer', (tester) async {
+      show([world, silent]);
+      await openPage(tester);
+      await openMenu(tester, silent.name);
+      await tapOn(tester, find.text('Something broke…'));
+      expect(find.text('Saturday wipe does not answer'), findsOneWidget);
+      await tapOn(tester, find.text('Pick a role'));
+      await tapOn(tester, find.text('Builder, 1 person'));
+      await tapOn(tester, find.text('Open the channels'));
+      // Its channel takes the place of the page.
+      expect(it.session.channel!.id, 'text-i1');
+      expect(find.byType(GameServersView), findsNothing);
+      expect(find.text('You are in charge'), findsOneWidget);
+    });
+
+    testDesktop('has no place beside one that runs', (tester) async {
+      await openPage(tester);
+      await openMenu(tester, world.name);
+      expect(find.text('Something broke…'), findsNothing);
+    });
+
+    testDesktop('is only for people who may', (tester) async {
+      it.api.serverList = [incidentServer(held: all)];
+      show([silent]);
+      await openPage(tester);
+      expect(find.byTooltip('More for ${silent.name}'), findsNothing);
+    });
+  });
 
   group('the line above the channels', () {
     testDesktop('is not there without the switch, nor asked for', (

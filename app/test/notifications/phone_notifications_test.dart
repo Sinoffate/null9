@@ -109,6 +109,24 @@ void main() {
     await pumpEventQueue();
   }
 
+  test(
+    'hides what an older server leaves in, also if its end is cut',
+    () async {
+      await start();
+      await go(AppLifecycleState.paused);
+      for (final (at, (body, shown)) in [
+        ('It is ||the ghost||!', 'It is [Spoiler]!'),
+        ('It is ||${'gho'.padRight(492, 'o')}', 'It is [Spoiler]'),
+        ('It is ||${'ghost'.padRight(491, 't')}|', 'It is [Spoiler]'),
+        ('a || b', 'a || b'),
+        ('||a|| b', '[Spoiler] b'),
+      ].indexed) {
+        await show([_notice(at + 1, body: body)]);
+        expect(system.visible.values.single.body, shown);
+      }
+    },
+  );
+
   test('moves to the quiet connection and back', () async {
     await start();
     expect(phone.isHeld, isTrue);

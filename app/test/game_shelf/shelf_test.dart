@@ -14,6 +14,7 @@ import 'package:null9/game_shelf/shelf.dart';
 import 'package:null9/game_shelf/shelf_windows.dart';
 import 'package:null9/game_shelf/shelves.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
+import 'package:null9/message_body/spoiler_covers.dart';
 import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/screens/call_places.dart';
 import 'package:null9/screens/channel_list.dart';
@@ -106,6 +107,13 @@ void main() {
       (w) => w is TextField && w.keyboardType == TextInputType.multiline,
     ),
   );
+
+  testDesktop('a section keeps a spoiler covered', (tester) async {
+    shelf.write(factorio, 'Bosses', text: 'The boss ||is the cook||.');
+    await openGame(tester);
+    expect(find.byType(SpoilerCover), findsOneWidget);
+    expect(find.textContaining('The boss', findRichText: true), findsWidgets);
+  });
 
   group('the list', () {
     testDesktop('shows the games by name, with the titles of their sections', (

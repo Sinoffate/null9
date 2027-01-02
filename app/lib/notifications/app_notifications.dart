@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../hotkeys/hotkey_choices.dart';
+import '../rounds/call_rounds.dart';
+import '../message_body/plain_words.dart';
 import '../timer/call_timers.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../call_signs/knocks.dart';
@@ -20,18 +23,19 @@ import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
-import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../incidents/incident.dart';
+import '../incidents/incident_news.dart';
 import '../tasks/task_news.dart';
-import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import 'direct_notice.dart';
 import 'host_warnings.dart';
 import 'notification_settings.dart';
+import 'notice_text.dart';
 import 'notifier.dart';
 import 'phone.dart';
 import 'phone_notifications.dart';
@@ -72,6 +76,7 @@ class AppNotifications {
         },
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
+        openIncident: _openedIncidents.add,
         textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
@@ -154,6 +159,9 @@ class AppNotifications {
   /// The end of a call that has a notification.
   FailedCall? _toldOf;
 
+  /// Whether a ready check has a notification.
+  bool _asksReady = false;
+
   /// Whether a viewer waits for an answer.
   bool _isAsked = false;
   final ServerNotificationSettings _store;
@@ -181,12 +189,10 @@ class AppNotifications {
   String _textOf(ArrivedMessage arrival) => arrival.message.news != null
       // A stranger wrote it, so none of it means anything.
       ? arrival.message.words
-      : readMoments(
-          readMentions(
-            arrival.message.words,
-            (id) => _session?.nameOf(id, serverId: arrival.serverId),
-          ),
-          isLocal: _device.triesLater,
+      : plainWords(
+          arrival.message.words,
+          (id) => _session?.nameOf(id, serverId: arrival.serverId),
+          triesLater: _device.triesLater,
         );
 
   /// Both are null where the app shows no notifications.
@@ -217,7 +223,12 @@ class AppNotifications {
   /// Clicked before the conversation was there.
   String? _unopenedChat;
 
-  late final ToldTasks _told = ToldTasks(_device);
+  late final ToldOnce _told = ToldOnce.tasks(_device);
+  late final ToldOnce _toldIncidents = ToldOnce.incidents(_device);
+  final _openedIncidents = _Clicks<ToldIncident>();
+
+  /// What broke and is for this person. Null while nobody is signed in.
+  IncidentNews? incidentNews;
   final _openedTasks = _Clicks<GivenTask>();
 
   /// The tasks that others give this person. Null while nobody is signed in.
@@ -254,6 +265,9 @@ class AppNotifications {
 
   /// Tells when the notification of a badge was clicked.
   Stream<void> get badgeOpened => _badgeOpened.stream;
+
+  /// What broke, from the notifications that were clicked.
+  Stream<ToldIncident> get openedIncidents => _openedIncidents.stream;
 
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
@@ -295,10 +309,11 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.rounds.removeListener(_onRound);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
     _session?.knocks.removeListener(_onKnocks);
-    _isAsked = false;
+    _isAsked = _asksReady = false;
     _toldOf = null;
     _asksStillThere = false;
     _sleep = null;
@@ -316,6 +331,9 @@ class AppNotifications {
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
+    _openedIncidents.forget();
+    incidentNews?.dispose();
+    incidentNews = null;
     if (_session != null) {
       _events?.clearAll();
       _votes?.clearAll();
@@ -330,6 +348,7 @@ class AppNotifications {
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
+    session.rounds.addListener(_onRound);
     taskNews = TaskNews(
       session,
       told: _told,
@@ -340,6 +359,16 @@ class AppNotifications {
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
     );
+    incidentNews = IncidentNews(
+      session,
+      told: _toldIncidents,
+      settings: _store.settings,
+      isReady: () => _store.current,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      isInFront: _isInFront,
+      notify: _onIncident,
+      clear: (id) => unawaited(_notifier?.clearIncident(id)),
+    );
     session.knocks.addListener(_onKnocks);
     final notifier = _notifier;
     _listening = [
@@ -348,6 +377,7 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.rounds.news.listen(_onAskedReady),
       session.voteNotices.listen(_onVote),
       session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
@@ -458,6 +488,11 @@ class AppNotifications {
     unawaited(_notifier?.taskGiven(task));
   }
 
+  void _onIncident(ToldIncident incident) {
+    if (_isInFront() || phone?.isOn == false) return;
+    unawaited(_notifier?.broke(incident));
+  }
+
   void _onNotices(Notices notices, Map<String, int> known) {
     unawaited(
       _notifier!.replace(
@@ -477,9 +512,22 @@ class AppNotifications {
         },
       ),
     );
+    unawaited(
+      _notifier!.replaceIncidents(
+        notices.incidents,
+        isNews: (one) {
+          final isNews = !_toldIncidents.contains(one.id);
+          if (isNews && !_app.streamerMode.holdsBack) {
+            _toldIncidents.add(one.id);
+          }
+          return isNews;
+        },
+      ),
+    );
   }
 
   void _onSettings() {
+    incidentNews?.refresh();
     final isQuiet = _store.settings.value.doNotDisturb;
     if (isQuiet == _wasQuiet) return;
     _wasQuiet = isQuiet;
@@ -490,6 +538,7 @@ class AppNotifications {
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    incidentNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.knocks != KnockTelling.everything) {
       unawaited(_notifier?.clearKnocks((_) => true));
@@ -500,6 +549,7 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      _clearReady();
       unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
@@ -511,6 +561,7 @@ class AppNotifications {
         if (!news.isNamed && !mode.holdsLive) news,
     ];
     unawaited(_notifier?.hold());
+    _clearReady();
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -631,6 +682,60 @@ class AppNotifications {
     unawaited(flashWindow());
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  static const _readyKey = 'ready check';
+  static const _ready = 'ready';
+
+  /// Asks someone who is looking at another app. The question also stands in Null9.
+  Future<void> _onAskedReady(RoundNews news) async {
+    final session = _session;
+    if (news != RoundNews.asked || session == null) return;
+    await _store.current;
+    final rounds = session.rounds;
+    final channel = session.callChannel;
+    if (session != _session ||
+        channel == null ||
+        // They can have answered meanwhile.
+        !rounds.isWaitingForMe ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    _asksReady = true;
+    final key = _app.hotkeys?.labelOf(HotkeyAction.ready);
+    unawaited(
+      _notifier?.showOther(
+        _readyKey,
+        title: 'Are you ready?',
+        body:
+            '${noticeText(rounds.starter)} asks in ${noticeText(channel.name)}'
+            '${key == null ? '' : '. Press $key, without leaving your game.'}',
+        lockedTitle: 'Are you ready?',
+        actions: const [NoticeAction(_ready, "I'm ready")],
+        onAction: (action) {
+          if (action == _ready) unawaited(_sayReady());
+        },
+      ),
+    );
+  }
+
+  Future<void> _sayReady() async {
+    final problem = await _session?.rounds.say(isReady: true);
+    // The question is still open, and nobody sees a message in Null9.
+    if (problem != null) await _onAskedReady(RoundNews.asked);
+  }
+
+  void _onRound() {
+    if (!_session!.rounds.isWaitingForMe) _clearReady();
+  }
+
+  void _clearReady() {
+    if (!_asksReady) return;
+    _asksReady = false;
+    unawaited(_notifier?.clearOther(_readyKey));
   }
 
   /// Tells someone who is looking at another app that they were given a badge.
@@ -900,10 +1005,12 @@ class AppNotifications {
     _app.streamerMode.removeListener(_onStreamerMode);
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
+    incidentNews?.dispose();
     taskNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.rounds.removeListener(_onRound);
     _session?.knocks.removeListener(_onKnocks);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
@@ -920,6 +1027,7 @@ class AppNotifications {
     _healthOpened.close();
     _copiesOpened.close();
     _openedTasks.close();
+    _openedIncidents.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
     unawaited(_openedChannels.close());

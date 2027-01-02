@@ -73,6 +73,10 @@ class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
 
+class LockdownPlace extends ServerPlace {
+  const LockdownPlace();
+}
+
 class BadgesPlace extends ServerPlace {
   const BadgesPlace();
 }
@@ -218,6 +222,10 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+    LockdownPlace() =>
+      triesNext &&
+          (server?.knowsLockdown ?? false) &&
+          _mayAny(const {'lock_down'}),
     WelcomePlace() =>
       _mayAny(const {'edit_welcome'}) && welcomes.of(serverId) != null,
     InvitesPlace() =>
@@ -247,6 +255,7 @@ extension Openable on Session {
     EmojiPlace() => 'Emoji and GIFs',
     WelcomePlace() => 'Welcome',
     InvitesPlace() => 'Invites',
+    LockdownPlace() => 'Lockdown',
     BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
@@ -278,6 +287,7 @@ extension Openable on Session {
       'Badges that your group makes up. Give one from the menu of a person. '
           'Null9 never gives any by itself.',
     ReportsPlace() => "You don't see who sent a report.",
+    LockdownPlace() => 'Stops new people, and writing, for a while.',
     GameNewsPlace() =>
       'When a game gets an update, a post in a channel says so.',
     HealthPlace() ||

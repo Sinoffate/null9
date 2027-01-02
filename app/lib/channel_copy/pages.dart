@@ -343,7 +343,8 @@ class _Pages {
           note(
             'Not in here:',
             "profile pictures, a server's own emoji, previews of links, who reacted or "
-                'voted, when each person is free, tasks, and events that were posted in the '
+                'voted, when each person is free, tasks, the timeline of something that '
+                'broke, and events that were posted in the '
                 'channel.',
           ),
         ], className: 'box'),

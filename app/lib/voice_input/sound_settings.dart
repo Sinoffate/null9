@@ -29,9 +29,19 @@ class SoundSettings extends StatefulWidget {
     this.appSounds,
     this.usesButton = false,
     this.hasSigns = false,
+    this.countsByKey = false,
     this.timerSound,
     this.onTimerSound,
+    this.readySound,
+    this.onReadySound,
   });
+
+  /// Whether ready checks make a sound. Null where there are none.
+  final bool? readySound;
+  final ValueChanged<bool>? onReadySound;
+
+  /// Whether hotkeys can change a counter, which makes a sound.
+  final bool countsByKey;
 
   /// Whether the end of a timer makes a sound. Null where there are no timers.
   final bool? timerSound;
@@ -472,6 +482,26 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ],
         ],
+        if (widget.readySound case final playsReady?) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play sounds for ready checks'),
+            subtitle: const Text(
+              'One when someone asks, and one when everyone is ready. Only you '
+              'hear them, and not while you are deafened.',
+            ),
+            value: playsReady,
+            onChanged: widget.onReadySound,
+          ),
+          if (widget.sounds case final player? when playsReady)
+            ToneSettings(
+              groups: ToneSettings.ready,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.soundsSpeakerId ?? settings.speakerId,
+            ),
+        ],
         if (widget.timerSound case final playsTimer?) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -491,6 +521,21 @@ class _SoundSettingsState extends State<SoundSettings> {
               player: player,
               speakerId: settings.speakerId,
             ),
+        ],
+        if (widget.sounds case final player? when widget.countsByKey) ...[
+          Text('Sounds for counters', style: text.titleSmall),
+          Text(
+            'Only you hear them, when a hotkey of yours counts, or could not. Move '
+            'the volume all the way down to turn one off.',
+            style: text.bodySmall,
+          ),
+          ToneSettings(
+            groups: ToneSettings.counters,
+            choices: settings.tones,
+            onChanged: (tones) => _change(widget.settings.withTones(tones)),
+            player: player,
+            speakerId: settings.soundsSpeakerId ?? settings.speakerId,
+          ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

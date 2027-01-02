@@ -37,6 +37,11 @@ const logActions = {
   'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
+  'incident_opened': 'Channels opened for what broke',
+  'incident_taken_over': 'People who took over what broke',
+  'incident_ended': 'What works again',
+  'incident_reopened': 'What broke again',
+  'timeline_entry_removed': 'Entries taken out of timelines',
   'reaction_removed': 'Reactions removed',
   'report_hidden': 'Reported messages hidden',
   'report_shown': 'Reported messages shown again',
@@ -109,6 +114,9 @@ const logActions = {
   'server_created': 'Server made',
   'moved_in': 'Moved in, or ready-made',
   'server_updated': 'Server settings',
+  'lockdown_started': 'Lockdowns started',
+  'lockdown_changed': 'Lockdowns changed',
+  'lockdown_ended': 'Lockdowns ended',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
   'celebrations_channel_set': 'Channel for celebrations chosen',
@@ -190,6 +198,17 @@ String logText(Session session, LogEntry entry) {
     'link_preview_removed' =>
       'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
+    'incident_opened' =>
+      'opened channels for something that broke, in $place, told $role and '
+          'put $whom in charge',
+    // Nobody was in charge, or their account is gone.
+    'incident_taken_over' when entry.userId == null => 'took over in $place',
+    'incident_taken_over' => 'took over from $whom in $place',
+    'incident_ended' => 'said that it works again in $place',
+    'incident_reopened' =>
+      'opened it again in $place, because it is still broken',
+    'timeline_entry_removed' =>
+      'took an entry by $whom out of the timeline in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'gif_added' => 'added a GIF',
@@ -337,6 +356,12 @@ String logText(Session session, LogEntry entry) {
     'invite_deleted' => 'deleted an invite that $whom made',
     'owner_changed' => 'made $whom the owner',
     'server_updated' => _serverChange(details),
+    'lockdown_started' =>
+      details['read_only'] == true
+          ? 'started a lockdown, in which only moderators can write'
+          : 'started a lockdown, in which everyone can write',
+    'lockdown_changed' => _lockdownChange(details),
+    'lockdown_ended' => 'ended the lockdown',
     'celebrations_channel_set' => "chose $place for people's days",
     'celebrations_channel_unset' =>
       "no longer celebrates people's days in $place",
@@ -599,4 +624,15 @@ String _channelChange(Json details, String place) {
           : 'let people write in $place without its form again',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
+}
+
+String _lockdownChange(Json details) {
+  final parts = [
+    if (_change(details, 'until') != null) 'changed when the lockdown ends',
+    if (_change(details, 'read_only') case (_, final isReadOnly))
+      isReadOnly == true
+          ? 'left writing to moderators during the lockdown'
+          : 'let everyone write again during the lockdown',
+  ];
+  return parts.isEmpty ? 'changed the lockdown' : listed(parts);
 }

@@ -56,6 +56,7 @@ class InterfaceHost {
     required this.openCall,
     required this.openPage,
     required this.showDecisions,
+    required this.showCounters,
     required this.signOut,
     required this.closePage,
     required this.toggleSoundboard,
@@ -107,6 +108,9 @@ class InterfaceHost {
 
   /// Shows what was decided in a channel. Null where nothing of it is shown.
   final void Function(Channel channel)? showDecisions;
+
+  /// Shows what is counted in a channel.
+  final void Function(Channel channel) showCounters;
 
   /// Ends the sign-in on this device, after a question.
   final VoidCallback signOut;

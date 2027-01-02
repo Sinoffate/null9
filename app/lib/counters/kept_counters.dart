@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../api/models.dart';
 import '../state/counters.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 
 /// What a text file says about a counter.
 enum CounterFileText {
@@ -16,6 +17,14 @@ enum CounterFileText {
 
   const CounterFileText(this.title);
   final String title;
+
+  /// What is in the file of a counter that is called [name] there.
+  String of(String name, int number) => switch (this) {
+    // A name on two lines would push the number out of sight.
+    nameAndNumber =>
+      '${name.replaceAll(RegExp(r'[\s\p{C}]+', unicode: true), ' ')}: $number',
+    CounterFileText.number => '$number',
+  };
 }
 
 /// A file for a program such as OBS, which shows the counter on a stream.
@@ -109,6 +118,12 @@ extension SavedCounters on Settings {
     counters.isEmpty ? null : jsonEncode(counters.toList()),
   );
 
+  /// The ids of all that the account has a hotkey for.
+  Iterable<String> countersWithKeys(String accountId) => [
+    for (final one in _countersOf(accountId))
+      if (one.hasHotkey) one.id,
+  ];
+
   /// Null for one that nothing is kept about.
   String? nameOfCounter(String id) => [
     for (final key in choicesWith(_prefix))
@@ -146,12 +161,15 @@ class KeptCounters extends ChangeNotifier {
     required this._accountId,
     required this._counters,
     this._documents = getApplicationDocumentsDirectory,
+    this._onGone,
+    this._streamerMode,
   }) {
     for (final one in _settings._countersOf(_accountId)) {
       _kept[one.id] = one;
       if (one.file != null) _counters.show(one.channelId);
     }
     _counters.addListener(_onCounters);
+    _streamerMode?.addListener(_onCounters);
     _onCounters();
   }
 
@@ -159,6 +177,12 @@ class KeptCounters extends ChangeNotifier {
   final String _accountId;
   final Counters _counters;
   final Future<Directory> Function() _documents;
+
+  /// Called with the id of a counter that was removed.
+  final void Function(String counterId)? _onGone;
+
+  /// Others may see the files, and someone else can change what a counter is called.
+  final StreamerMode? _streamerMode;
 
   final _kept = <String, _Kept>{};
 
@@ -184,6 +208,13 @@ class KeptCounters extends ChangeNotifier {
   void keepName(String channelId, Counter counter) =>
       _put(counter, channelId, hasHotkey: true, file: fileOf(counter.id));
 
+  /// Forgets the names of counters without a hotkey, such as after all were reset.
+  void dropNamesWithout(bool Function(String counterId) hasKey) {
+    for (final one in _kept.values.toList()) {
+      if (one.hasHotkey && !hasKey(one.id)) dropName(one.id);
+    }
+  }
+
   /// To call when a counter has no hotkey any more.
   void dropName(String counterId) {
     if (_kept[counterId] case final one?) {
@@ -191,18 +222,54 @@ class KeptCounters extends ChangeNotifier {
     }
   }
 
-  Future<void> startFile(
+  /// [counter] as it is now, which may be later than when a window opened. Null if someone
+  /// removed it.
+  Counter? _nowOf(String channelId, Counter counter) {
+    final all = _counters.of(channelId);
+    return all == null
+        ? counter
+        : all.where((one) => one.id == counter.id).firstOrNull;
+  }
+
+  String _safe(String name) => _streamerMode?.safeText(name) ?? name;
+
+  /// The file of [counter], or the one that it would get.
+  CounterFile fileFor(Counter counter) =>
+      fileOf(counter.id) ??
+      CounterFile(
+        // It stays on the disk, where streamer mode can't hide it later.
+        counterFileName(
+          _streamerMode?.withoutInvites(counter.name) ?? counter.name,
+          {for (final one in _kept.values) ?one.file?.name},
+        ),
+        CounterFileText.nameAndNumber,
+      );
+
+  /// Where that is, as other programs need it. Null if there is no folder for documents.
+  Future<String?> wholePathFor(Counter counter) async {
+    try {
+      return _pathIn(await _documents(), fileFor(counter));
+    } on MissingPlatformDirectoryException {
+      return null;
+    }
+  }
+
+  static String _pathIn(Directory documents, CounterFile file) => [
+    documents.path,
+    CounterFile._folder,
+    file.name,
+  ].join(Platform.pathSeparator);
+
+  /// Answers why there is no file then, or null.
+  Future<String?> startFile(
     String channelId,
-    Counter counter,
+    Counter opened,
     CounterFileText text,
-  ) {
-    final old = fileOf(counter.id);
-    final name =
-        old?.name ??
-        counterFileName(counter.name, {
-          for (final one in _kept.values) ?one.file?.name,
-        });
-    if (old == null) _counters.show(channelId);
+  ) async {
+    final counter = _nowOf(channelId, opened);
+    if (counter == null) return 'Someone removed this counter.';
+    final name = fileFor(counter).name;
+    if (fileOf(counter.id) == null) _counters.show(channelId);
     _put(
       counter,
       channelId,
@@ -212,7 +279,8 @@ class KeptCounters extends ChangeNotifier {
     // It may have been changed or deleted meanwhile.
     _done.remove(counter.id);
     _write(counter);
-    return written;
+    await written;
+    return problemOf(counter.id);
   }
 
   /// Stops writing. The file stays as it is, because the person may still show it.
@@ -280,6 +348,7 @@ class KeptCounters extends ChangeNotifier {
         _letGo(one);
         _kept.remove(one.id);
         _save();
+        _onGone?.call(one.id);
         continue;
       }
       if (counter.name != one.name) {
@@ -290,15 +359,10 @@ class KeptCounters extends ChangeNotifier {
   }
 
   void _write(Counter counter) {
-    // A name on two lines would push the number out of sight.
-    final name = counter.name.replaceAll(
-      RegExp(r'[\s\p{C}]+', unicode: true),
-      ' ',
+    final text = _kept[counter.id]!.file!.text.of(
+      _safe(counter.name),
+      counter.number,
     );
-    final text = switch (_kept[counter.id]!.file!.text) {
-      CounterFileText.nameAndNumber => '$name: ${counter.number}',
-      CounterFileText.number => '${counter.number}',
-    };
     if (_wanted[counter.id] == text && _done[counter.id] == text) return;
     _wanted[counter.id] = text;
     _writing = _writing.then((_) => _writeNow(counter.id));
@@ -313,14 +377,10 @@ class KeptCounters extends ChangeNotifier {
     }
     String? problem;
     try {
-      final folder = Directory(
-        '${(await _documents()).path}${Platform.pathSeparator}'
-        '${CounterFile._folder}',
-      );
-      await folder.create();
+      final path = File(_pathIn(await _documents(), file));
+      await path.parent.create();
       // In place, because OBS holds on to the file it opened.
-      await File('${folder.path}${Platform.pathSeparator}${file.name}')
-          .writeAsString(text, flush: true);
+      await path.writeAsString(text, flush: true);
       _done[id] = text;
     } on FileSystemException catch (error) {
       problem = error.osError?.message ?? error.message;
@@ -341,6 +401,7 @@ class KeptCounters extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _counters.removeListener(_onCounters);
+    _streamerMode?.removeListener(_onCounters);
     for (final one in _kept.values) {
       if (one.file != null) _counters.hide(one.channelId);
     }

@@ -1158,8 +1158,8 @@ for streaming with another program, or turn it off.
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   addresses and passwords on the [game shelf](#game-shelf), and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
-- **In messages and statuses,** the app takes out invites and the address of this server. That is
-  a help and no guarantee: a picture, a file, the title of a stream or an address written in
+- **In messages, statuses, the names of counters and on whiteboards,** also in a counter's text file for OBS, the app
+  takes out invites and the address of this server. That is a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
 - **Knocks on a call** are held back too, with their notification, their sound and their card. A
   switch lets the app say that someone knocks. It names nobody, and only the page of the call says who it is.
@@ -1353,7 +1353,8 @@ who share a server with them see it.
 A whiteboard is opened in a call, but it is not protected like one. **The server can read it,** because
 it puts what everyone draws in one order and gives the whole board to people who come later.
 
-- The app says so beside the board's name the whole time it is open, and never calls a board encrypted.
+- The app says so beside the board's name the whole time it is open, also on a small tile, and never calls a
+  board encrypted.
 - Only people who can see the channel get a board or its picture. The server checks again
   whenever permissions change, and ends the connection of someone who lost the channel.
 - Drawing takes the permission to write in the channel and to join its calls. The server decides who drew
@@ -1365,6 +1366,8 @@ it puts what everyone draws in one order and gives the whole board to people who
 - A board that nobody kept is deleted with its picture 10 minutes after the call is empty. A kept one
   stays until someone deletes it, its channel or its server. Backups can still hold either.
 - What is on a board, and what it is called, never reaches a log.
+- [Streamer mode](#streamer-mode) covers the words on a board and its name. A board saved as a picture keeps
+  them.
 
 ## Forms
 
@@ -1385,11 +1388,12 @@ No other company passes notifications on, so none can see them, or that there ar
 - The server checks what a person may see each time it sends a notification. Signing out, or
   ending the session from another device, closes the connection and clears the
   notifications.
-- A locked phone shows that there is a new message, that someone they follow is live, or news
-  about an event or a game night, without names or text. The person can choose to show them. The
-  title of a stream never shows there. The buttons of a notification about an event or a vote, such
-  as "Not coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
-  unlock it before a button does anything.
+- A locked phone shows that there is a new message, that someone they follow is live, news
+  about an event or a game night, or that someone asks "Are you ready?", without names or text. The
+  person can choose to show them. The title of a stream never shows there. The buttons of a
+  notification about an event, a vote or a ready check, such as "Not coming", are not there then.
+  Where the text shows on a locked phone, Android 12 and newer ask to unlock it before a button does
+  anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 - The sleep timer of a call runs on the device alone, and tells the server nothing but that the

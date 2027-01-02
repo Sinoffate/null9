@@ -22,6 +22,7 @@ const _labels = {
   'minutes': 'Minutes',
   'until': 'Until',
   'old_until': 'Until, before',
+  'read_only': 'Only moderators can write',
   'banned_at': 'Banned on',
   'was_member': 'Was on the server',
   'joined_at': 'Joined on',

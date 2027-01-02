@@ -147,11 +147,13 @@ class PermissionGroup {
       _camera,
       _guests,
       makeEvents,
+      openIncidents,
       restartGameServers,
       giveBadges,
       editShelf,
       _copies,
       handleReports,
+      _lockDown,
     }.contains(parts.first.name)) {
       return const [];
     }
@@ -212,8 +214,10 @@ const giveBadges = 'give_badges';
 const editShelf = 'edit_shelf';
 const _guests = 'invite_guests';
 const makeEvents = 'make_events';
+const openIncidents = 'open_incidents';
 const restartGameServers = 'restart_game_servers';
 const _camera = 'use_camera';
+const _lockDown = 'lock_down';
 const _copies = 'save_copies';
 
 /// Lets someone read what people report.
@@ -467,6 +471,15 @@ const _groups = [
       alsoFor: 'make create game night calendar',
     ),
   ]),
+  PermissionGroup._(_people, 'Open channels when something breaks', [
+    PermissionInfo._(
+      openIncidents,
+      _Reach.serverOnly,
+      'Open channels when something breaks',
+      detail: 'Also take over from others, and say that it works again',
+      alsoFor: 'incident outage down broke',
+    ),
+  ]),
   PermissionGroup._(_people, 'Edit the game shelf', [
     PermissionInfo._(
       editShelf,
@@ -551,6 +564,15 @@ const _groups = [
       'Handle reports',
       detail: 'Read what people report, and close it',
       alsoFor: 'moderate complaints abuse',
+    ),
+  ]),
+  PermissionGroup._(_server, 'Start and end a lockdown', [
+    PermissionInfo._(
+      _lockDown,
+      _Reach.serverOnly,
+      'Start and end a lockdown',
+      detail: 'Stops new people, and writing, for up to 3 days',
+      alsoFor: 'raid pause joining read only',
     ),
   ]),
   PermissionGroup._(

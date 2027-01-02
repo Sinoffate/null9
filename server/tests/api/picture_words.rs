@@ -46,6 +46,27 @@ async fn search_finds_a_picture_by_its_words(db: PgPool) {
     assert_eq!(search(&bob, &id, "well").await["found_in_pictures"], json!([]));
 }
 
+/// The app covers it in what was found too, so the answer has to say that it is hidden.
+#[sqlx::test]
+async fn search_finds_a_hidden_picture_and_says_so(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let shape = json!({ "width": 1600, "height": 900 });
+    let body = json!({ "name": "a.png", "size": 5, "spoiler": shape });
+    let file = ann.post(&format!("/channels/{channel}/files"), body).await.ok(201);
+    let shot = text(&file["id"]);
+    assert_eq!(ann.upload(&shot, b"hello".to_vec()).await, 204);
+    put(&ann, &shot, "the ghost", 204).await;
+    ann.post_message(&channel, json!({ "file_ids": [shot] })).await.ok(201);
+
+    let found = search(&ann, &id, "ghost").await;
+    assert_eq!(found["found_in_pictures"], json!([shot]));
+    let file = &found["messages"][0]["files"][0];
+    assert_eq!(file["spoiler"], shape);
+    assert_eq!(file["has_words"], true);
+}
+
 #[sqlx::test]
 async fn filters_and_pages_hold_for_words_in_pictures(db: PgPool) {
     let server = TestServer::start(db).await;

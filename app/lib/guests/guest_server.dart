@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../celebrations/celebration_api.dart';
 import '../direct/direct_api.dart';
+import '../incidents/incident_api.dart';
 import '../game_shelf/shelf_api.dart';
 import '../game_news/game_news_api.dart';
 import '../permissions/permission_api.dart';
@@ -32,6 +33,8 @@ class _NoAi with _Closed implements AiApi {}
 class _NoShelf with _Closed implements ShelfApi {}
 
 class _NoTasks with _Closed implements TaskApi {}
+
+class _NoIncidents with _Closed implements IncidentApi {}
 
 class _NoReports with _Closed implements ReportApi {}
 
@@ -94,6 +97,8 @@ class GuestServer with _Closed implements Null9Api {
   final ShelfApi shelf = _NoShelf();
   @override
   final TaskApi tasks = _NoTasks();
+  @override
+  final IncidentApi incidents = _NoIncidents();
   @override
   final AiApi ai = _NoAi();
   @override

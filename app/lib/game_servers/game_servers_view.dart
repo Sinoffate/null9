@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../free_times/free_words.dart' show clockText;
+import '../incidents/incident_parts.dart' show brokenIcon;
+import '../incidents/open_window.dart';
 import '../permissions/names.dart' show restartGameServers;
 import '../permissions/parts.dart';
 import '../screens/menu_parts.dart';
@@ -267,7 +269,17 @@ class _GameServerCardState extends State<GameServerCard> {
         _one.container != null &&
         (widget.session.server?.permissions.contains(restartGameServers) ??
             false);
-    if (_one.join == null && names == null && !mayRestart) return null;
+    final isBroken =
+        says.look == GameServerLook.bad ||
+        says.look != GameServerLook.restarting &&
+            _one.health == GameServerHealth.down;
+    final maySayIt =
+        isBroken &&
+        widget.serverId == widget.session.serverId &&
+        widget.session.mayOpenIncidents;
+    if (_one.join == null && names == null && !mayRestart && !maySayIt) {
+      return null;
+    }
     final again = switch (_one.restartAgainAt) {
       final at? when at.isAfter(_all.clockOf(widget.serverId)) => at,
       _ => null,
@@ -302,6 +314,20 @@ class _GameServerCardState extends State<GameServerCard> {
             onPressed: says.canRestart && again == null
                 ? () => unawaited(_restart())
                 : null,
+          ),
+        ],
+        if (maySayIt) ...[
+          if (_one.join != null || mayRestart) const MenuLine(),
+          MenuRow(
+            icon: brokenIcon,
+            text: 'Something broke…',
+            onPressed: () => unawaited(
+              saySomethingBroke(
+                context,
+                widget.session,
+                line: '${oneLine(_one.name)} does not answer',
+              ),
+            ),
           ),
         ],
       ],

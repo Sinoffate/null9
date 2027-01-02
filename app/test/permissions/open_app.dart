@@ -125,11 +125,16 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  Lockdown? lockdown,
+  bool knowsLockdown = false,
+  bool hasCounters = false,
+  bool hasSpoilers = true,
   bool hasClearing = false,
   bool hasCelebrations = false,
   bool hasShelf = false,
   bool hasPredictions = false,
 }) => ServerDetails(
+  hasCounters: hasCounters,
   hasClearing: hasClearing,
   hasShelf: hasShelf,
   hasPredictions: hasPredictions,
@@ -149,8 +154,12 @@ ServerDetails serverWith({
   hasPermissionParts: hasParts,
   limits: limits,
   hasDice: true,
+  hasBoards: true,
   hasPins: hasPins,
+  hasSpoilers: hasSpoilers,
   hasTournaments: hasTournaments,
+  lockdown: lockdown,
+  knowsLockdown: knowsLockdown || lockdown != null,
   id: 's1',
   name: name,
   screenLimits: screenLimits,
@@ -250,6 +259,9 @@ class OpenApp {
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
 
+  /// Hears each sound of a round.
+  void Function(Tone tone)? playRoundSound;
+
   /// How often the sound for a knock played.
   int knockSounds = 0;
 
@@ -318,6 +330,9 @@ class OpenApp {
   InviteLinks? links;
   bool isSignedIn = true;
 
+  /// The connections of open whiteboards.
+  final boards = FakeLive();
+
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
@@ -366,6 +381,7 @@ class OpenApp {
       askStillThere: askStillThere,
       counted: counted,
       sayHandUp: () => handSounds++,
+      playRoundSound: (tone) => playRoundSound?.call(tone),
       playTimerSound: playTimerSound,
       sayKnock: () => knockSounds++,
       games: games,
@@ -380,6 +396,7 @@ class OpenApp {
       makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (address) => '$address'.startsWith('friends') ? guestApi : api,
       connectLive: (_, _) => live.connect(),
+      connectBoard: (_, _, _) => boards.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
       sectionDrafts: sectionDrafts,

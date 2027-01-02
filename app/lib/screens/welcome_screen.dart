@@ -455,6 +455,8 @@ class _FormState extends State<_Form> {
         // The password was changed in the meantime.
         _step = _Step.signIn;
       }
+      // That can take days, so nobody should find it here.
+      if (error.problem == ApiProblem.joiningPaused) _password.clear();
       if (_step == _Step.setUp && error.problem == ApiProblem.conflict) {
         // Someone else was first, so this one has to sign in like everybody.
         _address.text = '$_newServer';

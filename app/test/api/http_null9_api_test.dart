@@ -326,6 +326,17 @@ void main() {
       expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');
       expect(requests.single.$2, '/api/v1/channels/c1/files');
       expect(requests.single.$3, {'name': 'a.txt', 'size': 3});
+      await api.announceFile(
+        'c1',
+        name: 'a.png',
+        size: 3,
+        spoiler: (width: 4, height: 2),
+      );
+      expect(requests.last.$3, {
+        'name': 'a.png',
+        'size': 3,
+        'spoiler': {'width': 4, 'height': 2},
+      });
       answer = (request, _) => reply(request, 204);
       await api.cancelFile('f1');
       expect(
@@ -2615,6 +2626,22 @@ void main() {
     expect(requests.last.$2, '/api/v1/health/history');
   });
 
+  test('says when joining is paused', () async {
+    answer = (request, _) => reply(request, 403, {
+      'error': {'code': 'joining_paused', 'message': 'Not right now.'},
+    });
+    await expectLater(
+      api.acceptInvite('c0de'),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.joiningPaused,
+        ),
+      ),
+    );
+  });
+
   test('says how long slow mode still lasts', () async {
     answer = (request, _) => reply(request, 429, {
       'error': {
@@ -2812,6 +2839,50 @@ void main() {
     );
   });
 
+  test(
+    'asks for a round, starts a ready check, answers and stops it',
+    () async {
+      final round = {
+        'id': 'r1',
+        'kind': 'ready_check',
+        'started_by': 'u1',
+        'text': 'Ann asks if everyone is ready. Update Null9 to answer.',
+        'seconds_left': 118,
+        'people': [
+          {'user_id': 'u1', 'ready': true},
+          {'user_id': 'u2', 'ready': false},
+        ],
+      };
+      answer = (request, _) => switch (request.method) {
+        // As the server writes it.
+        'GET' => () async {
+          request.response.write('null');
+          await request.response.close();
+        }(),
+        'POST' => reply(request, 201, round),
+        _ => reply(request, 204),
+      };
+      expect(await api.round('c1'), isNull);
+      final started = await api.startReadyCheck('c1');
+      expect(started.isReadyCheck, isTrue);
+      expect(started.ready, {'u1': true, 'u2': false});
+      expect((started.secondsLeft, started.end), (118, null));
+      await api.sayReady('c1', 'r1', isReady: true);
+      await api.sayReady('c1', 'r1', isReady: false);
+      await api.stopRound('c1', 'r1');
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'GET /api/v1/channels/c1/round',
+          'POST /api/v1/channels/c1/round/ready-check',
+          'PUT /api/v1/channels/c1/rounds/r1/ready',
+          'DELETE /api/v1/channels/c1/rounds/r1/ready',
+          'DELETE /api/v1/channels/c1/rounds/r1',
+        ],
+      );
+    },
+  );
+
   test('asks for the time, and starts and stops a timer', () async {
     answer = (request, _) => request.uri.path.endsWith('/clock')
         ? reply(request, 200, {'now': 1767000000123})
@@ -2858,6 +2929,69 @@ void main() {
             .having((error) => error.problem, 'problem', ApiProblem.forbidden)
             .having((error) => error.userId, 'userId', 'u2'),
       ),
+    );
+  });
+
+  test('opens, changes and deletes whiteboards', () async {
+    const board = {
+      'id': 'b1',
+      'channel_id': 'c1',
+      'name': 'Raid plan',
+      'opened_by': null,
+      'grid': true,
+      'kept': false,
+      'is_open': true,
+      'background': 'f1',
+      'created_at': '2026-12-12T18:00:00Z',
+    };
+    answer = (request, _) => switch ((request.method, request.uri.path)) {
+      ('GET', '/api/v1/channels/c1/boards') => reply(request, 200, [board]),
+      ('GET', _) => reply(request, 200, {
+        'board': board,
+        'shapes': [
+          {'id': 's1'},
+        ],
+      }),
+      ('DELETE', '/api/v1/boards/b1') => reply(request, 204, null),
+      (_, '/api/v1/boards/b1/close') => reply(request, 204, null),
+      _ => reply(request, 200, board),
+    };
+    final listed = (await api.boards('c1')).single;
+    expect(
+      (listed.id, listed.name, listed.openedBy),
+      ('b1', 'Raid plan', null),
+    );
+    expect((listed.hasGrid, listed.isKept, listed.isOpen), (true, false, true));
+    expect(listed.background, 'f1');
+    expect(listed.createdAt.toUtc(), DateTime.utc(2026, 12, 12, 18));
+    final (whole, shapes) = await api.board('b1');
+    expect(whole.id, 'b1');
+    expect(shapes, [
+      {'id': 's1'},
+    ]);
+    requests.clear();
+    expect((await api.makeBoard('c1', 'Raid plan')).id, 'b1');
+    await api.changeBoard('b1', name: 'Boss');
+    await api.changeBoard('b1', hasGrid: false);
+    await api.keepBoard('b1');
+    await api.setBoardBackground('b1', 'f1');
+    await api.setBoardBackground('b1', null);
+    await api.openBoard('b1');
+    await api.closeBoard('b1');
+    await api.deleteBoard('b1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('POST', '/api/v1/channels/c1/boards', '{name: Raid plan}'),
+        ('PATCH', '/api/v1/boards/b1', '{name: Boss}'),
+        ('PATCH', '/api/v1/boards/b1', '{grid: false}'),
+        ('PATCH', '/api/v1/boards/b1', '{kept: true}'),
+        ('PUT', '/api/v1/boards/b1/background', '{file_id: f1}'),
+        ('DELETE', '/api/v1/boards/b1/background', 'null'),
+        ('POST', '/api/v1/boards/b1/open', 'null'),
+        ('POST', '/api/v1/boards/b1/close', 'null'),
+        ('DELETE', '/api/v1/boards/b1', 'null'),
+      ],
     );
   });
 

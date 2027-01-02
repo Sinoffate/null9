@@ -109,6 +109,7 @@ class WatchesHere extends StatelessWidget {
       openSummary: places.openSummary,
       openEvent: places.openEvent,
       openTable: places.openTable,
+      openBoard: places.openBoard,
       sheet: places.sheet,
       guestCall: places.guestCall,
       child: child,

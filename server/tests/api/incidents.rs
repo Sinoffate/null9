@@ -1625,6 +1625,56 @@ async fn a_hidden_message_gets_its_write_up_back(db: PgPool) {
     assert_eq!(s.message(&s.ann, &post).await["write_up"], before);
 }
 
+/// Nothing says any more what a message was once nobody can show it again.
+#[sqlx::test]
+async fn a_write_up_goes_with_its_message_however_that_goes(db: PgPool) {
+    let s = Scene::start(db).await;
+    // Nobody may open four in a row.
+    s.ann.give_role(&s.id, &s.bob, json!(["open_incidents"])).await;
+    let left = async || -> i64 {
+        let query = "SELECT count(*) FROM incident_write_ups";
+        sqlx::query_scalar(query).fetch_one(&s.server.db).await.unwrap()
+    };
+    let posted = async |who: &Client| {
+        let it = s.open(who).await;
+        let post = text(&who.say(&s.general, "It was the update").await["id"]);
+        it.end(who, json!({ "write_up_id": post })).await.ok(200);
+        post
+    };
+    let reports = format!("/servers/{}/reports", s.id);
+    let hide = async |post: &str| {
+        let report = json!({ "message_id": post, "reason": "spam" });
+        let code = text(&s.dan.post(&reports, report).await.ok(201)["code"]);
+        s.ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
+        code
+    };
+    let select = format!("/channels/{}/messages/delete", s.general);
+    let written = format!("/servers/{}/written/{}/delete", s.id, s.bob.id);
+
+    let code = hide(&posted(&s.cat).await).await;
+    assert_eq!(left().await, 1);
+    let close = json!({ "outcome": "acted", "hidden": "delete" });
+    s.ann.post(&format!("{reports}/{code}/close"), close).await.ok(204);
+    assert_eq!(left().await, 0);
+
+    for is_hidden in [false, true] {
+        let post = posted(&s.cat).await;
+        if is_hidden {
+            hide(&post).await;
+        }
+        let body = json!({ "id": Uuid::new_v4(), "message_ids": [post] });
+        s.ann.post(&select, body).await.ok(200);
+        assert_eq!(left().await, 0, "one by one, hidden: {is_hidden}");
+
+        let post = posted(&s.bob).await;
+        if is_hidden {
+            hide(&post).await;
+        }
+        s.ann.post(&written, json!({ "id": Uuid::new_v4(), "hours": 1 })).await.ok(200);
+        assert_eq!(left().await, 0, "all of a person, hidden: {is_hidden}");
+    }
+}
+
 #[sqlx::test]
 async fn an_event_cannot_be_posted_in_a_closed_channel(db: PgPool) {
     let s = Scene::start(db).await;

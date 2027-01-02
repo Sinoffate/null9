@@ -252,6 +252,36 @@ void main() {
       await pumpEventQueue();
     }
 
+    test('an open whiteboard is known until it closes', () async {
+      await start();
+      var changes = 0;
+      session.addListener(() => changes++);
+      Future<void> hearOf(Json boards) async {
+        live.push({
+          'type': 'presence',
+          'server_id': 's1',
+          'online': ['ann'],
+          'calls': <String, Object>{},
+          'boards': boards,
+        });
+        await pumpEventQueue();
+      }
+
+      await hearOf({
+        'workshop': {'id': 'b1', 'name': 'Raid plan'},
+      });
+      expect(session.boardOf('workshop'), (id: 'b1', name: 'Raid plan'));
+      expect(changes, 1);
+      await hearOf({
+        'workshop': {'id': 'b1', 'name': 'Boss'},
+      });
+      expect(session.boardOf('workshop')!.name, 'Boss');
+      expect(changes, 2);
+      await hearOf({});
+      expect(session.boardOf('workshop'), isNull);
+      expect(changes, 3);
+    });
+
     test('is told to others, only when it changes', () async {
       await start();
       calls.state.value = inCall(isMuted: true);

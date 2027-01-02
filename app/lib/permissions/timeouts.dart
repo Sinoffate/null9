@@ -28,6 +28,12 @@ String momentText(BuildContext context, DateTime time) {
   };
 }
 
+/// The same for when something ends, without "Today".
+String endText(BuildContext context, DateTime until) =>
+    DateUtils.isSameDay(until, DateTime.now())
+    ? TimeOfDay.fromDateTime(until).format(context)
+    : momentText(context, until);
+
 /// Such as "1 hour" or "2 hours".
 String unitText(int number, String unit) =>
     number == 1 ? '1 $unit' : '$number ${unit}s';
@@ -54,15 +60,11 @@ class TimeoutNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isToday = DateUtils.isSameDay(until, DateTime.now());
-    final end = isToday
-        ? TimeOfDay.fromDateTime(until).format(context)
-        : momentText(context, until);
     return Note(
       icon: Icons.schedule,
       text:
-          'You are timed out until $end. You can read, but not write or join '
-          'calls.',
+          'You are timed out until ${endText(context, until)}. You can read, but '
+          'not write or join calls.',
     );
   }
 }

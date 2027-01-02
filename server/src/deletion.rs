@@ -19,7 +19,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, game_votes, members, messages,
+    friends, game_votes, incidents, members, messages,
     own_login::ties,
     reports,
     servers::{self, Handover},
@@ -354,10 +354,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .bind(&messages)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = ANY($1)")
-        .bind(&messages)
-        .execute(&mut *tx)
-        .await?;
+    incidents::forget_write_ups(&mut tx, &messages).await?;
     sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
         .bind(&messages)
         .execute(&mut *tx)

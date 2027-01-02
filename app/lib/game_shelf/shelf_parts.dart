@@ -206,6 +206,7 @@ class SectionBody extends StatelessWidget {
               mentionName: session.nameOf,
               emoji: session.emojiOf(session.serverId)?.byName,
               hasMoments: session.triesLater,
+              hasSpoilers: session.triesLater,
             ),
           ),
         ),

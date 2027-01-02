@@ -199,6 +199,28 @@ abstract interface class PermissionApi {
   Future<List<Invite>> invites(String serverId);
   Future<void> deleteInvite(String serverId, String inviteId);
 
+  /// Fails with a conflict if one is on already.
+  Future<void> startLockdown(
+    String serverId, {
+    required int minutes,
+    required bool isReadOnly,
+  });
+
+  /// Changes only what is given. [minutes] count from now.
+  Future<void> changeLockdown(
+    String serverId, {
+    int? minutes,
+    bool? isReadOnly,
+  });
+  Future<void> endLockdown(String serverId);
+
+  /// Newest first. [before] is the number of the last person that is there already.
+  Future<JoinedPage> joinedLately(
+    String serverId, {
+    required int hours,
+    int? before,
+  });
+
   /// Newest first. [before] is the id of the last entry that is there already.
   Future<LogPage> log(
     String serverId, {

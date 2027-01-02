@@ -618,6 +618,47 @@ class GroupChange {
   };
 }
 
+/// Someone who joined a server lately and is still there.
+class Joined {
+  const Joined({
+    required this.userId,
+    required this.username,
+    required this.displayName,
+    required this.joinedAt,
+    required this.seq,
+    this.invitedBy,
+  });
+
+  Joined.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      username = json['username'] as String,
+      displayName = json['display_name'] as String,
+      joinedAt = _time(json['joined_at']),
+      seq = json['seq'] as int,
+      invitedBy = json['invited_by'] as String?;
+
+  final String userId;
+  final String username;
+  final String displayName;
+  final DateTime joinedAt;
+  final int seq;
+
+  /// Who made the invite that they used. Null if that is not known.
+  final String? invitedBy;
+}
+
+class JoinedPage {
+  const JoinedPage(this.people, {this.hasMore = false});
+
+  JoinedPage.fromJson(Json json)
+    : people = listOf(json['joined'], Joined.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The newest first.
+  final List<Joined> people;
+  final bool hasMore;
+}
+
 /// Someone who can only read until a set time.
 class Timeout {
   const Timeout({

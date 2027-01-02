@@ -615,7 +615,17 @@ void main() {
       it.settings.interface = one.id;
       await it.open(tester);
       if (one.isEdgeBar) {
-        await tapOn(tester, find.bySemanticsLabel(RegExp('^Messages')));
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.bySemanticsLabel(RegExp('^Messages')));
+        await tester.pump();
+        // For this one frame the panel is open beyond the edge of the window, which grows after
+        // it. Flutter complains about menus that nobody can see, in debug builds only.
+        expect(
+          '${tester.takeException() ?? ''}',
+          anyOf(isEmpty, startsWith('Invisible SemanticsNodes')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       }
       if (one.id == gameInterface.id) {
         await tapOn(

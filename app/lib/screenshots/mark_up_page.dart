@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../files/photo_details.dart';
 import '../files/image_check.dart';
 import '../files/outgoing_file.dart';
 import '../files/shared_picture.dart';
@@ -67,6 +68,7 @@ Future<OutgoingFile?> markUp(BuildContext context, OutgoingFile file) async {
     open: () => Stream.value(marked),
     // The new file holds nothing but its pixels.
     isCleaned: file.isCleaned,
+    shape: readPictureShape(marked),
   );
 }
 

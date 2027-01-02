@@ -21,7 +21,7 @@ use crate::{
     messages::page_size,
     overrides::Place,
     permissions::Permissions,
-    text,
+    spoilers, text,
 };
 
 type State = axum::extract::State<App>;
@@ -674,6 +674,12 @@ pub async fn words_of(
 /// Whether a title repeats part of a message, no matter how that is spaced or written. The
 /// app only suggests a title, so nobody has to say what they left of it.
 pub fn shares_text(title: &str, message: &str) -> bool {
+    // The app suggests it with "[Spoiler]" in place of what the message hides.
+    shares_letters(title, message)
+        || title.contains(spoilers::HIDDEN) && shares_letters(title, &spoilers::hide(message))
+}
+
+fn shares_letters(title: &str, message: &str) -> bool {
     let bare = |text: &str| -> Vec<char> {
         let kept = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation());
         kept.flat_map(char::to_lowercase).collect()
@@ -719,6 +725,10 @@ mod tests {
         assert!(shares_text("Buy the milk", "milk?"));
         assert!(shares_text("ドアを直す", "ドアを直す必要がある"));
         assert!(!shares_text("anything", ""));
+        // Without what the message hides.
+        let hides = "It ||was|| the ||old|| butler";
+        assert!(shares_text("It [Spoiler] the [Spoiler] butler", hides));
+        assert!(!shares_text("Tell nobody a spoiler", hides));
         assert!(!shares_text("anything", " ... "));
     }
 

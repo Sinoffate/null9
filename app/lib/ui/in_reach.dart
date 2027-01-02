@@ -48,6 +48,14 @@ class InReachRoute<T> extends DialogRoute<T> {
   Widget buildModalBarrier() => _Holes(child: super.buildModalBarrier());
 }
 
+/// Opens [window] beside what is [InReach]. Answers with what it closes with.
+Future<T?> showBesideCall<T>(BuildContext context, Widget window) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  return navigator.push(
+    InReachRoute<T>(context: navigator.context, builder: (_) => window),
+  );
+}
+
 /// Leaves out the places of what is [InReach], for the eye and for the mouse.
 class _Holes extends StatefulWidget {
   const _Holes({required this.child});

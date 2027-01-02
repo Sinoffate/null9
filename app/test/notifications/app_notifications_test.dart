@@ -354,6 +354,15 @@ void main() {
     expect(system.visible.values.single.body, 'When, @Ann?');
   });
 
+  test('a notification tells no spoiler', () async {
+    await connect();
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> The end: ||he burns <@$benId> it||!');
+    expect(system.visible.values.single.body, '@Ann The end: [Spoiler]!');
+  });
+
   test('news of a game comes to those who want every message', () async {
     await connect();
     const news = GamePost(

@@ -107,3 +107,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   two messages, from 5 seconds to 6 hours. This takes the permission to delete messages, and people
   who have it are not slowed. While you wait, you can go on typing, and the button to send counts
   down. The person who runs the server has to update it first.
+- Lock a server down against a raid: nobody new can join for as long as you choose, up to 3 days,
+  and if you like only moderators can write. Everyone sees until when. It ends by itself or
+  with one press, and nobody's permissions change. Start it under
+  Moderation in the list of channels, or in Server settings. The page also shows who joined lately
+  and with whose invite. The owner decides with a permission who may do that. The person who runs the server has to update it first.

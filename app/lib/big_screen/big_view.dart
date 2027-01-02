@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/watching.dart';
+import '../incidents/broken_now.dart' show brokenHeading;
 import '../interfaces/interface_host.dart';
 import '../interfaces/party.dart';
 import '../interfaces/scene_people.dart';
@@ -593,9 +594,11 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
         }
         final live = _live(server);
         final sections = [
-          for (final section in channelSections(server))
+          for (final section in channelSections(_host.session, server))
             (
-              section.group?.name ?? 'Voice channels',
+              section.title == brokenHeading
+                  ? brokenHeading
+                  : section.group?.name ?? 'Voice channels',
               [
                 for (final channel in section.channels)
                   if (channel.kind == ChannelKind.voice) channel,

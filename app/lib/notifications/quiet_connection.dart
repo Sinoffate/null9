@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../message_body/spoilers.dart';
 import '../ai/models.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -10,6 +11,7 @@ import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
+import '../incidents/incident.dart';
 import '../screens/mentions.dart';
 import '../game_news/game_news.dart';
 import '../state/session.dart';
@@ -22,6 +24,7 @@ typedef Notices = ({
   List<ArrivedMessage> messages,
   List<DirectNotice> direct,
   List<GivenTask> tasks,
+  List<ToldIncident> incidents,
 });
 
 /// The connection that a phone keeps while the app is in the background. The server
@@ -205,6 +208,7 @@ Notices? readNotices(Json json) => switch (json['notices']) {
       for (final task in (json['tasks'] as List<Object?>? ?? []).cast<Json>())
         GivenTask.fromJson(task),
     ],
+    incidents: listOf(json['incidents'] ?? const [], ToldIncident.fromJson),
   ),
   _ => null,
 };
@@ -249,7 +253,9 @@ ArrivedMessage _notice(Json json) {
       seq: json['seq'] as int,
       authorId: '',
       authorName: json['author_name'] as String,
-      body: isStream ? body : readMentions(body, (id) => names[id] as String?),
+      body: isStream
+          ? body
+          : readMentions(_hideIn(body), (id) => names[id] as String?),
       nonce: '',
       createdAt: DateTime.now(),
       isStream: isStream,
@@ -263,4 +269,15 @@ ArrivedMessage _notice(Json json) {
     isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
   );
+}
+
+/// [body] without what it hides. An older server leaves that in, and
+/// cuts off what comes after 500 characters, which can be the end of a spoiler.
+String _hideIn(String body) {
+  if (body.runes.length >= 500) {
+    // On a line of their own, as the cut can be between two bars.
+    final closed = withoutSpoilers('$body\n||');
+    if (closed.endsWith(hiddenSpoiler)) return closed;
+  }
+  return withoutSpoilers(body);
 }

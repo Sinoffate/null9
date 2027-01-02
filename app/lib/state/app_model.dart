@@ -15,8 +15,8 @@ import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
-import '../stream_log/stream_log.dart';
 import '../sounds/tones.dart';
+import '../stream_log/stream_log.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -34,6 +34,7 @@ import '../guests/guest_visit.dart';
 import '../guests/models.dart';
 import '../headset/headset_buttons.dart';
 import '../phone_call/making_way.dart';
+import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
@@ -67,6 +68,7 @@ class AppModel extends ChangeNotifier {
     required this.voice,
     required this.makeApi,
     required this.connectLive,
+    this.connectBoard,
     required this.settings,
     this.hotkeys,
     this.headset,
@@ -84,6 +86,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playRoundSound,
     this.playTimerSound,
     this.sayKnock,
     this.games,
@@ -185,6 +188,9 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
 
+  /// Plays a sound of something that the people in the call do together.
+  final void Function(Tone tone)? playRoundSound;
+
   /// Plays a sound of a timer to this person alone.
   final void Function(Tone tone)? playTimerSound;
 
@@ -222,6 +228,14 @@ class AppModel extends ChangeNotifier {
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
+
+  /// The same for one whiteboard.
+  final Future<LiveSocket> Function(
+    ServerAddress address,
+    String token,
+    String boardId,
+  )?
+  connectBoard;
 
   /// The same for the live connection of a guest.
   final Future<LiveSocket> Function(ServerAddress address, String token)
@@ -375,6 +389,17 @@ class AppModel extends ChangeNotifier {
     ?visit?.callEnded,
     for (final one in _ending) ?one.callEnded,
   ]);
+
+  /// So that no key goes on for a counter that is gone.
+  void _dropCounterKeys(String counterId) {
+    final hotkeys = this.hotkeys;
+    if (hotkeys == null) return;
+    var choices = hotkeys.choices;
+    for (final step in const [CounterStep.more, CounterStep.less]) {
+      choices = choices.having(CounterHotkey(counterId, step), null);
+    }
+    if (choices != hotkeys.choices) unawaited(hotkeys.change(choices));
+  }
 
   void _putAway(GuestVisit closing) {
     closing.dispose();
@@ -553,6 +578,10 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectBoard: switch (connectBoard) {
+        final connect? => (boardId) => connect(address, api.token!, boardId),
+        null => null,
+      },
       connectTerminal: (groupId) =>
           connectTerminal(address, api.token!, groupId),
       voice: voice,
@@ -606,7 +635,12 @@ class AppModel extends ChangeNotifier {
       settings,
       accountId: account.id,
       counters: opened.counters,
+      onGone: _dropCounterKeys,
+      streamerMode: streamerMode,
     );
+    if (hotkeys case final hotkeys?) {
+      keptCounters!.dropNamesWithout(hotkeys.choices.hasKeyFor);
+    }
     hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);
     opened.start();
@@ -639,6 +673,7 @@ class AppModel extends ChangeNotifier {
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
         MyGames.forget(settings, session.account.id);
+        settings.countersWithKeys(session.account.id).forEach(_dropCounterKeys);
         SteamLink.forget(settings, session.account.id);
         settings
           ..saveWhispers(session.account.id, const [])

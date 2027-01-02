@@ -57,7 +57,7 @@ const LARGEST_BACKUP_PART: i64 = 50_000_000;
 const STALLED: Duration = Duration::from_secs(30);
 
 /// A file as it appears in a message.
-#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow, Serialize, Deserialize)]
 pub struct File {
     pub id: Uuid,
     pub name: String,
@@ -66,16 +66,32 @@ pub struct File {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[sqlx(default)]
     pub has_words: bool,
+    /// Set for a picture that the app covers until someone asks to see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(skip)]
+    pub spoiler: Option<Shape>,
     /// Someone cleared it to save space. Its contents can't be loaded, now or ever again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[sqlx(default)]
     pub cleared: bool,
 }
 
+/// How large a picture is, in pixels, as the app that sent it says.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Shape {
+    width: i32,
+    height: i32,
+}
+
+/// No app draws a picture with a longer side.
+const LONGEST_SIDE: i32 = 16384;
+
 #[derive(Deserialize)]
 pub struct Announce {
     pub name: String,
     pub size: i64,
+    /// Only for a file in a channel.
+    spoiler: Option<Shape>,
 }
 
 /// Where files are kept, and which are arriving at this moment.
@@ -256,12 +272,27 @@ pub async fn announce(
 ) -> Result<(StatusCode, Json<File>)> {
     app.limits.file(caller.user_id)?;
     let name = file_name(&body.name)?;
+    let shape = body.spoiler;
+    if let Some(Shape { width, height }) = shape
+        && !((1..=LONGEST_SIDE).contains(&width) && (1..=LONGEST_SIDE).contains(&height))
+    {
+        return invalid("That is no size for a picture.");
+    }
     let mut tx = app.db.begin().await?;
     let access = may_share(&mut tx, channel_id, caller.user_id).await?;
     let refusal = "That file is larger than your roles allow.";
     access.limits.require(Limit::FileBytes, body.size, refusal)?;
     let place = Place::Channel(channel_id);
-    let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
+    let mut file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
+    if let Some(Shape { width, height }) = shape {
+        sqlx::query("UPDATE files SET spoiler_width = $2, spoiler_height = $3 WHERE id = $1")
+            .bind(file.id)
+            .bind(width)
+            .bind(height)
+            .execute(&mut *tx)
+            .await?;
+        file.spoiler = shape;
+    }
     require_room(&mut tx, &access).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(file)))

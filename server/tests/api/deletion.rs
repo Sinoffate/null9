@@ -349,6 +349,7 @@ const OTHERS: &str = "
     clearings: id server_id cleared_at files
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup shelf_of section_id world_id is_save sha256
+        spoiler_width spoiler_height
         clearing_id cleared_at gone_at
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version

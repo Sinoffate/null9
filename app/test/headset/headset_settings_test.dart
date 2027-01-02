@@ -39,7 +39,7 @@ void main() {
       buttons.dispose();
       voice.dispose();
     });
-    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.physicalSize = const Size(800, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(

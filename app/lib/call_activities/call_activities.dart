@@ -3,15 +3,20 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../counters/counter_windows.dart';
+import '../counters/counter_words.dart';
+import '../counters/counters_scope.dart';
 import '../permissions/parts.dart' show attempt;
 import '../predictions/prediction_card.dart' show predictionIcon;
 import '../predictions/prediction_places.dart';
 import '../screens/call_places.dart';
+import '../rounds/ready_card.dart' show doInRound;
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
 import '../teams/split_window.dart';
 import '../theme/palette.dart';
 import '../timer/start_timer.dart';
+import '../whiteboard/board_in_call.dart';
 import '../watch_together/start_video.dart';
 
 /// Something that the people in a call can do together.
@@ -44,6 +49,38 @@ CallActivity? _tableOf(Session session) =>
         start: (context) => CallPlaces.of(context).openTable(),
       );
 
+/// Asks everyone at once, without a window. Null if the server of the call can't.
+CallActivity? _readyOf(Session session) {
+  final rounds = session.rounds;
+  if (!rounds.isOffered) return null;
+  return (
+    icon: Icons.check_circle_outline,
+    text: 'Ready check',
+    whyNot: rounds.whyNotStart,
+    start: (context) => unawaited(doInRound(context, rounds.start)),
+  );
+}
+
+/// Opens a whiteboard, or shows the one that is open. Null if the server of the call has none.
+CallActivity? whiteboardOf(Session session) {
+  final channel = session.callChannel;
+  if (channel == null ||
+      !_hasActivities(session) ||
+      !(session.callServer?.hasBoards ?? false) ||
+      session.connectBoard == null) {
+    return null;
+  }
+  final isOpen = session.boardOf(channel.id) != null;
+  return (
+    icon: boardIcon,
+    text: 'Whiteboard',
+    whyNot: isOpen || channel.may('send_messages')
+        ? null
+        : 'Opening one takes the permission to write here',
+    start: (context) => openWhiteboard(context, session),
+  );
+}
+
 /// Asks who wins, or what else will happen.
 CallActivity? _predictionIn(
   Session session,
@@ -66,6 +103,7 @@ Listenable _changesOf(Session session) => Listenable.merge([
   session.calls.watching.state,
   session.predictions,
   session.timer,
+  session.rounds,
 ]);
 
 /// What someone can do with those who watch their stream, while they are in no call. In a
@@ -89,6 +127,18 @@ CallActivity? _timingOf(Session session) {
     text: 'Start a timer',
     whyNot: timers.whyNotStart,
     start: (context) => unawaited(showStartTimer(context)),
+  );
+}
+
+/// Null if the server of the call has no counters, or this person may not add one.
+CallActivity? _counterOf(Session session) {
+  final channel = session.callChannel!;
+  if (!session.hasCountersIn(channel.id) || !mayCount(channel)) return null;
+  return (
+    icon: counterIcon,
+    text: 'Counter',
+    whyNot: null,
+    start: (context) => unawaited(showAddCounter(context, session, channel)),
   );
 }
 
@@ -160,6 +210,15 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     : [
         for (final ActivityGroup group in [
           (
+            title: 'For the evening',
+            activities: [
+              ?_readyOf(session),
+              ?splittingOf(session),
+              ?_endingOf(session),
+              ?_timingOf(session),
+            ],
+          ),
+          (
             title: 'Play',
             activities: [
               ?_tableOf(session),
@@ -167,14 +226,13 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
             ],
           ),
           (
-            title: 'For the evening',
+            title: 'Together',
             activities: [
-              ?splittingOf(session),
-              ?_endingOf(session),
-              ?_timingOf(session),
+              ?_videoOf(session),
+              ?whiteboardOf(session),
+              ?_counterOf(session),
             ],
           ),
-          (title: 'Together', activities: [?_videoOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
       ];

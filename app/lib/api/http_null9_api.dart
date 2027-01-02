@@ -33,6 +33,7 @@ import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../link_previews/link_picture.dart';
 import '../gifs/gif_picture.dart' show maxGifBytes;
+import '../incidents/incident_api.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
@@ -42,6 +43,7 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../rounds/round.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
@@ -91,6 +93,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final IncidentApi incidents = HttpIncidentApi(_ask);
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);
@@ -272,6 +277,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'not_found' || 'gone' || 'no_login_service' => ApiProblem.notFound,
         'too_many_requests' => ApiProblem.tooFast,
         'slow_mode' => ApiProblem.slowMode,
+        'joining_paused' => ApiProblem.joiningPaused,
         'conflict' => ApiProblem.conflict,
         'answer_changed' => ApiProblem.answerChanged,
         'form_changed' => ApiProblem.formChanged,
@@ -1116,6 +1122,57 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<List<BoardDetails>> boards(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/boards'),
+    BoardDetails.fromJson,
+  );
+
+  @override
+  Future<(BoardDetails, List<Json>)> board(String boardId) => readAnswer(
+    _ask('GET', '/boards/$boardId'),
+    (json) => (
+      BoardDetails.fromJson(json['board'] as Json),
+      [for (final shape in json['shapes'] as List) shape as Json],
+    ),
+  );
+
+  @override
+  Future<BoardDetails> makeBoard(String channelId, String name) => readAnswer(
+    _ask('POST', '/channels/$channelId/boards', body: {'name': name}),
+    BoardDetails.fromJson,
+  );
+
+  @override
+  Future<void> changeBoard(String boardId, {String? name, bool? hasGrid}) =>
+      _ask(
+        'PATCH',
+        '/boards/$boardId',
+        body: {'name': ?name, 'grid': ?hasGrid},
+      );
+
+  @override
+  Future<void> keepBoard(String boardId) =>
+      _ask('PATCH', '/boards/$boardId', body: {'kept': true});
+
+  @override
+  Future<void> setBoardBackground(String boardId, String? fileId) =>
+      fileId == null
+      ? _ask('DELETE', '/boards/$boardId/background')
+      : _ask('PUT', '/boards/$boardId/background', body: {'file_id': fileId});
+
+  @override
+  Future<BoardDetails> openBoard(String boardId) =>
+      readAnswer(_ask('POST', '/boards/$boardId/open'), BoardDetails.fromJson);
+
+  @override
+  Future<void> closeBoard(String boardId) =>
+      _ask('POST', '/boards/$boardId/close');
+
+  @override
+  Future<void> deleteBoard(String boardId) =>
+      _ask('DELETE', '/boards/$boardId');
+
+  @override
   Future<Message> message(String messageId) =>
       readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 
@@ -1691,11 +1748,17 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/files',
-      body: {'name': name, 'size': size},
+      body: {
+        'name': name,
+        'size': size,
+        if (spoiler case (:final width, :final height))
+          'spoiler': {'width': width, 'height': height},
+      },
     ),
     (json) => json['id'] as String,
   );
@@ -2047,6 +2110,35 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) =>
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
+
+  @override
+  Future<Round?> round(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/round').then((round) => {'round': round}),
+    (json) => switch (json['round']) {
+      final round? => Round.fromJson(round as Json),
+      null => null,
+    },
+  );
+
+  @override
+  Future<Round> startReadyCheck(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/round/ready-check'),
+    Round.fromJson,
+  );
+
+  @override
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  }) => _ask(
+    isReady ? 'PUT' : 'DELETE',
+    '/channels/$channelId/rounds/$roundId/ready',
+  );
+
+  @override
+  Future<void> stopRound(String channelId, String roundId) =>
+      _ask('DELETE', '/channels/$channelId/rounds/$roundId');
 
   @override
   Future<void> setCallLine(String channelId, String text) =>

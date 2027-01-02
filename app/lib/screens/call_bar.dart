@@ -23,6 +23,7 @@ import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/ready_card.dart';
 import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
@@ -876,6 +877,7 @@ class CallBar extends StatelessWidget {
         sleepTimer,
         starter,
         settings,
+        session.rounds,
         session.timer,
       ]),
       builder: (context, _) {
@@ -1112,6 +1114,12 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
+        final readyCheck =
+            !isIn || isCallPageOpen || session.rounds.round == null
+            ? null
+            : isPhone
+            ? ReadyLine(rounds: session.rounds)
+            : ReadyQuestion(rounds: session.rounds);
         final above = this.above;
         final phone = phoneLine(calls, actions);
         final recorded = !recordings.isShown
@@ -1236,6 +1244,7 @@ class CallBar extends StatelessWidget {
                     ArrivalNews(checks: session.codeChecks),
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
+                      ?readyCheck,
                       ?question,
                       ?night,
                       ?ownSigns,
@@ -1388,6 +1397,7 @@ class CallBar extends StatelessWidget {
                   ...shares
                 else if (calls.streaming.state.value.isOn)
                   StreamingPanel(session: session),
+                ?readyCheck,
                 if (isSignAbove && !isOneScroll) sign,
                 Row(
                   spacing: isLong ? 12 : 4,
@@ -1419,6 +1429,7 @@ class CallBar extends StatelessWidget {
         final seenLine = isSeen && isPhone
             ? SeenLine(session: session, onStop: actions.stopCamera)
             : null;
+        final questions = [?readyCheck, ?question];
         final panels = [
           ?phone,
           if (whispers case final whispers? when whispers.held != null)
@@ -1427,9 +1438,8 @@ class CallBar extends StatelessWidget {
           if (!isRoomy) ?recorded,
           if (backgroundNote.hasNews) backgroundNote,
           ...shares,
-          ?question,
           // On a phone, large text leaves no room outside of what scrolls.
-          if (!isPhone) ?trouble,
+          if (!isPhone) ...[...questions, ?trouble],
         ];
         final roomyPart = switch ((isPhone, recorded == null)) {
           (true, true) => 0.22,
@@ -1457,6 +1467,7 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?readyCheck,
                     ?question,
                     ?seenLine,
                     ?above,
@@ -1513,6 +1524,7 @@ class CallBar extends StatelessWidget {
                                 if (isPhone) ?trouble,
                                 about,
                                 ...panels,
+                                if (isPhone) ...questions,
                               ],
                             ),
                           ),
@@ -1522,9 +1534,7 @@ class CallBar extends StatelessWidget {
                       if (isLastMinute) sleepNews,
                       // The channel above needs some of the screen too.
                       ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(context).height * 0.22,
-                        ),
+                        constraints: BoxConstraints(maxHeight: height * 0.22),
                         child: SingleChildScrollView(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1534,6 +1544,17 @@ class CallBar extends StatelessWidget {
                         ),
                       ),
                       ...panels,
+                      if (questions.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: height * 0.22),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: questions,
+                            ),
+                          ),
+                        ),
                     ] else ...[
                       if (isLastMinute) sleepNews,
                       // The channels above need some of the window too.

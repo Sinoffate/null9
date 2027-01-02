@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/incidents/incident.dart';
 import 'package:null9/tabletop/dice.dart';
 import 'package:null9/tabletop/turns.dart';
 import 'package:null9/files/file_source.dart';
@@ -31,6 +32,7 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/rounds/round.dart';
 import 'package:null9/teams/team_models.dart';
 import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
@@ -52,6 +54,7 @@ import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'incidents/fake_incident_api.dart';
 import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -174,6 +177,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeIncidentApi incidents = FakeIncidentApi(this);
 
   @override
   late final FakeAiApi ai = FakeAiApi(this);
@@ -307,6 +313,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<AskedDay>? freeTimes,
     NewGameVote? gameVote,
     FilledForm? form,
+    WriteUp? writeUp,
+    bool isInTimeline = false,
     Celebration? celebration,
     AiState? aiState,
     GamePost? news,
@@ -359,6 +367,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
       },
+      writeUp: writeUp,
+      isInTimeline: isInTimeline,
     );
     posted.add(message);
     if (root != null) {
@@ -370,8 +380,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   void check(String what) => _check(what);
 
+  /// What one request is refused with, by how it stands in the log.
+  final Map<String, ApiException> failures = {};
+
   void _check(String what) {
     log.add(what);
+    if (failures[what] case final failure?) throw failure;
     if (failure case final failure?) {
       if (failure.isSignedOut || failure.problem == ApiProblem.resting) {
         onSignedOut?.call(failure.problem);
@@ -2685,6 +2699,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       freeTimes: isDeleted ? null : freeTimesOf(messageId),
       gameVote: isDeleted ? null : gameVoteOf(messageId),
       form: isDeleted ? null : old.form,
+      writeUp: isDeleted ? null : old.writeUp,
+      isInTimeline: old.isInTimeline,
     );
   }
 
@@ -2741,10 +2757,16 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   }) async {
     _check('announce $name');
     final id = 'f${++seq}';
-    announced[id] = SharedFile(id: id, name: name, size: size);
+    announced[id] = SharedFile(
+      id: id,
+      name: name,
+      size: size,
+      spoiler: spoiler,
+    );
     return id;
   }
 
@@ -3004,6 +3026,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// What goes on in the call, as [round] and [startReadyCheck] answer it.
+  Round? currentRound;
+
+  @override
+  Future<Round?> round(String channelId) async {
+    _check('round $channelId');
+    return currentRound;
+  }
+
+  @override
+  Future<Round> startReadyCheck(String channelId) async {
+    _check('ready check $channelId');
+    return currentRound!;
+  }
+
+  @override
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  }) async => _check('ready $channelId $roundId $isReady');
+
+  @override
+  Future<void> stopRound(String channelId, String roundId) async =>
+      _check('stop round $channelId $roundId');
 
   /// What answers about the line on a voice channel are instead of success.
   ApiException? lineFailure;
@@ -3435,6 +3483,111 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   ) async {
     _check('notify $channelId ${level?.name}');
     notifications = notifications.withChannel(channelId, level);
+  }
+
+  /// What each whiteboard shows, by its id.
+  final Map<String, (BoardDetails, List<Json>)> boardList = {};
+
+  BoardDetails _setBoard(
+    String boardId, {
+    String? name,
+    bool? hasGrid,
+    bool? isKept,
+    bool? isOpen,
+    (String?,)? background,
+  }) {
+    final (old, shapes) = boardList[boardId]!;
+    final board = BoardDetails(
+      id: old.id,
+      channelId: old.channelId,
+      name: name ?? old.name,
+      openedBy: old.openedBy,
+      hasGrid: hasGrid ?? old.hasGrid,
+      isKept: isKept ?? old.isKept,
+      isOpen: isOpen ?? old.isOpen,
+      background: background == null ? old.background : background.$1,
+      createdAt: old.createdAt,
+    );
+    boardList[boardId] = (board, shapes);
+    return board;
+  }
+
+  @override
+  Future<List<BoardDetails>> boards(String channelId) async {
+    _check('boards $channelId');
+    return [
+      for (final (board, _) in boardList.values)
+        if (board.channelId == channelId) board,
+    ];
+  }
+
+  @override
+  Future<(BoardDetails, List<Json>)> board(String boardId) async {
+    _check('board $boardId');
+    return boardList[boardId]!;
+  }
+
+  /// A new whiteboard is open already, but the answer waits for this.
+  Completer<void>? holdBoard;
+
+  @override
+  Future<BoardDetails> makeBoard(String channelId, String name) async {
+    _check('make board $channelId $name');
+    final board = BoardDetails(
+      id: 'b${boardList.length + 1}',
+      channelId: channelId,
+      name: name,
+      openedBy: account.id,
+      hasGrid: false,
+      isKept: false,
+      isOpen: true,
+      background: null,
+      createdAt: DateTime(2026, 12, 12, 18),
+    );
+    boardList[board.id] = (board, const []);
+    await holdBoard?.future;
+    return board;
+  }
+
+  @override
+  Future<void> changeBoard(
+    String boardId, {
+    String? name,
+    bool? hasGrid,
+  }) async {
+    _check('change board $boardId ${name ?? hasGrid}');
+    _setBoard(boardId, name: name, hasGrid: hasGrid);
+  }
+
+  @override
+  Future<void> keepBoard(String boardId) async {
+    _check('keep board $boardId');
+    _setBoard(boardId, isKept: true);
+  }
+
+  @override
+  Future<void> setBoardBackground(String boardId, String? fileId) async {
+    _check('board background $boardId $fileId');
+    _setBoard(boardId, background: (fileId,));
+  }
+
+  @override
+  Future<BoardDetails> openBoard(String boardId) async {
+    _check('open board $boardId');
+    return _setBoard(boardId, isOpen: true);
+  }
+
+  @override
+  Future<void> closeBoard(String boardId) async {
+    _check('close board $boardId');
+    if (_setBoard(boardId, isOpen: false).isKept) return;
+    boardList.remove(boardId);
+  }
+
+  @override
+  Future<void> deleteBoard(String boardId) async {
+    _check('delete board $boardId');
+    boardList.remove(boardId);
   }
 
   @override
