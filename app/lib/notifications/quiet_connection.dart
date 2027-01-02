@@ -252,7 +252,8 @@ ArrivedMessage _notice(Json json) {
 /// cuts off what comes after 500 characters, which can be the end of a spoiler.
 String _hideIn(String body) {
   if (body.runes.length >= 500) {
-    final closed = withoutSpoilers('$body||');
+    // On a line of their own, as the cut can be between two bars.
+    final closed = withoutSpoilers('$body\n||');
     if (closed.endsWith(hiddenSpoiler)) return closed;
   }
   return withoutSpoilers(body);

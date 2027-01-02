@@ -96,6 +96,21 @@ void main() {
     }
   });
 
+  test('a link has nothing in its address that is hidden', () {
+    final ParagraphBlock(:runs) =
+        parseMessage(
+              'https://a.example/[x||y]secret||',
+              hasSpoilers: true,
+            ).single
+            as ParagraphBlock;
+    expect(runs.map((run) => '${run.link?.uri}'), everyElement('null'));
+  });
+
+  test('a message with very many spoilers has one cover', () {
+    expect(_shown('||a|| b ' * 300), ('# b ' * 300).trim());
+    expect(_shown('||a|| b ' * 301), '#');
+  });
+
   test('two spoilers are two', () {
     final ParagraphBlock(:runs) =
         parseMessage('||a *b*|| ||c||', hasSpoilers: true).single

@@ -117,6 +117,7 @@ void main() {
       for (final (at, (body, shown)) in [
         ('It is ||the ghost||!', 'It is [Spoiler]!'),
         ('It is ||${'gho'.padRight(492, 'o')}', 'It is [Spoiler]'),
+        ('It is ||${'ghost'.padRight(491, 't')}|', 'It is [Spoiler]'),
         ('a || b', 'a || b'),
         ('||a|| b', '[Spoiler] b'),
       ].indexed) {

@@ -99,6 +99,9 @@ const _maxRuns = 2000;
 
 const _maxDepth = 8;
 
+/// Each has a cover of its own, which takes longer to draw than a run.
+const _maxSpoilers = 300;
+
 /// A line that opens more than 20 quotes or lists at once.
 final _absurdNesting = RegExp(
   r'^(?:[ \t]*(?:>|[-*](?=[ \t])|\d{1,4}[.)](?=[ \t]))){21}',
@@ -106,7 +109,7 @@ final _absurdNesting = RegExp(
 );
 
 /// Reads the formatting in a message. A message built to be slow to draw comes back
-/// as plain text.
+/// as plain text, and as one spoiler if it has too many.
 ///
 /// Where Markdown would change or hide what someone typed, this follows the typed
 /// text instead.
@@ -128,6 +131,14 @@ List<MessageBlock> parseMessage(
   final (:spoilers, :lineEnds) = hasSpoilers
       ? findSpoilers(text)
       : (spoilers: const <TextRange>[], lineEnds: const <int>{});
+  if (spoilers.length > _maxSpoilers) {
+    final words = [for (final part in partsOf(text, spoilers)) part.words];
+    return [
+      ParagraphBlock([
+        TextRun(withoutHiddenControls(words.join()), spoiler: Spoiler()),
+      ]),
+    ];
+  }
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -617,7 +628,7 @@ class _LineLinkSyntax extends md.InlineSyntax {
 class _BareLinkSyntax extends md.InlineSyntax {
   _BareLinkSyntax()
     : super(
-        'https?://(?:$_character|\\[$_character*\\])+',
+        'https?://(?:$_character|\\[(?:$_character)*\\])+',
         caseSensitive: false,
       );
 

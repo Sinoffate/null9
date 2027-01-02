@@ -57,4 +57,19 @@ void main() {
       'https://b.example',
     ]);
   });
+
+  test('what stands right beside a spoiler makes no address with it', () {
+    for (final body in [
+      '||https://a.example/secret||x',
+      '||https://a.example/secret||/x',
+      '||https://a.example/secret||||x||',
+    ]) {
+      expect(links(body), isEmpty, reason: body);
+    }
+    expect(links('https://a.example/x||secret||'), ['https://a.example/x']);
+    // One that stands open too is not hidden.
+    expect(links('||https://a.example/secret|| https://a.example'), [
+      'https://a.example',
+    ]);
+  });
 }

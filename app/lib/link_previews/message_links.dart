@@ -11,15 +11,17 @@ typedef TypedLink = ({MessageLink link, String typed});
 /// The links in [body] that can have a preview, in their order: no address in code or in a
 /// spoiler, and each page once.
 List<TypedLink> previewLinks(String body) {
-  final hidden = [for (final part in spoilersIn(body)) part.textInside(body)];
+  // With a space for each spoiler, or an address would go on behind its bars.
+  final shown = [
+    for (final (:words, :isSpoiler) in partsOf(body, spoilersIn(body)))
+      isSpoiler ? ' ' : words,
+  ].join();
   final pages = <Uri>{};
   final links = <TypedLink>[];
-  final addresses = _addresses(body);
-  for (final link in _linksIn(parseMessage(body))) {
+  final addresses = _addresses(shown);
+  for (final link in _linksIn(parseMessage(shown))) {
     final typed = addresses[link.uri];
-    if (typed != null &&
-        !hidden.any((part) => part.contains(typed)) &&
-        pages.add(link.uri.removeFragment())) {
+    if (typed != null && pages.add(link.uri.removeFragment())) {
       links.add((link: link, typed: typed));
     }
     if (links.length == maxPreviews) break;
