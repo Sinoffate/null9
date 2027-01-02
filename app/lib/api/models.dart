@@ -9,6 +9,8 @@ import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
+import '../photo_wall/models.dart';
+import '../quotes/models.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
 import '../tabletop/dice.dart';
@@ -239,6 +241,7 @@ class ServerDetails extends ServerSummary {
     this.cameraLimits,
     this.hasTasks = false,
     this.hasPermissionParts = false,
+    this.hasWall = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasEvents = false,
@@ -253,6 +256,7 @@ class ServerDetails extends ServerSummary {
     this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.quotes,
   });
 
   ServerDetails.fromJson(super.json)
@@ -290,6 +294,7 @@ class ServerDetails extends ServerSummary {
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasWall = json['has_wall'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
@@ -304,6 +309,10 @@ class ServerDetails extends ServerSummary {
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      quotes = switch (json['quotes']) {
+        final Json quotes => QuoteSummary.fromJson(quotes),
+        _ => null,
+      },
       super.fromJson();
 
   final String? ownerId;
@@ -400,6 +409,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
 
+  /// Whether the server is new enough to have a photo wall.
+  final bool hasWall;
+
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
 
@@ -454,6 +466,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
+
+  /// What there is in its quote book. Null on a server that is too old for one.
+  final QuoteSummary? quotes;
 
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
@@ -519,12 +534,14 @@ class ServerDetails extends ServerSummary {
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
+    hasWall: hasWall,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    quotes: quotes,
     hasDice: hasDice,
   );
 }
@@ -998,6 +1015,7 @@ class Member {
     this.joinSound,
     this.isJoinSoundOff = false,
     this.status = const PersonStatus(),
+    this.isQuotable = true,
     this.nameEffect,
     this.frame,
     this.banner,
@@ -1011,6 +1029,7 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      isQuotable = json['quotable'] as bool? ?? true,
       nameEffect = json['name_effect'] as String?,
       frame = json['frame'] as String?,
       banner = json['banner'] as String?,
@@ -1036,6 +1055,9 @@ class Member {
   final bool isJoinSoundOff;
 
   final PersonStatus status;
+
+  /// Whether others may save quotes of them on this server.
+  final bool isQuotable;
 
   /// As in [Account].
   final String? nameEffect;
@@ -1398,6 +1420,9 @@ class Message {
     this.freeTimes,
     this.form,
     this.emoji = const {},
+    this.wall = const [],
+    this.quoteId,
+    this.isQuotable = true,
     this.roll,
     this.previews = const [],
   });
@@ -1422,6 +1447,9 @@ class Message {
       },
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
+      wall = listOf(json['wall'] ?? const [], WallMark.fromJson),
+      quoteId = json['quote_id'] as String?,
+      isQuotable = json['quotable'] as bool? ?? true,
       isStream = json['is_stream'] as bool? ?? false,
       streamCounter = switch (json['stream_counter']) {
         final Json counter => StreamCounter.fromJson(counter),
@@ -1524,6 +1552,15 @@ class Message {
   /// when this was sent.
   final Map<String, String> emoji;
 
+  /// Those of [files] that are on the photo wall, or may not go there.
+  final List<WallMark> wall;
+
+  /// The quote that this message is in the quote book. Null if it is not there.
+  final String? quoteId;
+
+  /// False once its author has taken it out of the book.
+  final bool isQuotable;
+
   /// The dice that the server rolled for it. [body] says the same in words.
   final DiceRoll? roll;
 
@@ -1564,6 +1601,9 @@ class Message {
       freeTimes: freeTimes,
       form: form,
       emoji: emoji,
+      wall: wall,
+      quoteId: quoteId,
+      isQuotable: isQuotable,
       roll: roll,
       previews: previews,
     );

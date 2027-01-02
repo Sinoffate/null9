@@ -541,15 +541,5 @@ String _ago(DateTime time) {
 }
 
 /// When a stream ended, to go after "Ended", such as "at 14:31".
-String endedAt(BuildContext context, Message stream) {
-  final time = stream.streamEndedAt!;
-  final words = MaterialLocalizations.of(context);
-  final now = DateTime.now();
-  final at =
-      'at ${words.formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
-  return DateUtils.isSameDay(time, now)
-      ? at
-      : DateUtils.isSameDay(time, DateTime(now.year, now.month, now.day - 1))
-      ? 'yesterday $at'
-      : 'on ${words.formatMediumDate(time)} $at';
-}
+String endedAt(BuildContext context, Message stream) =>
+    momentInWords(context, stream.streamEndedAt!);

@@ -10,12 +10,15 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../channel_copy/channel_copies.dart';
 import '../channel_copy/save_copy_dialog.dart' show copyInWords;
+import '../photo_wall/models.dart';
+import '../photo_wall/wall_news_note.dart';
 import '../direct/direct_messages.dart';
 import '../events/event_notices.dart';
 import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
+import '../quotes/models.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -273,6 +276,8 @@ class AppNotifications {
     }
     _listening = const [];
     _session?.removeListener(_onCall);
+    _session?.photoWall.removeListener(_onWall);
+    _session?.quoteBook.removeListener(_onQuotes);
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
@@ -280,7 +285,9 @@ class AppNotifications {
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
+    _toldOfWall = false;
     _sleep = null;
+    _toldOfQuote = false;
     _waiting.clear();
     _liveNews.value = const [];
     _opened.forget();
@@ -304,8 +311,10 @@ class AppNotifications {
     _useDirect();
     if (session == null) return;
     session.addListener(_onCall);
+    session.photoWall.addListener(_onWall);
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
+    session.quoteBook.addListener(_onQuotes);
     session.calls.watching.state.addListener(_onWatching);
     taskNews = TaskNews(
       session,
@@ -322,9 +331,11 @@ class AppNotifications {
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
+      session.photoWall.arrivals.listen(_onWallNews),
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.quoteBook.arrivals.listen(_onQuoteNews),
       session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
@@ -466,6 +477,8 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      unawaited(_notifier?.clearWall());
+      unawaited(_notifier?.clearQuote());
       unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
@@ -596,6 +609,80 @@ class AppNotifications {
     unawaited(flashWindow());
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  bool _toldOfWall = false;
+
+  /// Tells someone who is looking at another app that others put up their picture.
+  Future<void> _onWallNews(List<PutUpPicture> news) async {
+    final session = _session;
+    await _store.current;
+    // It may be off the wall again.
+    final latest = session?.photoWall.news.lastOrNull;
+    if (session == null ||
+        session != _session ||
+        latest == null ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    _toldOfWall = true;
+    unawaited(
+      _notifier?.onWall(
+        title: wallNewsTitle(
+          latest,
+          on: session.nameOfServer(latest.first.serverId),
+        ),
+        body: wallNewsText(session, latest),
+      ),
+    );
+  }
+
+  /// Once the person has answered, nothing is left to tell.
+  void _onWall() {
+    if (!_toldOfWall || _session!.photoWall.news.isNotEmpty) return;
+    _toldOfWall = false;
+    unawaited(_notifier?.clearWall());
+  }
+
+  bool _toldOfQuote = false;
+
+  /// The same for quotes of theirs.
+  Future<void> _onQuoteNews(List<QuoteNews> news) async {
+    final session = _session;
+    await _store.current;
+    // It may be taken back again.
+    final latest = session?.quoteBook.news
+        .where((one) => news.any((other) => other.id == one.id))
+        .lastOrNull;
+    if (session == null ||
+        session != _session ||
+        latest == null ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    _toldOfQuote = true;
+    final server = session.nameOfServer(latest.serverId);
+    unawaited(
+      _notifier?.onQuote(
+        title: latest.title,
+        body: [
+          if (server != null) 'On $server.',
+          latest.isQuestion ? 'Open Null9 to answer.' : 'Open Null9 to see it.',
+        ].join(' '),
+      ),
+    );
+  }
+
+  void _onQuotes() {
+    if (!_toldOfQuote || _session!.quoteBook.news.isNotEmpty) return;
+    _toldOfQuote = false;
+    unawaited(_notifier?.clearQuote());
   }
 
   /// Tells someone who is looking at another app that they were given a badge.
@@ -849,7 +936,9 @@ class AppNotifications {
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
     _session?.removeListener(_onCall);
+    _session?.photoWall.removeListener(_onWall);
     _session?.healthWarnings.removeListener(_onWarnings);
+    _session?.quoteBook.removeListener(_onQuotes);
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.knocks.removeListener(_onKnocks);
     for (final subscription in _listening) {

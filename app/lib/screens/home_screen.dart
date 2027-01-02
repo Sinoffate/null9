@@ -52,6 +52,7 @@ import '../interfaces/app_interface.dart';
 import '../interfaces/interface_frame.dart';
 import '../interfaces/interface_host.dart';
 import '../interfaces/scene_theme.dart';
+import '../memories/memories.dart';
 import '../live_alerts/live_card.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
@@ -60,6 +61,10 @@ import '../own_login/paused_cover.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../photo_wall/models.dart';
+import '../photo_wall/wall_actions.dart';
+import '../photo_wall/wall_news_note.dart';
+import '../photo_wall/wall_viewer.dart';
 import '../badges/offer_notice.dart';
 import '../badges/offer_window.dart';
 import '../badges/offered_badges.dart';
@@ -70,6 +75,7 @@ import '../quick_switcher/call_spots.dart';
 import '../quick_switcher/places.dart';
 import '../quick_switcher/quick_switcher.dart';
 import '../quick_switcher/visited.dart';
+import '../quotes/quote_news_note.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../screenshots/screenshots.dart';
@@ -171,6 +177,7 @@ enum _Pane {
   requests,
   threads,
   events,
+  memories,
   games,
   search,
   settings,
@@ -222,6 +229,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The stream on screen, as it was when it was opened. Null for the list of them.
   Message? _openedStream;
+
+  /// The open tab of the memories. Null for the first one.
+  MemoryTab? _memoryTab;
+
+  /// The picture of the photo wall that is open in the memories.
+  ({WallPicture picture, bool isYearAgo})? _openedPicture;
 
   /// The event that was opened, and its server. Null for the list of them.
   (String, String)? _openedEvent;
@@ -1699,6 +1712,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openedEvent = eventId == null ? null : (_session.serverId!, eventId);
   });
 
+  void _showMemories([MemoryTab? tab]) => setState(() {
+    _pane = _Pane.memories;
+    _memoryTab = tab ?? _memoryTab;
+    _openedPicture = null;
+  });
+
+  void _showQuote(String quoteId) {
+    _showMemories(quotesTab);
+    _session.quoteBook.want(quoteId);
+  }
+
+  /// Opens the photo wall at the first picture of [message] there.
+  Future<void> _showOnWall(Message message) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final serverId = _session.serverId!;
+    final wall = _session.photoWall;
+    _showMemories(photosTab);
+    try {
+      await wall.reach(serverId, message);
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+    final picture = wall
+        .of(serverId)
+        ?.where((one) => one.message.id == message.id)
+        .firstOrNull;
+    // They may have gone elsewhere since.
+    if (!mounted || picture == null || _pane != _Pane.memories) return;
+    setState(() => _openedPicture = (picture: picture, isYearAgo: false));
+  }
+
   void _openStream(Message stream) {
     setState(() {
       _pane = _Pane.streams;
@@ -2164,6 +2209,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (_pane == _Pane.streams &&
         (_openedStream != null || _shownSummary != null)) {
       _showStreams();
+    } else if (_pane == _Pane.memories && _openedPicture != null) {
+      _showMemories();
     } else if (_shownEventId != null) {
       _showEvents();
     } else if (_shownTournament case final _? when _pane == _Pane.events) {
@@ -2186,6 +2233,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.app,
     widget.updates,
     _session.voice,
+    _session.photoWall,
+    _session.quoteBook,
+    widget.app.streamerMode,
     _watching.state,
     widget.notifications.liveNews,
     _starter,
@@ -2330,6 +2380,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
       ),
+      // Others may see the screen.
+      closing(
+        placed(switch (_session.photoWall.news.firstOrNull) {
+          final news? when !widget.app.streamerMode.holdsBack => WallNewsNote(
+            key: ValueKey(news.first.file.id),
+            session: _session,
+            news: news,
+          ),
+          _ => null,
+        }),
+      ),
+      _quoteNotice(placed),
       closing(BlockedNotes(session: _session)),
       closing(TrustNote(checks: _session.codeChecks)),
       (
@@ -2388,6 +2450,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         null => const SizedBox.shrink(),
       }),
     ];
+  }
+
+  HostNotice _quoteNotice(Widget Function(Widget? note) placed) {
+    final news =
+        widget.app.streamerMode.holdsBack || _session.photoWall.news.isNotEmpty
+        ? null
+        : _session.quoteBook.news.firstOrNull;
+    return (
+      child: placed(
+        news == null
+            ? null
+            : QuoteNewsNote(
+                key: ValueKey(news.id),
+                session: _session,
+                news: news,
+              ),
+      ),
+      // Closing a question is no answer, because a no is for good.
+      canClose: !(news?.isQuestion ?? false),
+      news: news?.id,
+    );
   }
 
   /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
@@ -2740,6 +2823,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onBack: isPhone ? _back : null,
       );
     }
+    if (_openedPicture case (:final picture, :final isYearAgo)
+        when _pane == _Pane.memories && _session.serverId != null) {
+      return WallViewer(
+        key: ValueKey(picture.file.id),
+        session: _session,
+        serverId: _session.serverId!,
+        picture: picture,
+        isAlone: isYearAgo,
+        isPhone: isPhone,
+        onClose: _showMemories,
+        onShowMessage: _openMessage,
+      );
+    }
     if (_pane == _Pane.direct) {
       final direct = _session.direct;
       return direct == null ? null : _directView(direct, isPhone: isPhone);
@@ -2756,6 +2852,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
     final name = _session.server?.name ?? '';
+    final memories = memoryTabs(_session);
+    final MemoryLinks links = (
+      showMessage: _openMessage,
+      openPicture: (picture, {required isYearAgo}) => setState(
+        () => _openedPicture = (picture: picture, isYearAgo: isYearAgo),
+      ),
+    );
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
     final eventId = _shownEventId;
@@ -2798,6 +2901,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Threads',
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
+      ),
+      _Pane.memories when memories.isNotEmpty => (
+        memoriesName,
+        'in $name',
+        MemoriesView(
+          session: _session,
+          tabs: memories,
+          selected: _memoryTab,
+          onSelected: _showMemories,
+          links: links,
+          hasBar: !_hasWideHeader,
+        ),
       ),
       _Pane.games => (
         'Games in common',
@@ -2895,6 +3010,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 icon: const Icon(Icons.person_add_alt_outlined),
                 label: const Text('Add a friend'),
               ),
+            if (_pane == _Pane.memories && _hasWideHeader)
+              ?openMemoryTab(
+                memories,
+                _memoryTab,
+              )?.buttons?.call(_session, links, isBar: false),
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
@@ -3279,6 +3399,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.search => _search(isQuick: isPhone),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
+        InterfacePage.memories => _showMemories(),
         InterfacePage.events => _showEvents(),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
@@ -3400,6 +3521,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
+      onMemories: _showMemories,
+      isInMemories: _pane == _Pane.memories,
       onGames: () => _findGame(switch (_session.callChannel) {
         final channel? => _session.callers(channel.id).keys,
         null => const [],
@@ -3653,7 +3776,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     child: ListenableBuilder(
       listenable: Listenable.merge([_session, widget.settings]),
       builder: (context, child) => _withTour(child!),
-      child: _page(context),
+      child: WallNavigation(
+        open: (message) => unawaited(_showOnWall(message)),
+        openQuote: _showQuote,
+        child: _page(context),
+      ),
     ),
   );
 

@@ -557,6 +557,41 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  static const _wallId = -13;
+
+  /// Says that someone put a picture of this person on a photo wall.
+  Future<void> onWall({required String title, required String body}) =>
+      _inOrder(
+        () => _system.show(
+          Notice(
+            id: _wallId,
+            title: noticeText(title),
+            body: _settings.value.hideText
+                ? 'Open Null9 to see it.'
+                : noticeText(body),
+          ),
+        ),
+      );
+
+  Future<void> clearWall() => _inOrder(() => _system.clear(_wallId));
+
+  static const _quoteId = -14;
+
+  /// Says that someone quoted this person, or wants to. Never what they said, because others
+  /// may see a locked phone.
+  Future<void> onQuote({required String title, required String body}) =>
+      _inOrder(
+        () => _system.show(
+          Notice(
+            id: _quoteId,
+            title: noticeText(title),
+            body: noticeText(body),
+          ),
+        ),
+      );
+
+  Future<void> clearQuote() => _inOrder(() => _system.clear(_quoteId));
+
   static const _badgeId = -12;
 
   /// Says that this person was given a badge, with who gave it and where in [title]. Which

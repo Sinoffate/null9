@@ -16,6 +16,7 @@ import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
+import 'package:null9/quotes/models.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
@@ -106,6 +107,7 @@ ServerDetails serverWith({
   bool hasVoice = true,
   int? maxFileBytes,
   bool hasParts = false,
+  bool hasWall = false,
   bool hasTournaments = false,
   bool hasPins = false,
   bool hasEvents = false,
@@ -121,6 +123,7 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  QuoteSummary? quotes,
 }) => ServerDetails(
   hasForms: hasForms,
   cameraLimits: cameraLimits,
@@ -133,10 +136,12 @@ ServerDetails serverWith({
   knowsPlaceRoles: knowsPlaceRoles,
   temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
+  hasWall: hasWall,
   limits: limits,
   hasDice: true,
   hasPins: hasPins,
   hasTournaments: hasTournaments,
+  quotes: quotes,
   id: 's1',
   name: name,
   screenLimits: screenLimits,

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 import '../direct/direct_app.dart';
 import '../fake_secret_store.dart';
@@ -40,6 +43,7 @@ ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
     id: 's1',
     seerrAddress: seerrAddress,
     hasEvents: hasEvents,
+    hasWall: hasEvents,
     name: 'nullHybrid',
     seq: 100,
     ownerId: 'ann',
@@ -62,6 +66,13 @@ void main() {
   testDesktop('the first voice channel is in sight below everything above it', (
     tester,
   ) async {
+    // The stand-in of the tests is wider, so that some of it takes two lines.
+    final font = File('fonts/AtkinsonHyperlegibleNext.ttf').readAsBytesSync();
+    await tester.runAsync(
+      (FontLoader(
+        Palette.textFont,
+      )..addFont(Future.value(ByteData.sublistView(font)))).load,
+    );
     final it = await openDirect(
       tester,
       size: _small,
@@ -109,6 +120,7 @@ void main() {
       'Requests on Plex',
       'Threads',
       'Events',
+      'Memories',
       'Friends',
       'Direct messages',
       'Tess',

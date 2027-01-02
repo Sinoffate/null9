@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
+import 'package:null9/memories/memories.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
@@ -260,6 +261,22 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  for (final hasWall in [true, false]) {
+    final what = hasWall ? 'open by command' : 'have no command without a wall';
+    testDesktop('The memories $what', (tester) async {
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      it.api.serverList = [serverWith(hasWall: hasWall)];
+      await it.open(tester);
+      await run(tester, '/memories');
+      expect(
+        find.byType(MemoriesView),
+        hasWall ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   testDesktop('Someone gets louder by command, and by a press on their bar', (
     tester,

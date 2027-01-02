@@ -393,3 +393,16 @@ String dayInWords(DateTime day, {bool withYear = false}) {
 
 /// Whether text is so large that things side by side on a phone need lines of their own.
 bool hasLargeText(BuildContext context) => ReadingScope.room(context, 14) > 16;
+
+/// Such as "at 14:31", "yesterday at 14:31" or "on Dec 3, 2026 at 14:31".
+String momentInWords(BuildContext context, DateTime time) {
+  final words = MaterialLocalizations.of(context);
+  final now = DateTime.now();
+  final at =
+      'at ${words.formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
+  return DateUtils.isSameDay(time, now)
+      ? at
+      : DateUtils.isSameDay(time, DateTime(now.year, now.month, now.day - 1))
+      ? 'yesterday $at'
+      : 'on ${words.formatMediumDate(time)} $at';
+}

@@ -17,6 +17,7 @@ import 'package:null9/live_alerts/live_card.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/start/start_choice.dart';
+import 'package:null9/quotes/models.dart';
 
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
@@ -163,6 +164,37 @@ final _messages =
           });
         },
       ),
+      'someone quoted them': (
+        words: 'Mako saved something you said',
+        first: 'Fine',
+        show: (couch) {
+          couch.it.api.quoteList = [
+            Quote(
+              id: 'a',
+              serverId: 's1',
+              messageId: 'm1',
+              channelId: 'netcode',
+              userId: 'ann',
+              userName: 'Ann',
+              body: 'Oops',
+              saidAt: DateTime(2027),
+              savedBy: 'mako',
+              savedByName: 'Mako',
+              isNew: true,
+            ),
+          ];
+          couch.it.live.push({
+            'type': 'quoted',
+            'server_id': 's1',
+            'quote_id': 'a',
+          });
+        },
+      ),
+      'someone asks whether they may quote them': (
+        words: 'Vee wants to quote you',
+        first: 'Close',
+        show: _askAboutQuote,
+      ),
       'a device wants to read private conversations': (
         words: 'Is this new device yours?',
         first: 'Close',
@@ -187,6 +219,17 @@ final _messages =
         show: (couch) => couch.pads.plugIn(null),
       ),
     };
+
+void _askAboutQuote(Couch couch) {
+  couch.it.api.questionList = const [
+    QuoteQuestion(id: 'w1', askedByName: 'Vee', body: 'I am not lost.'),
+  ];
+  couch.it.live.push({
+    'type': 'quote_question',
+    'server_id': 's1',
+    'question_id': 'w1',
+  });
+}
 
 void _goLive(Couch couch) {
   final stream = Message(
@@ -303,6 +346,22 @@ void main() {
     expect(couch.it.calls.watching.asked, ['watch lounge mako']);
   });
 
+  testDesktop('a question about a quote is not answered by closing it', (
+    tester,
+  ) async {
+    await start(tester);
+    _askAboutQuote(couch);
+    await Couch.settle(tester);
+    await couch.press(tester, PadButton.back);
+    expect(couch.it.api.log.where((one) => one.startsWith('answer')), isEmpty);
+    await couch.go(tester, PadButton.up, '1 message');
+    await couch.press(tester, PadButton.select);
+    await Couch.settle(tester);
+    await couch.go(tester, PadButton.up, 'No, thanks');
+    await couch.press(tester, PadButton.select);
+    expect(couch.it.api.log, contains('answer w1 no'));
+  });
+
   testDesktop('someone is asked before a task opens in the normal view', (
     tester,
   ) async {
@@ -389,6 +448,7 @@ void main() {
       find.textContaining('wants to hear', findRichText: true).hitTestable(),
       findsOne,
     );
+    expect(Couch.selected, 'Close');
   });
 }
 

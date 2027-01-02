@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../memories/memories.dart';
 import '../../theme/reading.dart';
 import '../scene_theme.dart';
 import '../title_trims.dart';
@@ -950,6 +951,8 @@ class _Pages extends StatelessWidget {
         if (host.session.seerrAddress != null)
           (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),
         (InterfacePage.people, Icons.people_outline, 'People'),
+        if (memoryTabs(host.session).isNotEmpty)
+          (InterfacePage.memories, Icons.photo_album_outlined, memoriesName),
       ])
         MenuRow(icon: icon, text: text, onPressed: () => host.openPage(page)),
     ],

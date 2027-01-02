@@ -286,6 +286,7 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'wall_news' => const LiveWallNews(),
     'friends_changed' => const LiveFriendsChanged(),
     'task_given' => LiveTaskGiven(
       serverId: json['server_id'] as String,
@@ -293,6 +294,9 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'quoted' ||
+    'quote_question' ||
+    'quotes_changed' => LiveQuoteNews(json['server_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -608,6 +612,11 @@ class LivePoke extends LiveUpdate {
   final String message;
 }
 
+/// Someone put a picture of this person on a photo wall, or they saw that on another device.
+class LiveWallNews extends LiveUpdate {
+  const LiveWallNews();
+}
+
 /// This person was given a badge on a server, or another device answered one.
 class LiveBadgesChanged extends LiveUpdate {
   const LiveBadgesChanged(this.serverId);
@@ -665,6 +674,13 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone quoted this person or wants to, or another device answered that.
+class LiveQuoteNews extends LiveUpdate {
+  const LiveQuoteNews(this.serverId);
+
+  final String serverId;
 }
 
 /// Someone knocks on the call that this device is in.

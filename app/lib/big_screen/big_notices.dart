@@ -115,6 +115,12 @@ class _BigNoticesState extends State<BigNotices> {
     ];
     _shelf.take(all);
     final now = _shelf.current;
+    // One that was put aside is there again.
+    if (now != _shown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _shelf.current != _shown) _look();
+      });
+    }
     return FocusScope(
       node: _shelf.scope,
       child: Stack(

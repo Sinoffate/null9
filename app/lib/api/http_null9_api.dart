@@ -29,9 +29,11 @@ import '../gifs/gif_picture.dart' show maxGifBytes;
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../photo_wall/models.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
+import '../quotes/models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
@@ -1122,6 +1124,137 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       query: {if (before != null) 'before': '$before'},
     ),
     StreamList.fromJson,
+  );
+
+  @override
+  Future<MessagePage> wall(String serverId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/wall',
+      query: {if (before != null) 'before': '$before'},
+    ),
+    MessagePage.fromJson,
+  );
+
+  @override
+  Future<Message?> firstOnWall(
+    String serverId, {
+    required DateTime from,
+    required DateTime until,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/wall/first',
+      query: {
+        'from': from.toUtc().toIso8601String(),
+        'until': until.toUtc().toIso8601String(),
+      },
+    ),
+    (json) => switch (json['message']) {
+      final Json message => Message.fromJson(message),
+      _ => null,
+    },
+  );
+
+  @override
+  Future<Message> setOnWall(
+    String messageId, {
+    required bool isUp,
+    List<String>? fileIds,
+    bool showsMe = false,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/wall',
+      body: {'up': isUp, 'file_ids': ?fileIds, if (showsMe) 'shows_me': true},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<List<PutUpPicture>> wallNews() => readAnswer(
+    _ask('GET', '/me/wall'),
+    (json) => listOf(json['pictures'], PutUpPicture.fromJson),
+  );
+
+  @override
+  Future<void> sawWallNews(List<String> fileIds) =>
+      _ask('PUT', '/me/wall/seen', body: {'file_ids': fileIds});
+
+  @override
+  Future<QuotePage> quotes(
+    String serverId, {
+    Quote? before,
+    bool onlyNew = false,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/quotes',
+      query: {
+        if (before != null) ...{
+          'before': before.saidAt.toUtc().toIso8601String(),
+          'before_id': before.id,
+        },
+        if (onlyNew) 'only_new': 'true',
+      },
+    ),
+    QuotePage.fromJson,
+  );
+
+  @override
+  Future<Quote?> randomQuote(String serverId, {String? except}) => readAnswer(
+    _ask('GET', '/servers/$serverId/quotes/random', query: {'except': ?except}),
+    (json) => switch (json['quote']) {
+      final Json quote => Quote.fromJson(quote),
+      _ => null,
+    },
+  );
+
+  @override
+  Future<Quote> saveQuote(String messageId) =>
+      readAnswer(_ask('PUT', '/messages/$messageId/quote'), Quote.fromJson);
+
+  @override
+  Future<TypedQuote> typeQuote(
+    String serverId, {
+    required String userId,
+    required String body,
+    DateTime? saidAt,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/quotes',
+      body: {
+        'user_id': userId,
+        'body': body,
+        'said_at': ?saidAt?.toUtc().toIso8601String(),
+      },
+    ),
+    TypedQuote.fromJson,
+  );
+
+  @override
+  Future<List<QuoteQuestion>> quoteQuestions(String serverId) => readAnswer(
+    _ask('GET', '/servers/$serverId/quotes/questions'),
+    (json) => listOf(json['questions'], QuoteQuestion.fromJson),
+  );
+
+  @override
+  Future<void> answerQuote(String questionId, {required bool yes}) =>
+      _ask('PUT', '/quotes/$questionId/answer', body: {'yes': yes});
+
+  @override
+  Future<void> removeQuote(String id) => _ask('DELETE', '/quotes/$id');
+
+  @override
+  Future<void> sawQuotes(String serverId) =>
+      _ask('PUT', '/servers/$serverId/quotes/seen');
+
+  @override
+  Future<void> setQuotable(String serverId, {required bool allowed}) => _ask(
+    'PUT',
+    '/servers/$serverId/quotes/about-me',
+    body: {'allowed': allowed},
   );
 
   @override

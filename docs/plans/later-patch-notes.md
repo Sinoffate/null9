@@ -269,6 +269,17 @@ without the switch "Try what comes after 0.5.0", which
   can hide it or give it back later. Whoever gave it isn't told.
 - A new permission, "Make and give badges". At first only the owner and administrators have it. Roles
   get it on the page "Roles", and the badges of a server have their own page in its settings.
+- A server has a photo wall. In the menu of a message with a picture or a clip, choose "Keep", then
+  "Put on the wall". The new line "Memories" above the channels leads to them all,
+  month by month, and to what was put up on this day a year ago.
+- You only see pictures from channels that you can see.
+- The app tells you when someone puts your picture on the wall, and you can take it off there and
+  then. If you are in someone else's picture, you can take that off too, and nobody can put it back.
+- A server has a quote book, also under "Memories". In the menu of a message, choose "Keep", then
+  "Save as a quote". You can also type what someone said, and "Random one" shows an old one.
+- The app tells you when someone quotes you, and you can take the quote out for good. If someone
+  types what you said, it shows only after you say yes.
+- With "Others may quote me" in your account settings, you choose for each server whether you can be quoted.
 
 ## Sound
 

@@ -18,6 +18,7 @@ import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/photo_wall/models.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
@@ -288,6 +289,91 @@ void main() {
     expect(requests.last.$2, endsWith('/streams/m1/end'));
   });
 
+  test('reads and changes the photo wall', () async {
+    final message = {
+      ..._message,
+      'wall': [
+        {
+          'file_id': 'f1',
+          'stays_off': false,
+          'for_good': false,
+          'put_by': 'u2',
+          'put_by_name': 'Ben',
+          'put_at': '2026-12-26T11:00:00Z',
+        },
+        {
+          'file_id': 'f2',
+          'stays_off': true,
+          'for_good': true,
+          'put_by': null,
+          'put_by_name': null,
+          'put_at': null,
+        },
+      ],
+    };
+    const marks = [
+      WallMark(fileId: 'f1', putBy: 'u2', putByName: 'Ben'),
+      WallMark(fileId: 'f2', isUp: false, isForGood: true),
+    ];
+    answer = (request, _) => reply(request, 200, {
+      'messages': [message],
+      'has_more': true,
+    });
+    final page = await api.wall('s1', before: 7);
+    expect(requests.last.$2, endsWith('/servers/s1/wall?before=7'));
+    expect(page.messages.single.wall, marks);
+    expect(page.hasMore, isTrue);
+
+    answer = (request, _) => reply(request, 200, {'message': message});
+    final first = await api.firstOnWall(
+      's1',
+      from: DateTime.utc(2025, 12, 30),
+      until: DateTime.utc(2025, 12, 31),
+    );
+    expect(first!.wall, marks);
+    expect(Uri.parse(requests.last.$2).queryParameters, {
+      'from': '2025-12-30T00:00:00.000Z',
+      'until': '2025-12-31T00:00:00.000Z',
+    });
+    answer = (request, _) => reply(request, 200, {'message': null});
+    expect(
+      await api.firstOnWall('s1', from: DateTime(2025), until: DateTime(2026)),
+      isNull,
+    );
+
+    answer = (request, _) => reply(request, 200, message);
+    expect((await api.setOnWall('m1', isUp: true)).wall, marks);
+    expect(requests.last.$2, endsWith('/messages/m1/wall'));
+    expect(requests.last.$3, {'up': true});
+    await api.setOnWall('m1', isUp: false, fileIds: ['f1'], showsMe: true);
+    expect(requests.last.$3, {
+      'up': false,
+      'file_ids': ['f1'],
+      'shows_me': true,
+    });
+
+    answer = (request, _) => reply(request, 200, {
+      'pictures': [
+        {
+          'server_id': 's1',
+          'channel_id': 'c1',
+          'message_id': 'm1',
+          'file': {'id': 'f1', 'name': 'a.png', 'size': 5},
+          'put_by': 'u2',
+          'put_by_name': 'Ben',
+          'put_at': '2026-12-26T11:00:00Z',
+        },
+      ],
+    });
+    expect((await api.wallNews()).single.file.name, 'a.png');
+    answer = (request, _) => reply(request, 204);
+    await api.sawWallNews(['f1']);
+    expect(requests.last.$2, endsWith('/me/wall/seen'));
+    expect(requests.last.$3, {
+      'file_ids': ['f1'],
+    });
+  });
+
   test('follows the streams of a person', () async {
     answer = (request, _) => reply(request, 204);
     await api.followStreams('u1', true);
@@ -295,6 +381,102 @@ void main() {
     expect(requests.last.$2, endsWith('/me/stream-follows/u1'));
     await api.followStreams('u1', false);
     expect(requests.last.$1, 'DELETE');
+  });
+
+  test('reads and changes the quote book', () async {
+    const quote = {
+      'id': 'q1',
+      'server_id': 's1',
+      'message_id': 'm1',
+      'channel_id': 'c1',
+      'user_id': 'u2',
+      'username': 'ben',
+      'user_name': 'Ben',
+      'body': 'It looked like a wall! :pog:',
+      'emoji': {'pog': 'e1'},
+      'said_at': '2026-12-26T11:00:00.123456Z',
+      'saved_by': 'u3',
+      'saved_by_name': 'Cy',
+      'saved_at': '2026-12-26T11:01:00Z',
+      'is_new': true,
+    };
+    answer = (request, _) => reply(request, 200, {
+      'quotes': [quote],
+      'has_more': true,
+    });
+    final page = await api.quotes('s1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes'));
+    final first = page.quotes.single;
+    expect(
+      (first.messageId, first.channelId, first.userName, first.savedByName),
+      ('m1', 'c1', 'Ben', 'Cy'),
+    );
+    expect(first.emoji, {'pog': 'e1'});
+    expect(first.isNew, isTrue);
+    expect(page.hasMore, isTrue);
+    await api.quotes('s1', before: first, onlyNew: true);
+    // With every digit, or the next page would leave some out.
+    expect(Uri.parse(requests.last.$2).queryParameters, {
+      'before': '2026-12-26T11:00:00.123456Z',
+      'before_id': 'q1',
+      'only_new': 'true',
+    });
+
+    answer = (request, _) => reply(request, 200, {'quote': quote});
+    expect((await api.randomQuote('s1', except: 'q0'))!.id, 'q1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/random?except=q0'));
+    answer = (request, _) => reply(request, 200, {'quote': null});
+    expect(await api.randomQuote('s1'), isNull);
+
+    answer = (request, _) => reply(request, 200, quote);
+    expect((await api.saveQuote('m1')).id, 'q1');
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/messages/m1/quote'));
+
+    answer = (request, _) =>
+        reply(request, 201, {'quote': null, 'question_id': 'w1'});
+    final typed = await api.typeQuote('s1', userId: 'u2', body: 'Oops');
+    expect((typed.quote, typed.id), (null, 'w1'));
+    expect(requests.last.$3, {'user_id': 'u2', 'body': 'Oops'});
+    await api.typeQuote(
+      's1',
+      userId: 'u2',
+      body: 'Oops',
+      saidAt: DateTime.utc(2026, 5, 1, 12),
+    );
+    expect(
+      requests.last.$3,
+      containsPair('said_at', '2026-05-01T12:00:00.000Z'),
+    );
+
+    answer = (request, _) => reply(request, 200, {
+      'questions': [
+        {
+          'id': 'w1',
+          'asked_by': 'u3',
+          'username': 'cy',
+          'asked_by_name': 'Cy',
+          'body': 'Oops',
+          'said_at': '2026-12-26T11:00:00Z',
+          'asked_at': '2026-12-26T11:00:00Z',
+        },
+      ],
+    });
+    final question = (await api.quoteQuestions('s1')).single;
+    expect((question.askedByName, question.body), ('Cy', 'Oops'));
+
+    answer = (request, _) => reply(request, 204);
+    await api.answerQuote('w1', yes: false);
+    expect(requests.last.$2, endsWith('/quotes/w1/answer'));
+    expect(requests.last.$3, {'yes': false});
+    await api.removeQuote('q1');
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, endsWith('/quotes/q1'));
+    await api.sawQuotes('s1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/seen'));
+    await api.setQuotable('s1', allowed: false);
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/about-me'));
+    expect(requests.last.$3, {'allowed': false});
   });
 
   test('asks for sound beside a share only when it is wanted', () async {

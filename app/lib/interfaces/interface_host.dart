@@ -19,6 +19,10 @@ enum InterfacePage {
   streams,
   events,
   requests,
+
+  /// Only if `memoryTabs` has any.
+  memories,
+
   settings,
   serverSettings,
   people,

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/quotes/models.dart';
 import 'package:null9/big_screen/big_screen.dart';
 import 'package:null9/big_screen/pads.dart';
 import 'package:null9/big_screen/pick.dart';
@@ -56,6 +57,7 @@ class Couch {
     roles: roles,
     groups: const [Group(id: 'staff', name: 'Staff', permissions: all)],
     cameraLimits: const CameraLimits(maxCameras: 10),
+    quotes: const QuoteSummary(hasAny: true, newOnes: 1, questions: 1),
     channels: [
       for (final (id, name) in [
         ('workshop', 'Workshop'),

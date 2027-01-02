@@ -75,6 +75,8 @@ const _labels = {
   'expires_at': 'Would have ended on',
   'invite_id': 'Invite',
   'message_id': 'Message',
+  'pictures': 'Pictures',
+  'shows_me': 'Someone was in it',
   'code': 'Report',
   'outcome': 'Outcome',
   'message_deleted': 'The message was deleted',
@@ -114,6 +116,7 @@ List<(String, String)> logDetails(
       'Who did it',
       switch (entry.actorId) {
         final id? => person(id, entry.actor),
+        null when saysShowsMe(entry) => 'Not kept, to protect them',
         null when entry.isByServer == true => 'The server',
         null when entry.isByServer == false => 'A deleted account',
         null => 'Not known',
