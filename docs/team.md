@@ -82,6 +82,10 @@ cancelled or failed. Only the checks of the latest commit count. Give a new work
 `concurrency` group as the others, so that replaced commits don't hold up finished ones. Only
 "WebRTC build" has none, because a later run can count on the build of an earlier one.
 
+GitHub runs 40 of our jobs at once, and the jobs for each kind of machine wait in a line of their
+own. Most long jobs run on `ubuntu-24.04`. So jobs of a few seconds, which others or a merge wait
+for, run on `ubuntu-22.04`, where the line is short.
+
 On main, the server's checks and those of the call keys always finish once they run. One that
 still waits makes way for a newer commit, so a failure there can come from any commit since the
 last one that passed.

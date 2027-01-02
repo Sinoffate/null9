@@ -14,7 +14,8 @@ jobs:
     concurrency:
       group: checks-docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones. docs/team.md says more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,7 +35,7 @@ jobs:
   # Always finishes, also for a commit that a new push replaces: a key that was pushed once is
   # known to others, even if the commit is gone from the branch.
   secrets:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
