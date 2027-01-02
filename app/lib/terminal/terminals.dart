@@ -99,6 +99,7 @@ class Terminals extends ChangeNotifier {
     unawaited(_host.prepare().catchError((_) {}));
     final own = _own = OwnTerminal(
       start: (onAnswer) => _start(program, onAnswer),
+      callChannelId: () => _host.callChannelId,
       startSharing: _share,
       makeSender: (share, askForPicture, onChanged) => TerminalSender(
         share: share,
@@ -248,6 +249,7 @@ class Terminals extends ChangeNotifier {
   /// Someone came into the group of the call or left it, or we did.
   void callChanged() {
     final channelId = _host.callChannelId;
+    _own?.callChanged();
     // The server says so too, but it may be out of reach.
     final share = _agreement.shared;
     if (share != null && share.channelId != channelId) share.stop();

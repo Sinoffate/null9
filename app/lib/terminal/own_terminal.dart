@@ -28,9 +28,16 @@ enum OwnTerminalPhase {
 /// What the call would see, for the person to agree to.
 @immutable
 class TerminalQuestion {
-  const TerminalQuestion(this.picture, {required this.hasChanged});
+  const TerminalQuestion(
+    this.picture, {
+    required this.channelId,
+    required this.hasChanged,
+  });
 
   final TerminalPicture picture;
+
+  /// The call that it is about. The answer counts for no other.
+  final String channelId;
 
   /// Whether the person agreed to another picture, and something was printed meanwhile.
   final bool hasChanged;
@@ -41,11 +48,13 @@ class TerminalQuestion {
 ///
 /// See `docs/shared-terminal.md`.
 class OwnTerminal extends ChangeNotifier {
+  /// [_callChannelId] gives the channel of the call that we are in.
   /// [_startSharing] makes the group of those who watch, or gives null without a call.
   /// [_makeSender] sends to them.
   OwnTerminal({
     required Future<TerminalPart> Function(void Function(PartAnswer) onAnswer)
     start,
+    required this._callChannelId,
     required this._startSharing,
     required this._makeSender,
     this._read = readTerminalPicture,
@@ -58,6 +67,7 @@ class OwnTerminal extends ChangeNotifier {
   static const _height = 24;
   static const _frame = Duration(milliseconds: 16);
 
+  final String? Function() _callChannelId;
   final SharedWatch? Function() _startSharing;
   final TerminalSender Function(
     SharedWatch share,
@@ -121,6 +131,16 @@ class OwnTerminal extends ChangeNotifier {
   /// The person agreed, and the program has not said yet whether the screen still is the same.
   bool _isShowing = false;
   bool _agreedBefore = false;
+
+  /// The call that the person is asked about, from the press of a button until others see it.
+  /// Someone can move them to another one meanwhile.
+  String? _askedIn;
+  bool get _isSameCall => _askedIn != null && _askedIn == _callChannelId();
+
+  /// Whether nothing was shown because the call changed before the person had agreed, or
+  /// right after.
+  bool get isWithdrawn => _isWithdrawn;
+  bool _isWithdrawn = false;
   Completer<bool>? _busy;
   Timer? _next;
   bool _isClosed = false;
@@ -176,6 +196,12 @@ class OwnTerminal extends ChangeNotifier {
       return;
     }
     _agreedBefore = false;
+    _isWithdrawn = false;
+    _askedIn = _callChannelId();
+    if (_askedIn == null) {
+      _shareEnd = OwnShareEnd.failed;
+      return notifyListeners();
+    }
     _part?.look();
   }
 
@@ -183,6 +209,7 @@ class OwnTerminal extends ChangeNotifier {
   void decline() {
     if (_question == null) return;
     _question = null;
+    _askedIn = null;
     notifyListeners();
   }
 
@@ -190,6 +217,7 @@ class OwnTerminal extends ChangeNotifier {
   void show() {
     final asked = _question;
     if (asked == null || _hiding > 0 || _isShowing) return;
+    if (!_isSameCall) return _withdraw();
     _part?.show(asked.picture.number);
     _awaitProof();
   }
@@ -197,6 +225,7 @@ class OwnTerminal extends ChangeNotifier {
   /// The person wants the call to see what comes now, on an empty screen.
   void showEmpty() {
     if (_question == null || _hiding > 0 || _isShowing) return;
+    if (!_isSameCall) return _withdraw();
     _part?.showEmpty();
     _awaitProof();
   }
@@ -209,6 +238,16 @@ class OwnTerminal extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes back the question, and the answer to it if nothing went out yet.
+  void _withdraw() {
+    if (_askedIn == null) return;
+    _askedIn = null;
+    _question = null;
+    _isWithdrawn = true;
+    if (_isShowing) _hide();
+    notifyListeners();
+  }
+
   /// From now on, nothing of it goes to the call.
   void pause() {
     if (phase != OwnTerminalPhase.live && !_isShowing) return;
@@ -216,6 +255,7 @@ class OwnTerminal extends ChangeNotifier {
       _wasJustSeen = _sender?.wasJustSeen ?? false;
       _phase = OwnTerminalPhase.paused;
     }
+    _askedIn = null;
     _hide();
     notifyListeners();
   }
@@ -233,6 +273,7 @@ class OwnTerminal extends ChangeNotifier {
     if (_share == null && !_isShowing) return;
     pause();
     _question = null;
+    _askedIn = null;
     _endShare();
     if (phase == OwnTerminalPhase.paused) _phase = OwnTerminalPhase.private;
     notifyListeners();
@@ -265,6 +306,11 @@ class OwnTerminal extends ChangeNotifier {
   }
 
   // What the call does
+
+  /// We may be in another call now, or in none.
+  void callChanged() {
+    if (!_isSameCall) _withdraw();
+  }
 
   /// The group of those who watch changed. Runs before the server hears of it.
   void shareChanged() {
@@ -319,12 +365,21 @@ class OwnTerminal extends ChangeNotifier {
         _next = Timer(_frame, () => _part?.askForPicture(PictureFor.window));
       case PictureFor.look:
         // One that was asked for before the call could see it is of no use any more.
-        if (phase == OwnTerminalPhase.live || _isShowing) return;
-        _question = TerminalQuestion(picture, hasChanged: _agreedBefore);
+        final channelId = _askedIn;
+        if (phase == OwnTerminalPhase.live || _isShowing || channelId == null) {
+          return;
+        }
+        if (!_isSameCall) return _withdraw();
+        _question = TerminalQuestion(
+          picture,
+          channelId: channelId,
+          hasChanged: _agreedBefore,
+        );
         notifyListeners();
       case PictureFor.call:
         if (_hiding > 0) return;
         if (_isShowing) {
+          if (!_isSameCall) return _withdraw();
           _isShowing = false;
           if (!_goLive()) return;
         }
@@ -354,6 +409,7 @@ class OwnTerminal extends ChangeNotifier {
         notifyListeners,
       );
     }
+    _askedIn = null;
     _shareEnd = null;
     _wasJustSeen = false;
     _isOldTextBack = false;
@@ -369,6 +425,7 @@ class OwnTerminal extends ChangeNotifier {
         if (_hiding > 0) _hiding--;
       case WhyHidden.oldText:
         _sender?.setLive(isLive: false);
+        if (_isShowing) _askedIn = null;
         _isShowing = false;
         if (phase == OwnTerminalPhase.live) {
           _phase = OwnTerminalPhase.paused;

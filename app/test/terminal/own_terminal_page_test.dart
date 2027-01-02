@@ -356,6 +356,31 @@ void main() {
     );
   });
 
+  testPage('the question goes when a moderator moves the person', (
+    tester,
+  ) async {
+    await openTerminal(tester);
+    await tester.tap(showIt);
+    program().say(6, pictureBytes(1, 'cargo test', whole: true));
+    await app.settle();
+    expect(question, findsOneWidget);
+    program().takeHeard();
+    app.calls.watching.terminalHost.callChannelId = 'lounge';
+    app.terminals.callChanged();
+    await app.settle();
+    expect(question, findsNothing);
+    expect(find.text('Show this'), findsNothing);
+    expect(
+      find.textContaining('Nothing was shown', findRichText: true),
+      findsOneWidget,
+    );
+    program().say(2, pictureBytes(1, 'cargo test', whole: true));
+    await app.settle();
+    expect(jsonEncode(program().heard), isNot(contains('show')));
+    expect(own().phase, OwnTerminalPhase.private);
+    expect(shared(), isNull);
+  });
+
   testPage('no new shell without a window', (tester) async {
     await openTerminal(tester);
     app.terminals

@@ -539,6 +539,13 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
         text: 'Was there a password or key? It was seen and could be copied, so change it now.',
       );
     }
+    if (_own.isWithdrawn) {
+      yield const _Line(
+        icon: Icons.visibility_off_outlined,
+        title: 'Nothing was shown',
+        text: 'The call changed before others could see it.',
+      );
+    }
     if (!isPrivate) return;
     switch (_own.shareEnd) {
       case null || OwnShareEnd.stopped || OwnShareEnd.over:
@@ -589,7 +596,10 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
   Widget _questionBar(Palette palette) {
     final isFirst = _phase != OwnTerminalPhase.paused;
     final count = widget.session.callersInCall.length;
-    final channel = widget.session.callChannel?.name ?? 'the call';
+    final call = widget.session.callChannel;
+    final channel = call?.name ?? 'the call';
+    // The session can hear of another call first. Then the name here is of that one already.
+    final isSameCall = call?.id == _askedAbout!.channelId;
     final words = TextStyle(fontSize: 15, height: 1.4, color: palette.text);
     return CallbackShortcuts(
       bindings: {
@@ -648,11 +658,11 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
                     child: Text(isFirst ? 'Not yet' : 'Stay paused'),
                   ),
                   OutlinedButton(
-                    onPressed: _own.showEmpty,
+                    onPressed: isSameCall ? _own.showEmpty : null,
                     child: const Text('Start with an empty screen'),
                   ),
                   FilledButton.icon(
-                    onPressed: _own.show,
+                    onPressed: isSameCall ? _own.show : null,
                     icon: const Icon(Icons.visibility_outlined, size: 18),
                     label: const Text('Show this'),
                   ),

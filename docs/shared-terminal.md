@@ -49,7 +49,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 ## Showing it
 
 1. "Share a terminal" opens the window. **Nothing is sent yet.** The person can move to a folder and clear up first.
-2. They press "Show it to the call". The app says: "Everyone in the call sees all that this terminal prints from now on, also passwords and keys that a program shows. They can copy it."
+2. They press "Show it to the call". The app says: "Everyone in the call sees all that this terminal prints from now on, also passwords and keys that a program shows. They can copy it." The answer counts only for the call that they were asked in. If they leave it, or a moderator moves them, before the first picture goes out, the question is taken back and nothing is sent.
 3. While it is live, the window has a wide colored edge with "Live: 3 people watch", and the call shows who shares a terminal. The app draws the edge outside the terminal, where no program can.
 4. **Pause** stops it with one press or a key of the person's choice. Viewers see "Paused" over the last picture.
 5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, and asks: "Show this", or "Start with an empty screen". If anything on the screen changes before they answer, they are asked again with the new picture. Lines that went by during the pause are never sent.

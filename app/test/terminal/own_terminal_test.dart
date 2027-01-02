@@ -48,6 +48,7 @@ void main() {
     terminal = OwnTerminal(
       start: (onAnswer) async =>
           problem == null ? TerminalPart(program, onAnswer) : throw problem,
+      callChannelId: () => host.callChannelId,
       startSharing: () {
         shares++;
         return share;
@@ -70,6 +71,7 @@ void main() {
 
   /// Has the person look and agree, and the program show it.
   Future<void> goLive(WidgetTester tester, [String text = 'a']) async {
+    if (terminal.phase == OwnTerminalPhase.starting) program.say(0);
     terminal.ask();
     look(1, text);
     terminal.show();
@@ -362,6 +364,66 @@ void main() {
     expect(share!.isStopped, isTrue);
     await tester.pump(const Duration(seconds: 1));
     expect(program.isClosed, isTrue);
+  });
+
+  for (final when in ['before the question', 'before the answer', 'after it']) {
+    testTerminal('shows nothing to another call, $when', (tester) async {
+      program.say(0);
+      terminal.ask();
+      if (when != 'before the question') look(1, 'a');
+      if (when == 'after it') terminal.show();
+      await tester.pump();
+      program.takeHeard();
+      host.callChannelId = 'there';
+      terminal.callChanged();
+      expect(terminal.question, isNull);
+      expect(terminal.isWithdrawn, isTrue);
+      await tester.pump();
+      expect(program.takeHeard(), when == 'after it' ? ['hide'] : isEmpty);
+
+      // Not even back in the first one.
+      host.callChannelId = 'here';
+      look(1, 'a');
+      terminal.show();
+      call(1, 'a', whole: true);
+      await tester.pump();
+      expect(program.takeHeard(), isEmpty);
+      expect(terminal.phase, OwnTerminalPhase.private);
+      expect(shares, 0);
+
+      if (when == 'after it') hidden(WhyHidden.asked);
+      await goLive(tester);
+      expect(terminal.phase, OwnTerminalPhase.live);
+      expect(terminal.isWithdrawn, isFalse);
+    });
+  }
+
+  testTerminal('looks at the call itself before it shows anything', (
+    tester,
+  ) async {
+    program.say(0);
+    for (final show in [terminal.show, terminal.showEmpty]) {
+      terminal.ask();
+      look(1, 'a');
+      await tester.pump();
+      program.takeHeard();
+      // Nobody said so yet.
+      host.callChannelId = 'there';
+      show();
+      await tester.pump();
+      expect(program.takeHeard(), isEmpty);
+      expect(terminal.question, isNull);
+      host.callChannelId = 'here';
+    }
+    terminal
+      ..ask()
+      ..pause();
+    look(1, 'a');
+    terminal.show();
+    host.callChannelId = 'there';
+    call(1, 'a', whole: true);
+    expect(terminal.phase, OwnTerminalPhase.private);
+    expect(shares, 0);
   });
 
   testTerminal('says whether others just saw something new', (tester) async {
