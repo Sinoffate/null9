@@ -25,7 +25,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
-    clubs,
+    clubs, costs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
@@ -38,7 +38,7 @@ use crate::{
     messages::Message,
     newcomers,
     notifications::{self, Level, Settings},
-    planned, players, stand_ins, tasks,
+    planned, players, shelf, spots, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -82,12 +82,18 @@ struct Notices {
     /// About games that the person is in for. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     players: Vec<players::Notice>,
+    /// Open spots that the person stands by for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spots: Vec<spots::Notice>,
     /// About votes on game nights. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     game_votes: Vec<game_votes::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// Lists of shared costs that others asked the person to join. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    costs: Vec<costs::Notice>,
     /// What broke, where the person should know. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     incidents: Vec<incidents::Notice>,
@@ -100,6 +106,9 @@ struct Notices {
     /// Servers that a moderator just let the person into. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     let_in: Vec<newcomers::LetIn>,
+    /// About worlds that the person has or had. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    worlds: Vec<shelf::WorldNotice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -317,6 +326,10 @@ impl Phone {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            || batch.rows.iter().any(|row| {
+                row.kind == events::PLANS_CHANGED
+                    && self.shown.spots.iter().any(|spot| spot.is_in_event_of(row.channel_id))
+            })
             // The person may come now, or the event was called off.
             || (!self.shown.game_votes.is_empty()
                 && batch.rows.iter().any(|row| row.kind == events::PLANS_CHANGED))
@@ -332,6 +345,7 @@ impl Phone {
         if shown.notices.iter().any(|notice| notice.message_id == message.id)
             || shown.events.iter().any(|notice| notice.is_of_stream(message.id))
             || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.spots.iter().any(|notice| notice.message_id == Some(message.id))
             || shown.game_votes.iter().any(|notice| notice.message_id == message.id)
         {
             return true;
@@ -372,12 +386,17 @@ impl Phone {
             | Personal::TaskGiven { .. }
             | Personal::JoiningChanged { .. }
             | Personal::NewcomersChanged { .. }
+            | Personal::CostListAsked { .. }
             | Personal::StandInsChanged { .. }
+            | Personal::WorldNoticesChanged
             | Personal::IncidentOpened { .. } => true,
             Personal::IncidentSeen { incident_id } => {
                 self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
             }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
+            Personal::CostsChanged { list_id, .. } => {
+                self.shown.costs.iter().any(|notice| notice.list_id == list_id)
+            }
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -402,6 +421,7 @@ impl Phone {
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
             | Personal::PlayersNotice { .. }
+            | Personal::SpotNotice { .. }
             | Personal::GameVoteNotice { .. }
             | Personal::BadgesChanged { .. }
             | Personal::SettingsChanged
@@ -442,6 +462,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            costs: costs::notices(&mut db, user_id).await?,
             incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             newcomers: match self.settings.silences() {
@@ -452,6 +473,7 @@ impl Phone {
                 true => vec![],
                 false => newcomers::let_in_lately(&mut db, user_id).await?,
             },
+            worlds: shelf::world_notices_for_phone(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,
@@ -459,6 +481,10 @@ impl Phone {
             players: match self.settings.silences() {
                 true => vec![],
                 false => players::notices(&mut db, user_id, None).await?,
+            },
+            spots: match self.settings.silences() {
+                true => vec![],
+                false => spots::notices(&mut db, user_id, None).await?,
             },
             game_votes: match self.settings.silences() {
                 true => vec![],

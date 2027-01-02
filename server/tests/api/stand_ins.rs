@@ -1045,10 +1045,12 @@ async fn the_new_owner_reads_nothing_of_the_old_one(db: PgPool) {
         .into_iter()
         .filter(|(path, methods)| {
             // What someone may do in a channel has to change: one of them is the owner now. So does
-            // whose messages they may delete many of at once. It only counts those they can read.
+            // whose messages they may delete many of at once, which only counts those they can
+            // read, and whose history they may read, which is checked below.
             methods.contains(&Method::GET)
                 && !path.contains("/access/")
                 && !path.contains("/written/")
+                && !path.contains("/history/")
                 && ["{user}", "{session}", "{conversation}", "{part}"]
                     .iter()
                     .any(|p| path.contains(p))
@@ -1078,6 +1080,11 @@ async fn the_new_owner_reads_nothing_of_the_old_one(db: PgPool) {
     g.hours(14 * 24 + 1).await;
     assert_eq!(g.owner().await, g.bob.id);
     assert_eq!(read().await, before);
+    // Bob ranks above Ann now. Her history has what moderators did, as the log had before.
+    let history = g.bob.get(&g.path(&format!("/history/{}", g.ann.id))).await.ok(200);
+    assert_eq!(history["events"], json!([]));
+    let member = history["member"].as_object().unwrap();
+    assert_eq!(member.keys().collect::<Vec<_>>(), ["invited_by", "joined_at", "role_ids"]);
 }
 
 /// Number 11: whatever the owner did, the others read the same until the time is over.

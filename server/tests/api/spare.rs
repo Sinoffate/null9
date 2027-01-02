@@ -934,7 +934,12 @@ async fn closing_something_on_the_shelf_says_which_spare_has_it(db: PgPool) {
     let sections = format!("{game_path}/sections");
     let section = ann.post(&sections, json!({ "title": "Join" })).await.ok(201);
     let section_path = format!("/shelf/sections/{}", text(&section["id"]));
+    let world = json!({ "name": "Winter" });
+    let world = ann.post(&format!("{game_path}/worlds"), world).await.ok(201);
+    let world_path = format!("/shelf/worlds/{}", text(&world["id"]));
     for (method, path, revision) in [
+        (Method::PATCH, &world_path, &world["revision"]),
+        (Method::DELETE, &world_path, &Value::Null),
         (Method::PATCH, &section_path, &section["revision"]),
         (Method::PATCH, &game_path, &game["revision"]),
         (Method::DELETE, &section_path, &Value::Null),

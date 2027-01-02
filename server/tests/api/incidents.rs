@@ -806,6 +806,8 @@ const REFUSED: &[&str] = &[
     "POST /messages/{message}/poll/end",
     "PUT /messages/{message}/free-times",
     "PUT /messages/{message}/players",
+    "PUT /messages/{message}/players/spots",
+    "PUT /messages/{message}/players/stand-by",
     "POST /messages/{message}/players/start",
     "PUT /messages/{message}/game-vote",
     "POST /messages/{message}/game-vote/end",
@@ -814,6 +816,11 @@ const REFUSED: &[&str] = &[
     "PUT /clubs/{club}",
     "PUT /clubs/{club}/me",
     "PUT /club-parts/{part}/finished",
+    "POST /channels/{channel}/costs",
+    "PATCH /costs/{list}",
+    "PUT /costs/{list}/people/{user}",
+    "POST /costs/{list}/entries",
+    "PUT /costs/{list}/entries/{entry}",
     "POST /incidents/{incident}/entries",
     "PUT /incidents/{incident}/in-charge",
 ];
@@ -872,6 +879,18 @@ const STILL_WORKS: &[&str] = &[
     "POST /files/{file}/have",
     // Only for what was said out loud, which is in no channel.
     "PUT /quotes/{quote}/answer",
+    // Only for the people on a list of costs, so that they can settle it. Nobody can write words
+    // this way: an objection with words is refused, as `costs.rs` tests.
+    "DELETE /costs/{list}",
+    "PUT /costs/{list}/join",
+    "DELETE /costs/{list}/people/{user}",
+    "POST /costs/{list}/let-go",
+    "DELETE /costs/{list}/entries/{entry}",
+    "PUT /costs/{list}/entries/{entry}/objection",
+    "DELETE /costs/{list}/entries/{entry}/objection",
+    "POST /costs/{list}/payments",
+    "PUT /costs/{list}/payments/{payment}/received",
+    "DELETE /costs/{list}/payments/{payment}",
     // Whether it is over.
     "POST /incidents/{incident}/end",
     "POST /incidents/{incident}/open-again",
@@ -962,6 +981,17 @@ const STILL_WORKS: &[&str] = &[
     "PUT /channels/{channel}/predictions/{prediction}/guess",
     "POST /channels/{channel}/predictions/{prediction}/close",
     "POST /channels/{channel}/predictions/{prediction}/result",
+    "POST /channels/{channel}/waiting-list",
+    "PATCH /channels/{channel}/waiting-list",
+    "DELETE /channels/{channel}/waiting-list",
+    "PUT /channels/{channel}/waiting-list/me",
+    "DELETE /channels/{channel}/waiting-list/me",
+    "PUT /channels/{channel}/waiting-list/me/sit-out",
+    "DELETE /channels/{channel}/waiting-list/me/sit-out",
+    "PUT /channels/{channel}/waiting-list/me/in",
+    "POST /channels/{channel}/waiting-list/round-over",
+    "POST /channels/{channel}/waiting-list/take-back",
+    "POST /channels/{channel}/waiting-list/people/{user}/replace",
     "PUT /channels/{channel}/call/line",
     "DELETE /channels/{channel}/call/line",
     "PUT /channels/{channel}/call/knock",
@@ -1024,6 +1054,7 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
         "own-login",
         "takeover",
         "shelf",
+        "spot-sets",
     ];
     let others = ["register", "setup", "sign-in", "sign-out"];
     for address in &all {
@@ -1043,6 +1074,13 @@ async fn with_picture(who: &Client, channel: &str) -> String {
     assert_eq!(who.upload(&file, b"hello".to_vec()).await, 204);
     let message = json!({ "body": "x", "file_ids": [file] });
     text(&who.post_message(channel, message).await.ok(201)["id"])
+}
+
+/// A cost that someone paid for themselves.
+fn pizza(who: &Client) -> Value {
+    let day = time::OffsetDateTime::now_utc().date().to_string();
+    json!({ "what": "x", "amount": 5, "paid_by": who.id, "shared_by": [{ "user_id": who.id }],
+        "day": day })
 }
 
 #[sqlx::test]
@@ -1086,7 +1124,10 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         let times = free_times::ask(who, channel).await;
         let other = if who.id == ann.id { &gus } else { ann };
         let asks = json!({ "body": "x", "players": { "places": 3, "channel_id": voice } });
-        let theirs = text(&other.post_message(channel, asks.clone()).await.ok(201)["id"]);
+        let theirs = text(&other.post_message(channel, asks).await.ok(201)["id"]);
+        let spots = json!([{ "name": "a", "places": 2 }]);
+        let asks =
+            json!({ "body": "x", "players": { "spots": spots, "spot": 0, "channel_id": voice } });
         let asks = text(&who.post_message(channel, asks).await.ok(201)["id"]);
         let ends_at = OffsetDateTime::now_utc() + time::Duration::hours(1);
         let starts_at = OffsetDateTime::now_utc() + time::Duration::hours(2);
@@ -1098,7 +1139,11 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         // One that they are not in yet.
         let new = text(&other.post(&clubs, club.clone()).await.ok(201)["id"]);
         let club = who.post(&clubs, club).await.ok(201);
-        let nights = [asks, theirs, text(&night["id"]), new];
+        let costs = json!({ "name": "x", "currency": "EUR" });
+        let costs = who.post(&format!("/channels/{channel}/costs"), costs).await.ok(201);
+        let costs = text(&costs["id"]);
+        let cost = who.post(&format!("/costs/{costs}/entries"), pizza(who)).await.ok(201);
+        let nights = [asks, theirs, text(&night["id"]), new, costs, text(&cost["id"])];
         sets.push((
             who, message, pinned, task, counter, cup, file, entry, poll, times, nights, club,
         ));
@@ -1118,7 +1163,9 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     it.end(ann, json!({})).await.ok(200);
 
     for (who, message, pinned, task, counter, cup, file, _, poll, times, nights, club) in &sets {
-        let [asks, theirs, night, new] = nights;
+        let [asks, theirs, night, new, costs, cost] = nights;
+        let mut changed_cost = pizza(who);
+        changed_cost["version"] = json!(1);
         let (club, part) = (text(&club["id"]), text(&club["parts"][0]["id"]));
         let shown = s.channel(who, channel).await.unwrap();
         let gone = ["send_messages", "attach_files", "add_reactions", "pin_messages"];
@@ -1193,6 +1240,16 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 json!({ "in": true }),
             ),
             (
+                "PUT /messages/{message}/players/spots",
+                format!("/messages/{asks}/players/spots"),
+                json!({ "spots": [{ "name": "b", "places": 3 }] }),
+            ),
+            (
+                "PUT /messages/{message}/players/stand-by",
+                format!("/messages/{theirs}/players/stand-by"),
+                json!({ "on": true }),
+            ),
+            (
                 "POST /messages/{message}/players/start",
                 format!("/messages/{asks}/players/start"),
                 json!({}),
@@ -1227,6 +1284,23 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 "PUT /club-parts/{part}/finished",
                 format!("/club-parts/{part}/finished"),
                 json!({ "finished": true }),
+            ),
+            (
+                "POST /channels/{channel}/costs",
+                format!("/channels/{channel}/costs"),
+                json!({ "name": "y", "currency": "EUR" }),
+            ),
+            ("PATCH /costs/{list}", format!("/costs/{costs}"), json!({ "name": "y" })),
+            (
+                "PUT /costs/{list}/people/{user}",
+                format!("/costs/{costs}/people/{}", s.bob.id),
+                Value::Null,
+            ),
+            ("POST /costs/{list}/entries", format!("/costs/{costs}/entries"), pizza(who)),
+            (
+                "PUT /costs/{list}/entries/{entry}",
+                format!("/costs/{costs}/entries/{cost}"),
+                changed_cost,
             ),
             ("PATCH /messages/{message}", format!("/messages/{message}"), json!({ "body": "y" })),
             (
@@ -1327,7 +1401,8 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     typing.next_of("ready").await;
     typing.say(json!({ "type": "typing", "channel_id": channel })).await;
 
-    // Deleting still works.
+    // Deleting still works. What was tried above used up what one person may do at once.
+    tokio::time::sleep(Duration::from_secs(5)).await;
     for (who, message, pinned, task, counter, cup, file, entry, poll, ..) in &sets {
         who.put(&format!("/messages/{pinned}/wall"), json!({ "up": false })).await.ok(200);
         let no_vote = json!({ "answers": [] });

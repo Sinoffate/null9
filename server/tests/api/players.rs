@@ -8,22 +8,22 @@ use sqlx::PgPool;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-struct Scene {
-    server: TestServer,
-    id: String,
+pub struct Scene {
+    pub server: TestServer,
+    pub id: String,
     /// In `group`.
-    text: String,
+    pub text: String,
     /// Outside of it, and there for good.
-    voice: String,
-    group: String,
+    pub voice: String,
+    pub group: String,
     /// The owner.
-    ann: Client,
-    bob: Client,
-    cat: Client,
+    pub ann: Client,
+    pub bob: Client,
+    pub cat: Client,
 }
 
 impl Scene {
-    async fn start(db: PgPool) -> Self {
+    pub async fn start(db: PgPool) -> Self {
         let server = TestServer::start(db).await;
         let ann = server.admin("ann").await;
         let (id, text_channel) = ann.create_server().await;
@@ -37,35 +37,35 @@ impl Scene {
         Self { server, id, text: text_channel, voice, group, ann, bob, cat }
     }
 
-    async fn try_ask(&self, who: &Client, players: Value) -> Reply {
+    pub async fn try_ask(&self, who: &Client, players: Value) -> Reply {
         let body = json!({ "body": "Deep Rock Galactic", "players": players });
         who.post_message(&self.text, body).await
     }
 
     /// Ann asks, for now unless there is a time, and gets the id of the message.
-    async fn ask(&self, players: Value) -> String {
+    pub async fn ask(&self, players: Value) -> String {
         text(&self.try_ask(&self.ann, players).await.ok(201)["id"])
     }
 
     /// What this person's app may do in a place, from an exception for them.
-    async fn except(&self, who: &Client, place: &str, rule: Value) {
+    pub async fn except(&self, who: &Client, place: &str, rule: Value) {
         let path = format!("{place}/overrides/members/{}", who.id);
         self.ann.put(&path, rule).await.ok(204);
     }
 
-    async fn except_in_group(&self, who: &Client, rule: Value) {
+    pub async fn except_in_group(&self, who: &Client, rule: Value) {
         self.except(who, &format!("/servers/{}/groups/{}", self.id, self.group), rule).await;
     }
 
     /// The voice channel as this person's app gets it, or null.
-    async fn channel(&self, who: &Client, channel: &Value) -> Value {
+    pub async fn channel(&self, who: &Client, channel: &Value) -> Value {
         let details = who.get(&format!("/servers/{}", self.id)).await.ok(200);
         let channels = details["channels"].as_array().unwrap();
         channels.iter().find(|c| c["id"] == *channel).cloned().unwrap_or(Value::Null)
     }
 
     /// As if this many minutes had passed since everything about every ask.
-    async fn let_pass(&self, minutes: i32) {
+    pub async fn let_pass(&self, minutes: i32) {
         sqlx::query("UPDATE player_asks SET starts_at = starts_at - make_interval(mins => $1)")
             .bind(minutes)
             .execute(&self.server.db)
@@ -74,33 +74,33 @@ impl Scene {
     }
 }
 
-fn in_minutes(minutes: i64) -> String {
+pub fn in_minutes(minutes: i64) -> String {
     let at = OffsetDateTime::now_utc() + time::Duration::minutes(minutes);
     at.replace_nanosecond(0).unwrap().format(&Rfc3339).unwrap()
 }
 
-async fn press(who: &Client, message: &str, is_in: bool) -> Reply {
+pub async fn press(who: &Client, message: &str, is_in: bool) -> Reply {
     who.put(&format!("/messages/{message}/players"), json!({ "in": is_in })).await
 }
 
-async fn start(who: &Client, message: &str) -> Reply {
+pub async fn start(who: &Client, message: &str) -> Reply {
     who.post(&format!("/messages/{message}/players/start"), json!({})).await
 }
 
-async fn take_back(who: &Client, message: &str) -> Reply {
+pub async fn take_back(who: &Client, message: &str) -> Reply {
     who.post(&format!("/messages/{message}/players/take-back"), Value::Null).await
 }
 
-async fn card(who: &Client, message: &str) -> Value {
+pub async fn card(who: &Client, message: &str) -> Value {
     who.get(&format!("/messages/{message}")).await.ok(200)["players"].clone()
 }
 
-fn names(card: &Value) -> Vec<&str> {
+pub fn names(card: &Value) -> Vec<&str> {
     card["people"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect()
 }
 
 /// Waits until the server has brought the card into this state by itself.
-async fn wait_for_state(who: &Client, message: &str, state: &str) -> Value {
+pub async fn wait_for_state(who: &Client, message: &str, state: &str) -> Value {
     for _ in 0..100 {
         let card = card(who, message).await;
         if card["state"] == state {
@@ -111,13 +111,13 @@ async fn wait_for_state(who: &Client, message: &str, state: &str) -> Value {
     panic!("it never was {state}: {}", card(who, message).await);
 }
 
-async fn connect(who: &Client) -> Live {
+pub async fn connect(who: &Client) -> Live {
     let mut live = who.live(json!({})).await;
     live.next_of("ready").await;
     live
 }
 
-async fn next_notice(live: &mut Live) -> Value {
+pub async fn next_notice(live: &mut Live) -> Value {
     loop {
         let message = live.next().await;
         if message["type"] == "players_notice" {
@@ -127,7 +127,7 @@ async fn next_notice(live: &mut Live) -> Value {
 }
 
 /// Longer than the server takes to look for what is due.
-async fn hears_of_no_notice(live: &mut Live) {
+pub async fn hears_of_no_notice(live: &mut Live) {
     let notice = tokio::time::timeout(Duration::from_secs(7), next_notice(live)).await;
     assert!(notice.is_err(), "{notice:?}");
 }
@@ -760,7 +760,7 @@ async fn whoever_asked_gets_the_role_for_makers_in_the_new_channel(db: PgPool) {
 }
 
 /// Hides the message because of a report, and returns what shows it again.
-async fn hide(s: &Scene, message: &str) -> String {
+pub async fn hide(s: &Scene, message: &str) -> String {
     let report = json!({ "message_id": message, "reason": "spam" });
     let code = s.cat.post(&format!("/servers/{}/reports", s.id), report).await.ok(201);
     let hidden = format!("/servers/{}/reports/{}/hidden", s.id, text(&code["code"]));
