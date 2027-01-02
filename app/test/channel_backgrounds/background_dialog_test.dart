@@ -5,9 +5,11 @@ import 'package:null9/channel_backgrounds/background.dart';
 import 'package:null9/channel_backgrounds/background_dialog.dart';
 import 'package:null9/files/file_picker.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/permissions/parts.dart';
 import 'package:null9/permissions/ranks.dart';
 import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/screens/home_screen.dart';
+import 'package:null9/theme/backdrop.dart';
 import 'package:null9/theme/look.dart';
 
 import '../permissions/open_app.dart';
@@ -103,6 +105,24 @@ void main() {
       expect(find.text('Background'), findsNothing);
     });
   }
+
+  testDesktop('shows the own backdrop for "None"', (tester) async {
+    app.settings.look = app.settings.look.copyWith(scene: Scene.embers);
+    Iterable<Scene> drawn() => tester
+        .widgetList<BackdropArt>(
+          find.descendant(
+            of: find.byType(ActionDialog),
+            matching: find.byType(BackdropArt),
+          ),
+        )
+        .map((art) => art.palette.look.scene);
+    await open(tester, city);
+    // Only the cards "None" and "Sparks".
+    expect(drawn().where((scene) => scene == Scene.embers), hasLength(2));
+    await tapOn(tester, card('None'));
+    expect(drawn().where((scene) => scene == Scene.embers), hasLength(3));
+    expect(drawn(), isNot(contains(Scene.none)));
+  });
 
   testDesktop('sends a drawing, and nothing before "Save"', (tester) async {
     await open(tester, null);

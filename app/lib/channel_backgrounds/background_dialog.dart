@@ -35,6 +35,12 @@ Future<void> showBackgroundDialog(
 /// A drawing or a picture in the colours of this person. Both null for nothing.
 typedef _Art = ({Scene scene, ThemePicture? picture});
 
+/// With neither, a channel shows the person's own backdrop.
+Palette _paletteFor(Palette own, _Art art) =>
+    art == (scene: Scene.none, picture: null)
+    ? own
+    : own.behind(scene: art.scene, picture: art.picture);
+
 /// [art] over the background of the theme, as large as there is room.
 class _ArtBox extends StatelessWidget {
   const _ArtBox(this.art, {this.isTiny = false});
@@ -47,10 +53,7 @@ class _ArtBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette.behind(
-      scene: art.scene,
-      picture: art.picture,
-    );
+    final palette = _paletteFor(context.palette, art);
     final drawn = BackdropArt(palette, isSmall: true);
     return ClipRRect(
       borderRadius: palette.corners,
@@ -277,10 +280,7 @@ class _BackgroundDialogState extends State<_BackgroundDialog> {
 
   /// Made-up messages, drawn with the same parts as real ones.
   Widget _preview(_Art shown) {
-    final palette = context.palette.behind(
-      scene: shown.scene,
-      picture: shown.picture,
-    );
+    final palette = _paletteFor(context.palette, shown);
     final day = DateTime(2026, 1, 1, 18);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
