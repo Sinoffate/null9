@@ -280,6 +280,8 @@ The first version of the app, for testing calls between a few people.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
 - On Linux, the app no longer ends now and then when you leave a stream or a camera goes away.
+- On Linux, closing the window of a stream no longer ends the app now and then. A screenshot that
+  you start while Null9 is minimized can be closed again.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
 - On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
