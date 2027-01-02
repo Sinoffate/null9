@@ -37,6 +37,8 @@ import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
 import '../predictions/prediction.dart';
+import '../newcomers/models.dart';
+import '../newcomers/newcomer_api.dart';
 import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
@@ -82,6 +84,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final ReportApi reports = HttpReportApi(_ask);
+
+  @override
+  late final NewcomerApi newcomers = HttpNewcomerApi(_ask);
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
@@ -463,6 +468,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     required String username,
     required String password,
     String? displayName,
+    bool knowsChecks = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -473,6 +479,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'password': password,
         'display_name': ?displayName,
         'device_name': _deviceName,
+        if (knowsChecks) 'knows_checks': true,
       },
     ),
     SignedIn.fromJson,
@@ -1035,6 +1042,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     required int maxUses,
     required int expiresInHours,
     String? roleId,
+    bool skipsApproval = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -1043,16 +1051,25 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'max_uses': maxUses,
         'expires_in_hours': expiresInHours,
         'role_id': ?roleId,
+        if (skipsApproval) 'skips_approval': true,
       },
     ),
     (json) => json['code'] as String,
   );
 
   @override
-  Future<String> acceptInvite(String code) => readAnswer(
-    _ask('POST', '/invites/accept', body: {'code': code}),
-    (json) => json['server_id'] as String,
-  );
+  Future<UsedInvite> acceptInvite(String code, {bool knowsChecks = false}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/invites/accept',
+          body: {'code': code, if (knowsChecks) 'knows_checks': true},
+        ),
+        (json) => (
+          serverId: json['server_id'] as String,
+          step: JoinStep.read(json['step']),
+        ),
+      );
 
   @override
   Future<String> createChannel(

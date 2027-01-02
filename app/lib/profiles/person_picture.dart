@@ -93,6 +93,7 @@ class PersonPicture extends StatefulWidget {
     super.key,
     required this.id,
     required this.name,
+    this.picture,
     this.size = 38,
     this.isLarge = false,
     this.opensProfile = false,
@@ -103,6 +104,9 @@ class PersonPicture extends StatefulWidget {
 
   final String id;
   final String name;
+
+  /// The id of the picture, for someone who shares no server with the person yet.
+  final String? picture;
   final double size;
 
   /// Whether it is what the person came to see, so that it moves without being pointed at.
@@ -150,7 +154,7 @@ class _PersonPictureState extends State<PersonPicture> {
         : widget.size * FramedPicture.inside;
     final scope = ProfileScope.of(context);
     final session = scope?.notifier;
-    final picture = session?.pictureOf(id);
+    final picture = widget.picture ?? session?.pictureOf(id);
     final letter = Avatar(id: id, name: name, size: size);
     Widget result = letter;
     if (scope != null && session != null && picture != null) {

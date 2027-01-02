@@ -13,6 +13,7 @@ import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
+import 'package:null9/newcomers/models.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/server_settings.dart';
 import 'package:null9/permissions/models.dart';
@@ -102,6 +103,8 @@ ServerDetails serverWith({
   VoiceSound sound = const VoiceSound(),
   int? maxViewers = 25,
   DateTime? timedOutUntil,
+  DateTime? writesAt,
+  NewcomerChecks? newcomerChecks,
   bool isRecordingAllowed = true,
   Away? away,
   bool knowsAway = true,
@@ -130,6 +133,8 @@ ServerDetails serverWith({
   bool hasShelf = false,
   bool hasPredictions = false,
 }) => ServerDetails(
+  writesAt: writesAt,
+  newcomerChecks: newcomerChecks,
   hasClearing: hasClearing,
   hasShelf: hasShelf,
   hasPredictions: hasPredictions,

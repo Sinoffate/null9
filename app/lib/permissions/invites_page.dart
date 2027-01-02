@@ -10,6 +10,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'models.dart';
 import 'names.dart';
+import 'navigation.dart';
 import 'parts.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
@@ -103,6 +104,8 @@ class _InvitesPageState extends State<InvitesPage> {
             : 'For $left more ${left == 1 ? 'person' : 'people'}',
         if (invite.roleId case final roleId?)
           'gives the role ${_session.roleName(roleId)}',
+        if (invite.skipsApproval && _session.knowsNewcomerChecks)
+          'lets them straight in',
       ].join(', '),
       detail: [
         if (by != null)
@@ -111,7 +114,9 @@ class _InvitesPageState extends State<InvitesPage> {
               : 'Made by ${_session.nameOf(by)}',
         'Ends ${momentText(context, invite.expiresAt)}',
         if (invite.code == null)
-          'You cannot copy it, because you could not give its role',
+          invite.skipsApproval && !_session.mayLetIn
+              ? 'You cannot copy it, because you may not let people in'
+              : 'You cannot copy it, because you could not give its role',
       ].join('. '),
       control: Row(
         mainAxisSize: MainAxisSize.min,

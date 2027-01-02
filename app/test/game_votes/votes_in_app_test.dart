@@ -218,6 +218,23 @@ void main() {
       expect(logged('game vote '), isEmpty);
     });
 
+    testDesktop('someone new reads from when on they can vote', (tester) async {
+      ask();
+      it.api.serverList = [
+        serverWith(
+          held: _held,
+          ownerId: 'mako',
+          hasEvents: true,
+          hasGameVotes: true,
+          writesAt: DateTime(2099, 1, 1, 15, 10),
+        ),
+      ];
+      await open(tester);
+      expect(shown('You can vote on Thu, 1 January, 15:10.'), findsOneWidget);
+      await press(tester, 'Rust');
+      expect(logged('game vote '), isEmpty);
+    });
+
     testDesktop('shows who chose what', (tester) async {
       final message = ask();
       it.api

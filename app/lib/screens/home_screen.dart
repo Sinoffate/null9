@@ -138,6 +138,8 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
 import 'bar_tab.dart';
+import '../newcomers/joining_page.dart';
+import '../newcomers/models.dart';
 import '../permissions/timeouts.dart' show minutesText;
 import '../timer/call_timers.dart';
 import '../timer/timer_sign.dart';
@@ -195,6 +197,7 @@ enum _Pane {
   terminal,
   direct,
   friends,
+  joining,
 }
 
 /// Servers, channels and what is open in them.
@@ -261,6 +264,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Who can read [_chat], beside it or on a phone in its place.
   ChatSide _chatSide = ChatSide.none;
 
+  /// The server on screen that this person is not in yet.
+  String? _joiningId;
+
+  /// The first one shows by itself to someone who is in no server at all.
+  Joining? get _joining => _pane == _Pane.joining
+      ? _session.joinings.of(_joiningId)
+      : _session.isLoaded && _session.servers.isEmpty && _pane == _Pane.channel
+      ? _session.joinings.all.firstOrNull
+      : null;
+
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
 
@@ -301,6 +314,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<void> _fromTurns;
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
+  late final StreamSubscription<String> _fromInvites;
+  late final StreamSubscription<Joining> _fromLetIn;
   late final StreamSubscription<GivenTask> _fromTasks;
   late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
@@ -454,6 +469,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
+    _session.joinings.addListener(_onJoinings);
+    _fromInvites = _session.joinings.toShow.listen(
+      (id) => _normally(() => _showJoining(id)),
+    );
+    _fromLetIn = _session.joinings.letIn.listen(_onLetIn);
     widget.notifications.liveNews.addListener(_onLiveNews);
     _fromTimer = _session.timer.news.listen(_onTimer);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
@@ -701,6 +721,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onSession() {
     // It stands in the same place.
     if (_session.thread != null) _isTableOpen = false;
+    _onWait();
     final isSeen = _session.isCameraOn;
     if (isSeen == _wasSeen) return;
     _wasSeen = isSeen;
@@ -712,6 +733,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Your report was looked at.')));
+  }
+
+  void _showJoining(String serverId) {
+    if (_session.joinings.of(serverId) == null) return;
+    setState(() {
+      _joiningId = serverId;
+      _pane = _Pane.joining;
+    });
+  }
+
+  void _onJoinings() {
+    if (!mounted) return;
+    setState(() {
+      if (_pane == _Pane.joining && _joining == null) _pane = _Pane.channel;
+    });
+  }
+
+  /// Opens a server whose page was on screen until now.
+  void _openJoined(String serverId) {
+    if (!mounted) return;
+    _session.selectServer(serverId);
+    setState(() {
+      _pane = _Pane.channel;
+      _isChannelOpen = false;
+    });
+  }
+
+  void _onLetIn(Joining joining) {
+    if (!mounted) return;
+    _session.joinings.told(joining.serverId);
+    final wasOpen = _joining?.serverId == joining.serverId;
+    if (wasOpen) _openJoined(joining.serverId);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${joining.serverName} let you in.'),
+        action: wasOpen
+            ? null
+            : SnackBarAction(
+                label: 'Show',
+                onPressed: () => _normally(() => _openJoined(joining.serverId)),
+              ),
+      ),
+    );
+  }
+
+  /// The server on screen, while the person only reads there because they are new.
+  String? _newOn;
+
+  void _onWait() {
+    final server = _session.server;
+    final before = _newOn;
+    _newOn = server?.writesAt == null ? null : server!.id;
+    if (before != null && before == server?.id && !server!.onlyReads) {
+      _say('You can write now');
+    }
   }
 
   /// For a screen reader.
@@ -1063,6 +1139,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromDice.cancel());
     unawaited(_fromTurns.cancel());
     unawaited(_fromReports.cancel());
+    _session.joinings.removeListener(_onJoinings);
+    unawaited(_fromInvites.cancel());
+    unawaited(_fromLetIn.cancel());
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
@@ -2695,6 +2774,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (session.serverId != null || !session.isLoaded) {
         return const Center(child: Text('Loading…'));
       }
+      if (_joining case final joining?) {
+        return _joiningPage(joining, isPhone: isPhone);
+      }
       return _NoServers(session: session);
     }
     final channel = session.channel;
@@ -2968,9 +3050,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.app.seerr != null &&
       widget.app.plex != null;
 
+  Widget _joiningPage(
+    Joining joining, {
+    required bool isPhone,
+    VoidCallback? onBack,
+  }) => JoiningPage(
+    session: _session,
+    joining: joining,
+    onIn: _openJoined,
+    onBack: onBack,
+    hasTitle: isPhone,
+  );
+
   /// What is open instead of a channel. Null on a phone for the list of
   /// settings, which takes the place of the channels.
   Widget? _paneView({required bool isPhone}) {
+    if (_pane == _Pane.joining) {
+      if (_joining case final joining?) {
+        return _joiningPage(
+          joining,
+          isPhone: isPhone,
+          onBack: isPhone ? _back : null,
+        );
+      }
+    }
     if (_shownStream case final stream?) {
       return StreamPage(
         key: ValueKey(stream.id),
@@ -3329,6 +3432,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               sheet: _sheet,
               child: InterfaceBar(
                 session: _session,
+                onJoining: _showJoining,
                 onSettings: () => _openSettings(isPhone: true),
                 onNormal: () => widget.settings.interface = null,
                 onDirect: _hasDirect ? _openAllChats : null,
@@ -3345,6 +3449,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onStreamerMode: () => _showSettings(streamerPage),
                 onSearch: () => _search(isQuick: true),
                 onServerSettings: () => _openServerSettings(isPhone: true),
+                joining: _joining,
+                onJoining: _showJoining,
                 isPhone: true,
               ),
             )
@@ -3480,6 +3586,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _session.problem != null ||
         _pane == _Pane.settings ||
         _pane == _Pane.server ||
+        _pane == _Pane.joining ||
         !chosen.showsPages &&
             (_isNormalForNow || _pane != _Pane.channel || _hasSide);
     return (isNormalNow ? null : chosen, chosen);
@@ -3628,6 +3735,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       notifications: widget.notifications.store,
       bar: InterfaceBar(
         session: _session,
+        onJoining: (id) => _normally(() => _showJoining(id)),
         onSettings: () => _openSettings(isPhone: isPhone),
         onNormal: interface.isEdgeBar
             ? null
@@ -3728,7 +3836,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         width >= Beside.leastWindow &&
         _session.server != null &&
         _pane != _Pane.settings &&
-        _pane != _Pane.server;
+        _pane != _Pane.server &&
+        _pane != _Pane.joining;
     final beside = hasRoomBeside ? _beside.channel : null;
     final peopleRoom =
         width -
@@ -3746,6 +3855,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _pane != _Pane.friends &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&
+        _pane != _Pane.joining &&
         peopleRoom >= PeopleSidebar.minWidth;
     final hasPeople = mayHavePeople && PeopleSidebar.isOpen(widget.settings);
     final people = PeopleSidebar(
@@ -3784,6 +3894,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
                     )
+                  : _joining != null
+                  ? NoChannelsYet(joining: _joining!)
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
             // The page of the call has a button for them.
@@ -3853,6 +3965,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           switcherKey: _switcherKey,
           onServerSettings: () => _openServerSettings(isPhone: false),
           onServer: _closePane,
+          joining: _joining,
+          onJoining: _showJoining,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
               : () => _showPeople(of: _peopleChannel),
@@ -4178,6 +4292,8 @@ class _TopBar extends StatelessWidget {
     required this.onSearch,
     this.switcherKey,
     required this.onServerSettings,
+    required this.onJoining,
+    this.joining,
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
@@ -4196,6 +4312,10 @@ class _TopBar extends StatelessWidget {
 
   /// The key that opens the quick switcher. Null for people who don't have it.
   final String? switcherKey;
+
+  /// The server on screen that the person is not in yet, in place of another one.
+  final Joining? joining;
+  final void Function(String serverId) onJoining;
 
   /// Called when a server is chosen.
   final VoidCallback? onServer;
@@ -4228,7 +4348,8 @@ class _TopBar extends StatelessWidget {
                   children: [
                     for (final server in session.servers)
                       () {
-                        final isOpen = server.id == session.serverId;
+                        final isOpen =
+                            joining == null && server.id == session.serverId;
                         final hasUnread =
                             !isOpen && session.hasUnread(server.id);
                         return BarTab(
@@ -4252,6 +4373,14 @@ class _TopBar extends StatelessWidget {
                           },
                         );
                       }(),
+                    for (final one in session.joinings.all)
+                      BarTab(
+                        icon: joiningIcon,
+                        text: one.serverName,
+                        label: '${one.serverName}, server, you are not in yet',
+                        isOpen: one.serverId == joining?.serverId,
+                        onTap: () => onJoining(one.serverId),
+                      ),
                     // The call that this person is in as a guest, on whatever server.
                     if (app.visit?.stay case final stay?
                         when !app.visit!.isOver)
@@ -4282,7 +4411,7 @@ class _TopBar extends StatelessWidget {
                 onPressed: onStreamerMode,
                 icon: const Icon(Icons.visibility_off_outlined),
               ),
-            if (session.server != null) ...[
+            if (session.server != null && joining == null) ...[
               IconButton(
                 tooltip: switcherKey == null
                     ? 'Search'

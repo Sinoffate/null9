@@ -25,6 +25,8 @@ import '../own_login/models.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import '../predictions/prediction.dart';
+import '../newcomers/models.dart';
+import '../newcomers/newcomer_api.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
@@ -58,6 +60,7 @@ abstract interface class Null9Api implements FileSource {
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;
+  NewcomerApi get newcomers;
 
   TaskApi get tasks;
 
@@ -98,6 +101,7 @@ abstract interface class Null9Api implements FileSource {
     required String username,
     required String password,
     String? displayName,
+    bool knowsChecks = false,
   });
 
   /// Starts a sign-in at the login service of the server. The [secretHash] is of a secret that
@@ -350,19 +354,22 @@ abstract interface class Null9Api implements FileSource {
   });
   Future<void> deleteServer(String serverId, Identity who, {Proof? proof});
 
-  /// Answers with the invite's code. Whoever joins with it gets the role.
+  /// Answers with the invite's code. Whoever joins with it gets the role. With
+  /// [skipsApproval] no moderator has to let them in.
   Future<String> createInvite(
     String serverId, {
     required int maxUses,
     required int expiresInHours,
     String? roleId,
+    bool skipsApproval = false,
   });
 
   /// Whether the server has the page that the link of an invite opens. Older ones don't.
   Future<bool> hasInvitePage();
 
-  /// Answers with the id of the server it leads to.
-  Future<String> acceptInvite(String code);
+  /// Unless this app [knowsChecks] for new members, a server that has some refuses, with a
+  /// sentence that says why.
+  Future<UsedInvite> acceptInvite(String code, {bool knowsChecks = false});
 
   /// Answers with the new channel's id. A channel in a group follows it, unless
   /// it gets [overrides] of its own. Those take the place of all the group's, unless

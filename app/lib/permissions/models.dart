@@ -702,6 +702,7 @@ class Invite {
     this.uses = 0,
     this.roleId,
     this.createdBy,
+    this.skipsApproval = false,
   });
 
   Invite.fromJson(Json json)
@@ -711,17 +712,21 @@ class Invite {
       maxUses = json['max_uses'] as int,
       uses = json['uses'] as int,
       roleId = json['role_id'] as String?,
-      createdBy = json['created_by'] as String?;
+      createdBy = json['created_by'] as String?,
+      skipsApproval = json['skips_approval'] as bool? ?? false;
 
   final String id;
 
-  /// Null when it gives a role that the person could not give.
+  /// Null when it does something that the person could not do, such as giving a role.
   final String? code;
   final DateTime expiresAt;
   final int maxUses;
   final int uses;
   final String? roleId;
   final String? createdBy;
+
+  /// Whether it lets people in without a moderator.
+  final bool skipsApproval;
 
   /// Whether someone can still join with it.
   bool get isUsable => uses < maxUses && expiresAt.isAfter(DateTime.now());

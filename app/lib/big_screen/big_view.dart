@@ -5,6 +5,7 @@ import 'dart:ui' show AppExitType;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../newcomers/wait_note.dart';
 import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/watching.dart';
@@ -669,6 +670,9 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
   /// Why nobody can join [channel] from here now. Null if they can.
   String? _whyNot(ServerDetails server, Channel channel) {
     if (server.timedOutUntil != null) return 'You are in a timeout here';
+    if (server.writesAt case final time?) {
+      return 'You can join in ${waitText(time)}';
+    }
     if (channel.isTakenOut) return 'A moderator took you out of this one';
     if (!channel.may('connect')) return 'You may not join this one';
     return null;

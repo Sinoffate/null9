@@ -290,6 +290,11 @@ sealed class LiveUpdate {
       isNew: json['is_new'] as bool,
     ),
     'report_handled' => LiveReportHandled(json['server_id'] as String),
+    'joining_changed' => LiveJoiningChanged(json['server_id'] as String),
+    'newcomers_changed' => LiveNewcomersChanged(
+      json['server_id'] as String,
+      isNew: json['is_new'] as bool,
+    ),
     'stream_started' => LiveStreamStarted(
       serverId: json['server_id'] as String,
       channelId: json['channel_id'] as String,
@@ -678,6 +683,23 @@ class LiveReportHandled extends LiveUpdate {
   const LiveReportHandled(this.serverId);
 
   final String serverId;
+}
+
+/// Something changed about a server that this person is on their way into.
+class LiveJoiningChanged extends LiveUpdate {
+  const LiveJoiningChanged(this.serverId);
+
+  final String serverId;
+}
+
+/// Who waits to be let in to a server is no longer as it was, for someone who decides it.
+class LiveNewcomersChanged extends LiveUpdate {
+  const LiveNewcomersChanged(this.serverId, {this.isNew = false});
+
+  final String serverId;
+
+  /// Whether to tell the person that someone asked. At most once an hour.
+  final bool isNew;
 }
 
 /// Someone wants this person's attention.

@@ -10,7 +10,7 @@ const readyAnswers = ['Nice!', 'Ha!', 'One moment', 'On my way', 'Good night'];
 bool maySay(Session session, Message stream) {
   final channel = session.loadedChannel(stream.channelId);
   return stream.streamEndedAt == null &&
-      session.server?.timedOutUntil == null &&
+      !(session.server?.onlyReads ?? false) &&
       (channel?.may('send_messages') ?? false);
 }
 

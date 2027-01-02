@@ -16,6 +16,7 @@ const _serverOnly = {
   'handle_reports',
   'manage_emoji',
   'edit_welcome',
+  'let_in_members',
   'administrator',
   'manage_roles',
   'manage_server',

@@ -48,12 +48,12 @@ class GivenTask {
 
 /// The tasks that this device told about, so that it tells once, also after a restart.
 class ToldTasks {
-  ToldTasks(this._device);
+  ToldTasks(this._device, {this._name = 'tasks.told'});
 
-  static const _name = 'tasks.told';
   static const _most = 200;
 
   final Settings _device;
+  final String _name;
 
   /// The oldest first.
   List<String> get _all => [...?_device.choice<String>(_name)?.split(' ')];

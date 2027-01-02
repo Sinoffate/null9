@@ -14,6 +14,9 @@ import 'timeouts.dart';
 const logActions = {
   'member_joined': 'People who joined',
   'member_left': 'People who left',
+  'newcomer_let_in': 'People let in',
+  'newcomer_refused': 'People refused',
+  'newcomer_checks_updated': 'Checks for new people',
   'timeout_given': 'Timeouts given',
   'timeout_ended': 'Timeouts ended',
   'member_kicked': 'People removed',
@@ -149,6 +152,9 @@ String logText(Session session, LogEntry entry) {
       'joined with their own invite',
     'member_joined' => 'joined with an invite that $whom made',
     'member_left' => 'left the server',
+    'newcomer_let_in' => 'let $whom in',
+    'newcomer_refused' => 'refused to let $whom in',
+    'newcomer_checks_updated' => 'changed the checks for new people',
     'server_created' => 'made the server',
     'moved_in' => switch (details['from']) {
       'discord' => 'moved channels and roles in from Discord',

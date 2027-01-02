@@ -624,6 +624,36 @@ class Notifier {
     await _system.clear(_handledId);
   });
 
+  static const _asksId = -21;
+  static const _letInId = -22;
+
+  /// Says that someone waits to be let in, without a name.
+  Future<void> newcomerAsks(String server) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _asksId,
+        title: 'Someone wants to join ${noticeText(server)}',
+        body: 'Open Null9 to see who.',
+      ),
+    ),
+  );
+
+  /// Says that a moderator let this person in.
+  Future<void> wasLetIn(String server) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _letInId,
+        title: '${noticeText(server)} let you in',
+        body: 'Open Null9 to look around.',
+      ),
+    ),
+  );
+
+  Future<void> clearNewcomers() => _inOrder(() async {
+    await _system.clear(_asksId);
+    await _system.clear(_letInId);
+  });
+
   /// These go on downwards, far from the others, so that both can grow.
   static int _healthId(HealthPart about) => -100 - about.index;
 

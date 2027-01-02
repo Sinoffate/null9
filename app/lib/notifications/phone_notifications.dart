@@ -33,6 +33,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._onNotices,
     required this._onEvents,
     required this._onVotes,
+    required this._onNewcomers,
     required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
@@ -53,6 +54,9 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   final void Function(Notices notices, Map<String, int> known) _onNotices;
   final void Function(List<EventNotice> notices) _onEvents;
   final void Function(List<VoteNotice> notices) _onVotes;
+
+  /// The time is since when nobody looks at the app. Null if it was not open before.
+  final void Function(NewcomerNotices notices, DateTime? since) _onNewcomers;
   final void Function() _onTurnedOff;
 
   Session? _session;
@@ -158,6 +162,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     if (isQuiet == (_quiet != null)) return;
     if (isQuiet) {
       final known = session.pause();
+      final since = known.isEmpty ? null : DateTime.now();
       _quiet = QuietConnection(
         connect: () => _connect(
           session.address,
@@ -168,6 +173,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         onNotices: (notices) => _onNotices(notices, known),
         onEvents: _onEvents,
         onVotes: _onVotes,
+        onNewcomers: (notices) => _onNewcomers(notices, since),
         onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: session.askWhyEnded,
         onAccountDeleted: session.onAccountDeleted,

@@ -145,7 +145,7 @@ class Knocks extends ChangeNotifier {
         channel.kind != ChannelKind.voice ||
         channel.allowsVisitors == null ||
         channel.isTakenOut ||
-        _session.isTimedOutAt(channel.id)) {
+        _session.onlyReadsAt(channel.id)) {
       return null;
     }
     if (!channel.may('connect')) {

@@ -85,6 +85,11 @@ const _labels = {
   'is_celebration': "It was about people's days",
   'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
+  'has_rules': 'Rules to accept',
+  'rules': 'The rules changed',
+  'needs_approval': 'A moderator lets people in',
+  'question': 'The question changed',
+  'wait_minutes': 'Wait before writing',
   'game_server': 'Game server',
   'game_servers': 'Shown game servers',
 };
@@ -249,6 +254,7 @@ String _value(
       ReportOutcome.read(outcome)?.title ?? outcome,
     final String id when name == 'temporary_role_id' => session.roleName(id),
     0 when name == 'slow_mode_seconds' => 'Off',
+    final int minutes when name == 'wait_minutes' => minutesText(minutes),
     final int seconds when name == 'slow_mode_seconds' => secondsText(seconds),
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>

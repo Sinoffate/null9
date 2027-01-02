@@ -8,6 +8,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/newcomers/models.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/notifications/server_settings.dart';
@@ -468,6 +469,69 @@ void main() {
       await hear('reports_changed');
       expect(system.visible, isEmpty);
     });
+  });
+
+  group('someone who waits to be let in', () {
+    setUp(() {
+      device
+        ..isTestVersion = true
+        ..triesNext = true;
+    });
+
+    Future<void> ask({bool isNew = true}) async {
+      live.push({
+        'type': 'newcomers_changed',
+        'server_id': 's1',
+        'is_new': isNew,
+      });
+      await pumpEventQueue();
+    }
+
+    test('is told to a moderator, without a name', () async {
+      await connect();
+      await ask();
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await ask(isNew: false);
+      expect(system.visible, isEmpty);
+      await ask();
+      expect(
+        system.visible.values.single.title,
+        startsWith('Someone wants to join '),
+      );
+    });
+
+    test('waits for the next release', () async {
+      device.triesNext = false;
+      isInFront = false;
+      await connect();
+      await ask();
+      expect(system.visible, isEmpty);
+      expect(api.log, isNot(contains('joining')));
+    });
+  });
+
+  test('being let in is told once, to someone who looks away', () async {
+    device
+      ..isTestVersion = true
+      ..triesNext = true;
+    isInFront = false;
+    await connect();
+    api.serverList = [
+      ...api.serverList,
+      const ServerDetails(id: 's2', name: 'Friday raids'),
+    ];
+    api.newcomers.mine = const [
+      Joining(serverId: 's2', serverName: 'Friday raids', step: JoinStep.isIn),
+    ];
+    live.push({'type': 'joining_changed', 'server_id': 's2'});
+    await pumpEventQueue();
+    expect(system.visible.values.single.title, 'Friday raids let you in');
+    expect(app.session!.servers.map((one) => one.id), contains('s2'));
+    isInFront = true;
+    live.push({'type': 'joining_changed', 'server_id': 's2'});
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
   });
 
   group('a knock', () {

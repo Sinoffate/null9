@@ -1,8 +1,8 @@
 # Checks for new members
 
-**Status:** Proposals for [#520](https://github.com/Sinoffate/null9/issues/520), part of the
-[moderation tools](../plans/moderation.md) that the project owner approved on 2026-12-30. The owner has not
-seen these screens yet. What `security-engineer` still has to decide is [at the end](#what-security-has-to-decide).
+**Status:** Built for [#520](https://github.com/Sinoffate/null9/issues/520), part of the
+[moderation tools](../plans/moderation.md) that the project owner approved on 2026-12-30. The app shows it to people who
+try what is new, until 0.5.0. Where the app differs from the pictures is [at the end](#what-the-app-does-otherwise).
 
 The rules from [moderation screens](moderation-screens.md) hold here too. Names in the pictures are examples.
 
@@ -99,8 +99,16 @@ writing.
 | When someone can write | As seconds left, so a wrong clock does no harm |
 | A reason of its own for each refusal | With a sentence that an older app can show |
 
-## What Security has to decide
+## What Security decided
 
-1. Someone who made an account only for this server and was refused keeps the account, in no server. Should it be deleted after a while?
-2. Is it right that someone can ask again after 7 days, and that the page tells them the day?
-3. Do 14 days for a request and 7 for a refusal fit what is kept about other people?
+1. Someone who made an account only for this server and was refused keeps the account. The page then offers to delete it.
+2. They can ask again after 7 days, and the page tells them the day.
+3. 14 days for a request and 7 for a refusal stay.
+
+## What the app does otherwise
+
+- **No picture of the server** on the pages for joining, because servers have none yet. Its tab has an hourglass.
+- **The number** in "Let 2 people in?" counts those who asked. Nobody counts people who only have rules left to accept, so turning the rules off says nothing about them.
+- **A refusal that was closed** is remembered on that device. On another device it shows once more.
+- **The widget on Android** is a still picture, so it can't count minutes. Pressing a channel there opens its page, which says how long it takes.
+- **The pages and the list** open in the normal view from every interface. Its menu of servers has "Friday raids, you are not in yet".

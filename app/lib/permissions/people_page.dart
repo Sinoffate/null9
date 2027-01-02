@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../newcomers/waiting_list.dart';
 import '../profiles/person_picture.dart';
+import '../screens/page_tab.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'models.dart';
 import 'names.dart';
+import 'navigation.dart';
 import 'parts.dart';
 import 'person_menu.dart';
 import 'place_roles.dart';
@@ -23,8 +26,14 @@ class PeoplePage extends StatefulWidget {
   State<PeoplePage> createState() => _PeoplePageState();
 }
 
+enum _Tab { members, waiting, banned }
+
 class _PeoplePageState extends State<PeoplePage> {
   final _search = TextEditingController();
+  final _waitingTab = FocusNode();
+
+  /// Null until the person chose one, or someone waits.
+  _Tab? _tab;
 
   static const _most = 100;
 
@@ -33,7 +42,27 @@ class _PeoplePageState extends State<PeoplePage> {
   Session get _session => widget.session;
 
   @override
+  void initState() {
+    super.initState();
+    _session.newcomers.addListener(_onWaiting);
+    if (_session.mayLetIn) _session.newcomers.follow(_session.serverId!);
+    _onWaiting();
+  }
+
+  int get _waiting =>
+      _session.mayLetIn ? _session.newcomers.newOn(_session.serverId!) : 0;
+
+  /// Those who wait come first, but never in place of what the person chose.
+  void _onWaiting() {
+    if (_session.server == null) return;
+    if (_waiting > 0) _tab ??= _Tab.waiting;
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _session.newcomers.removeListener(_onWaiting);
+    _waitingTab.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -113,7 +142,7 @@ class _PeoplePageState extends State<PeoplePage> {
     );
   }
 
-  Widget _bans({required bool mayUndo}) {
+  Widget _bans({required bool mayUndo, required bool hasTitle}) {
     final server = _session.server!;
     return Loaded(
       load: () => _session.api.permissions.bans(server.id),
@@ -122,8 +151,10 @@ class _PeoplePageState extends State<PeoplePage> {
       builder: (context, bans, reload) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 28),
-          const SectionTitle('Banned'),
+          if (hasTitle) ...[
+            const SizedBox(height: 28),
+            const SectionTitle('Banned'),
+          ],
           if (bans.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 8),
@@ -169,34 +200,88 @@ class _PeoplePageState extends State<PeoplePage> {
   Widget build(BuildContext context) {
     final server = _session.server!;
     final may = server.permissions.contains;
+    final waiting = _waiting;
+    final hasTabs =
+        _session.mayLetIn &&
+        (server.newcomerChecks!.needsApproval || waiting > 0);
+    final tab = switch (_tab) {
+      _ when !hasTabs => null,
+      null => _Tab.members,
+      _Tab.banned when !may('view_bans') => _Tab.members,
+      final tab => tab,
+    };
+    void open(_Tab tab) => setState(() => _tab = tab);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: 360,
-            child: LabelledField(
-              label: 'Find by name',
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-            ),
+        if (hasTabs) ...[
+          Wrap(
+            spacing: 8,
+            children: [
+              PageTab(
+                text: 'Members',
+                isOpen: tab == _Tab.members,
+                onTap: () => open(_Tab.members),
+              ),
+              PageTab(
+                text: MediaQuery.sizeOf(context).width < phoneWidth
+                    ? 'Waiting'
+                    : 'Waiting to join',
+                count: waiting,
+                counted: '$waiting waiting to join',
+                focusNode: _waitingTab,
+                isOpen: tab == _Tab.waiting,
+                onTap: () => open(_Tab.waiting),
+              ),
+              if (may('view_bans'))
+                PageTab(
+                  text: 'Banned',
+                  isOpen: tab == _Tab.banned,
+                  onTap: () => open(_Tab.banned),
+                ),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-        if (may('time_out_members'))
-          Loaded(
-            initial: const <Timeout>[],
-            load: () => _session.api.permissions.timeouts(server.id),
-            version: server.seq,
-            builder: (_, timeouts, reload) => _people(timeouts, reload),
-          )
-        else
-          _people(const []),
-        if (may('view_bans')) _bans(mayUndo: may('undo_bans')),
+          const SizedBox(height: 16),
+        ],
+        ...switch (tab) {
+          _Tab.waiting => [
+            WaitingList(session: _session, onNobody: _waitingTab.requestFocus),
+          ],
+          _Tab.banned => [_bans(mayUndo: may('undo_bans'), hasTitle: false)],
+          _Tab.members => _members(server),
+          null => [
+            ..._members(server),
+            if (may('view_bans'))
+              _bans(mayUndo: may('undo_bans'), hasTitle: true),
+          ],
+        },
       ],
     );
   }
+
+  List<Widget> _members(ServerDetails server) => [
+    Align(
+      alignment: Alignment.centerLeft,
+      child: SizedBox(
+        width: 360,
+        child: LabelledField(
+          label: 'Find by name',
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+    ),
+    const SizedBox(height: 12),
+    if (server.permissions.contains('time_out_members'))
+      Loaded(
+        initial: const <Timeout>[],
+        load: () => _session.api.permissions.timeouts(server.id),
+        version: server.seq,
+        builder: (_, timeouts, reload) => _people(timeouts, reload),
+      )
+    else
+      _people(const []),
+  ];
 }
 
 /// Something with a picture, a name, small print and one thing to do.
