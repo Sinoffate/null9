@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
 import '../../call/call_service.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/call_bar.dart' show callControls;
 import '../../permissions/ranks.dart';
+import '../../incidents/broken_now.dart' show brokenHeading;
 import '../../screens/channel_list.dart' show channelSections;
 import '../../soundboard/board_sound.dart';
 import '../../soundboard/soundboard.dart';
@@ -96,7 +98,7 @@ class _GameViewState extends State<GameView> {
       _texts.fold(0, (total, channel) => total + channel.unread);
 
   _Standing get _standingNow {
-    final state = _host.session.calls.state.value;
+    final state = _host.session.callState.value;
     return (
       phase: state.phase,
       channelId: _host.session.callChannel?.id,
@@ -111,7 +113,7 @@ class _GameViewState extends State<GameView> {
   void initState() {
     super.initState();
     unawaited(SceneFont.pixelifySans.load());
-    _host.session.calls.state.addListener(_onCall);
+    _host.session.callState.addListener(_onCall);
   }
 
   @override
@@ -170,7 +172,7 @@ class _GameViewState extends State<GameView> {
 
   @override
   void dispose() {
-    _host.session.calls.state.removeListener(_onCall);
+    _host.session.callState.removeListener(_onCall);
     super.dispose();
   }
 
@@ -560,7 +562,7 @@ class _GameViewState extends State<GameView> {
   Widget _menu() => GameWindow(
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: ListenableBuilder(
-      listenable: _host.session.calls.state,
+      listenable: _host.session.callState,
       builder: (context, _) => FocusTraversalGroup(
         child: Column(
           children: [
@@ -573,7 +575,7 @@ class _GameViewState extends State<GameView> {
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               color: GameColours.innerFrame,
             ),
-            _Grid(_callOptions()),
+            CallSpot(child: _Grid(_callOptions())),
           ],
         ),
       ),
@@ -673,14 +675,14 @@ class _GameViewState extends State<GameView> {
           _Spot.read => _list(_readOptions(), _noTexts),
           _Spot.travel => ListenableBuilder(
             listenable: Listenable.merge([
-              _host.session.calls.state,
+              _host.session.callState,
               _host.recordings,
             ]),
             builder: (_, _) => _list(_travelOptions(), _noRooms),
           ),
           _Spot.items => _items(context),
           _Spot.volume => ListenableBuilder(
-            listenable: _host.session.calls.state,
+            listenable: _host.session.callState,
             builder: (_, _) => _volumes(),
           ),
           _Spot.more => _list([(null, _moreOptions())], ''),
@@ -766,10 +768,11 @@ class _GameViewState extends State<GameView> {
     Widget Function(Channel channel) option,
   ) => [
     if (_host.session.server case final server?)
-      for (final section in channelSections(server))
+      for (final section in channelSections(_host.session, server))
         (
           switch (section.group) {
             final group? => _host.session.pathOf(group),
+            null when section.title == brokenHeading => brokenHeading,
             null => null,
           },
           [
@@ -839,6 +842,8 @@ class _GameViewState extends State<GameView> {
         ),
         ('Streams', '', InterfacePage.streams),
         if (_host.session.hasEventsPage) ('Events', '', InterfacePage.events),
+        if (_host.session.gamesPage case final title?)
+          (title, '', InterfacePage.games),
         if (_host.session.seerrAddress != null)
           ('Requests on Plex', '', InterfacePage.requests),
         ('Server settings', '', InterfacePage.serverSettings),
@@ -854,7 +859,7 @@ class _GameViewState extends State<GameView> {
       return _list(const [], 'Null9 can play no sounds on this device.');
     }
     return ListenableBuilder(
-      listenable: Listenable.merge([board, _host.session.calls.state]),
+      listenable: Listenable.merge([board, _host.session.callState]),
       builder: (_, _) => _bag(board),
     );
   }
@@ -927,7 +932,7 @@ class _GameViewState extends State<GameView> {
   Widget _volumes() {
     final session = _host.session;
     final others = {
-      for (final person in session.calls.state.value.people)
+      for (final person in session.callState.value.people)
         if (!person.isMe) person.userId,
     };
     if (others.isEmpty) {
@@ -1076,7 +1081,7 @@ class SceneBeatOf extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: host.session.calls.state,
+    valueListenable: host.session.callState,
     builder: (context, state, _) => SceneBeat(
       isMoving:
           state.phase == CallPhase.inCall &&
@@ -1109,7 +1114,7 @@ class _Scene extends StatelessWidget {
       // In a crowd the monster makes room.
       final crowd = host.session.callChannel == null
           ? 0
-          : host.session.calls.state.value.people.length;
+          : host.session.callState.value.people.length;
       final share = crowd > 4 && box.maxWidth < 900 ? 0.22 : 0.32;
       const art = PixelArt.backlog;
       final most = isTall

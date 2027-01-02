@@ -100,15 +100,17 @@ class StreamerPage extends StatelessWidget {
                 if (settings.triesLater)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Still tell me about people going live'),
+                    title: const Text(
+                      'Still tell me about knocks and people going live',
+                    ),
                     subtitle: Text(
                       'It never says who, where or what, because viewers may see it.',
                       style: muted,
                     ),
-                    value: StreamerMode.tellsLive(settings),
+                    value: StreamerMode.tellsNews(settings),
                     onChanged: isUsed
                         ? (isOn) =>
-                              StreamerMode.setTellingLive(settings, isOn: isOn)
+                              StreamerMode.setTellingNews(settings, isOn: isOn)
                         : null,
                   ),
                 const SizedBox(height: 12),

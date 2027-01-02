@@ -380,7 +380,7 @@ void main() {
 
     /// The page by itself in the open app, with files from [picker].
     Future<void> openPage(WidgetTester tester) async {
-      await it.openSettings(tester, 'Emoji');
+      await it.openSettings(tester, 'Emoji and GIFs');
       final page = tester.element(find.byType(EmojiPage));
       Navigator.of(page)
           .push(

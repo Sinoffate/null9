@@ -31,6 +31,11 @@ enum ShareFormat {
   static final Set<ShareFormat> playedHere =
       Platform.isWindows || Platform.isLinux ? const {av1} : const {};
 
+  /// The newer format that is called [codec], such as `video/AV1`.
+  static ShareFormat? ofCodec(String? codec) => newer
+      .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+      .firstOrNull;
+
   /// The newer formats among [names], which come from another program or app. It leaves out
   /// those that this version doesn't know.
   static Set<ShareFormat> named(Object? names) => {
@@ -222,12 +227,13 @@ class ShareLimits {
 
   /// What a share may use, for the chosen [frameRate] and [height], and the
   /// height of the screen or window if it is known. No height means full size.
-  /// [mostKbps] is what the person's own connection can take.
+  /// [mostKbps] is what the person's own connection can take. It goes out as [format].
   ShareEncoding apply({
     required int frameRate,
     required int? sourceHeight,
     int? height,
     int? mostKbps,
+    ShareFormat format = ShareFormat.h264,
   }) {
     final rate = min(frameRate, maxFrameRate ?? frameRate);
     final wanted = min<num>(
@@ -236,7 +242,7 @@ class ShareLimits {
     );
     final sentHeight = min(sourceHeight ?? 0, wanted);
     final bitrates = [
-      shareBitrate(rate, height: sentHeight),
+      shareBitrate(rate, height: sentHeight, format: format),
       if (mostKbps != null) mostKbps * 1000,
       if (maxKbps case final maxKbps?) maxKbps * 1000,
     ];
@@ -276,7 +282,18 @@ class ShareEncoding {
 
 /// Bits per second for a share: 8 million at 30 frames per second, and more or
 /// less for other rates. Above 1080 lines it grows with the number of pixels.
-int shareBitrate(int frameRate, {num height = 0}) =>
-    (8000000 * frameRate / 30 * pow(max(1, height / 1080), 2))
-        .clamp(4000000, 40000000)
-        .round();
+///
+/// AV1 gets a fifth less, and never more than 24 million. On the one graphics card that we
+/// measured, it looked at least as good as H.264 with that, and really used up to half more
+/// than it was told. The numbers are in issue 1149.
+int shareBitrate(
+  int frameRate, {
+  num height = 0,
+  ShareFormat format = ShareFormat.h264,
+}) {
+  final bits = 8000000 * frameRate / 30 * pow(max(1, height / 1080), 2);
+  return switch (format) {
+    ShareFormat.av1 => (bits * 0.8).clamp(4000000, 24000000),
+    _ => bits.clamp(4000000, 40000000),
+  }.round();
+}

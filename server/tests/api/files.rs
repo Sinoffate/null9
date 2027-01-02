@@ -67,6 +67,41 @@ async fn a_file_goes_from_one_person_to_another(db: PgPool) {
     assert_eq!(part.bytes().await.unwrap(), content[149_990..]);
 }
 
+/// The app covers it before it loads anything, so the message has to say enough.
+#[sqlx::test]
+async fn a_message_says_which_pictures_are_spoilers(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    assert_eq!(ann.get(&format!("/servers/{id}")).await.ok(200)["has_spoilers"], true);
+    let announce = async |shape: Value| {
+        let body = json!({ "name": "a.png", "size": 5, "spoiler": shape });
+        ann.post(&format!("/channels/{channel}/files"), body).await
+    };
+
+    let shape = json!({ "width": 1600, "height": 900 });
+    let hidden = announce(shape.clone()).await.ok(201);
+    assert_eq!(hidden["spoiler"], shape);
+    let open = announce(Value::Null).await.ok(201);
+    let ids = json!([hidden["id"], open["id"]]);
+    for id in ids.as_array().unwrap() {
+        assert_eq!(ann.upload(&text(id), b"hello".to_vec()).await, 204);
+    }
+    let sent = ann.post_message(&channel, json!({ "file_ids": ids })).await.ok(201);
+    assert_eq!(sent["files"][0]["spoiler"], shape);
+    assert!(sent["files"][1].get("spoiler").is_none());
+
+    for wrong in [
+        json!({ "width": 0, "height": 9 }),
+        json!({ "width": 9, "height": 16385 }),
+        json!({ "width": -1, "height": 9 }),
+        json!({ "width": 9 }),
+        json!(true),
+    ] {
+        assert!(matches!(announce(wrong).await.status, 400 | 422));
+    }
+}
+
 #[sqlx::test]
 async fn files_follow_the_permissions_of_their_channel(db: PgPool) {
     let server = TestServer::start(db).await;

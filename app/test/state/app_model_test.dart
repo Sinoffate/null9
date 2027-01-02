@@ -3,17 +3,23 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:null9/debug_log/debug_log.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/games_in_common/steam_link.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/activity/installed_games.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
+import 'package:null9/counters/kept_counters.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/run_timer/run.dart';
 import 'package:null9/start/start_choice.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
@@ -30,6 +36,10 @@ import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../games_in_common/fake_steam.dart';
+import '../hotkeys/fake_held_keys_watcher.dart';
+import '../hotkeys/fake_hotkey_watcher.dart';
+import '../voice_input/fake_watcher.dart';
 
 class _Log extends DebugLog {
   int cleared = 0;
@@ -45,8 +55,11 @@ void main() {
   late AppModel app;
   late FakeLive live;
   late GameSwitcher games;
+  late Hotkeys hotkeys;
   late Settings settings;
   late FakeSecretStore deviceKey;
+  late FakeSecretStore steam;
+  late FakeSteam steamApi;
   late FakeSecretStore list;
   late FakeSecretStore plexStore;
   final address = ServerAddress.parse('voice.example.org');
@@ -57,6 +70,7 @@ void main() {
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
     deviceKey = FakeSecretStore();
+    steam = FakeSecretStore();
     list = FakeSecretStore();
     plexStore = FakeSecretStore();
     final voice = voiceFor(FakeCallService());
@@ -70,8 +84,19 @@ void main() {
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
+      steamKey: steam,
+      steam: steamApi = FakeSteam(),
       knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voice,
+      hotkeys: hotkeys = Hotkeys(
+        voice: voice,
+        watchers: KeyWatchers(
+          talk: FakeWatcher(),
+          held: FakeHeldKeysWatcher(),
+          hotkeys: FakeHotkeyWatcher(),
+        ),
+        save: (_) {},
+      ),
       gameSwitcher: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -114,7 +139,7 @@ void main() {
   test('signing out deletes the debug log, but the server cannot', () async {
     await app.start();
     await app.signIn(address, username: 'ann', password: 'long enough');
-    api.onSignedOut!();
+    api.onSignedOut!(ApiProblem.signedOut);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect(log.cleared, 0);
@@ -137,6 +162,27 @@ void main() {
     expect(api.token, 'token-of-ann');
     expect(store.saved!.token, 'token-of-ann');
     expect(store.saved!.address, address);
+  });
+
+  test('keeps the counters of an account until it is deleted', () async {
+    const deaths = Counter(id: 'd', name: 'Deaths', number: 4);
+    const more = CounterHotkey('d', CounterStep.more);
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    // Without its key, the name would go at the next start.
+    await hotkeys.change(
+      hotkeys.choices.having(more, const Hotkey(HoldKey.f9)),
+    );
+    app.keptCounters!.keepName('netcode', deaths);
+    await app.signOut();
+    expect(app.keptCounters, isNull);
+    expect(settings.nameOfCounter('d'), 'Deaths');
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.keptCounters!.nameOf('d'), 'Deaths');
+    await app.session!.deleteAccount(const Password('long enough'));
+    await pumpEventQueue();
+    expect(settings.nameOfCounter('d'), isNull);
+    expect(hotkeys.choices[more], isNull);
   });
 
   test('the session follows the switch for what is coming', () async {
@@ -162,7 +208,7 @@ void main() {
     expect(app.plex!.tokenForSeerr, 'secret');
 
     // The server ended the session, so nothing is deleted.
-    api.onSignedOut!();
+    api.onSignedOut!(ApiProblem.signedOut);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
@@ -243,6 +289,54 @@ void main() {
     expect(app.notice, isNull);
   });
 
+  group('the key for Steam', () {
+    Future<void> connect() async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await app.session!.steam!.connect(key: steamKey, profile: steamId);
+      expect(steam.saved, contains(steamKey));
+    }
+
+    test('goes when the person signs out', () async {
+      await connect();
+      await app.signOut();
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
+      expect(app.notice, isNull);
+    });
+
+    test('is not kept if the person signs out while Steam is asked', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      final hold = steamApi.hold = Completer();
+      final asking = expectLater(
+        app.session!.steam!.connect(key: steamKey, profile: steamId),
+        throwsA(isA<SteamCancelled>()),
+      );
+      await pumpEventQueue();
+      await app.signOut();
+      hold.complete();
+      await asking;
+      expect(steam.saved, isNull);
+      expect(settings.choice<String>('my_games.steam.ann'), isNull);
+    });
+
+    test('is named when it could not be erased', () async {
+      await connect();
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('Your Steam key could not be erased'));
+    });
+
+    test('asks nothing of the key store without Steam', () async {
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      steam.isBroken = true;
+      await app.signOut();
+      expect(app.notice, isNull);
+    });
+  });
+
   group("this device's key", () {
     Future<void> signIn() =>
         app.signIn(address, username: 'ann', password: 'long enough');
@@ -269,6 +363,7 @@ void main() {
       await makeKey();
       await pumpEventQueue();
       api.onSignOut = () {
+        api.ended = ApiProblem.signedOut;
         live.drop(4001);
         return pumpEventQueue();
       };
@@ -284,8 +379,10 @@ void main() {
         await signIn();
         await makeKey();
         await pumpEventQueue();
+        api.ended = ApiProblem.signedOut;
         live.drop(code);
         await pumpEventQueue();
+        api.ended = null;
         expect(app.session, isNull);
         expect(await key(), 'the key');
         await signIn();
@@ -297,7 +394,7 @@ void main() {
       await app.start();
       await signIn();
       await makeKey();
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, isNull);
       expect(deviceKey.saved, isNull);
@@ -375,6 +472,7 @@ void main() {
 
     test('also when the server is quicker to say so than to answer', () async {
       api.onSignOut = () {
+        api.ended = ApiProblem.signedOut;
         live.drop(4001);
         return pumpEventQueue();
       };
@@ -387,6 +485,7 @@ void main() {
       final keys = DeviceKeys(deviceKey);
       await keys.of(address, 'ann').save('anns');
       await keys.of(address, 'ben').save('bens');
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       api.account = const Account(
@@ -404,13 +503,14 @@ void main() {
     });
 
     test('goes when the person deletes the account here', () async {
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, isNull);
       expect(list.saved, isNull);
     });
 
     test('stays when the server ends the session', () async {
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       expect(app.session, isNull);
@@ -489,7 +589,7 @@ void main() {
     });
 
     test('go when the person deletes the account here', () async {
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(erased, ['ann at $address']);
     });
@@ -500,8 +600,10 @@ void main() {
         await app.signIn(address, username: 'ann', password: 'long enough');
         await pumpEventQueue();
         expect(app.session!.direct, direct);
+        api.ended = ApiProblem.signedOut;
         live.drop(code);
         await pumpEventQueue();
+        api.ended = null;
         expect(app.session, isNull);
         expect(direct.hasErased, isFalse);
         expect(erased, isEmpty);
@@ -528,6 +630,7 @@ void main() {
         name: 'Ben',
         username: 'ben',
       );
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
@@ -651,7 +754,7 @@ void main() {
     }
 
     test('forgets it on this device', () async {
-      await session.deleteAccount('long enough');
+      await session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(api.log, contains('delete account with long enough'));
       expectForgotten();
@@ -660,7 +763,7 @@ void main() {
 
     test('says the same when the session ends before the answer', () async {
       api.onDeleteAccount = () => live.drop(4002);
-      await session.deleteAccount('long enough');
+      await session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expectForgotten();
       expect(app.notice, startsWith('Your account was deleted. Removing'));
@@ -669,7 +772,10 @@ void main() {
     test('changes nothing after a wrong password', () async {
       const wrong = ApiException(ApiProblem.forbidden, 'Wrong.');
       api.failure = wrong;
-      await expectLater(session.deleteAccount('nope'), throwsA(wrong));
+      await expectLater(
+        session.deleteAccount(const Password('nope')),
+        throwsA(wrong),
+      );
       expect(app.session, session);
       expect(store.saved, isNotNull);
       expect(settings.choice<num>('volume.ben'), 0.5);
@@ -680,7 +786,7 @@ void main() {
         ..failure = ApiException.offline
         ..holdDeletion = Completer()
         ..onDeleteAccount = () => live.drop(4002);
-      final asked = session.deleteAccount('long enough');
+      final asked = session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, session, reason: 'the answer may still come');
       api.holdDeletion!.complete();
@@ -693,11 +799,13 @@ void main() {
     test('does not claim that it failed when no answer came', () async {
       api.failure = ApiException.offline;
       await expectLater(
-        session.deleteAccount('long enough'),
+        session.deleteAccount(const Password('long enough')),
         throwsA(ApiException.offline),
       );
       expect(app.session, session);
       // The next connection is refused, because the account is gone.
+      api.failure = null;
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       expect(app.session, isNull);

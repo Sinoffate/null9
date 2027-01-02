@@ -112,7 +112,8 @@ the arrow keys and removed with Delete. A screen reader says what was drawn and 
 
 ## Something broke
 
-For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). It has no issue yet.
+For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). The server's part is [#806](https://github.com/Sinoffate/null9/issues/806), described in the
+[server interface](../server-api.md#something-broke), and the app's is [#807](https://github.com/Sinoffate/null9/issues/807).
 
 ![Saying what is wrong, and who should know](desktop-broke-start.png)
 
@@ -141,7 +142,8 @@ For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). I
 ![Something broke in all its states](desktop-broke-states.png)
 
 - **On a locked phone and in streamer mode** the note says only "Something broke on nullHybrid", as for
-  [private messages](social-screens.md). In streamer mode nothing pops up. The same goes for the note about a new task, "You have a new task".
+  [private messages](social-screens.md). Elsewhere it says "Mako asks for help.", without the role, because the
+  server doesn't say which role was told. In streamer mode nothing pops up. The same goes for the note about a new task, "You have a new task".
 - **"Open again"** is for the same people as "It works again…". It makes a new voice channel, and the timeline goes on.
 - **Afterwards** the text channel goes back among the others, and is closed for writing. The voice channel goes
   when the last person leaves.

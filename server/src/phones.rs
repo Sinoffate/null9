@@ -29,12 +29,14 @@ use crate::{
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    game_news,
     health::{self, Warning},
     home_screen::{self, Questions},
+    incidents,
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, stand_ins, tasks,
+    planned, spoilers, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -44,6 +46,8 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
+/// In characters.
+const LONGEST_TEXT: usize = 500;
 /// In bytes. The phone has little to say.
 const LARGEST_MESSAGE: usize = 1024;
 
@@ -78,6 +82,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What broke, where the person should know. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incidents: Vec<incidents::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
@@ -113,6 +120,12 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The answer of the AI to a question of this person. The text only says that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_ai_answer: bool,
+    /// News of a game. The text only says that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    game_news: Option<sqlx::types::Json<game_news::Post>>,
 }
 
 pub async fn connect(
@@ -170,6 +183,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                                 | News::Blocks
                         )
                     }
+                    Ok(Wake::Board(_)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));
@@ -276,7 +290,7 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.rows.iter().any(|row| {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
@@ -297,6 +311,9 @@ impl Phone {
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            // Nobody is told of one.
+            && message.celebration.is_none()
+            && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {
                 Level::All => true,
@@ -325,7 +342,11 @@ impl Phone {
             Personal::ThreadFollowed { .. }
             | Personal::EventNews
             | Personal::TaskGiven { .. }
-            | Personal::StandInsChanged { .. } => true,
+            | Personal::StandInsChanged { .. }
+            | Personal::IncidentOpened { .. } => true,
+            Personal::IncidentSeen { incident_id } => {
+                self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
+            }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -338,12 +359,20 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::WelcomeSeen { .. }
+            | Personal::Quoted { .. }
+            | Personal::QuoteQuestion { .. }
+            | Personal::QuotesChanged { .. }
+            | Personal::ShelfChanged { .. }
+            | Personal::CatchUpChanged
+            | Personal::WallNews
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -379,6 +408,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
@@ -409,7 +439,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  SELECT msg.id FROM messages msg
                  WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
-                     AND msg.author_id <> $1
+                     AND (msg.author_id <> $1 OR msg.kind = 'game_news')
                  ORDER BY msg.seq DESC LIMIT 1) found
              -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
@@ -427,7 +457,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
-                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                     AND msg.deleted_at IS NULL
+                     AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found
              WHERE f.user_id = $1
              UNION ALL
@@ -440,14 +471,21 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
-             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
-             left(msg.body, 500) AS body,
+             w.channel_name, msg.thread_root_id, msg.seq,
+             coalesce(author.display_name,
+                 CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
+             -- Whole when it can hold a spoiler, whose end may come later.
+             CASE WHEN msg.body LIKE '%||%' THEN msg.body ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             msg.kind = 'ai_answer' AS is_ai_answer,
+             (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
+                  'link', g.link)
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news
          FROM newest w JOIN messages msg ON msg.id = w.id
-         JOIN users author ON author.id = msg.author_id
+         LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )
@@ -465,5 +503,10 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
         servers[&notice.server_id].as_ref().is_some_and(|a| a.can_view(notice.channel_id))
     });
     notices.truncate(MOST);
+    for notice in &mut notices {
+        if notice.body.contains("||") {
+            notice.body = spoilers::hide(&notice.body).chars().take(LONGEST_TEXT).collect();
+        }
+    }
     Ok(notices)
 }

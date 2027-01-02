@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../gifs/gif_picture.dart';
+import '../message_body/message_controller.dart';
 import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
@@ -56,7 +59,10 @@ class ChatView extends StatefulWidget {
 
 class _ChatViewState extends State<ChatView> {
   final _messages = GlobalKey<ChatMessagesState>();
-  late final _text = TextEditingController(text: _chat.draft);
+  late final _text = MessageController(
+    text: _chat.draft,
+    triesLater: () => _session.triesLater,
+  );
   final _writing = FocusNode();
   final _box = GlobalKey();
 
@@ -110,6 +116,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _send() {
+    if (takeTimeCommand(context, _text)) return;
     final text = _text.text.trim();
     final files = _chat.draftFiles.value;
     if (text.isEmpty && files.isEmpty ||
@@ -126,7 +133,10 @@ class _ChatViewState extends State<ChatView> {
     _writing.requestFocus();
   }
 
-  void _sendVoice(OutgoingFile file) {
+  void _sendGif(ServerGif gif) => _sendAlone(gifToSend(_session.api, gif));
+
+  /// At once, whatever is in the box.
+  void _sendAlone(OutgoingFile file) {
     final replyTo = _replyTo?.id;
     setState(() => _replyTo = null);
     _chat.send('', replyTo: replyTo, files: [file]);
@@ -166,7 +176,7 @@ class _ChatViewState extends State<ChatView> {
         whoCanListen: _chat.isGroup
             ? 'Only the people in this group can listen to this.'
             : 'Only ${nameOfChat(_chat)} and you can listen to this.',
-        onSend: _sendVoice,
+        onSend: _sendAlone,
         orElse: Composer(
           session: _session,
           channelId: null,
@@ -177,9 +187,11 @@ class _ChatViewState extends State<ChatView> {
           voiceDraft: _chat.voiceDraft,
           maxFileBytes: _session.server?.maxFileBytes,
           onMakePoll: null,
-          onSendGif: null,
+          onSendGif: _sendGif,
           onFindTime: null,
           onAddTask: null,
+          onAddCounter: null,
+          onSomethingBroke: null,
           onSend: _send,
           // Nobody sees who is typing in a private conversation.
           onTyped: (_) {},

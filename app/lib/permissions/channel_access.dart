@@ -140,8 +140,8 @@ bool _isOpen(Session session, String permission) => session.server!.roles.any(
 /// Whether this person may choose who has [permission] in a new channel in [groupId].
 bool _maySet(Session session, String? groupId, String permission) {
   final held = groupId == null
-      ? session.server!.permissions
-      : session.heldIn(Place.group(groupId));
+      ? session.giveable
+      : session.giveableIn(Place.group(groupId));
   return session.myRank > 0 &&
       held.containsAll({'change_channel_permissions', _view, permission});
 }

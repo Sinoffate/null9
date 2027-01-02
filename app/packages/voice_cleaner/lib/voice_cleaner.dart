@@ -99,6 +99,58 @@ class TroubleListener {
       : null;
 }
 
+/// The same order as `Status` in rust/src/night.rs.
+enum NightStatus {
+  off,
+  on,
+
+  /// Something went wrong, so the voice passes as it is.
+  failed,
+}
+
+/// Lifts a soft voice, on this device, after noise was taken out and before anything is
+/// encrypted or sent. It works only while [setOpen] says that the microphone is open.
+class VoiceLift {
+  VoiceLift({String? system, this._connect = _connectToWebRtc})
+    : _system = system ?? Platform.operatingSystem;
+
+  final String _system;
+  final bool Function(Pointer<NativeFunction<rust.ProcessFunction>>) _connect;
+  bool _isConnected = false;
+
+  bool get isSupported => VoiceCleaner._runsOn(_system);
+
+  /// Whether the person has the microphone open. Nothing is noticed about a closed one.
+  static void setOpen(bool isOpen, {@visibleForTesting String? system}) {
+    if (VoiceCleaner._runsOn(system ?? Platform.operatingSystem)) {
+      rust.nightOpen(isOpen);
+    }
+  }
+
+  /// How many times louder the microphone became lately, at least 1. Divide a measured level
+  /// by this, to get that of the microphone itself.
+  static double get now =>
+      VoiceCleaner._runsOn(Platform.operatingSystem) ? rust.nightLift() : 1;
+
+  /// Call this on the main thread. Answers whether it runs.
+  bool start() {
+    if (!isSupported) return false;
+    _isConnected = _isConnected || _connect(Native.addressOf(rust.process));
+    if (_isConnected) rust.night(true);
+    return _isConnected;
+  }
+
+  void stop() {
+    if (_isConnected) rust.night(false);
+  }
+
+  NightStatus get status =>
+      _isConnected ? NightStatus.values[rust.nightStatus()] : NightStatus.off;
+
+  /// Whether others hear the room, because it is lifted too.
+  bool get isRoomLoud => _isConnected && rust.nightRoom();
+}
+
 bool _connectToWebRtc(Pointer<NativeFunction<rust.ProcessFunction>> process) {
   try {
     final glue = DynamicLibrary.open(

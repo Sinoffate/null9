@@ -77,15 +77,15 @@ class RoleChoices extends StatelessWidget {
     super.key,
     required this.permission,
     required this.value,
-    required this.isAdministrator,
+    required this.refusal,
     required this.onChanged,
   });
 
   final PermissionInfo permission;
   final RoleSays value;
 
-  /// Whether the person who chooses is one. Others can't choose always.
-  final bool isAdministrator;
+  /// Why something can't be chosen, if so.
+  final String? Function(RoleSays says) refusal;
 
   /// Null for someone who may not change it.
   final ValueChanged<RoleSays>? onChanged;
@@ -114,12 +114,12 @@ class RoleChoices extends StatelessWidget {
   );
 
   Widget _choice(RoleSays says) {
-    final isRefused = says == RoleSays.always && !isAdministrator;
+    final refusal = says == value ? null : this.refusal(says);
     return RadioListTile<RoleSays>(
       contentPadding: EdgeInsets.zero,
       dense: true,
       value: says,
-      enabled: onChanged != null && !isRefused,
+      enabled: onChanged != null && refusal == null,
       title: Text(
         says.word,
         style: TextStyle(
@@ -127,11 +127,7 @@ class RoleChoices extends StatelessWidget {
           fontWeight: says == value ? FontWeight.bold : null,
         ),
       ),
-      subtitle: Muted(
-        isRefused
-            ? 'Only administrators can choose this'
-            : says._about(permission),
-      ),
+      subtitle: Muted(refusal ?? says._about(permission)),
     );
   }
 }

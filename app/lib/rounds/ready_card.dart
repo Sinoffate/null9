@@ -11,6 +11,7 @@ import '../screens/parts.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../timer/call_timer.dart' show clockText, spokenTime;
 import 'call_rounds.dart';
 import 'round.dart';
 
@@ -369,14 +370,8 @@ class _TimeLeft extends StatelessWidget {
     valueListenable: rounds.secondsLeft,
     builder: (context, seconds, _) {
       final palette = context.palette;
-      final minutes = seconds ~/ 60;
-      final rest = seconds % 60;
-      final spoken = [
-        if (minutes > 0) '$minutes minute${minutes == 1 ? '' : 's'}',
-        if (rest > 0 || minutes == 0) '$rest second${rest == 1 ? '' : 's'}',
-      ].join(' ');
       return Semantics(
-        label: '$spoken left',
+        label: '${spokenTime(seconds)} left',
         excludeSemantics: true,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -392,7 +387,7 @@ class _TimeLeft extends StatelessWidget {
               ),
             ),
             Text(
-              '${seconds ~/ 60}:${'${seconds % 60}'.padLeft(2, '0')}',
+              clockText(seconds),
               style: TextStyle(
                 fontSize: 15,
                 color: palette.muted,

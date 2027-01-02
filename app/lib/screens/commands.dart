@@ -1,8 +1,13 @@
 import 'dart:async';
 
 import '../api/models.dart';
+import '../counters/counter_words.dart';
+import '../call_signs/knocks.dart';
 import '../call/call_service.dart';
+import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
+import '../game_shelf/shelf.dart' show ListedGame;
+import '../game_shelf/shelves.dart' show GamesTab, ShelfPlace;
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
 import '../state/command_names.dart';
@@ -13,6 +18,8 @@ import '../sleep_timer/sleep_timer.dart';
 import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
+import '../times/moment.dart';
+import '../timer/call_timer.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -184,21 +191,33 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    this.cover,
+    this.uncover,
     required this.check,
+    this.terminal,
     required this.leave,
+    required this.inviteGuest,
     required this.openCall,
+    required this.time,
     required this.search,
     required this.threads,
     required this.streams,
     required this.events,
+    required this.games,
     required this.people,
     required this.decisions,
+    required this.counters,
     required this.soundboard,
     required this.sleepTimer,
+    required this.whiteboard,
+    required this.teams,
     required this.settings,
     required this.normal,
     this.fillIn,
+    this.safeText = _asItIs,
   });
+
+  static String _asItIs(String text) => text;
 
   /// Answers whether they went ahead.
   final Future<bool> Function(Channel channel) join;
@@ -221,26 +240,52 @@ class CommandPlaces {
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
 
+  /// Puts the pause card up. Null if there is nothing to cover, or it is up already.
+  final Future<void> Function()? cover;
+
+  /// Takes it away. Null if it is not up.
+  final Future<void> Function()? uncover;
+
   /// Finds out why a call sounds bad.
   final void Function() check;
+  final Future<void> Function()? terminal;
   final Future<void> Function() leave;
+
+  /// Makes a guest pass, for [channel] at first.
+  final void Function(Channel channel) inviteGuest;
   final void Function() openCall;
+
+  /// Adds a time of day to the message, or lets the person choose one if that is none.
+  final void Function(String typed)? time;
   final void Function() search;
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
+  final void Function() games;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
   final void Function()? decisions;
+
+  /// Null where nothing can be counted.
+  final void Function()? counters;
   final void Function()? soundboard;
 
   /// Null without the switch for what comes after 0.5.0.
   final SleepTimer? sleepTimer;
+
+  /// Opens the whiteboard of the call, or says why it can't. Null where there is none.
+  final ({String? whyNot, void Function() open})? whiteboard;
+
+  /// Opens the window that splits the call into teams, or says why not.
+  final ({String? whyNot, void Function() open})? teams;
   final void Function() settings;
 
   /// Goes back to the normal view.
   final void Function() normal;
+
+  /// What someone wrote, as it may be on screen now.
+  final String Function(String text) safeText;
 
   /// Opens a form of the channel on screen. Null if it has none.
   final void Function(FormTitle form)? fillIn;
@@ -258,7 +303,7 @@ List<Command> commandsFor(
 
   String who(Channel channel) => switch ([
     for (final id in session.callers(channel.id).keys)
-      id == session.account.id ? 'You' : session.nameOf(id),
+      id == session.account.id ? 'You' : session.nameInWords(id),
   ]) {
     [] => 'Empty',
     final names => names.join(', '),
@@ -342,7 +387,10 @@ List<Command> commandsFor(
       for (final id in _called(typed, others, nameOf))
         Suggestion(
           '/volume ${nameOf(id)} ',
-          '${percent(volumes.of(id))} now',
+          [
+            '${percent(volumes.of(id))} now',
+            ?session.guestSignOf(id)?.inText,
+          ].join(', '),
           null,
         ),
     ];
@@ -367,7 +415,11 @@ List<Command> commandsFor(
                 volumes
                   ..change(id, level / 100)
                   ..keep(id);
-                return _did('${nameOf(id)} is at $level% for you.');
+                final name = session.nameInWords(
+                  id,
+                  serverId: session.callServerId,
+                );
+                return _did('$name is at $level% for you.');
               },
             ),
       ...people,
@@ -537,6 +589,92 @@ List<Command> commandsFor(
     };
   }
 
+  final timers = session.timer;
+  Future<Said> startTimer(int minutes) async {
+    if (timers.isRunning) {
+      return _cannot(
+        timers.isMine
+            ? 'Your timer is still running.'
+            : "${timers.starter}'s timer is still running.",
+      );
+    }
+    final plan = TimerPlan(round: Duration(minutes: minutes));
+    final problem = await timers.start(plan);
+    return problem == null
+        ? _did('You started a timer, ${minutesText(minutes)}.')
+        : _cannot(problem);
+  }
+
+  List<Suggestion> timerLengths(String typed) {
+    final digits = typed.trim();
+    final number = int.tryParse(digits);
+    if (digits.isNotEmpty && number == null) return const [];
+    final least = TimerPlan.shortestRound.inMinutes;
+    final most = TimerPlan.longestRound.inMinutes;
+    if (number != null && (number < least || number > most)) {
+      return [
+        Suggestion(
+          '/timer $digits',
+          'It can take $least to $most minutes',
+          null,
+        ),
+      ];
+    }
+    return [
+      for (final minutes in number == null ? const [15, 5, 25, 45] : [number])
+        Suggestion(
+          '/timer $minutes',
+          '${minutesText(minutes)}, for everyone in the call',
+          () => startTimer(minutes),
+        ),
+    ];
+  }
+
+  final countable = [
+    for (final channel in {?session.channel, ?callChannel})
+      if (session.hasCountersIn(channel.id) && mayCount(channel))
+        for (final counter in session.counters.of(channel.id) ?? const [])
+          (counter: counter as Counter, channel: channel),
+  ];
+  Future<Said> count(Counter counter) async {
+    if (!session.liveStatus.value.isConnected) {
+      return _cannot('There is no connection, so nothing was counted.');
+    }
+    try {
+      await session.counters.count(counter.id, CounterStep.more);
+      return _did('One more for ${to.safeText(counter.name)}.');
+    } on ApiException catch (error) {
+      return _cannot(counterProblem(error, what: 'Not counted'));
+    }
+  }
+
+  /// Its page then says how it goes on, and has the button to join.
+  Future<Said> knock(Channel channel) async {
+    final knocks = session.knocks;
+    final problem = session.callers(channel.id).isEmpty
+        ? 'Nobody is in there. You can knock when someone is.'
+        : switch (knocks.ownAt(channel.id)?.phase) {
+            KnockPhase.waiting => 'You knocked there already.',
+            KnockPhase.letIn => 'Someone let you in already.',
+            KnockPhase.unanswered =>
+              'Nobody could let you in just now. Try again later.',
+            _ => null,
+          };
+    if (problem == null) await knocks.knock(channel, '');
+    to.open(channel);
+    return switch (problem ?? knocks.problemAt(channel.id)) {
+      final problem? => _cannot(problem),
+      null => _did(
+        'You knocked on ${channel.name}. The people inside can let you in for '
+        'the next 2 minutes.',
+      ),
+    };
+  }
+
+  final doors = [
+    for (final channel in channels)
+      if (session.knocks.reasonAt(channel) != null) channel,
+  ];
   final isSharing = to.stopSharing != null;
   final forms = switch (session.channel) {
     final channel? => session.formsOf(channel),
@@ -561,6 +699,13 @@ List<Command> commandsFor(
             : _did('You stay where you are.'),
       ),
     ),
+    if (doors.isNotEmpty)
+      Command.about(
+        'knock',
+        'channel',
+        "Ask to be let in where you can't just join",
+        (typed) => toChannel('knock', typed, doors, who, knock),
+      ),
     Command.about(
       'open',
       'channel',
@@ -691,12 +836,35 @@ List<Command> commandsFor(
       await share();
       return _did('');
     }, isOffered: to.share != null),
+    Command(
+      'terminal',
+      'Open a terminal that you can show to the call',
+      () async {
+        final open = to.terminal;
+        if (open == null) {
+          return _cannot('You have a terminal open, or are not in a call.');
+        }
+        await open();
+        return _did('Only you see it until you show it.');
+      },
+      isOffered: to.terminal != null,
+    ),
     Command('stop', 'Stop sharing your screen', () async {
       final stop = to.stopSharing;
       if (stop == null) return _cannot('You are not sharing a screen.');
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    if (to.cover case final cover?)
+      Command('cover', 'Cover what you share with the pause card', () async {
+        await cover();
+        return _did('The pause card is coming. The call shows when it is up.');
+      }),
+    if (to.uncover case final uncover?)
+      Command('uncover', 'Show what you share again', () async {
+        await uncover();
+        return _did('Viewers see your screen again.');
+      }),
     Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
     if (to.sleepTimer case final timer?)
       Command.about(
@@ -704,6 +872,15 @@ List<Command> commandsFor(
         'minutes',
         'Leave the call after so many minutes',
         (typed) => sleep(timer, typed),
+      ),
+    if (to.whiteboard case final board?)
+      Command(
+        'board',
+        'Draw on a whiteboard with everyone in the call',
+        () => switch (board.whyNot) {
+          final reason? => _cannot('$reason.'),
+          null => go(board.open, ''),
+        },
       ),
     Command('leave', 'Leave the call', () async {
       // Also while it is still on its way.
@@ -723,6 +900,27 @@ List<Command> commandsFor(
             : 'Ask everyone in the call whether they are ready',
         ready,
         isOffered: isIn,
+      ),
+    if (session.channelsForGuests case [final first, ...] && final open)
+      Command(
+        'guest',
+        'Invite a guest into a call',
+        () => go(
+          () => to.inviteGuest(
+            open.firstWhere(
+              (one) => one.id == callChannel?.id,
+              orElse: () => first,
+            ),
+          ),
+          '',
+        ),
+      ),
+    if (timers.isOffered)
+      Command.about(
+        'timer',
+        'minutes',
+        'Start a timer that everyone in the call sees',
+        timerLengths,
       ),
     if (to.soundboard case final soundboard?)
       Command(
@@ -747,6 +945,13 @@ List<Command> commandsFor(
                 : roll(typed.trim()),
           ),
         ],
+      ),
+    if (to.teams case (:final whyNot, :final open)?)
+      Command(
+        'teams',
+        'Split the call into teams',
+        () => whyNot == null ? go(open, '') : _cannot('$whyNot.'),
+        isOffered: whyNot == null,
       ),
     if (session.showsStatuses) ...[
       status(
@@ -774,6 +979,21 @@ List<Command> commandsFor(
         words,
       ),
     ],
+    if (to.time case final time?)
+      Command.about(
+        'time',
+        'time',
+        'Add a time that everyone reads in their own time zone',
+        (typed) => [
+          Suggestion(
+            '/time $typed',
+            nextAt(typed, DateTime.now()) == null
+                ? 'Choose a day and a time'
+                : 'Add this time',
+            () => go(() => time(typed), ''),
+          ),
+        ],
+      ),
     Command('search', 'Search for a message', () => go(to.search, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
@@ -782,17 +1002,65 @@ List<Command> commandsFor(
         session.tournaments.isOnTab = false;
         return go(to.events, '');
       }),
+    if (session.hasGameServers)
+      Command('servers', 'See the game servers of this group', () {
+        session.shelves.tab = GamesTab.servers;
+        return go(to.games, '');
+      }),
     if (session.showsTournaments)
       Command('tournaments', 'See who plays whom', () {
         session.tournaments.isOnTab = true;
         return go(to.events, '');
       }),
+    if (session.gamesPage != null)
+      Command(
+        'games',
+        'See the games of this server',
+        () {
+          final shelves = session.shelves;
+          if (shelves.isThereOn(session.serverId)) {
+            shelves.open(session.serverId!, null);
+          }
+          return go(to.games, '');
+        },
+        options: (typed) => [
+          for (final game in _called(
+            typed,
+            session.shelves.of(session.serverId)?.games ?? const <ListedGame>[],
+            (one) => one.name,
+          ))
+            Suggestion('/games ${game.name}', 'Open it', () {
+              session.shelves.open(session.serverId!, ShelfPlace(game.id));
+              return go(to.games, '');
+            }),
+        ],
+      ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
       Command(
         'decisions',
         'See what was decided here',
         () => go(decisions, ''),
+      ),
+    if (to.counters case final counters?)
+      Command('counters', 'See what is counted here', () => go(counters, '')),
+    if (countable.isNotEmpty)
+      Command.about(
+        'count',
+        'name',
+        'Count one more',
+        (typed) => [
+          for (final one in _called(
+            typed,
+            countable,
+            (one) => to.safeText(one.counter.name),
+          ))
+            Suggestion(
+              '/count ${to.safeText(one.counter.name)}',
+              '${one.counter.number} now, in ${one.channel.name}',
+              () => count(one.counter),
+            ),
+        ],
       ),
     if (session.servers.length > 1)
       Command.about(

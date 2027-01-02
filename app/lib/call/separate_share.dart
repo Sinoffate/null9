@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show ObjectKey, Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
+import 'cover.dart';
 import 'media_keys.dart';
 import 'share_part.dart';
 import 'share_preview.dart';
@@ -14,7 +15,7 @@ import 'share_support.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted], [height] or [encoder] may have changed,
+  /// share. [_onChanged] runs when [isEncrypted], [height], [encoder] or [covering] may have changed,
   /// [_onProblem] with what to change in OBS, and [_onNoSound] when the picture goes out
   /// without the sound that we asked for.
   SeparateShare({
@@ -90,6 +91,9 @@ class SeparateShare {
   FormatInUse? get format => _isStream || _wish == ShareFormat.h264
       ? null
       : (now: _part.format, wish: _wish, isForViewers: _format != _wish);
+
+  /// What the pictures go out as now. H.264 for a stream, which has no other.
+  ShareFormat get sentAs => format?.now ?? ShareFormat.h264;
 
   /// Whether pictures go out, encrypted. The program has seen that itself.
   bool get isEncrypted {
@@ -216,6 +220,20 @@ class SeparateShare {
     _onChanged();
   }
 
+  /// How far the cover is.
+  Covering get covering => _covering;
+  var _covering = Covering.off;
+
+  /// Shows viewers [cover] in place of the picture, or the picture again with null. Viewers
+  /// see it once [covering] says so, and not at once. A stream from OBS can't carry one.
+  void cover(Cover? cover) {
+    if (_isStream || _isStopping) return;
+    if (cover == null && !_covering.isOn) return;
+    _covering = cover == null ? Covering.off : Covering.coming;
+    unawaited(_part.cover(cover));
+    _onChanged();
+  }
+
   void limit(PartLimits limits) {
     if (limits == _limits) return;
     _limits = limits;
@@ -312,6 +330,8 @@ class SeparateShare {
         );
       case ShareReport.noSound:
         _onNoSound?.call(_part.whyNoSound!);
+      case ShareReport.covered:
+        _covering = Covering.shown;
       case ShareReport.otherEncoder:
         break;
     }

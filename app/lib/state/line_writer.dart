@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../message_body/message_controller.dart';
 import 'session.dart';
 import 'timeline.dart';
 
@@ -17,7 +18,7 @@ class LineWriter {
   }
 
   final Session _session;
-  final text = TextEditingController();
+  late final text = MessageController(triesLater: () => _session.triesLater);
   final focus = FocusNode();
   Timeline? _timeline;
   bool _wasCommand = false;

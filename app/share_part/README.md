@@ -15,7 +15,9 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/protocol.rs` | What the app and the program say to each other |
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
+| `src/two_sizes.rs` | The smaller of two sizes: its frames, and whether there is room for it |
 | `src/checks.rs` | What must be true before a picture may leave |
+| `src/cover.rs` | Draws the pause card, and marks which pictures show it |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
 | `src/capture/linux/` | The same under Wayland, encoded on the graphics card if it can |
@@ -28,7 +30,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
 | `src/obs/sound.rs` | Decodes the sound from OBS, and gives it on without a pause |
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
-| `patches/` | Our small changes to LiveKit's Rust kit, to its part `webrtc-sys`, and to `str0m-rust-crypto` |
+| `patches/` | Our small changes to LiveKit's Rust kit, to its parts `libwebrtc` and `webrtc-sys`, and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets them and WebRTC, checks their hashes, and applies the changes |
 
 ## Look for new versions
@@ -43,7 +45,7 @@ cargo update --dry-run --verbose
 ```
 
 "Updating" lines are new versions that fit, and `cargo update` takes them. "Unchanged" lines with
-"available" need a change in `Cargo.toml`, or in a part that uses them. The three patched crates
+"available" need a change in `Cargo.toml`, or in a part that uses them. The four patched crates
 are not in the list. See their entries in [docs/dependencies.md](../../docs/dependencies.md).
 
 ## Build and test it
@@ -88,6 +90,84 @@ The app's own tests of whole calls share with that program too. Name it when you
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 ```
 
+## The pause card
+
+The app can cover a share with a color, and a picture in the middle of it. It draws the words into that
+picture itself. Here it is called a cover, because "card" already means the graphics card.
+
+- **From the moment the command arrives, no picture of the screen goes on.** That comes before the
+  picture of the cover is read or drawn. `State::change_cover` in `src/share.rs` is the one place for it.
+- **Without a graphics card,** the share puts the cover in place of every picture that it gets.
+- **With one,** the cover goes into its encoder instead of the screen. Every frame has a mark that says
+  what it shows, and since which change. The share only lets frames with the right mark through. So an old
+  one can't slip out late. If the card can't draw the cover, the picture stops until the screen is shown
+  again.
+- **"Covered" is said** once no picture of the screen waits for the processor's encoder any more. That
+  takes about 0.2 seconds. If the media library does not confirm it, it is said after a second anyway.
+  With a graphics card it is said at once.
+- **It does not mean that viewers see the cover already.** Packets from before the command can still wait
+  to be sent on a slow connection, or be on their way. So the app must not promise an instant cut.
+- **The sound of the computer** is silence meanwhile, unless the person keeps it. The packets go on, so
+  they tell nobody whether there would be sound.
+- **The preview** shows the cover too, so that the person sees what viewers see.
+- It is encrypted like every other picture, and older apps show it. The media server can still guess from
+  the small packets that nothing moves.
+
+## The test for covered shares
+
+`tests/covered.rs` looks for leaks of the [pause card](#the-pause-card). It shares a made-up screen from `examples/made_up_screen.rs`,
+covers the share, and looks at every picture that viewers get until it is uncovered. Run it like the
+others, on Linux:
+
+```sh
+cargo build --examples
+cargo test --test covered
+```
+
+The made-up screen has a pattern of colors, and each picture has a number. The program writes down when
+it gave which one to the share part. A viewer must not get:
+
+- a picture that was given after the share was covered, whenever it arrives,
+- one from before that takes longer than the slowest in the two seconds before, and 50 ms. More than
+  200 ms is never allowed,
+- any picture of the screen, if the viewer came while it was covered,
+- anything of the pattern in a twelfth of the picture, even if it is faint.
+
+It does this with pictures that the processor encodes, and with those of a made-up graphics card. In
+the meantime a viewer comes, the key, connection or size changes, or the card fails. A slow capture
+gives old pictures late. `finds_a_leak` uncovers the share without telling the test, which must notice.
+
+Viewers must also get pictures of the pause card, because a share that just stops would pass
+otherwise. The pause card in the test has one color. A colorful one could look like a faint pattern.
+
+The test can't cover these, so each needs a check of its own:
+
+- Shares that the app captures itself, under X11 and on Windows without a graphics card encoder.
+- What a real capture and a real graphics card do, on Linux and Windows. The made-up one has a clip of the
+  pause card. `tests/windows.rs` covers a real window, with Windows' own encoder.
+- H.265 and AV1. The made-up card gives only H.264 here.
+- Sound, which `tests/sound.rs` checks, and streams from OBS, which have no pause card.
+
+`tests/covered/screen.h264` is what the made-up card gives. After a change to `pattern.rs`, make it
+again with FFmpeg, and then the smaller ones below:
+
+```sh
+target/debug/examples/made_up_screen draw 300 | ffmpeg -y -f rawvideo -pix_fmt yuv420p \
+  -s 640x360 -r 30 -i - -c:v libx264 -profile:v high -preset veryslow -crf 18 -g 300 \
+  -keyint_min 300 -sc_threshold 0 -bf 0 -threads 1 tests/covered/screen.h264
+```
+
+`tests/covered/cover.h264` is made in the same way, from this input: `-f lavfi -i
+color=c=0xC83C3C:s=640x360:r=30:d=1`. The color is `COLOR` in `tests/covered.rs`.
+
+`screen_small.h264`, `cover_small.h264` and `tests/still_small.h264` are the same in half the size:
+
+```sh
+ffmpeg -y -i tests/covered/screen.h264 -vf scale=320:180 -fps_mode passthrough -c:v libx264 \
+  -profile:v high -preset veryslow -crf 18 -g 9999 -keyint_min 9999 -sc_threshold 0 -bf 0 \
+  -threads 1 tests/covered/screen_small.h264
+```
+
 ## Encoded on the graphics card
 
 On Windows, a picture stays on the graphics card from the capture until it is encoded
@@ -107,12 +187,48 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - A card that is busy with a game often finishes two frames at once. They go on at least 4 ms
   apart, because WebRTC drops one of two that come together, and viewers then see nothing new
   until the next key frame.
+- **Each frame goes on as soon as it is encoded.** The program waits for the encoder until the next
+  picture is due. Some encoders keep a frame until they get the next picture, and then it goes on
+  with that one.
+- **On Windows, a new picture is encoded as soon as it is there,** up to the number of pictures in a
+  second that the app asks for. Before, the program only looked at fixed times.
+- **On Windows, a picture that did not change is left out.** For half a second after the last change,
+  the card encodes it again and again, which makes it sharper. Then it does so 10 times in a second.
+  Less would not do: WebRTC asks for a key frame only when it gets a frame, and someone who starts
+  to watch waits for one. The cover of the [pause card](#the-pause-card) counts as a picture that
+  does not change. On Linux, the desktop does not tell us whether a picture is new.
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
 - On a Windows computer with two graphics cards, it uses the one that the shared screen is connected
   to. If that one lacks the chosen encoder, the next best does it. On Linux, it uses the first card that can encode.
 - Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
   smaller, because not every encoder takes more.
+
+### Two sizes
+
+A viewer with a slow connection loses most pictures of a large one. So the app can ask for a
+second, smaller size (`light` in `limits`), and the media server gives each viewer the one that
+fits. Both are made from the same picture, by two encoders of the same kind on the same card.
+
+- **Only for H.264 from a graphics card.** The processor has enough to do with one size, and OBS
+  sends one.
+- **Only if it is clearly smaller:** at most three quarters of the lines that are shared.
+- **The large size comes first.** The card gets each picture for it first, and never waits for the
+  small one. If the card can't open a second encoder, or it fails, the large size goes on alone.
+- **It stops when there is no room.** The program looks at each 10 seconds, but for the first. If
+  the card or the connection lost a quarter of the large pictures that were to be encoded, or the connection has less than
+  half of the limit and the small size takes a good part of that, the small size stops. Viewers of
+  it then get the large one.
+- **It does not come back on the same connection.** Nobody has shown yet that no nonce comes back
+  with it. The next connection begins with both sizes.
+- **A viewer who changes the size needs a key frame,** and WebRTC then asks for one of both.
+- The media library gets both frames together, through our patch. The small one of a picture can
+  come later than the large one, and then goes along with the next. Each has its own mark for the
+  pause card.
+
+In a test with a made-up card at 8 Mbps and three viewers, one got only 3 Mbps from then on. The
+other two lost nothing. That one saw the picture stop for 1.5 seconds, and then 30 pictures a
+second with 540 lines. With one size, it gets almost nothing.
 
 GitHub's machines have no graphics card. `tests/windows.rs` runs there with Windows' own
 encoder in its place: `cargo test --features test_encoder`. Never build the app with that. On
@@ -131,7 +247,7 @@ do both steps, and fail without the program.
 
 ## A new version of the kit
 
-The same goes for `webrtc-sys` and `str0m-rust-crypto`.
+The same goes for `libwebrtc`, `webrtc-sys` and `str0m-rust-crypto`.
 
 1. Change the version in `Cargo.toml`, and the version and hashes in `prepare_kit.py`.
    `WEBRTC_TAG` in the crate `webrtc-sys-build` names the WebRTC version.

@@ -1,5 +1,7 @@
+import 'dart:math';
 import 'dart:typed_data';
 
+import '../api/models.dart';
 import 'image_check.dart';
 
 /// Returns a copy of a picture without its place, time, camera and other notes. The
@@ -28,6 +30,38 @@ Uint8List? removePhotoDetails(Uint8List bytes) {
     // The file ends in the middle of a part.
     return null;
   }
+}
+
+/// How large a picture is once it is the right way up. Null when it is damaged, or is not a
+/// picture that the app shows.
+PictureShape? readPictureShape(Uint8List bytes) {
+  final facts = readImageFacts(bytes);
+  if (facts == null || !isSafeToDecode(facts)) return null;
+  final (:format, :width, :height) = facts;
+  return format == ImageFormat.jpeg && _isOnItsSide(bytes)
+      ? (width: height, height: width)
+      : (width: width, height: height);
+}
+
+bool _isOnItsSide(Uint8List jpeg) {
+  final data = ByteData.sublistView(jpeg);
+  var pos = 2;
+  while (pos + 4 <= jpeg.length && jpeg[pos] == 0xFF) {
+    final marker = jpeg[pos + 1];
+    if (marker == 0xFF) {
+      pos++;
+      continue;
+    }
+    if (marker == 0xDA || marker == 0xD9 || isBareJpegMarker(marker)) break;
+    final end = min(pos + 2 + data.getUint16(pos + 2), jpeg.length);
+    if (end < pos + 4) break;
+    final part = Uint8List.sublistView(jpeg, pos, end);
+    if (marker == 0xE1 && startsWithBytes(part, 4, 'Exif\u0000\u0000')) {
+      return _orientation(Uint8List.sublistView(part, 10)) >= 5;
+    }
+    pos = end;
+  }
+  return false;
 }
 
 Uint8List? _cleanJpeg(Uint8List bytes) {

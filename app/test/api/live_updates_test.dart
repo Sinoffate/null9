@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
 
 import '../fake_live.dart';
 
@@ -35,6 +38,7 @@ void main() {
       {
         'type': 'resume',
         'cursors': {'s1': 5},
+        'knows_guests': true,
       },
     ]);
     expect(live.status.value.isConnected, isFalse);
@@ -86,6 +90,33 @@ void main() {
     live.stop();
   });
 
+  testWidgets('hears all counters of a channel at once', (tester) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({
+      'type': 'counters',
+      'server_id': 's1',
+      'channel_id': 'c',
+      'counters': [
+        {
+          'id': 'd',
+          'name': 'Deaths',
+          'number': 5,
+          'changed_by': null,
+          'changed_by_name': null,
+          'can_undo': false,
+        },
+      ],
+    });
+    await tester.pump();
+    final news = updates.last as LiveCounters;
+    expect(news.serverId, 's1');
+    expect(news.channelId, 'c');
+    expect(news.counters, const [Counter(id: 'd', name: 'Deaths', number: 5)]);
+    live.stop();
+  });
+
   testWidgets('passes call messages both ways', (tester) async {
     live.start();
     await tester.pump();
@@ -130,6 +161,7 @@ void main() {
           'ann': {
             'sharing_screen': true,
             'watch_groups': ['g', 'h'],
+            'terminals': ['t'],
           },
           'ben': <String, Object?>{},
         },
@@ -139,14 +171,40 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'boards': {
+        'c': {'id': 'b1', 'name': 'Raid plan'},
+      },
+      'lines': {
+        'c': {'text': 'Last round', 'user_id': 'ben'},
+      },
+      'timers': {
+        'c': {
+          'by': 'ben',
+          'started_at': 1767000000000,
+          'round_seconds': 900,
+          'break_seconds': 0,
+          'rounds': 1,
+        },
+      },
     });
     await tester.pump();
+    final timer = (updates.last as LivePresence).timers['c']!;
+    expect((timer.by, timer.plan.round), ('ben', const Duration(minutes: 15)));
+    expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
     });
+    expect((updates.last as LivePresence).boards, {
+      'c': (id: 'b1', name: 'Raid plan'),
+    });
+    expect((updates.last as LivePresence).lines, {
+      'c': (text: 'Last round', userId: 'ben'),
+    });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ann']!.terminals, ['t']);
     expect(calls['ben']!.watchGroups, isEmpty);
+    expect(calls['ben']!.terminals, isEmpty);
     // So that the app notices another share by the same person.
     expect(calls['ann'], isNot(const Caller(isSharing: true)));
     live.stop();
@@ -208,5 +266,51 @@ void main() {
     expect(server.attempts, 1);
     expect(server.socket.isClosed, isTrue);
     expect(updates, isEmpty);
+  });
+
+  group('over the network', () {
+    late HttpServer network;
+    late ServerAddress address;
+
+    setUp(() async {
+      HttpOverrides.global = null;
+      network = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      address = ServerAddress.parse('http://127.0.0.1:${network.port}');
+    });
+
+    tearDown(() => network.close(force: true));
+
+    test('sending on a connection that is closing does no harm', () async {
+      network.transform(WebSocketTransformer()).listen((socket) {
+        socket.listen((_) {});
+      });
+      final socket = await connectBoard(address, 'token', 'b');
+      socket
+        ..close()
+        ..send('too late');
+    });
+
+    test(
+      'knows a whiteboard that is closed from a server that is away',
+      () async {
+        var status = HttpStatus.notFound;
+        network.listen((request) {
+          expect(request.uri.path, '/api/v1/boards/b/live');
+          request.response.statusCode = status;
+          request.response.close();
+        });
+        Future<void> fails(ApiProblem problem) => expectLater(
+          connectBoard(address, 'token', 'b'),
+          throwsA(isA<ApiException>().having((e) => e.problem, '', problem)),
+        );
+        await fails(ApiProblem.notFound);
+        status = HttpStatus.conflict;
+        await fails(ApiProblem.notFound);
+        status = HttpStatus.unauthorized;
+        await fails(ApiProblem.signedOut);
+        status = HttpStatus.badGateway;
+        await fails(ApiProblem.offline);
+      },
+    );
   });
 }

@@ -388,6 +388,38 @@ void main() {
       expect(it.api.log.last, 'turns room 0 Ann, Tess, Mako');
     });
 
+    testDesktop('leave out guests, who see neither dice nor turns', (
+      tester,
+    ) async {
+      await join(tester);
+      it.live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', 'tess', 'mako'],
+        'calls': {
+          'room': {
+            for (final id in ['ann', 'tess', 'mako', 'gus'])
+              id: <String, Object?>{},
+          },
+        },
+        'guests': {
+          'room': {
+            'gus': {
+              'name': 'Gus',
+              'guest_of': 'ann',
+              'may_speak': true,
+              'expires_at': '2030-12-30T22:20:00Z',
+            },
+          },
+        },
+      });
+      await tester.pumpAndSettle();
+      expect(it.session.nameOf('gus'), 'Gus');
+      await open(tester);
+      await tapOn(tester, button('Everyone here'));
+      expect(it.api.log.last, 'turns room 0 Ann, Tess, Mako');
+    });
+
     testDesktop('name the round, who has it, and go on', (tester) async {
       await join(tester);
       await open(tester);

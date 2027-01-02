@@ -72,6 +72,62 @@ void main() {
     expect(session.nameOf(benId), 'Ben');
   });
 
+  group('counters', () {
+    const deaths = {
+      'id': 'd',
+      'name': 'Deaths',
+      'number': 5,
+      'changed_by': null,
+      'changed_by_name': null,
+      'can_undo': false,
+    };
+    Json news(String serverId) => {
+      'type': 'counters',
+      'server_id': serverId,
+      'channel_id': 'netcode',
+      'counters': [deaths],
+    };
+
+    test('come live, from servers that the person is on', () async {
+      await start();
+      live.push(news('another'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+      live.push(news('s1'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode')!.single.number, 5);
+    });
+
+    test('are asked for again after a lost connection', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('are asked for again when too much was missed', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.push({'type': 'resync', 'server_id': 's1', 'seq': 200});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('go away with their channel', () async {
+      await start();
+      live.push(news('s1'));
+      await pumpEventQueue();
+      live.push({'type': 'removed', 'server_id': 's1'});
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+    });
+  });
+
   test('keeps trying when it starts offline', () async {
     api.failure = ApiException.offline;
     session.start();
@@ -185,6 +241,36 @@ void main() {
       });
       await pumpEventQueue();
     }
+
+    test('an open whiteboard is known until it closes', () async {
+      await start();
+      var changes = 0;
+      session.addListener(() => changes++);
+      Future<void> hearOf(Json boards) async {
+        live.push({
+          'type': 'presence',
+          'server_id': 's1',
+          'online': ['ann'],
+          'calls': <String, Object>{},
+          'boards': boards,
+        });
+        await pumpEventQueue();
+      }
+
+      await hearOf({
+        'workshop': {'id': 'b1', 'name': 'Raid plan'},
+      });
+      expect(session.boardOf('workshop'), (id: 'b1', name: 'Raid plan'));
+      expect(changes, 1);
+      await hearOf({
+        'workshop': {'id': 'b1', 'name': 'Boss'},
+      });
+      expect(session.boardOf('workshop')!.name, 'Boss');
+      expect(changes, 2);
+      await hearOf({});
+      expect(session.boardOf('workshop'), isNull);
+      expect(changes, 3);
+    });
 
     test('is told to others, only when it changes', () async {
       await start();
@@ -1281,6 +1367,24 @@ void main() {
         await calls.setMuted(false);
         await session.joinCall(channel('workshop'));
         expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('keep night voice, which ends when they leave', () async {
+        calls.nightVoice.turnOn();
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isTrue);
+        await session.leaveCall();
+        expect(calls.nightVoice.isOn, isFalse);
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isFalse);
+      });
+
+      test('lose night voice if the next call does not work', () async {
+        calls.nightVoice.turnOn();
+        calls.joinError = const CallException('No.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callChannel, isNull);
+        expect(calls.nightVoice.isOn, isFalse);
       });
 
       test('are joined as deafened as they were', () async {

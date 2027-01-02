@@ -8,12 +8,15 @@ import '../streamer_mode/streamer_mode.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'names.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
 /// Words for what an entry can hold, in the order to show them.
 const _labels = {
   'name': 'Name',
+  'game': 'Game',
+  'title': 'Section',
   'reason': 'Reason',
   'old_reason': 'Reason before',
   'minutes': 'Minutes',
@@ -40,6 +43,9 @@ const _labels = {
   'permissions': 'Allows',
   'always': 'Always allows',
   'never': 'Never',
+  'own_only': 'Not to give to others',
+  'givers': 'Roles that may give it',
+  'protection': 'Who can act on them',
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
@@ -50,6 +56,7 @@ const _labels = {
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
+  'allows_visitors': 'People inside can let others in',
   'slow_mode_seconds': 'Slow mode',
   'form_only': 'New messages need the form',
   'fields': 'Fields',
@@ -61,19 +68,33 @@ const _labels = {
   'camera_limits': 'Limits for cameras',
   'max_viewers': 'Most people watching from outside a call',
   'recording_allowed': 'People may record calls',
+  'link_previews': 'Links have previews',
   'seerr_address': 'Address of Seerr, for films and series',
   'temporary_role_id': 'Role for whoever makes a temporary channel',
   'expires_in_hours': 'Lasts',
   'uses': 'Times used',
   'max_uses': 'Most uses',
   'expires_at': 'Would have ended on',
+  'ends_at': 'Ends on',
   'invite_id': 'Invite',
   'message_id': 'Message',
   'code': 'Report',
   'outcome': 'Outcome',
   'message_deleted': 'The message was deleted',
+  'is_celebration': "It was about people's days",
   'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
+  'game_server': 'Game server',
+  'game_servers': 'Shown game servers',
+};
+
+/// The same for the game shelf, where some of them say something else.
+const _shelfLabels = {
+  'roles': 'Who can see it',
+  'fields': 'Addresses or passwords changed',
+  'files': 'Files changed',
+  'text': 'Text changed',
+  'picture': 'Picture changed',
 };
 
 const _times = {
@@ -84,8 +105,9 @@ const _times = {
   'sent_at',
   'expires_at',
   'starts_at',
+  'ends_at',
 };
-const _ofRole = {'permissions', 'always', 'never'};
+const _ofRole = {'permissions', 'always', 'never', 'own_only'};
 const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
@@ -142,7 +164,7 @@ List<(String, String)> logDetails(
       ),
     for (final name in {..._labels.keys, ...details.keys})
       if (details.containsKey(name))
-        ..._detail(context, session, name, details[name]),
+        ..._detail(context, session, entry, name, details[name]),
     ('Entry', entry.id),
   ];
 }
@@ -158,10 +180,22 @@ String _then(String? name, String? now) => switch ((name, now)) {
 List<(String, String)> _detail(
   BuildContext context,
   Session session,
+  LogEntry entry,
   String name,
   Object? value,
 ) {
-  final label = _labels[name] ?? _plain(name);
+  final isOfShelf = entry.action.startsWith('shelf_');
+  final label =
+      (isOfShelf ? _shelfLabels[name] : null) ?? _labels[name] ?? _plain(name);
+  if (isOfShelf && name == 'roles') {
+    return switch (value) {
+      {'from': final from, 'to': final to} => [
+        ('$label, before', _readers(from)),
+        ('$label, now', _readers(to)),
+      ],
+      _ => [(label, _readers(value))],
+    };
+  }
   if (value case {'from': final from, 'to': final to}) {
     if (_permissionLists.contains(name) && from is List && to is List) {
       return [
@@ -182,6 +216,14 @@ List<(String, String)> _detail(
   }
   return [(label, _value(context, session, name, value))];
 }
+
+/// Who can see something on the game shelf.
+String _readers(Object? roles) => switch (roles) {
+  null => 'Everyone',
+  [] => 'Only people who may edit the shelf',
+  final List<Object?> names => names.join(', '),
+  _ => '$roles',
+};
 
 String _value(
   BuildContext context,
@@ -210,6 +252,8 @@ String _value(
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),
+    final Json acts when name == 'protection' =>
+      acts.isEmpty ? 'Anyone above' : protectionTexts(acts).join('; '),
     final List<Object?> names when _permissionLists.contains(name) =>
       names
           .map((name) => _permission(session, '$name', isHere: isHere))

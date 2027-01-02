@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/message_body/spoiler_covers.dart';
+import 'package:null9/times/moment.dart';
 
+import '../profiles/drawings.dart';
 import 'direct_app.dart';
 
 /// Opens the only conversation there is.
@@ -17,11 +22,13 @@ Future<(OpenApp, FakeChat)> openChat(
   int unread = 0,
   Size size = desktop,
   void Function(FakeChat chat)? before,
+  void Function(OpenApp it)? onApp,
 }) async {
   late FakeChat chat;
   final it = await openDirect(
     tester,
     size: size,
+    before: onApp,
     chats: (direct) => [
       chat = FakeChat(
         others: others,
@@ -56,6 +63,58 @@ void main() {
       find.textContaining('The server knows who writes to whom'),
       findsOneWidget,
     );
+  });
+
+  testDesktop('a time shows as it is here, and can be added', (tester) async {
+    final moment = DateTime(2019, 3, 3, 20);
+    const shown = '3 March 2019, 8:00 PM';
+    final first = wrote(tess, 'At ${writeMoment(moment)}?');
+    final (it, chat) = await openChat(
+      tester,
+      entries: [
+        first,
+        wrote(null, 'Yes', number: 2, replyTo: first.id),
+      ],
+    );
+    expect(find.textContaining('UTC', findRichText: true), findsWidgets);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('Tess: At $shown?'), findsOneWidget);
+    expect(find.textContaining('UTC', findRichText: true), findsNothing);
+
+    await tester.enterText(find.byType(EditableText).last, '/time 18:00');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(chat.draft, '${writeMoment(nextAt('18:00', DateTime.now())!)} ');
+  });
+
+  testDesktop('a spoiler is covered, and a quote does not tell it', (
+    tester,
+  ) async {
+    final first = wrote(tess, 'It is ||the ghost||');
+    final (it, chat) = await openChat(
+      tester,
+      entries: [
+        first,
+        wrote(null, 'No way', number: 2, replyTo: first.id),
+      ],
+    );
+    expect(find.byType(SpoilerCover), findsNothing);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    expect(find.byType(SpoilerCover), findsOneWidget);
+    expect(find.text('Tess: It is [Spoiler]'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText).last, 'So ');
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Hide as a spoiler'));
+    expect(chat.draft, 'So ||||');
   });
 
   testDesktop('a group says so too', (tester) async {
@@ -146,6 +205,49 @@ void main() {
     await tester.enterText(composer('Tess'), 'roll 2d6');
     await tester.pumpAndSettle();
     expect(hint, findsNothing);
+  });
+
+  testDesktop('the emoji button adds one, and nothing of a server', (
+    tester,
+  ) async {
+    final (_, chat) = await openChat(tester);
+    await tapOn(tester, find.byTooltip('Add an emoji'));
+    expect(find.text('On every server'), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search, or type any emoji'),
+      '👍',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(chat.draft, '👍 ');
+  });
+
+  testDesktop('a GIF of any server goes at once', (tester) async {
+    final (it, chat) = await openChat(
+      tester,
+      onApp: (it) => it.api
+        ..serverList = [
+          serverWith(maxFileBytes: 1000000),
+          const ServerDetails(id: 'other', name: 'Raiders', seq: 1),
+        ]
+        ..putGif(
+          'Happy dance',
+          File('test/files/pictures/moving.gif').readAsBytesSync(),
+        ),
+    );
+    await tester.enterText(composer('Tess'), 'Not done yet');
+    await tapOn(tester, find.byTooltip('Add an emoji'));
+    await tapOn(tester, find.text('GIFs'));
+    await tapOn(tester, find.byType(DropdownButtonFormField<String>));
+    await tapOn(tester, find.text('Raiders').last);
+    await letPicturesLoad(tester);
+    expect(it.api.log, contains('gifs of other'));
+    await tester.tap(find.byKey(const ValueKey('g1')));
+    await tester.pumpAndSettle();
+    expect(chat.outgoing.single.files.single.name, 'Happy dance.gif');
+    expect(chat.draft, 'Not done yet');
+    // Nothing goes into a channel.
+    expect(it.api.log.where((line) => line.startsWith('share')), isEmpty);
   });
 
   testDesktop('what was started stays while another one is open', (

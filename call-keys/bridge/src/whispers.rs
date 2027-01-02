@@ -1,14 +1,17 @@
-//! What the app can call for whispers and shared screens. Every rule is in `null9-call-keys`; this only
+//! What the app can call for whispers, shared screens and shared terminals. Every rule is in `null9-call-keys`; this only
 //! changes types.
 #![forbid(unsafe_code)]
 
 use flutter_rust_bridge::frb;
-use null9_call_keys::{Listening, Welcome, Whispering};
+use null9_call_keys::{Listening, Opened, Welcome, Whispering};
+use null9_terminal_picture::Message;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::api::{
     CallDevice, CallKeyError, CallMember, CommitResult, NewCommit, call, members, number,
 };
+use crate::terminals::{TerminalNews, TerminalNewsKind};
 
 /// A device that could hear a whisper, once the app lets it in.
 pub struct WhisperOffer {
@@ -53,6 +56,37 @@ impl SpeakerGroup {
         let (call, channel) = (call(&group_id, server_key)?, channel(&channel_id)?);
         let (group, info) = Whispering::create_for_share(device.0.clone(), call, channel)?;
         Ok(Self { group, info: Some(info) })
+    }
+
+    /// The same for a terminal that this device shares in that channel. It has no keys, only
+    /// messages.
+    #[frb(sync)]
+    pub fn create_for_terminal(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+    ) -> Result<Self, CallKeyError> {
+        let (call, channel) = (call(&group_id, server_key)?, channel(&channel_id)?);
+        let (group, info) = Whispering::create_for_terminal(device.0.clone(), call, channel)?;
+        Ok(Self { group, info: Some(info) })
+    }
+
+    /// Seals a picture from the program of the terminal for everyone who watches. Nothing
+    /// that a viewer would refuse can be sealed, and nothing while someone is about to come
+    /// or go.
+    #[frb(sync)]
+    pub fn seal_picture(&mut self, picture: Vec<u8>) -> Result<Vec<u8>, CallKeyError> {
+        let mut picture = Zeroizing::new(picture);
+        null9_terminal_picture::read(&picture).ok_or(CallKeyError::Unusable)?;
+        null9_terminal_picture::fill(&mut picture);
+        Ok(self.group.seal(&picture)?)
+    }
+
+    /// Tells everyone who watches the terminal that there is a pause.
+    #[frb(sync)]
+    pub fn seal_pause(&mut self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.seal(&null9_terminal_picture::paused())?)
     }
 
     /// For the server, right after [`SpeakerGroup::create`]. Empty otherwise.
@@ -213,6 +247,44 @@ impl ListenerGroup {
         let call = call(&group_id, server_key)?;
         let (channel, sharer) = (channel(&channel_id)?, sharer.parse()?);
         Ok(Self(Listening::join_share(device.0.clone(), call, channel, sharer, &welcome)?))
+    }
+
+    /// The same for a terminal that `sharer` shares.
+    #[frb(sync)]
+    #[allow(clippy::too_many_arguments)] // They all have names in Dart.
+    pub fn join_terminal(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+        sharer: String,
+        epoch: i64,
+        confirmation_tag: Vec<u8>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, CallKeyError> {
+        let welcome = Welcome { epoch: number(epoch)?, confirmation_tag, message: welcome };
+        let call = call(&group_id, server_key)?;
+        let (channel, sharer) = (channel(&channel_id)?, sharer.parse()?);
+        Ok(Self(Listening::join_terminal(device.0.clone(), call, channel, sharer, &welcome)?))
+    }
+
+    /// Opens a message of the terminal, and checks every value in it.
+    #[frb(sync)]
+    pub fn open(&mut self, message: Vec<u8>) -> TerminalNews {
+        let kind = match self.0.open(&message) {
+            Ok(Opened::Content(content)) => match null9_terminal_picture::read_message(&content) {
+                Some(Message::Picture(picture)) => {
+                    let picture = Some(picture.into());
+                    return TerminalNews { kind: TerminalNewsKind::Picture, picture };
+                }
+                Some(Message::Paused) => TerminalNewsKind::Paused,
+                None => TerminalNewsKind::Wrong,
+            },
+            Ok(Opened::Early) => TerminalNewsKind::Early,
+            Ok(Opened::Late) => TerminalNewsKind::Late,
+            Err(_) => TerminalNewsKind::Unopened,
+        };
+        kind.into()
     }
 
     #[frb(sync)]

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
 import 'key_messages.dart';
 import 'keys/api.dart';
+import 'keys/terminals.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
 import 'share_support.dart';
@@ -23,6 +25,9 @@ enum WatchTrust {
 
   /// It claims to be a device in our call, and is not.
   impostor,
+
+  /// Only for a terminal, which nobody outside the call may see or show.
+  notInCall,
 }
 
 /// What watching needs from the rest of the app.
@@ -215,6 +220,10 @@ enum OwnShareEnd {
 
   /// The server tried something that an honest one never does.
   notPrivate,
+
+  /// Only for a terminal: there was no answer to its start. An older server doesn't know
+  /// terminals.
+  noAnswer,
   failed,
 }
 
@@ -225,6 +234,9 @@ class SharedWatch {
 
   /// How long the server has to remove someone whom the person took out.
   static const _removeWithin = Duration(seconds: 10);
+
+  /// How long the server has to say that a terminal is started.
+  static const _answerWithin = Duration(seconds: 10);
 
   final WatchAgreement _all;
   final String channelId;
@@ -303,13 +315,35 @@ class SharedWatch {
   Timer? _removal;
   Timer? _again;
   Timer? _resume;
+  Timer? _answer;
 
   /// Whether everyone in the group may see the picture now, and someone does.
   bool get maySend =>
       _isStarted &&
       !_isResuming &&
       _viewers.isNotEmpty &&
-      !_viewers.any((one) => _takenOut.contains(one.userId));
+      !_viewers.any(_mustGo);
+
+  /// Whether the server has to remove someone who is in the group.
+  bool _mustGo(WatchDevice viewer) =>
+      _takenOut.contains(viewer.userId) || viewer.trust == WatchTrust.notInCall;
+
+  /// Seals a picture of a terminal for the viewers. Null if nobody may see it now, or if the
+  /// group is about to change.
+  Uint8List? sealPicture(Uint8List picture) =>
+      _seal((keys) => keys.sealPicture(picture: picture));
+
+  /// The same for the news that there is a pause.
+  Uint8List? sealPause() => _seal((keys) => keys.sealPause());
+
+  Uint8List? _seal(Uint8List Function(SpeakerGroup keys) seal) {
+    if (!maySend) return null;
+    try {
+      return seal(_keys!);
+    } on CallKeyError {
+      return null;
+    }
+  }
 
   /// Devices with a warning, which wait for the person's answer.
   List<WatchDevice> get questions => [
@@ -393,7 +427,10 @@ class SharedWatch {
       WatchTrack.sound: keys.soundKey,
       WatchTrack.voice: keys.voiceKey,
     }).._use(keys.epoch());
-    _tell('watch_start', {
+    if (_all._isForTerminals) {
+      _answer = Timer(_answerWithin, () => _finish(OwnShareEnd.noAnswer));
+    }
+    _tell(_all._isForTerminals ? 'watch_start_terminal' : 'watch_start', {
       'channel_id': channelId,
       'group_info': base64Encode(keys.takeGroupInfo()!),
       if (_takenOut.isNotEmpty) 'without': [..._takenOut],
@@ -405,6 +442,7 @@ class SharedWatch {
 
   void _drop() {
     _again?.cancel();
+    _answer?.cancel();
     _removal?.cancel();
     _removal = null;
     _resume?.cancel();
@@ -494,6 +532,7 @@ class SharedWatch {
     final keys = _keys!;
     switch (message['type']) {
       case 'watch_started':
+        _answer?.cancel();
         _isStarted = true;
         _all._onChanged();
       case 'watch_resumed':
@@ -560,7 +599,8 @@ class SharedWatch {
       final mayWatch = switch (device.trust) {
         WatchTrust.known || WatchTrust.notCompared => true,
         WatchTrust.warned => _answers[(identity, offer.deviceKey)] ?? false,
-        WatchTrust.impostor => false,
+        // Their app can be ahead of the group of the call. We look again when that changes.
+        WatchTrust.impostor || WatchTrust.notInCall => false,
       };
       if (offer.isLetIn) {
         if (device.trust != WatchTrust.impostor) continue;
@@ -631,7 +671,7 @@ class SharedWatch {
       for (final member in _keys?.members().skip(1) ?? const <CallMember>[])
         _all._describe(member.identity, base64Encode(member.deviceKey)),
     ];
-    if (_viewers.any((one) => _takenOut.contains(one.userId))) {
+    if (_viewers.any(_mustGo)) {
       // So the server can't keep them in.
       _removal ??= Timer(_removeWithin, _startAgain);
     } else {
@@ -642,7 +682,7 @@ class SharedWatch {
 
   void _refused(Object? about, Object? code) {
     switch (about) {
-      case 'watch_start':
+      case 'watch_start' || 'watch_start_terminal':
         switch (code) {
           // The connection may not speak for our call yet.
           case 'not_in_call' || 'slow_down' || 'unavailable':
@@ -708,6 +748,9 @@ enum WatchEnd {
   /// We may not watch any more.
   removed,
 
+  /// Only for a terminal: we are not in the call.
+  notInCall,
+
   /// This device watches as many shares as it can already.
   tooMany,
 
@@ -748,6 +791,7 @@ class Watch {
     if (_group == null) {
       return _wasIn ? WatchPhase.reconnecting : WatchPhase.checking;
     }
+    if (_sharer?.trust == WatchTrust.notInCall) return WatchPhase.checking;
     return _mustAsk ? WatchPhase.asking : WatchPhase.watching;
   }
 
@@ -776,8 +820,27 @@ class Watch {
   /// How loud its sound is on this device, and the sharer's voice with it. 1 is normal.
   double volume = 1;
 
+  /// Whether its last seconds are kept in memory, for instant clips. Off at first, and
+  /// nothing may turn it on for people before the host can say who may.
+  bool get isKept => _isKept;
+  set isKept(bool isKept) {
+    if (isKept == _isKept) return;
+    _isKept = isKept;
+    _all._onChanged();
+  }
+
+  bool _isKept = false;
+
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
+
+  /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
+  /// and before it first came.
+  Size? shownSize;
+
+  /// Whether nobody has seen the picture for a while, so that it need not come in. The
+  /// sound goes on.
+  bool isResting = false;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
@@ -805,16 +868,36 @@ class Watch {
     _all._onChanged();
   }
 
+  /// Opens a message of a terminal. Null while nothing of it may be shown. The library checks
+  /// that it comes from the [sharer].
+  TerminalNews? open(Uint8List message) => switch (phase) {
+    WatchPhase.watching => _keys?.open(message: message),
+    _ => null,
+  };
+
+  /// Joins the group anew, because its messages can't be opened any more.
+  void joinAnew() {
+    if (_end == null && _group != null) _askAgain();
+  }
+
   /// The person stops watching.
   void stop() => _finish(WatchEnd.stopped, tell: true);
 
   /// The pictures came as [format], and could not be played. This asks again without it, and
-  /// the person who shares then sends H.264.
-  void cannotPlay(ShareFormat format) {
-    if (_end != null || !_all._host.playableFormats.contains(format)) return;
-    _all._host.cannotPlay(format);
+  /// the person who shares then sends H.264. If some of it [hasPlayed], this device can play
+  /// it, so the next time it watches a share, it may be [format] again.
+  void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
+    if (_end != null || !_playable.contains(format)) return;
+    _stopped.add(format);
+    if (!hasPlayed) _all._host.cannotPlay(format);
     _askAgain();
   }
+
+  /// The formats that stopped playing in this share.
+  final _stopped = <ShareFormat>{};
+
+  Set<ShareFormat> get _playable =>
+      _all._host.playableFormats.difference(_stopped);
 
   void _ask() {
     _drop();
@@ -829,7 +912,7 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    final formats = _all._host.playableFormats;
+    final formats = _playable;
     _all._tell(_groupId, 'watch_ask', {
       'key_package': base64Encode(package),
       if (formats.isNotEmpty)
@@ -938,6 +1021,8 @@ class Watch {
             _finish(WatchEnd.full);
           case 'taken_out':
             _finish(WatchEnd.takenOut);
+          case 'not_in_call':
+            _finish(WatchEnd.notInCall);
           default:
             _finish(WatchEnd.removed);
         }
@@ -1062,8 +1147,8 @@ class Watch {
   }
 }
 
-/// Agrees the keys of shared screens, both our own and those that we watch, through one
-/// Null9 server.
+/// Agrees the keys of shared screens or terminals, both our own and those that we watch,
+/// through one Null9 server.
 ///
 /// This follows "Watching a share" in `docs/call-key-messages.md`, and the rules in
 /// `docs/watch-keys.md`.
@@ -1073,9 +1158,19 @@ class WatchAgreement {
     required this._onChanged,
     this._create = SpeakerGroup.createForShare,
     this._join = ListenerGroup.joinShare,
-  });
+  }) : _isForTerminals = false;
+
+  /// The same for terminals, which only devices in the call can watch. [WatchHost.sharesOf]
+  /// then gives the groups of terminals.
+  WatchAgreement.forTerminals({
+    required this._host,
+    required this._onChanged,
+    this._create = SpeakerGroup.createForTerminal,
+    this._join = ListenerGroup.joinTerminal,
+  }) : _isForTerminals = true;
 
   final WatchHost _host;
+  final bool _isForTerminals;
 
   /// Runs after every change, and before the server hears of it. When a picture may not be
   /// sent or shown any more, that must stop before this returns.
@@ -1201,7 +1296,9 @@ class WatchAgreement {
       identity,
       deviceKey,
       inCall == null
-          ? _host.trustOf(_userOf(identity), deviceKey)
+          ? _isForTerminals
+                ? WatchTrust.notInCall
+                : _host.trustOf(_userOf(identity), deviceKey)
           : inCall == deviceKey
           ? WatchTrust.known
           : WatchTrust.impostor,

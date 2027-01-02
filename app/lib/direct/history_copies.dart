@@ -130,7 +130,7 @@ class HistoryCopies {
     final identity = '${_direct.me}:$id';
     _show(_out, _copy(id, DirectCopyState.sending));
     try {
-      final file = await _direct.files.uploadSealed(
+      final file = await _direct.sealedFiles.uploadSealed(
         own,
         (path) =>
             _direct.store.packHistory(own: own, other: identity, path: path),
@@ -189,7 +189,7 @@ class HistoryCopies {
     _show(_in, _copy(id, DirectCopyState.receiving));
     final int messages;
     try {
-      messages = await _direct.files.withSealed(
+      messages = await _direct.sealedFiles.withSealed(
         copy.file,
         (path) =>
             _direct.store.takeCopy(own: own, number: copy.number, path: path),

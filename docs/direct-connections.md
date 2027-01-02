@@ -2,7 +2,7 @@
 
 How calls, messages and files between two people go straight from one device to the other, without
 passing through the Null9 server. Planned for release 0.5.0. The server's part is built, and the app sends
-messages this way. Files and calls still go through the server. This adds to
+messages and files this way. Calls still go through the server. This adds to
 [direct messages](direct-messages.md): keys, codes, devices, blocking and history stay as they are there.
 [Decision 0017](decisions/0017-direct-connections.md) has the choices behind it.
 
@@ -135,7 +135,11 @@ where it stopped.
   design, files stayed on the server until someone deleted them.
 - So apps fetch files by themselves and keep them on the device: up to 25 MB each at once, larger ones when the person
   presses Load. The app says until when a larger one is there.
-- A device that is added later gets files from the [copy of the history](direct-messages.md#history-on-a-new-device). The
+- A file that nobody began to fetch within 30 seconds goes to the server. So does one whose connection ended, and one that is
+  still only on the sender's device when the app starts again. The app fetches by itself only from people whose request was accepted.
+- A device says that it has a file only after it opened all of it, because the server then deletes it.
+- A device that is added later can fetch files from any other device in the conversation that has them, while they are connected. The
+  [copy of the history](direct-messages.md#history-on-a-new-device) brings the messages with the keys, but not the files. The
   [locked backup](direct-messages.md#the-locked-backup) holds the keys of files but not the files, so it brings back text, and
   only those files that are still on the server.
 
@@ -186,9 +190,14 @@ Each piece over the connection starts with one byte for its kind and 8 bytes for
 | --- | --- | --- |
 | `1` | The sealed message | The contents of that entry |
 | `2` | Nothing | This device has stored that entry, which came directly |
+| `3` | The id of a file, 16 bytes. The number is a place in the sealed file | Send me what is there, up to 65,511 bytes |
+| `4` | The same id and number, then the bytes | What was asked for, or nothing if it isn't here |
+| `5` | The id of a file. The number is 0 | This device has all of that file |
 
 - Contents count only if they come from the device that the server names for that entry and have its hash. At most 64 of each
   device wait for something before them. Anything else is dropped.
+- A file is given only to devices of the conversation that its message is in. The one that fetches asks for 16 pieces at a time, so
+  it decides how fast they come, and it writes nothing that it didn't ask for. After 10 seconds without a piece it asks elsewhere.
 - An app connects to every other device in the conversation when its person opens it, starts to write or sends. After a
   device didn't answer, it waits 30 seconds, and twice as long each time up to 8 minutes. After 5 minutes in
   which nothing is written, the connections end.
@@ -218,7 +227,8 @@ The part of the app that connects two devices, `app/lib/direct_connection/`, has
 
 Four devices of two people, in one program on one Linux machine with a real Null9 server, wrote to each other on 2026-12-30. The
 server's database had only places without contents, apart from the message to a device that was off. All four had the same order, also
-with 40 messages written at once.
+with 40 messages written at once. A file of 20 MB reached the three others without going to the server. When one of the devices was
+off, the file was uploaded once and fetched once, and then the server had none left.
 
 Not tried yet, and the first steps of the build:
 

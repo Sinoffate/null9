@@ -16,7 +16,7 @@ if [ -d "$1" ]; then
         exit 1
     fi
     # The names become paths here, and a network drive may let others write to it.
-    if grep -Evq '^[0-9a-f]{64}  [0-9a-f]{2}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' "$nightly/files"; then
+    if grep -Evq '^[0-9a-f]{64}  ([0-9a-f]{2}|kept)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' "$nightly/files"; then
         echo "Error: the list of shared files in this backup is not one that Null9 made." >&2
         exit 1
     fi
@@ -74,6 +74,11 @@ fi
 
 # Both names change in one step, so there is always a database called null9.
 docker compose stop server < /dev/null
+# On a slow disk, Docker's list can still say "running" for a moment, and "up" below goes by that.
+for _ in $(seq 60); do
+    [ -n "$(docker compose ps -q --status running server < /dev/null)" ] || break
+    sleep 1
+done
 swapped=true
 in_database psql -qU postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS null9_replaced" \

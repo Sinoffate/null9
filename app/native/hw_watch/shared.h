@@ -7,9 +7,14 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "h264_filter.h"
+#include "shape.h"
 
 namespace hw_watch {
+
+// What the app tells the program to decode.
+constexpr wchar_t kH264[] = L"card";
+constexpr wchar_t kH265[] = L"card-h265";
+constexpr wchar_t kAv1[] = L"card-av1";
 
 // Larger than any frame that our encoders make. The processor decodes the others.
 constexpr size_t kLargestFrame = 4 * 1024 * 1024;

@@ -105,7 +105,7 @@ void main() {
       hotkeys: hotkeys,
       playRoundSound: (tone) {
         played.add(tone);
-        sounds.playForRound(tone);
+        sounds.timer(tone);
       },
     );
     final friend = await call.person();

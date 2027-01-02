@@ -130,9 +130,14 @@ def main():
         check("an invite opens the app, behind another web proxy", not is_hidden(page, "invited")
               and is_hidden(page, "broken") and f'href="null9://{here}/invite#{CODE}"' in page, page)
         check("it can be copied by hand", f'<code id="invite">{here}#{CODE}</code>' in page)
+        check("it says nothing about guests", is_hidden(page, "pass"))
         check("a computer is told what to download", not is_hidden(page, "computer") and is_hidden(page, "android"))
         page = open_page(browser, f"http://{here}/invite#{CODE}", ANDROID)
         check("a phone is told how to install", not is_hidden(page, "android") and is_hidden(page, "computer"))
+        page = open_page(browser, f"http://{here}/guest#{CODE}")
+        check("a guest pass opens the app as one", not is_hidden(page, "invited") and not is_hidden(page, "pass")
+              and f'href="null9://{here}/guest#{CODE}"' in page, page)
+        check("it can be copied by hand too", f'<code id="invite">http://{here}/guest#{CODE}</code>' in page)
         for ending in NOT_INVITES:
             page = open_page(browser, f"http://{here}/invite{ending}")
             check(f"{ending[:30] or 'nothing'!r} is no invite", is_hidden(page, "invited")
@@ -140,7 +145,7 @@ def main():
                   and "<title>Join on Null9</title>" in page and "onerror" not in page, page)
 
         paths = {request.split()[1] for request in sent}
-        check("the browser asked for the page and nothing else", paths == {"/invite"}, str(paths))
+        check("the browser asked for the pages and nothing else", paths == {"/invite", "/guest"}, str(paths))
         logs = subprocess.run(["docker", "logs", container], capture_output=True, text=True, check=True)
         check("the invite was not sent, so no proxy or server can log it",
               CODE not in "".join(sent) + logs.stdout + logs.stderr)

@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../voice_input/voice_settings.dart';
 import 'hotkey_choices.dart';
 import 'hotkeys.dart';
+import 'pressed_button.dart';
 
 /// A key that is used for something else already.
 typedef _Clash = ({HotkeyUse action, Hotkey key, List<HotkeyUse> users});
@@ -19,10 +19,14 @@ class HotkeySettings extends StatefulWidget {
     required this.system,
     this.sounds = const [],
     this.whispers = const [],
+    this.counters = const [],
     this.only,
+    this.onlyTitle,
+    this.aboutScreenshots,
     this.showsLater = false,
     this.hasCameras = false,
     this.hasSigns = false,
+    this.hasTerminal = false,
   });
 
   final Hotkeys hotkeys;
@@ -34,10 +38,20 @@ class HotkeySettings extends StatefulWidget {
   /// The person's whispers, which can too.
   final List<WhisperHotkey> whispers;
 
+  /// Those with a key, also of counters that the person can't see any more.
+  final List<CounterHotkey> counters;
+
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
 
-  /// Whether to list the actions that come after 0.5.0.
+  /// What [only] is called in such a place, if that is shorter.
+  final String? onlyTitle;
+
+  /// What else there is to choose about screenshots.
+  final Widget? aboutScreenshots;
+
+  /// Whether to list the actions that come after 0.5.0, and the key for searching opens the
+  /// quick switcher.
   final bool showsLater;
 
   /// Whether the person sees anything about cameras.
@@ -46,9 +60,13 @@ class HotkeySettings extends StatefulWidget {
   /// Whether they see anything about raised hands and breaks.
   final bool hasSigns;
 
+  /// The same for a terminal of their own.
+  final bool hasTerminal;
+
   bool _shows(HotkeyAction action) => switch (action) {
     HotkeyAction.camera => hasCameras,
     HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    HotkeyAction.terminal => hasTerminal,
     _ => true,
   };
 
@@ -99,12 +117,16 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     return false;
   }
 
-  /// The saved keys don't know what a sound or a whisper is called.
-  String _titleOf(HotkeyUse use) => [
-    ...widget.sounds,
-    ...widget.whispers,
-    use,
-  ].firstWhere((one) => one == use).title;
+  /// The saved keys don't know what a sound, a whisper or a counter is called.
+  String _titleOf(HotkeyUse use) =>
+      use == HotkeyAction.search && widget.showsLater
+      ? 'Jump to a channel or person'
+      : [
+          ...widget.sounds,
+          ...widget.whispers,
+          ...widget.counters,
+          use,
+        ].firstWhere((one) => one == use).title;
 
   void _wait(HotkeyUse action) {
     _hotkeys.beginChoosing(_onTaken);
@@ -160,13 +182,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   void _onPointer(PointerDownEvent event) {
     if (_waiting == null) return;
-    final button = switch (event.buttons) {
-      kMiddleMouseButton => HoldButton.middle,
-      kBackMouseButton => HoldButton.back,
-      kForwardMouseButton => HoldButton.forward,
-      _ => null,
-    };
-    if (button != null) _choose(button);
+    if (holdButtonOf(event) case final button?) _choose(button);
   }
 
   /// The desktop kept the key from this window, because [taken] uses it.
@@ -201,9 +217,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     final action = _waiting!;
     final hotkey = _waitingFor(trigger, _withHeld(trigger));
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
-      return _refuse('${action.title} only takes keys. Press one.');
+      return _refuse('${_titleOf(action)} only takes keys. Press one.');
     }
-    if (_onWayland && action.reach == HotkeyReach.call) {
+    if (_onWayland && action.reach != HotkeyReach.app) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
         return _refuse(
           "Your desktop can't use ${trigger.label} for this. Try a key such "
@@ -286,10 +302,13 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Reset hotkeys?'),
-        content: const Text(
+        content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
-          'Next channel, previous channel and search go back to Alt + Down, Alt + Up and '
-          'Ctrl + K. Push to talk stays as it is.',
+          '${_hotkeys.takesScreenshots ? 'Neither will screenshots. ' : ''}'
+          '${_hotkeys.choices.uses.any((use) => use is CounterHotkey) ? 'Neither will your counters. ' : ''}'
+          'Next channel, previous channel and '
+          '${widget.showsLater ? 'jumping to a channel or person' : 'search'} '
+          'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
         ),
         actions: [
           TextButton(
@@ -323,6 +342,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       final hasNoService = [
         for (final action in HotkeyAction.values) _hotkeys.resultOf(action),
       ].any(_isWithoutService);
+      final counters = [
+        for (final one in widget.counters)
+          if (_hotkeys.choices[one] != null) one,
+      ];
       return Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: _onPointer,
@@ -348,10 +371,23 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call &&
+                    if ((action.reach == HotkeyReach.call ||
+                            action.reach == HotkeyReach.streaming) &&
                         (widget.showsLater || !action.isLater) &&
                         widget._shows(action))
                       _row(action),
+                  if (_hotkeys.takesScreenshots) ...[
+                    const SizedBox(height: 16),
+                    _heading('At any time'),
+                    Text(
+                      hasNoService
+                          ? 'This works while Null9 is in front.'
+                          : 'This works without a call too, also while another '
+                                'app is in front.',
+                    ),
+                    _row(HotkeyAction.screenshot),
+                    ?widget.aboutScreenshots,
+                  ],
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _heading('Your whispers'),
@@ -366,6 +402,18 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     _heading('Your sounds'),
                     const Text('These play a sound into the call.'),
                     for (final sound in widget.sounds) _row(sound),
+                  ],
+                  if (counters.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _heading('Your counters'),
+                    Text(
+                      _hotkeys.restsOutsideCalls
+                          ? 'These count during a call, also while another app '
+                                'is in front.'
+                          : 'These count without a call too, also while another '
+                                'app is in front.',
+                    ),
+                    for (final counter in counters) _row(counter),
                   ],
                   const SizedBox(height: 16),
                   _heading('In Null9'),
@@ -428,12 +476,12 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(action.title)),
+              Expanded(child: Text(widget.onlyTitle ?? _titleOf(action))),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null
-                    ? 'Set a key for ${action.title}'
-                    : 'Change the key for ${action.title}',
+                    ? 'Set a key for ${_titleOf(action)}'
+                    : 'Change the key for ${_titleOf(action)}',
                 (name) => TextButton(
                   focusNode: _buttonOf(action),
                   onPressed: () => _wait(action),
@@ -449,7 +497,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                 child: key == null
                     ? null
                     : _button(
-                        'Clear the key for ${action.title}',
+                        'Clear the key for ${_titleOf(action)}',
                         (name) => IconButton(
                           onPressed: () => _keep(action, null),
                           icon: Icon(Icons.close, semanticLabel: name),
@@ -501,6 +549,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       yield* _talkLines(key.trigger);
     } else if (action.isHeld) {
       yield* _whisperLines(key.trigger);
+    } else if (action == HotkeyAction.screenshot && _onWayland) {
+      yield 'While this has a key, other apps do not get the keys on this page, '
+          'also without a call.';
     } else if (key.isUsedInWriting) {
       yield '${key.label} is also used in writing, so it can set this off '
           'while you type.';
@@ -539,7 +590,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The window hears about keys only, and so do Wayland's desktops.
   bool _takesButtons(HotkeyUse action) =>
-      action.reach == HotkeyReach.call && !_onWayland;
+      action.reach != HotkeyReach.app && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);

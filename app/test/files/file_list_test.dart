@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:null9/files/file_names.dart';
 import 'package:null9/files/file_saver.dart';
 import 'package:null9/files/file_settings.dart';
 import 'package:null9/files/shared_picture.dart';
+import 'package:null9/picture_words/sent_words.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
@@ -105,16 +107,30 @@ void main() {
         ..clearLiveImages();
     });
 
-    SharedFile file(String name, {int size = 1200}) =>
-        SharedFile(id: name, name: name, size: size);
+    SharedFile file(
+      String name, {
+      int size = 1200,
+      bool hasWords = false,
+      PictureShape? spoiler,
+    }) => SharedFile(
+      id: name,
+      name: name,
+      size: size,
+      hasWords: hasWords,
+      spoiler: spoiler,
+    );
 
     Future<void> show(
       WidgetTester tester,
       List<SharedFile> files, {
       bool loadsPictures = true,
       bool isSmall = false,
+      bool triesLater = false,
+      SentWords? words,
     }) async {
-      final settings = Settings(FakeSettingsStore());
+      final settings = Settings(FakeSettingsStore())
+        ..isTestVersion = true
+        ..triesLater = triesLater;
       if (!loadsPictures) {
         await tester.pumpWidget(
           MaterialApp(
@@ -132,7 +148,13 @@ void main() {
               settings: settings,
               child: isSmall
                   ? FileNames(api: api, files: files)
-                  : FileList(api: api, files: files, saver: saver),
+                  : FileList(
+                      api: api,
+                      files: files,
+                      author: 'Tess',
+                      saver: saver,
+                      words: words,
+                    ),
             ),
           ),
         ),
@@ -160,6 +182,74 @@ void main() {
       expect(find.textContaining('.ogg'), findsNothing);
     });
 
+    testWidgets('a hidden picture is not loaded before the press', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final hidden = file('ghost.png', spoiler: (width: 1600, height: 900));
+      await show(tester, [hidden], triesLater: true);
+      expect(find.text('Spoiler, 1.2 KB'), findsOneWidget);
+      expect(find.textContaining('ghost'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('ghost')), findsNothing);
+      expect(find.byType(Image), findsNothing);
+      expect(api.log.where((what) => what.contains('ghost')), isEmpty);
+      expect(
+        tester.getSize(
+          find
+              .ancestor(
+                of: find.text('Show the picture'),
+                matching: find.byType(Container),
+              )
+              .first,
+        ),
+        const Size(400, 225),
+      );
+
+      await tester.tap(find.text('Show the picture'));
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+      await tester.tap(find.text('Hide'));
+      await tester.pump();
+      expect(find.byType(Image), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a hidden picture keeps its shape on a phone', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester, [
+        file('a.png', spoiler: (width: 1600, height: 800)),
+      ], triesLater: true);
+      expect(
+        tester.getSize(
+          find
+              .ancestor(
+                of: find.text('Show the picture'),
+                matching: find.byType(Container),
+              )
+              .first,
+        ),
+        const Size(320, 160),
+      );
+    });
+
+    testWidgets('a wrong shape breaks nothing', (tester) async {
+      await show(tester, [
+        file('a.png', spoiler: (width: 1, height: 16384)),
+        file('b.png', spoiler: (width: 16384, height: 1)),
+      ], triesLater: true);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Show the picture'), findsNWidgets(2));
+    });
+
+    testWidgets('without the switch, a hidden picture shows', (tester) async {
+      await show(tester, [file('ghost.png', spoiler: (width: 16, height: 9))]);
+      expect(find.text('Show the picture'), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+    });
+
     testWidgets('names other files and does not load them', (tester) async {
       await show(tester, [file('notes.pdf'), file('huge.png', size: 30000000)]);
       await settle(tester);
@@ -185,6 +275,30 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Close'), findsNothing);
+    });
+
+    testWidgets('says until when a file is there, and when it is gone', (
+      tester,
+    ) async {
+      SharedFile film(String name, {DateTime? loadBy, bool isGone = false}) =>
+          SharedFile(
+            id: name,
+            name: name,
+            size: 26000000,
+            loadBy: loadBy,
+            isGone: isGone,
+          );
+      final past = DateTime.now().subtract(const Duration(days: 1));
+      await show(tester, [
+        film('new', loadBy: DateTime(2999, 1, 29)),
+        film('old', loadBy: past),
+        film('gone.png', loadBy: past, isGone: true),
+      ]);
+      expect(find.textContaining('Save it before 29 January'), findsOneWidget);
+      expect(find.textContaining('Another device may have'), findsOneWidget);
+      expect(find.text('26 MB. No longer on the server'), findsOneWidget);
+      expect(find.byTooltip('Save old'), findsOneWidget);
+      expect(find.byTooltip('Save gone.png'), findsNothing);
     });
 
     testWidgets('saves a file where the person wants it', (tester) async {
@@ -218,6 +332,108 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.textContaining('could not be saved there'), findsOneWidget);
+    });
+
+    group('with words', () {
+      SentWords words({bool isOwn = false, Set<String> found = const {}}) =>
+          (api: api, isOwn: isOwn, found: found);
+      setUp(() {
+        api
+          ..contents['a.png'] = _picture('notes.png')
+          ..words['a.png'] = 'Route test\nhttps://example.com';
+      });
+      Finder spoken() =>
+          find.bySemanticsLabel('Picture a.png, with words. Open larger');
+
+      testWidgets('reads them out from its menu', (tester) async {
+        await show(
+          tester,
+          [file('a.png', hasWords: true)],
+          triesLater: true,
+          words: words(),
+        );
+        await settle(tester);
+        expect(find.text('Found in a picture'), findsNothing);
+        await tester.tap(spoken(), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        expect(find.text('Save the picture'), findsOneWidget);
+        await tester.tap(find.text('Words in this picture'));
+        await tester.pumpAndSettle();
+        expect(find.text('Route test\nhttps://example.com'), findsOneWidget);
+        expect(
+          find.text(
+            'Null9 on Tess\'s device read them. They can be wrong, so look at '
+            'the picture.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Take the words out'), findsNothing);
+      });
+
+      testWidgets('saves from its menu', (tester) async {
+        await show(
+          tester,
+          [file('a.png', hasWords: true)],
+          triesLater: true,
+          words: words(),
+        );
+        await settle(tester);
+        await tester.tap(spoken(), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save the picture'));
+        await tester.pumpAndSettle();
+        expect(find.text('a.png is saved.'), findsOneWidget);
+      });
+
+      testWidgets('lets the sender take them out, by keyboard too', (
+        tester,
+      ) async {
+        await show(
+          tester,
+          [file('a.png', hasWords: true)],
+          triesLater: true,
+          words: words(isOwn: true),
+        );
+        await settle(tester);
+        await tester.tap(spoken());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Words in this picture'));
+        await tester.pumpAndSettle();
+        api.failure = ApiException.offline;
+        await tester.tap(find.text('Take the words out'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('did not answer'), findsOneWidget);
+        expect(api.words, isNotEmpty);
+        api.failure = null;
+        await tester.tap(find.text('Take the words out'));
+        await tester.pumpAndSettle();
+        expect(api.words, isEmpty);
+        expect(find.text('Words in this picture'), findsNothing);
+      });
+
+      testWidgets('says that the search found it there', (tester) async {
+        await show(
+          tester,
+          [file('a.png', hasWords: true), file('b.pdf')],
+          triesLater: true,
+          words: words(found: {'a.png'}),
+        );
+        await settle(tester);
+        expect(find.text('Found in a picture'), findsOneWidget);
+        expect(spoken(), findsOneWidget);
+      });
+
+      testWidgets('shows nothing of it before its time', (tester) async {
+        await show(tester, [
+          file('a.png', hasWords: true),
+        ], words: words(found: {'a.png'}));
+        await settle(tester);
+        expect(find.text('Found in a picture'), findsNothing);
+        expect(picture('a.png'), findsOneWidget);
+        await tester.tap(picture('a.png'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Words in this picture'), findsNothing);
+      });
     });
 
     testWidgets('says when something only calls itself a picture', (

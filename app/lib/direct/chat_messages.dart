@@ -7,6 +7,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import '../message_body/plain_words.dart';
 import 'chat_entries.dart';
 import 'chat_view.dart';
 import 'direct_messages.dart';
@@ -305,7 +306,9 @@ class ChatMessagesState extends State<ChatMessages>
     final by = message.authorId == _session.account.id
         ? 'You'
         : _session.nameInChat(_chat, message.authorId);
-    final body = message.body.isEmpty ? 'a file' : message.body;
+    final body = message.body.isEmpty
+        ? 'a file'
+        : plainWords(message.body, null, triesLater: _session.triesLater);
     return Quote(
       '$by: ${body.replaceAll(RegExp(r'\s+'), ' ')}',
       onPressed: () => unawaited(goTo(id)),

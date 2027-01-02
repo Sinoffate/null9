@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/ai/models.dart';
 
 /// The server's end of live updates.
 class FakeLive {
@@ -34,6 +35,7 @@ class FakeLive {
     String? user,
     String? channel,
     ({String channel, String task})? task,
+    ({String channel, String incident})? incident,
   }) => push({
     'type': 'event',
     'server_id': server,
@@ -41,8 +43,9 @@ class FakeLive {
     'kind': kind,
     if (message != null) 'message': messageJson(message),
     'user_id': ?user,
-    'channel_id': ?(channel ?? task?.channel),
+    'channel_id': ?(channel ?? task?.channel ?? incident?.channel),
     'task_id': ?task?.task,
+    'incident_id': ?incident?.incident,
   });
 
   void drop([int? code]) {
@@ -63,7 +66,10 @@ class FakeSocket implements LiveSocket {
   Stream<String> get messages => _messages.stream;
 
   @override
-  void send(String message) => sent.add(jsonDecode(message));
+  void send(String message) {
+    if (isClosed) throw StateError('Nobody hears that any more');
+    sent.add(jsonDecode(message));
+  }
 
   @override
   void close() {
@@ -82,6 +88,31 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'author_name': message.authorName,
   'thread_root_id': message.threadRootId,
   'body': message.body,
+  'kind': ?switch (message.kind) {
+    MessageKind.person => null,
+    MessageKind.aiAnswer => 'ai_answer',
+    MessageKind.aiNews || MessageKind.server => 'ai_allowed',
+    MessageKind.gameNews => 'game_news',
+    MessageKind.celebration => 'celebration',
+  },
+  if (message.aiAnswer case final answer?)
+    'ai_answer': {
+      'text': answer.text,
+      'cut_off': answer.isCutOff,
+      'question_id': answer.questionId,
+      'asked_by': answer.askedBy,
+      'asked_by_name': answer.askedByName,
+      'given': answer.given,
+      'changed': switch (answer.changed) {
+        final changed? => {
+          'message_id': changed.messageId,
+          'name': changed.name,
+          'at': changed.at.toUtc().toIso8601String(),
+        },
+        null => null,
+      },
+    },
+  'ai_question': ?message.aiState?.code,
   'nonce': message.nonce,
   'created_at': (createdAt ?? message.createdAt).toUtc().toIso8601String(),
   'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,
@@ -101,6 +132,35 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.celebration case final about?) ...{
+    'celebration': {
+      'month': about.month,
+      'day': about.day,
+      'people': [
+        for (final person in about.people)
+          {
+            'user_id': person.userId,
+            'name': person.name,
+            'words': person.words,
+            'years': person.years,
+          },
+      ],
+    },
+  },
+  if (message.previews.isNotEmpty)
+    'previews': [
+      for (final preview in message.previews)
+        {
+          'id': preview.id,
+          'url': preview.url,
+          'title': preview.title,
+          'description': preview.description,
+          'picture': switch (preview.picture) {
+            final size? => {'width': size.width, 'height': size.height},
+            null => null,
+          },
+        },
+    ],
   if (message.freeTimes case final times?)
     'free_times': {
       'title': times.title,
@@ -129,6 +189,20 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
       'marked_by_name': mark.markedByName,
       'replaced_by': mark.replacedBy,
     },
+  if (message.isInTimeline) 'in_timeline': true,
+  if (message.writeUp case final writeUp?)
+    'write_up': {
+      'began_at': writeUp.beganAt.toUtc().toIso8601String(),
+      'ended_at': writeUp.endedAt.toUtc().toIso8601String(),
+      'incident_id': ?writeUp.incidentId,
+    },
+  if (message.news case final news?)
+    'game_news': {
+      'app_id': news.appId,
+      'name': news.name,
+      'title': news.title,
+      'link': news.link,
+    },
   if (message.poll case final poll?)
     'poll': {
       'question': poll.question,
@@ -151,6 +225,7 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
     },
   if (message.isStream) ...{
     'is_stream': true,
+    'video_from': message.videoFrom,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
   'pinned': message.isPinned,

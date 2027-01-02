@@ -472,6 +472,100 @@ void main() {
     });
   }
 
+  for (final (name, size) in [
+    ('phone', phone),
+    ('low phone', const Size(360, 520)),
+    ('low window', const Size(900, 500)),
+  ]) {
+    testWidgets(
+      'With large text, a timer, a hand and a knock, a $name has room',
+      (tester) async {
+        it
+          ..watcher = null
+          ..api.grant = CallGrant(
+            url: 'wss://calls.example',
+            token: FakeNull9Api.callToken('ann:1'),
+            hasSigns: true,
+            hasTimer: true,
+            rounds: const {'ready_check'},
+          );
+        final server = it.api.serverList.first;
+        it.api.serverList = [
+          server.withChannels([
+            for (final channel in server.channels)
+              if (channel.id == 'room')
+                Channel(
+                  id: channel.id,
+                  name: channel.name,
+                  kind: channel.kind,
+                  allowsVisitors: true,
+                  permissions: channel.permissions,
+                )
+              else
+                channel,
+          ]),
+        ];
+        await join(tester, size: phone);
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        it.live
+          ..push({
+            'type': 'presence',
+            'server_id': 's1',
+            'online': ['ann', 'mako', 'tess'],
+            'calls': {
+              'room': {
+                'ann': <String, Object>{},
+                'mako': <String, Object>{},
+                'tess': {'raised_hand': 1},
+              },
+            },
+            'timers': {
+              'room': {
+                'by': 'mako',
+                'started_at': it.api.clock(),
+                'round_seconds': 900,
+                'break_seconds': 0,
+                'rounds': 1,
+                'name': '',
+              },
+            },
+          })
+          ..push({
+            'type': 'knock',
+            'channel_id': 'room',
+            'user_id': 'bo',
+            'user_name': 'Bo',
+            'username': 'bo',
+            'message': 'Room for one more?',
+            'seconds_left': 100,
+          });
+        await tell(tester, check(waiting));
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+        expect(it.session.timer.timer, isNotNull);
+        expect(it.session.signs.hands, hasLength(1));
+        expect(it.session.knocks.hasNews, isTrue);
+        Future<void> answerIsInReach() async {
+          final button = find.text("I'm ready");
+          await tester.ensureVisible(button.first);
+          await tester.pump(const Duration(seconds: 1));
+          expect(button.hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+
+        await answerIsInReach();
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(seconds: 1));
+        await answerIsInReach();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(minutes: 20));
+      },
+    );
+  }
+
   testDesktop('Beside a shared screen it is one line', (tester) async {
     await join(tester);
     it.calls.state.value = CallState(

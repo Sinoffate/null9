@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
+import '../call/card_decoding.dart';
 import '../control/control_page.dart';
 import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
+import '../games_in_common/my_games_window.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../profiles/profile_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
 import '../short_commands/short_commands.dart';
 import '../short_commands/short_commands_page.dart';
@@ -19,6 +22,7 @@ import '../theme/palette.dart';
 import '../updates/updates_view.dart';
 import '../whispers/whispers_page.dart';
 import 'account_page.dart';
+import 'call_bar.dart' show canShare;
 import 'channel_list.dart';
 import 'look_page.dart';
 import 'streams_page.dart';
@@ -51,7 +55,11 @@ final hotkeysPage = SettingsPage(
 final streamsPage = SettingsPage(
   'Streams',
   Icons.live_tv_outlined,
-  (settings, _, _) => StreamsPage(settings: settings),
+  (settings, session, _) => StreamsPage(
+    settings: settings,
+    hasCardDecoding: CardDecoding.here != null,
+    hasPauseCard: settings.triesLater && canShare(session.calls, settings),
+  ),
 );
 
 final streamerPage = SettingsPage(
@@ -60,11 +68,19 @@ final streamerPage = SettingsPage(
   (settings, _, _) => StreamerPage(settings: settings),
 );
 
-/// Only where the app can see which games run.
-final activityPage = SettingsPage(
-  'Activity',
+/// Only where the app can see which games run, or the server can compare games.
+final gamesPage = SettingsPage(
+  'Games',
   Icons.sports_esports_outlined,
-  (_, session, _) => ActivityPage(games: session.games!),
+  (settings, session, _) => Builder(
+    builder: (context) => ActivityPage(
+      games: session.games,
+      above: session.hasMyGames
+          ? MyGamesSection(session: session, settings: settings)
+          : null,
+      switcher: VoiceScope.gameSwitcherOf(context),
+    ),
+  ),
 );
 
 /// Only on a computer, for who sees what comes after the next release.
@@ -127,6 +143,13 @@ final statusPage = SettingsPage(
   'Status',
   Icons.sentiment_satisfied_outlined,
   (settings, _, _) => StatusPage(settings: settings),
+);
+
+/// Only for who sees what comes after the next release.
+final profilePage = SettingsPage(
+  'Profile',
+  Icons.badge_outlined,
+  (_, session, _) => ProfilePage(session: session),
 );
 
 /// Only where the app can play sounds into a call.
@@ -201,12 +224,19 @@ final filesPage = SettingsPage(
 final settingsHeadings = <(String, List<SettingsPage>)>[
   (
     'You',
-    [accountPage, statusPage, directPage, verifiedPage, shortCommandsPage],
+    [
+      accountPage,
+      profilePage,
+      statusPage,
+      directPage,
+      verifiedPage,
+      shortCommandsPage,
+    ],
   ),
   ('Talking', [soundPage, soundboardPage, whispersPage]),
   (
     'Playing and streaming',
-    [activityPage, streamsPage, streamerPage, controlPage],
+    [gamesPage, streamsPage, streamerPage, controlPage],
   ),
   (
     'The app',
@@ -236,10 +266,12 @@ class SettingsList extends StatelessWidget {
     required this.hasWhispers,
     required this.hasGames,
     required this.hasCardDecoding,
+    this.hasPauseCard = false,
     required this.hasTray,
     required this.hasStart,
     required this.hasDirect,
     required this.hasStatuses,
+    required this.hasLooks,
     required this.hasControl,
     required this.hasShortCommands,
     this.selected,
@@ -250,10 +282,12 @@ class SettingsList extends StatelessWidget {
   final bool hasWhispers;
   final bool hasGames;
   final bool hasCardDecoding;
+  final bool hasPauseCard;
   final bool hasTray;
   final bool hasStart;
   final bool hasDirect;
   final bool hasStatuses;
+  final bool hasLooks;
   final bool hasControl;
   final bool hasShortCommands;
   final SettingsPage? selected;
@@ -263,14 +297,15 @@ class SettingsList extends StatelessWidget {
       (page != hotkeysPage || hasHotkeys) &&
       (page != whispersPage || hasWhispers) &&
       (page != soundboardPage || hasSoundboard) &&
-      (page != activityPage || hasGames) &&
-      (page != streamsPage || hasCardDecoding) &&
+      (page != gamesPage || hasGames) &&
+      (page != streamsPage || hasCardDecoding || hasPauseCard) &&
       (page != statusPage || hasStatuses) &&
       (page != controlPage || hasControl) &&
       (page != shortCommandsPage || hasShortCommands) &&
       (page != windowPage || hasTray && !hasStart) &&
       (page != startAndWindowPage || hasTray && hasStart) &&
       (page != startPage || hasStart && !hasTray) &&
+      (page != profilePage || hasLooks) &&
       (page != directPage || hasDirect);
 
   @override

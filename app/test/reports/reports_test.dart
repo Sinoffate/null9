@@ -133,6 +133,19 @@ void main() {
       hasNot('Block pokes');
     });
 
+    testDesktop('does not open a spoiler, and says that others read it', (
+      tester,
+    ) async {
+      it.settings.triesLater = true;
+      await report(
+        tester,
+        ReportedMessage(message(body: 'It is ||the ghost||')),
+      );
+      has('It is [Spoiler]');
+      hasNot('the ghost');
+      has('They also read what is hidden as a spoiler.');
+    });
+
     testDesktop('names those above someone who handles reports', (
       tester,
     ) async {
