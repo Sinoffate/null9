@@ -150,7 +150,7 @@ void TestColors(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer) {
     const Raw raw(width, height, seed++, 7);
     const auto shown = picture.Draw(raw.planes(), 0);
     const int difference = shown ? Difference(viewer.Read(*shown), raw.AsBefore()) : 256;
-    Check(difference <= 2, std::to_string(width) + " x " + std::to_string(height) + ": at most " +
+    Check(difference <= 1, std::to_string(width) + " x " + std::to_string(height) + ": at most " +
                                std::to_string(difference) + " of 255 apart");
   }
   for (const int turn : {90, 180, 270}) {
@@ -158,7 +158,7 @@ void TestColors(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer) {
     const auto shown = picture.Draw(raw.planes(), turn);
     const int difference =
         shown ? Difference(viewer.Read(*shown), Turned(raw.AsBefore(), 320, 181, turn)) : 256;
-    Check(difference <= 2, "turned by " + std::to_string(turn) + ": at most " +
+    Check(difference <= 1, "turned by " + std::to_string(turn) + ": at most " +
                                std::to_string(difference) + " of 255 apart");
   }
 }
@@ -189,7 +189,7 @@ void TestKept(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer) {
   Check(second && third && second->handle != shown->handle && third->handle != shown->handle &&
             second->handle != third->handle,
         "three pictures in turns");
-  Check(Difference(viewer.Read(*shown), first.AsBefore()) <= 2, "a picture stays for two more");
+  Check(Difference(viewer.Read(*shown), first.AsBefore()) <= 1, "a picture stays for two more");
 }
 
 void TestOnlyWhenSeen(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer) {
@@ -205,7 +205,7 @@ void TestOnlyWhenSeen(const std::shared_ptr<hw_show::Card>& card, Viewer& viewer
   };
   const auto shows = [&](unsigned seed) {
     const auto shown = newest.Take();
-    return shown.handle && Difference(viewer.Read(shown), Raw(64, 48, seed).AsBefore()) <= 2;
+    return shown.handle && Difference(viewer.Read(shown), Raw(64, 48, seed).AsBefore()) <= 1;
   };
   put(1);
   Check(drawn == 1, "the first picture is drawn right away");
@@ -260,7 +260,7 @@ void TestManyAtOnce(const std::shared_ptr<hw_show::Card>& card, IDXGIAdapter* ad
   }
   int most = 0;
   for (auto& stream : streams) most = std::max(most, stream.get());
-  Check(most <= 2, "15 streams at once: at most " + std::to_string(most) + " of 255 apart");
+  Check(most <= 1, "15 streams at once: at most " + std::to_string(most) + " of 255 apart");
 }
 
 double ProcessorSeconds() {

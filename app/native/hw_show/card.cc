@@ -12,8 +12,9 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-// The same numbers as in libyuv, which did this on the processor: BT.601 with limited range.
-// Like there, four pixels share one color, without blending it into the next four.
+// The same whole numbers as in libyuv, which did this on the processor: BT.601 with limited
+// range, times 64. Like there, four pixels share one color, without blending it into the next
+// four.
 constexpr char kShaders[] = R"(
 Texture2D<float> y_plane : register(t0);
 Texture2D<float> u_plane : register(t1);
@@ -34,11 +35,12 @@ float4 WholePicture(uint corner : SV_VertexID) : SV_Position {
 float4 ToRgb(float4 place : SV_Position) : SV_Target {
   int2 to = int2(place.xy);
   int2 from = across * to.x + down * to.y + start;
-  float y = (y_plane.Load(int3(from, 0)) * 255 - 16) * 1.164;
-  float u = u_plane.Load(int3(from >> 1, 0)) * 255 - 128;
-  float v = v_plane.Load(int3(from >> 1, 0)) * 255 - 128;
-  float3 color = float3(y + 1.596 * v, y - 0.391 * u - 0.813 * v, y + 2.018 * u);
-  return float4(saturate(color / 255), 1);
+  uint y = round(y_plane.Load(int3(from, 0)) * 255);
+  int u = (int)round(u_plane.Load(int3(from >> 1, 0)) * 255) - 128;
+  int v = (int)round(v_plane.Load(int3(from >> 1, 0)) * 255) - 128;
+  int light = (int)((y * 257 * 18997) >> 16) - 1160;
+  int3 color = int3(light + 102 * v, light - 25 * u - 52 * v, light + 128 * u) >> 6;
+  return float4(saturate(color / 255.0), 1);
 }
 )";
 
