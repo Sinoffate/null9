@@ -13,17 +13,18 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::Caller,
+    boards,
     challenges::Purpose,
-    counters, decisions, direct,
+    clubs, counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members,
+    friends, game_votes, members, messages,
     own_login::ties,
     reports,
     servers::{self, Handover},
+    shelf,
     stand_ins::{self, Going},
-    tasks,
     two_factor::{self, Change},
 };
 
@@ -168,6 +169,8 @@ pub async fn close(
         "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
+        "DELETE FROM shared_games WHERE user_id = $1",
+        "DELETE FROM settings WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",
         "DELETE FROM owner_changes WHERE $1 IN (old_owner_id, new_owner_id)",
@@ -219,6 +222,7 @@ async fn erase_all(app: &App) -> Result<()> {
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
         app.tables.forget(user_id);
+        app.waiting_lists.forget(user_id);
         app.predictions.forget(user_id);
         app.passes.forget(user_id);
         app.rounds.forget(user_id);
@@ -239,6 +243,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         while !erase_some(db, server_id, user_id).await? {}
     }
     let mut tx = db.begin().await?;
+    lock_all_servers(&mut tx).await?;
     reports::forget(&mut tx, user_id).await?;
     for query in [
         // Moderators may have named the person in it.
@@ -255,6 +260,21 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// What is left of a person can be in any server, also in one that they left long ago. Without
+/// this, whoever deletes or changes such a server could wait for the erasing and it for them.
+/// It takes the servers in the same order as everything else.
+async fn lock_all_servers(db: &mut PgConnection) -> Result<()> {
+    for query in [
+        // While it waits for one that is busy for long, nobody can change the others. So it
+        // gives up soon, and `watch` tries again later.
+        "SET LOCAL lock_timeout = '2s'",
+        "SELECT FROM servers ORDER BY id FOR NO KEY UPDATE",
+    ] {
+        sqlx::query(query).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
 /// A server that still holds something the person wrote. They may have left it long ago.
 async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
     for query in [
@@ -264,17 +284,38 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM poll_votes v JOIN messages m ON m.id = v.message_id
          JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM game_vote_choices v JOIN messages m ON m.id = v.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM daily_messages WHERE author_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM boards b JOIN channels c ON c.id = b.channel_id
+         WHERE b.opened_by = $1 OR b.named_by = $1
+             OR b.id IN (SELECT board_id FROM files WHERE uploader_id = $1)
+             OR b.id IN (SELECT board_id FROM board_shapes WHERE author_id = $1) LIMIT 1",
         "SELECT server_id FROM gifs WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT server_id FROM clubs WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM club_parts p JOIN clubs c ON c.id = p.club_id
+         WHERE p.name_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM channel_backgrounds b JOIN channels c ON c.id = b.channel_id
+         WHERE b.set_by = $1 LIMIT 1",
+        "SELECT i.server_id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
+         WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
          WHERE d.marked_by = $1 LIMIT 1",
         "SELECT server_id FROM cost_lists WHERE name_by = $1 LIMIT 1",
         "SELECT l.server_id FROM cost_entries e JOIN cost_lists l ON l.id = e.list_id
          WHERE e.written_by = $1 LIMIT 1",
+        "SELECT g.server_id FROM shelf_versions v JOIN shelf_sections s ON s.id = v.section_id
+         JOIN shelf_games g ON g.id = s.game_id WHERE v.author_id = $1 LIMIT 1",
+        "SELECT g.server_id FROM shelf_pictures p JOIN shelf_games g ON g.id = p.game_id
+         WHERE p.added_by = $1 LIMIT 1",
+        "SELECT shelf_of FROM files WHERE uploader_id = $1 AND shelf_of IS NOT NULL LIMIT 1",
+        "SELECT g.server_id FROM world_takes t JOIN worlds w ON w.id = t.world_id
+         JOIN shelf_games g ON g.id = w.game_id WHERE t.user_id = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -307,19 +348,20 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     .bind(BATCH)
     .fetch_all(&mut *tx)
     .await?;
-    for query in [
-        "DELETE FROM mentions WHERE message_id = ANY($1)",
-        "DELETE FROM files WHERE message_id = ANY($1)",
-        "DELETE FROM reactions WHERE message_id = ANY($1)",
-        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
-        "DELETE FROM pins WHERE message_id = ANY($1)",
-        "DELETE FROM polls WHERE message_id = ANY($1)",
-        "DELETE FROM free_times WHERE message_id = ANY($1)",
-    ] {
-        sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
-    }
-    tasks::forget_messages(&mut tx, &messages).await?;
-    decisions::forget_messages(&mut tx, &messages).await?;
+    // Nobody can show those again that were hidden because of a report.
+    sqlx::query("DELETE FROM hidden_messages WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [
@@ -334,6 +376,9 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            "DELETE FROM channel_backgrounds b USING channels c
+             WHERE b.set_by = $1 AND c.id = b.channel_id AND c.server_id = $2",
+            "DELETE FROM daily_messages WHERE author_id = $1 AND server_id = $2",
             // Other people's messages with one still list a file, which has its name.
             "UPDATE files SET name = 'GIF.gif' WHERE gif_id IN (
                  SELECT id FROM gifs WHERE added_by = $1 AND server_id = $2)",
@@ -342,6 +387,18 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // So do game clubs, for whoever plays along.
+            "UPDATE clubs c SET version = version + 1,
+                 title = CASE WHEN title_by = $1 THEN '' ELSE title END,
+                 title_by = nullif(title_by, $1)
+             WHERE server_id = $2 AND (title_by = $1 OR EXISTS (
+                 SELECT FROM club_parts p WHERE p.club_id = c.id AND p.name_by = $1))",
+            "UPDATE club_parts p SET name = '', name_by = NULL FROM clubs c
+             WHERE p.name_by = $1 AND c.id = p.club_id AND c.server_id = $2",
+            // The entry stays, so that the timeline shows that something was there.
+            "UPDATE incident_entries e SET words = '' FROM incidents i
+             WHERE e.added_by = $1 AND e.words <> '' AND i.id = e.incident_id
+                 AND i.server_id = $2",
             // So do the decisions, for everyone else.
             "UPDATE decisions d SET line = '', is_copied = false, marked_by = NULL
              FROM channels c
@@ -355,6 +412,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }
+        clubs::tidy(&mut tx, server_id).await?;
+        game_votes::forget_votes(&mut tx, server_id, user_id).await?;
+        boards::erase(&mut tx, server_id, user_id).await?;
+        shelf::erase(&mut tx, server_id, user_id).await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
     }
     tx.commit().await?;

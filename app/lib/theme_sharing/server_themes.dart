@@ -210,7 +210,7 @@ class _ServerThemesState extends State<_ServerThemes> {
   }
 
   Widget _shareButton() {
-    final look = widget.settings.look;
+    final look = widget.settings.themeOfNow;
     final isShared = _isShared(look);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

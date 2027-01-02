@@ -17,6 +17,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
 import 'models.dart';
 import 'report_window.dart' show InfoBox;
 
@@ -787,7 +788,7 @@ class _CopiedMessage extends StatelessWidget {
         const Muted('Its text was deleted with the account.')
       else
         SelectableText(
-          StreamerScope.safeText(context, body),
+          StreamerScope.safeText(context, withoutMomentMarks(body)),
           style: const TextStyle(fontSize: 16),
         ),
     ],

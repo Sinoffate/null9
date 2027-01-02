@@ -82,6 +82,7 @@ points above.
   compared".
 - **What the app reads:** only the folder of mods for that one game, on a computer. It reads names and versions, and never runs or
   changes anything. The list is gone after the check, and nobody outside of it gets it.
+- **Such a check lasts 5 minutes** instead of 2, so that people can look at their list first.
 - **Files of mods are strangers' files.** The app opens archives only in memory, with limits on size, number and
   depth, as for [shared saves](saves-looks-and-extensions.md#shared-save-games). It cleans every name, and skips a file that is broken.
 - **First games:** Minecraft, Factorio, Valheim and Terraria. Each keeps its mods in its own way, so each is its own piece of
@@ -107,8 +108,8 @@ points above.
 - **Each month:** a cost can repeat, which suits a rented server.
 - **One currency for each list.** Amounts are kept in the smallest unit, such as cents, so nothing gets lost by rounding.
 - **Nobody is reminded or shown as late.** The sums are there for whoever opens the list.
-- **If someone leaves or deletes their account,** their name goes. For each of the others, one sum stays for everyone who left, so that
-  their sums remain right.
+- **If someone leaves or deletes their account,** their name goes. What was open stays as one sum without a name, so that the sums of the
+  others remain right. Each of them can let their own sum go, also someone who owes it.
 - **Whoever runs the server can read it,** and the app says so.
 - **Left out:** exchange rates, pictures of receipts, and exports for taxes.
 

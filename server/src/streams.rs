@@ -22,7 +22,9 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     keys,
+    log::Entry,
     messages::{self, Message, NONCE_USED},
+    overrides::Place,
     permissions::Permissions,
     planned, stream_follows, text,
 };
@@ -102,70 +104,139 @@ pub async fn create(
     if !access.channel(channel_id).contains(Permissions::STREAM) {
         return Err(Error::Forbidden("You may not stream in that channel."));
     }
+    let new = New {
+        channel_id,
+        title,
+        nonce: body.nonce,
+        video_from: None,
+        may_be_planned: body.is_planned,
+    };
+    let begun = begin(&mut tx, &access, caller, new).await?;
+    if begun.is_new && body.is_planned {
+        planned::stream_started(&mut tx, caller.user_id, channel_id, begun.id).await?;
+    }
+    let message = messages::by_id(&mut tx, begun.id, caller.user_id).await?;
+    tx.commit().await?;
+    app.keys.end_streams(&begun.ended);
+    if begun.is_new && body.tell_followers {
+        let stream = stream_follows::Started {
+            streamer: caller.user_id,
+            server_id: access.server_id,
+            channel_id,
+            message_id: begun.id,
+        };
+        stream_follows::tell(&app, stream);
+    }
+    let status = if begun.is_new { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(Started { message, server_key })))
+}
+
+pub struct New {
+    pub channel_id: Uuid,
+    pub title: String,
+    pub nonce: Uuid,
+    /// For a video that people watch together: the service that has it. No device streams it.
+    pub video_from: Option<&'static str>,
+    /// Whether a stream that this person planned in that channel can begin with it.
+    pub may_be_planned: bool,
+}
+
+pub struct Begun {
+    pub id: Uuid,
+    /// False if the same request came before.
+    pub is_new: bool,
+    /// What this one took the place of.
+    pub ended: Vec<Uuid>,
+}
+
+/// Makes the message and the stream. A device has one stream at a time, and a person one video.
+/// Lock the server and check the permissions first.
+pub async fn begin(
+    db: &mut PgConnection,
+    access: &Access,
+    caller: Caller,
+    new: New,
+) -> Result<Begun> {
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
+        .bind(new.channel_id)
+        .fetch_one(&mut *db)
         .await?;
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold streams."));
     }
 
     let made: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT m.id, m.channel_id, s.message_id IS NOT NULL
+        "SELECT m.id, m.channel_id,
+             s.message_id IS NOT NULL AND s.video_from IS NOT DISTINCT FROM $3
          FROM messages m LEFT JOIN streams s ON s.message_id = m.id
          WHERE m.author_id = $1 AND m.nonce = $2",
     )
     .bind(caller.user_id)
-    .bind(body.nonce)
-    .fetch_optional(&mut *tx)
+    .bind(new.nonce)
+    .bind(new.video_from)
+    .fetch_optional(&mut *db)
     .await?;
-    if let Some((id, made_in, is_stream)) = made {
-        if made_in != channel_id || !is_stream {
+    if let Some((id, made_in, is_same_kind)) = made {
+        if made_in != new.channel_id || !is_same_kind {
             return Err(NONCE_USED);
         }
-        let message = messages::by_id(&mut tx, id, caller.user_id).await?;
-        return Ok((StatusCode::OK, Json(Started { message, server_key })));
+        return Ok(Begun { id, is_new: false, ended: Vec::new() });
     }
     // Its title is a message that everyone in the channel sees.
-    access.require_open(channel_id)?;
+    access.require_open(new.channel_id)?;
 
-    let before: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT message_id FROM streams WHERE session_id = $1 AND ended_at IS NULL",
-    )
-    .bind(caller.session_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for id in &before {
-        end_one(&mut tx, *id).await?;
+    let session = new.video_from.is_none().then_some(caller.session_id);
+    let ended: Vec<Uuid> = match session {
+        Some(session) => {
+            sqlx::query_scalar(
+                "SELECT message_id FROM streams WHERE session_id = $1 AND ended_at IS NULL",
+            )
+            .bind(session)
+            .fetch_all(&mut *db)
+            .await?
+        }
+        None => {
+            sqlx::query_scalar(
+                "SELECT m.id FROM videos v JOIN messages m ON m.id = v.message_id
+                 WHERE m.author_id = $1",
+            )
+            .bind(caller.user_id)
+            .fetch_all(&mut *db)
+            .await?
+        }
+    };
+    for id in &ended {
+        end_one(db, *id).await?;
     }
     let id = Uuid::now_v7();
-    let event = Event::MessageCreated { channel: channel_id, message: id };
-    let seq = events::emit(&mut tx, access.server_id, event).await?;
+    let event = Event::MessageCreated { channel: new.channel_id, message: id };
+    let seq = events::emit(db, access.server_id, event).await?;
     let inserted = sqlx::query(
         "INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
-    .bind(channel_id)
+    .bind(new.channel_id)
     .bind(seq)
     .bind(caller.user_id)
-    .bind(title)
-    .bind(body.nonce)
-    .execute(&mut *tx)
+    .bind(new.title)
+    .bind(new.nonce)
+    .execute(&mut *db)
     .await;
     match inserted {
         Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
         other => other?,
     };
     let inserted = sqlx::query(
-        "INSERT INTO streams (message_id, channel_id, session_id, may_be_planned)
-             VALUES ($1, $2, $3, $4)",
+        "INSERT INTO streams (message_id, channel_id, session_id, video_from, may_be_planned)
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(id)
-    .bind(channel_id)
-    .bind(caller.session_id)
-    .bind(body.is_planned)
-    .execute(&mut *tx)
+    .bind(new.channel_id)
+    .bind(session)
+    .bind(new.video_from)
+    .bind(new.may_be_planned)
+    .execute(&mut *db)
     .await;
     match inserted {
         // The same device started one in another server at this very moment.
@@ -174,37 +245,37 @@ pub async fn create(
         }
         other => other?,
     };
-    if body.is_planned {
-        planned::stream_started(&mut tx, caller.user_id, channel_id, id).await?;
-    }
-    let message = messages::by_id(&mut tx, id, caller.user_id).await?;
-    tx.commit().await?;
-    app.keys.end_streams(&before);
-    if body.tell_followers {
-        let stream = stream_follows::Started {
-            streamer: caller.user_id,
-            server_id: access.server_id,
-            channel_id,
-            message_id: id,
-        };
-        stream_follows::tell(&app, stream);
-    }
-    Ok((StatusCode::CREATED, Json(Started { message, server_key })))
+    Ok(Begun { id, is_new: true, ended })
 }
 
-/// Only for the person who streams. It does no harm to a stream that has ended.
+/// Only for the person who streams. A video can also be ended by whoever may take that person out
+/// of the channel. It does no harm to one that has ended.
 pub async fn end(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    let (message, _) = messages::find_visible(&mut tx, id, caller.user_id).await?;
+    let (message, access) = messages::lock_message(&mut tx, id, caller.user_id).await?;
     if !message.is_stream {
         return Err(Error::NotFound);
     }
-    if message.author_id != caller.user_id {
-        return Err(Error::Forbidden("Only the person who streams can end a stream."));
+    let is_own = message.author_id == caller.user_id;
+    if !is_own {
+        // Taking them out ends a stream too, but a video would go on for a moment.
+        if message.video_from.is_none() {
+            return Err(Error::Forbidden("Only the person who streams can end a stream."));
+        }
+        access.require_in(message.channel_id, Permissions::TAKE_OUT_MEMBERS)?;
+        access.require_above_member(&mut tx, message.author_id).await?;
     }
-    end_one(&mut tx, id).await?;
+    let has_ended = end_one(&mut tx, id).await?;
+    if has_ended && !is_own {
+        Entry::new("video_ended")
+            .place(Place::Channel(message.channel_id))
+            .person(message.author_id)
+            .add(&mut tx, &access)
+            .await?;
+    }
     tx.commit().await?;
     app.keys.end_streams(&[id]);
+    app.videos.tell([id]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -250,8 +321,18 @@ pub async fn list(
     Ok(Json(Streams { running, ended, has_more }))
 }
 
-/// Does nothing if it has ended already.
-async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
+/// Answers false if it had ended already. What was watched is forgotten.
+pub async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<bool> {
+    let server: Option<Uuid> = sqlx::query_scalar(
+        "SELECT c.server_id FROM streams s JOIN channels c ON c.id = s.channel_id
+         WHERE s.message_id = $1 AND s.ended_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(server) = server else { return Ok(false) };
+    // Before the rows, as whoever pauses a video does. Otherwise each could wait for the other.
+    events::lock_server(db, server).await?;
     let ended: Option<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE streams s SET ended_at = now() FROM channels c
          WHERE s.message_id = $1 AND s.ended_at IS NULL AND c.id = s.channel_id
@@ -260,11 +341,11 @@ async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
     .bind(id)
     .fetch_optional(&mut *db)
     .await?;
-    if let Some((channel, server_id)) = ended {
-        counters::take_off_stream(db, id).await?;
-        events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
-    }
-    Ok(())
+    let Some((channel, server_id)) = ended else { return Ok(false) };
+    sqlx::query("DELETE FROM videos WHERE message_id = $1").bind(id).execute(&mut *db).await?;
+    counters::take_off_stream(db, id).await?;
+    events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
+    Ok(true)
 }
 
 /// True if this device started that stream in that channel, and it has not ended.
@@ -320,7 +401,7 @@ async fn end_shares(app: &App) -> Result<()> {
     Ok(())
 }
 
-/// Ends the streams whose device is gone, for ever.
+/// Ends the streams whose device is gone, for ever. `videos::watch` looks after videos.
 pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -348,7 +429,8 @@ impl Seen {
     ) -> Result<()> {
         let running: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
             "SELECT s.message_id, s.channel_id, m.author_id, s.session_id
-             FROM streams s JOIN messages m ON m.id = s.message_id WHERE s.ended_at IS NULL",
+             FROM streams s JOIN messages m ON m.id = s.message_id
+             WHERE s.ended_at IS NULL AND s.video_from IS NULL",
         )
         .fetch_all(db)
         .await?;

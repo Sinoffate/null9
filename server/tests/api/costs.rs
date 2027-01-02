@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     common::{Client, Live, Reply, TestServer, text},
     deletion::holding,
+    incidents,
     server_log::Log,
 };
 
@@ -798,6 +799,36 @@ async fn a_list_has_15_people_at_most(db: PgPool) {
     }
     let ask = format!("/costs/{}/people/{}", s.list, s.dan.id);
     s.ann.put(&ask, Value::Null).await.ok(409);
+}
+
+/// The channel of something that broke closes once it is over. People can still settle a list
+/// there, and write nothing.
+#[sqlx::test]
+async fn a_list_in_a_closed_channel_can_be_settled(db: PgPool) {
+    let s = Scene::start(db).await;
+    let (incident, channel) = incidents::open(&s.ann, &s.id).await;
+    let own = format!("/channels/{channel}/overrides/members/{}", s.bob.id);
+    s.ann.put(&own, json!({ "allow": ["view_channel", "send_messages"] })).await.ok(204);
+    let list = new_list(&s.ann, &channel, &[&s.bob]).await;
+    join(&s.bob, &list).await.ok(200);
+    let body = cost("Pizza", 900, &s.ann, &[&s.ann, &s.bob]);
+    let entry = add(&s.ann, &list, body.clone()).await.ok(201);
+    s.ann.post(&format!("/incidents/{incident}/end"), json!({})).await.ok(200);
+
+    let path = objection(&list, &entry);
+    for refused in [
+        add(&s.ann, &list, body).await,
+        s.bob.put(&path, json!({ "words": "no" })).await,
+        s.ann.patch(&format!("/costs/{list}"), json!({ "name": "x" })).await,
+    ] {
+        assert_eq!(refused.ok(403)["error"]["code"], "closed");
+    }
+    s.bob.put(&path, json!({})).await.ok(200);
+    s.bob.delete(&path).await.ok(200);
+    pay(&s.ann, &list, &s.bob, &s.ann, 450).await.ok(201);
+    assert!(balances(&show(&s.bob, &list).await).iter().all(|(_, balance)| *balance == 0));
+    take_off(&s.bob, &list, &s.bob).await.ok(204);
+    s.ann.delete(&format!("/costs/{list}")).await.ok(204);
 }
 
 /// Many steps that nobody thought of, each checked by `balances`.

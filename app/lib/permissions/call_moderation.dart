@@ -5,6 +5,7 @@ import '../call_signs/sign_parts.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'parts.dart';
+import 'protection.dart';
 import 'ranks.dart';
 
 /// Lowers the hand of someone in the call in [channel]. It doesn't matter how they rank,
@@ -46,11 +47,17 @@ List<Widget> callActions(
       if (other.kind == ChannelKind.voice &&
           other.id != channel.id &&
           other.may('move_members') &&
+          session.mayAct(Act.move, userId, place: Place.channel(other.id)) &&
           session.outranksIn(Place.channel(other.id), Subject.person(userId)))
         other,
   ];
+  final here = Place.channel(channel.id);
+  final mayMute =
+      channel.may('mute_members') &&
+      session.mayAct(Act.mute, userId, place: here);
+  final mayMove = session.mayAct(Act.move, userId, place: here);
   return [
-    if (isInCall && channel.may('mute_members'))
+    if (isInCall && mayMute)
       MenuItemButton(
         leadingIcon: Icon(isMuted ? Icons.mic_none : Icons.mic_off_outlined),
         onPressed: () => attempt(
@@ -62,7 +69,7 @@ List<Widget> callActions(
       ),
     if (isInCall &&
         session.showsCameras &&
-        channel.may('mute_members') &&
+        mayMute &&
         (caller.hasCameraOn || caller.isCameraStopped))
       MenuItemButton(
         leadingIcon: Icon(
@@ -83,7 +90,7 @@ List<Widget> callActions(
           caller.isCameraStopped ? 'Allow their camera' : 'Stop their camera',
         ),
       ),
-    if (channel.may('move_members') && isInCall && others.isNotEmpty)
+    if (mayMove && channel.may('move_members') && isInCall && others.isNotEmpty)
       SubmenuButton(
         leadingIcon: const Icon(Icons.drive_file_move_outline),
         menuChildren: [
@@ -99,7 +106,7 @@ List<Widget> callActions(
         ],
         child: const Text('Move to a voice channel'),
       ),
-    if (channel.may('take_out_members'))
+    if (mayMove && channel.may('take_out_members'))
       MenuItemButton(
         leadingIcon: const Icon(Icons.call_end_outlined),
         onPressed: () {
@@ -185,7 +192,12 @@ class CallLimits extends StatelessWidget {
                           Place.channel(channel.id),
                           Subject.person(limit.userId),
                         ) ||
-                        !(limit.isTakenOut ? mayLetIn : mayMute)
+                        !(limit.isTakenOut ? mayLetIn : mayMute) ||
+                        !session.mayAct(
+                          limit.isTakenOut ? Act.move : Act.mute,
+                          limit.userId,
+                          place: Place.channel(channel.id),
+                        )
                     ? const SizedBox.shrink()
                     : OutlinedButton(
                         onPressed: () async {

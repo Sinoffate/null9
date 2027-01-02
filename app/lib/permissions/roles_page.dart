@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
@@ -11,10 +12,12 @@ import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'permission_search.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'role_change.dart';
 import 'role_colour.dart';
 import 'role_in_list.dart';
+import 'role_people.dart';
 import 'role_says.dart';
 
 /// The roles of a server, and what one of them allows everywhere.
@@ -158,6 +161,11 @@ class _RoleEditorState extends State<_RoleEditor> {
   /// meantime is not undone.
   final Map<String, RoleSays> _changes = {};
   final Map<RoleLimit, int?> _limits = {};
+
+  /// Whether its people may give a permission to others.
+  final Map<String, bool> _mayPass = {};
+  final Map<Act, Set<String>?> _protection = {};
+  Set<String>? _newGivers;
   ({Color? to})? _newColour;
   bool? _newHidden;
   bool _isBusy = false;
@@ -190,6 +198,48 @@ class _RoleEditorState extends State<_RoleEditor> {
   /// Whether roles can say always and never on this server.
   bool get _knowsFirm => _role.never != null;
 
+  /// Whether roles on this server say who may act on them and give them.
+  bool get _knowsPeople => _role.protection != null;
+
+  bool _passes(String permission) =>
+      _mayPass[permission] ?? !_role.ownOnly.contains(permission);
+
+  Set<String>? _actors(Act act) =>
+      _protection.containsKey(act) ? _protection[act] : _role.protection?[act];
+
+  Set<String> get _givers => _newGivers ?? _role.givers;
+
+  /// What the role would allow.
+  Set<String> get _permissions => {
+    for (final permission in {..._role.permissions, ..._changes.keys})
+      if (_has(permission)) permission,
+  };
+
+  /// Those that its people would not be allowed to give to others.
+  Set<String> get _ownOnly => {
+    for (final permission in _permissions)
+      if (!_passes(permission)) permission,
+  };
+
+  /// The acts about which something else was chosen.
+  Map<Act, Set<String>?> get _newProtection => {
+    for (final MapEntry(key: act, value: by) in _protection.entries)
+      if (!_isSame(by, _role.protection?[act])) act: by,
+  };
+
+  static bool _isSame(Set<String>? one, Set<String>? other) =>
+      one == null || other == null ? one == other : setEquals(one, other);
+
+  void _forget() {
+    _changes.clear();
+    _limits.clear();
+    _mayPass.clear();
+    _protection.clear();
+    _newGivers = null;
+    _newColour = null;
+    _newHidden = null;
+  }
+
   bool get _isAdministrator =>
       _session.server!.permissions.contains('administrator');
 
@@ -210,7 +260,12 @@ class _RoleEditorState extends State<_RoleEditor> {
       _changes.entries.any(
         (change) => change.value != _role.says(change.key),
       ) ||
-      _limits.entries.any((entry) => entry.value != _role.limits[entry.key.id]);
+      _limits.entries.any(
+        (entry) => entry.value != _role.limits[entry.key.id],
+      ) ||
+      !setEquals(_ownOnly, _role.ownOnly.intersection(_permissions)) ||
+      !setEquals(_givers, _role.givers) ||
+      _newProtection.isNotEmpty;
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -229,16 +284,34 @@ class _RoleEditorState extends State<_RoleEditor> {
       for (final MapEntry(:key, :value) in changes.entries)
         if (test(value)) key,
     };
-    final RoleRules rules = (
+    // What is no longer allowed leaves this list by itself.
+    final keepsBack = !setEquals(
+      _ownOnly,
+      loaded.ownOnly.intersection(_permissions),
+    );
+    final namesGivers = !setEquals(_givers, loaded.givers);
+    final protection = _newProtection;
+    final ownOnly = _ownOnly;
+    final givers = _givers;
+    final rules = RoleRules(
       permissions: among(loaded.permissions, (says) => says.isAllowed),
       always: among(loaded.always, (says) => says == RoleSays.always),
       never: among(loaded.never ?? const {}, (says) => says == RoleSays.never),
+      ownOnly: keepsBack ? ownOnly : null,
+      givers: namesGivers ? givers : null,
+      protection: protection,
     );
     final isConfirmed = await confirmRoleChange(
       context,
       _session,
       opensAll: changes['view_channel'] == RoleSays.always,
       forbids: changes.values.contains(RoleSays.never),
+      concernsOthers:
+          protection.isNotEmpty ||
+          givers.isNotEmpty &&
+              (givers.difference(loaded.givers).isNotEmpty ||
+                  rules.permissions.difference(loaded.permissions).isNotEmpty),
+      roleName: _session.roleName(loaded.id),
       attempt: () => _session.api.permissions.tryRole(
         _session.serverId!,
         loaded.id,
@@ -273,13 +346,18 @@ class _RoleEditorState extends State<_RoleEditor> {
         color: _colour == _role.color ? null : _newColour,
         isHiddenInList: _isHidden == _role.isHiddenInList ? null : _newHidden,
         limits: limits,
-        expectedLimits: {for (final id in limits.keys) id: _role.limits[id]},
+        expectedLimits: {for (final id in limits.keys) id: loaded.limits[id]},
+        ownOnly: rules.ownOnly,
+        expectedOwnOnly: keepsBack ? loaded.ownOnly : null,
+        givers: rules.givers,
+        expectedGivers: namesGivers ? loaded.givers : null,
+        protection: protection,
+        expectedProtection: {
+          for (final act in protection.keys) act: loaded.protection?[act],
+        },
       );
       await _session.reload();
-      _changes.clear();
-      _limits.clear();
-      _newColour = null;
-      _newHidden = null;
+      _forget();
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
       if (error.problem == ApiProblem.conflict) {
@@ -297,10 +375,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   Future<void> _showAsItIsNow(ScaffoldMessengerState messenger) async {
     await _session.reload();
     if (mounted) {
-      _changes.clear();
-      _limits.clear();
-      _newColour = null;
-      _newHidden = null;
+      _forget();
       _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
     }
     messenger.showSnackBar(
@@ -333,7 +408,16 @@ class _RoleEditorState extends State<_RoleEditor> {
   }
 
   bool _mayGive(PermissionInfo permission) =>
-      _session.server!.permissions.contains(permission.name);
+      _session.giveable.contains(permission.name);
+
+  /// Why it can't be allowed, whoever asks. Those who may give this role could otherwise use it
+  /// to give themselves more.
+  String? _barrier(PermissionInfo permission) =>
+      _givers.isNotEmpty &&
+          givingPermissions.contains(permission.name) &&
+          !_has(permission.name)
+      ? 'Not while other roles may give this one'
+      : null;
 
   /// Whether the person may choose something else for it. Only administrators take away what
   /// is always allowed.
@@ -344,6 +428,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   void _set(Iterable<PermissionInfo> permissions, RoleSays says) =>
       setState(() {
         for (final permission in permissions) {
+          if (says.isAllowed && _barrier(permission) != null) continue;
           _changes[permission.name] = says.fits(permission)
               ? says
               : RoleSays.allow;
@@ -400,9 +485,12 @@ class _RoleEditorState extends State<_RoleEditor> {
     final hasChoices = _knowsFirm && RoleSays.never.fits(permission);
     final limits = _limitsOf(permission);
     final isOpen = _open.contains(permission.name);
+    final barrier = _barrier(permission);
     final detail = [
       ?mayChange && !mayGive
-          ? 'You cannot give this, because you do not have it'
+          ? _session.notGiveable(permission.name)
+          : mayChange && barrier != null
+          ? barrier
           : mayChange && !_maySet(permission)
           ? 'Only administrators can change this'
           : permission.detail,
@@ -419,7 +507,7 @@ class _RoleEditorState extends State<_RoleEditor> {
           : _box(
               permission.onServer,
               has,
-              onPressed: mayChange && !_isBusy && mayGive
+              onPressed: mayChange && !_isBusy && mayGive && barrier == null
                   ? () => _set([
                       permission,
                     ], has ? RoleSays.notSet : RoleSays.allow)
@@ -435,10 +523,43 @@ class _RoleEditorState extends State<_RoleEditor> {
           RoleChoices(
             permission: permission,
             value: says,
-            isAdministrator: _isAdministrator,
+            refusal: (says) => says.isAllowed && barrier != null
+                ? barrier
+                : says == RoleSays.always && !_isAdministrator
+                ? 'Only administrators can choose this'
+                : null,
             onChanged: mayChange && !_isBusy && _maySet(permission)
                 ? (says) => _set([permission], says)
                 : null,
+          ),
+        if (_knowsPeople && hasChoices)
+          Padding(
+            padding: const EdgeInsets.only(left: 28, bottom: 8),
+            child: Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: has && _passes(permission.name),
+                title: const Text(
+                  'May give this to others',
+                  style: TextStyle(fontSize: 16),
+                ),
+                subtitle: Muted(
+                  !has
+                      ? 'Only for what this role allows'
+                      : _permissions.any(givingPermissions.contains)
+                      ? 'In roles and channels that they may change'
+                      : 'Counts only with permission to change or give roles, or '
+                            'to change channels',
+                ),
+                onChanged: has && mayChange && !_isBusy && mayGive
+                    ? (mayPass) =>
+                          setState(() => _mayPass[permission.name] = mayPass!)
+                    : null,
+              ),
+            ),
           ),
         if (limits.isNotEmpty)
           LimitFields(
@@ -463,7 +584,11 @@ class _RoleEditorState extends State<_RoleEditor> {
         .length;
     final mine = [...row.parts.where(_mayGive)];
     // The box leaves never and always as they are.
-    final free = [...mine.where((part) => !_says(part.name).isFirm)];
+    final free = [
+      ...mine.where(
+        (part) => !_says(part.name).isFirm && _barrier(part) == null,
+      ),
+    ];
     final settable = [...row.parts.where(_maySet)];
     final isOpen = _open.contains(row.title);
     return Column(
@@ -479,7 +604,7 @@ class _RoleEditorState extends State<_RoleEditor> {
               if (never > 0) '$never never',
             ].join(', '),
             if (mayChange && mine.isEmpty)
-              'You cannot give this, because you do not have it'
+              _session.notGiveable(row.parts.first.name)
             else if (mayChange && mine.length < count)
               'You can give ${mine.length} of them'
             else
@@ -579,6 +704,7 @@ class _RoleEditorState extends State<_RoleEditor> {
         role: _role,
         says: _says,
         limitNow: _limit,
+        isHandedOut: _givers.isNotEmpty,
       ),
     );
     if (copied == null || !mounted) return;
@@ -675,6 +801,26 @@ class _RoleEditorState extends State<_RoleEditor> {
                     ],
                   ),
           ),
+        if (_knowsPeople && _search.text.trim().isEmpty) ...[
+          WhoCanAct(
+            session: _session,
+            role: _role,
+            valueOf: _actors,
+            onChanged: mayChange && !_isBusy
+                ? (act, by) => setState(() => _protection[act] = by)
+                : null,
+          ),
+          if (!_role.isEveryone)
+            WhoCanGive(
+              session: _session,
+              role: _role,
+              givers: _givers,
+              permissions: _permissions,
+              onChanged: mayChange && !_isBusy
+                  ? (givers) => setState(() => _newGivers = givers)
+                  : null,
+            ),
+        ],
         if (mayChange)
           Wrap(
             alignment: WrapAlignment.end,
@@ -718,6 +864,7 @@ class _CopyRoleDialog extends StatefulWidget {
     required this.role,
     required this.says,
     required this.limitNow,
+    required this.isHandedOut,
   });
 
   final Session session;
@@ -726,6 +873,9 @@ class _CopyRoleDialog extends StatefulWidget {
   /// What [role] says now, with what was changed on the page.
   final RoleSays Function(String permission) says;
   final int? Function(RoleLimit limit) limitNow;
+
+  /// Whether other roles may give [role], so that it can't allow everything.
+  final bool isHandedOut;
 
   @override
   State<_CopyRoleDialog> createState() => _CopyRoleDialogState();
@@ -759,7 +909,7 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final held = session.server!.permissions;
+    final held = session.giveable;
     final name = session.roleName(widget.role.id);
     final from = _from;
     final changes = <String, RoleSays>{};
@@ -771,7 +921,12 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
         if (says == now) continue;
         final needsAdministrator =
             now == RoleSays.always || says == RoleSays.always;
+        final isBarred =
+            widget.isHandedOut &&
+            says.isAllowed &&
+            givingPermissions.contains(permission);
         if (held.contains(permission) &&
+            !isBarred &&
             (!needsAdministrator || held.contains('administrator'))) {
           changes[permission] = says;
         } else {
@@ -878,7 +1033,7 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
               if (leftOut.isNotEmpty)
                 _line(
                   Icons.lock_outline,
-                  'Left out, because you may not give it',
+                  'Left out, because it cannot be given here',
                   words(leftOut),
                 ),
               if (limits.isNotEmpty)
@@ -894,8 +1049,9 @@ class _CopyRoleDialogState extends State<_CopyRoleDialog> {
                 ),
             ],
             const Muted(
-              'The name, color and place in the list are not copied. Nothing is '
-              'saved until you press Save.',
+              'The name, the color, the place in the list, and who can act on or '
+              'give the role are not copied. Nothing is saved until you press '
+              'Save.',
             ),
           ],
         ),
@@ -967,7 +1123,7 @@ class _MakeRoleDialogState extends State<_MakeRoleDialog> {
     if (name.isEmpty) throw const FormatException('Give the role a name.');
     final server = session.server!;
     final permissions = {...?_start?.permissions}
-        .intersection(server.permissions);
+        .intersection(session.giveable);
     await session.api.permissions.createRole(
       server.id,
       name: name,
@@ -1025,10 +1181,8 @@ class _MakeRoleDialogState extends State<_MakeRoleDialog> {
         [
           'It starts at the bottom of the list. Give it to people afterwards.',
           if (_start case final start?
-              when !widget.session.server!.permissions.containsAll(
-                start.permissions,
-              ))
-            'What you may not do yourself is left out.',
+              when !widget.session.giveable.containsAll(start.permissions))
+            'What you may not give to others is left out.',
         ].join(' '),
       ),
     ],

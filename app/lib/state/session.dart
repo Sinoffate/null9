@@ -22,37 +22,52 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
+import '../games_in_common/steam_link.dart';
 import '../call_signs/call_signs.dart';
+import '../call_signs/knocks.dart';
 import '../direct/direct_messages.dart';
+import '../guests/models.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../free_times/own_times.dart';
+import '../game_news/news_lists.dart';
 import '../health/machine_health.dart';
+import '../own_login/browser_trip.dart';
+import '../own_login/models.dart';
+import '../pause_card/pause_card.dart';
 import '../permissions/models.dart';
-import '../permissions/names.dart' show makeEvents;
+import '../permissions/names.dart' show giveBadges, makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
+import '../link_previews/message_links.dart';
+import '../message_body/markup.dart';
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
+import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
+import '../two_factor/models.dart';
 import '../tasks/channel_tasks.dart';
-import '../two_factor/models.dart' show Proof;
+import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
 import 'closed.dart';
 import 'connection_news.dart';
 import 'code_checks.dart';
+import 'counters.dart';
 import 'known_devices.dart';
 import 'settings.dart';
 import 'slow_wait.dart';
+import '../timer/call_timer.dart';
+import '../timer/call_timers.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -85,6 +100,15 @@ class ArrivedMessage {
 /// Why a session ended without the person signing out.
 enum SessionEnd {
   signedOut,
+
+  /// The login service of the server ended it.
+  loginEnded,
+
+  /// The account was tied to the login service on another device.
+  accountTied,
+
+  /// The host changed the login service, so the person needs a code from them.
+  loginChanged,
 
   /// The person deleted their account in this app.
   deleted,
@@ -123,6 +147,9 @@ typedef FailedCall = ({
   _Closed? closed,
 });
 
+/// Looks at the page behind a link. Null if there is nothing to show.
+typedef FindPreview = Future<FoundPreview?> Function(Uri link);
+
 /// A call that was left, and what the person had closed in it.
 typedef _LeftCall = ({String serverId, String channelId, _Closed closed});
 
@@ -133,22 +160,33 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this._connectTerminal,
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
     this.asksAboutLists = false,
+    this._isTied = false,
+    this.loginBrowser,
+    this._onNewToken,
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
+    bool Function()? isCallElsewhere,
+    this._untilCallIsFree,
+    bool Function()? wantsLinkPreviews,
+    this._findPreview,
     this._settings,
     this.games,
+    this.steam,
     this._makeDirect,
     Idleness? idleness,
     this.streamLog,
     this.deviceKey,
   }) : signedInId = account.id,
        _triesNext = triesNext ?? (() => false),
-       _triesLater = triesLater ?? (() => false) {
+       _wantsLinkPreviews = wantsLinkPreviews ?? (() => true),
+       _triesLater = triesLater ?? (() => false),
+       _isCallElsewhere = isCallElsewhere ?? (() => false) {
     knownDevices.listen(
       namesOf: (userId) => [
         for (final members in _members.values)
@@ -156,6 +194,7 @@ class Session extends ChangeNotifier {
             member.displayName,
             member.username,
           ],
+        ?_guestOnAny(userId)?.name,
       ],
       onProblem: (problem) => _sayOfCall(problem.message),
     );
@@ -172,18 +211,20 @@ class Session extends ChangeNotifier {
               'device each time you start Null9.',
       }),
     );
-    api.onSignedOut = _onSignedOut;
+    api.onSignedOut = _onRefused;
     _live = LiveUpdates(
       connect: connectLive,
       cursors: () => Map.of(_cursors),
       onUpdate: _onUpdate,
-      onSignedOut: _onSignedOut,
+      onSignedOut: () => unawaited(askWhyEnded()),
       onAccountDeleted: onAccountDeleted,
     );
     _live.status.addListener(_onLiveStatus);
     codeChecks = CodeChecks(
-      calls.state,
+      _ownCall,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
+      canRemember: canRemember,
+      guestSignOf: guestSignOf,
       known: knownDevices,
       personCodeOf: calls.personCode,
     );
@@ -200,20 +241,59 @@ class Session extends ChangeNotifier {
     _cameraNews;
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
-    calls.watching.use(_WatchServer(this));
+    if (!_isCallElsewhere()) calls.watching.use(_WatchServer(this));
     calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
     signs = CallSigns(this);
-    voice.onTalkKey = signs.onTalkKey;
+    if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    timer = CallTimers(this);
+    teams.addListener(notifyListeners);
+    knocks = Knocks(this);
   }
 
+  final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
   final ServerAddress address;
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
   final VoiceInput voice;
+
+  /// The way to the login service of the server. Null in an app without one.
+  final LoginBrowser? loginBrowser;
+
+  /// Keeps a token that replaces the one before.
+  final Future<void> Function(String token)? _onNewToken;
   CallService get calls => voice.calls;
+
+  /// Covers what this person shares or streams.
+  late final pauseCard = PauseCard(calls, callState);
+
+  /// Whether the call on this device belongs to another session. Then nothing here may take
+  /// it for its own.
+  final bool Function() _isCallElsewhere;
+
+  /// Completes once a call of another session that is ending has ended.
+  final Future<void> Function()? _untilCallIsFree;
+
+  bool get isCallElsewhere => _isCallElsewhere();
+
+  /// [CallService.state], as long as the call can be this session's.
+  ValueListenable<CallState> get callState => _ownCall;
+  late final ValueNotifier<CallState> _ownCall = ValueNotifier(_ownCallNow);
+  CallState get _ownCallNow =>
+      _isCallElsewhere() ? const CallState() : calls.state.value;
+
+  /// Whether this person is a guest: without an account, and here for one call only.
+  bool get isGuest => false;
+
+  /// Everything about watching and the talk key goes through this session again, after another
+  /// one had it.
+  void takeCalls() {
+    calls.watching.use(_WatchServer(this));
+    voice.onTalkKey = signs.onTalkKey;
+  }
+
   late final LiveUpdates _live;
   late final CodeChecks codeChecks;
 
@@ -230,6 +310,9 @@ class Session extends ChangeNotifier {
 
   /// The raised hands and breaks in this person's own call.
   late final CallSigns signs;
+
+  /// Who knocks on this person's own call, and where this person knocked.
+  late final Knocks knocks;
 
   final Settings? _settings;
 
@@ -251,7 +334,9 @@ class Session extends ChangeNotifier {
   /// Whether people can guess who wins in a channel, and this person sees what comes after the
   /// next release.
   bool hasPredictions(String channelId) =>
-      triesLater && (_details[_serverOf(channelId)]?.hasPredictions ?? false);
+      triesLater &&
+      !isGuest &&
+      (_details[_serverOf(channelId)]?.hasPredictions ?? false);
 
   /// Looks where this device can take part now. The server says nothing about predictions that
   /// started before that.
@@ -277,6 +362,57 @@ class Session extends ChangeNotifier {
 
   final bool Function() _triesNext;
 
+  final bool Function() _wantsLinkPreviews;
+
+  /// Looks at the page behind a link. Null if this device can't.
+  final FindPreview? _findPreview;
+
+  /// Whether the person sees previews of links, and lets this device make them.
+  bool get showsLinkPreviews => triesNext && _wantsLinkPreviews();
+
+  /// The previews to show under [message], each with its link in the text.
+  List<(MessageLink, LinkPreview)> linkPreviewsOf(Message message) {
+    if (message.previews.isEmpty || !_hasLinkPreviews(message.channelId)) {
+      return const [];
+    }
+    final byUrl = {
+      for (final preview in message.previews) preview.url: preview,
+    };
+    return [
+      for (final (:link, :typed) in previewLinks(message.body))
+        if (byUrl[typed] case final preview?) (link, preview),
+    ];
+  }
+
+  bool _hasLinkPreviews(String channelId) =>
+      showsLinkPreviews &&
+      (_details[_serverOf(channelId)]?.hasLinkPreviews ?? false);
+
+  /// Looks at the pages behind the links in a message that the person just sent, and adds
+  /// what they say about themselves. Nobody else's device ever asks those pages.
+  Future<void> _addPreviews(Message sent) async {
+    final find = _findPreview;
+    if (find == null || !_hasLinkPreviews(sent.channelId)) return;
+    final found = [
+      for (final (:link, :typed) in previewLinks(sent.body))
+        (typed, find(link.uri)),
+    ];
+    for (final (typed, looking) in found) {
+      final preview = await looking;
+      if (preview == null) continue;
+      // Either switch can have been turned meanwhile.
+      if (_isDisposed || !_hasLinkPreviews(sent.channelId)) return;
+      try {
+        // The live update brings it on screen.
+        await api.addLinkPreview(sent.id, typed, preview);
+      } on ApiException {
+        // The link stays alone, as if the page had nothing to show.
+      }
+    }
+  }
+
+  void _onSent(Message sent) => unawaited(_addPreviews(sent));
+
   /// Whether the person sees what is coming in the next release. See `Settings.triesNext`.
   bool get triesNext => _triesNext();
 
@@ -284,6 +420,13 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
+
+  /// The texts that the person saved for the message box. Null while they don't see what comes
+  /// after the next release.
+  ShortCommands? get shortCommands => switch (_settings) {
+    final settings? when triesLater => ShortCommands(settings),
+    _ => null,
+  };
 
   final DirectMessages? Function(Session session)? _makeDirect;
   DirectMessages? _direct;
@@ -318,9 +461,13 @@ class Session extends ChangeNotifier {
 
   /// The games on this computer. Null on a phone.
   final GameSharing? games;
+
+  /// This person's own connection to Steam.
+  final SteamLink? steam;
   ActivityNews? _activity;
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
+  late final counters = Counters(api);
 
   /// When people are free, for the questions that are open, with what the person marked.
   late final ownTimes = OwnTimesBook(
@@ -330,12 +477,16 @@ class Session extends ChangeNotifier {
   );
   late final tournaments = Tournaments(api.tournaments);
   late final decisions = Decisions(api);
+
+  /// The timer of the call that this device is in.
+  late final CallTimers timer;
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
   late final reports = ReportNews(api.reports.reports);
   late final pictures = ProfilePictures(api);
   late final emojiPictures = ProfilePictures.emoji(api);
+  late final banners = ProfilePictures.banners(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
@@ -405,6 +556,16 @@ class Session extends ChangeNotifier {
       if (channel.may('send_messages')) channel,
   ];
 
+  /// The games whose news the server posts.
+  late final gameNews = NewsLists(
+    api,
+    areShownOn: (serverId) =>
+        showsGameNews && (_details[serverId]?.hasGameNews ?? false),
+  )..addListener(notifyListeners);
+
+  /// Whether the person sees news of games as such. Apps show a text about them otherwise.
+  bool get showsGameNews => triesLater;
+
   /// Whether the app shows events on the server on screen.
   bool get showsEvents => events.areShownOn(_serverId ?? '');
 
@@ -431,6 +592,8 @@ class Session extends ChangeNotifier {
     _onEvents();
   }
 
+  /// Calls that are split into teams.
+  late final teams = CallTeams(this);
   bool _isDisposed = false;
 
   Account account;
@@ -504,6 +667,9 @@ class Session extends ChangeNotifier {
         null => false,
       };
 
+  /// Any server that this person is on. Null until it has loaded.
+  ServerDetails? loadedServer(String id) => _details[id];
+
   /// The channel with [id] on the server on screen, or null.
   Channel? channelHere(String? id) => _channel(server, id);
 
@@ -512,10 +678,12 @@ class Session extends ChangeNotifier {
       _timelines[channel.id] ??= _channelTimeline(channel.id)..load();
 
   Timeline _channelTimeline(String channelId) =>
-      Timeline.channel(api, channelId, wait: slowWaitIn(channelId));
+      Timeline.channel(api, channelId, wait: slowWaitIn(channelId))
+        ..onSent = _onSent;
 
   Timeline _threadTimeline(Message root) =>
-      Timeline.thread(api, root, wait: slowWaitIn(root.channelId));
+      Timeline.thread(api, root, wait: slowWaitIn(root.channelId))
+        ..onSent = _onSent;
 
   /// By channel.
   final Map<String, SlowWait> _slowWaits = {};
@@ -551,6 +719,10 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _badgeChanges = StreamController<String>.broadcast();
+  final _serverChanges = StreamController<String>.broadcast();
+  final _tableNews = StreamController<LiveTable>.broadcast();
+  final _tableMisses = StreamController<void>.broadcast();
   final _reportUpdates = StreamController<LiveUpdate>.broadcast();
   final _liveStarts = StreamController<ArrivedMessage>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
@@ -569,6 +741,7 @@ class Session extends ChangeNotifier {
   final _callDisconnections = StreamController<void>.broadcast(sync: true);
   final _whisperAnswers = WhisperAnswers();
   final _whisperChanges = StreamController<void>.broadcast(sync: true);
+  final _nameChanges = StreamController<void>.broadcast();
 
   /// Whose whispers this person accepts. Null until the server has said so.
   WhisperChoices? get whisperChoices => _whisperChoices;
@@ -627,6 +800,7 @@ class Session extends ChangeNotifier {
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _settingsChanges = StreamController<void>.broadcast();
   final _profileChanges = StreamController<String>.broadcast();
   final _reconnections = StreamController<void>.broadcast();
   final _ended = Completer<void>();
@@ -656,6 +830,22 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// The ids of servers where this person was given a badge, or answered one elsewhere.
+  Stream<String> get badgeChanges => _badgeChanges.stream;
+
+  /// The ids of servers that were changed, or where too much was missed to know.
+  Stream<String> get serverChanges => _serverChanges.stream;
+
+  /// Whether this person can give badges on the server on screen.
+  bool get mayGiveBadges =>
+      triesLater && (server?.permissions.contains(giveBadges) ?? false);
+
+  /// The dice and turns of the call that this device is in.
+  Stream<LiveTable> get tableNews => _tableNews.stream;
+
+  /// Tells when something of [tableNews] may have been missed.
+  Stream<void> get tableMisses => _tableMisses.stream;
 
   /// A [LiveReportsChanged] for each new report that this person can read, and a
   /// [LiveReportHandled] when someone looked at one of theirs.
@@ -717,6 +907,9 @@ class Session extends ChangeNotifier {
   /// here: after every new connection, and after a change on another device.
   Stream<void> get notificationChanges => _notificationChanges.stream;
 
+  /// The same for what the person's devices have in common.
+  Stream<void> get settingsChanges => _settingsChanges.stream;
+
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
 
@@ -739,14 +932,59 @@ class Session extends ChangeNotifier {
   /// until they have loaded. Holds only the first page.
   List<FollowedThread>? get followedThreads => _threads[_serverId];
 
-  String nameOf(String userId, {String? serverId}) =>
-      _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
+  String nameOf(String userId, {String? serverId}) {
+    final id = serverId ?? _serverId;
+    return _members[id]?[userId]?.displayName ??
+        _guestOn(id, userId)?.name ??
+        'Someone';
+  }
 
   /// The name that any server here gives them now, or null.
-  String? currentNameOf(String userId) => [
-    ?_members[_callServerId]?[userId],
-    for (final members in _members.values) ?members[userId],
-  ].firstOrNull?.displayName;
+  String? currentNameOf(String userId) =>
+      [
+        ?_members[_callServerId]?[userId],
+        for (final members in _members.values) ?members[userId],
+      ].firstOrNull?.displayName ??
+      _guestOnAny(userId)?.name;
+
+  /// By server, then channel, then person.
+  final Map<String, Map<String, Map<String, Guest>>> _guests = {};
+
+  /// Everyone who was a guest since the app started. They are never remembered for later
+  /// calls, also when the server has forgotten them by the time that a call ends.
+  final Set<String> _wereGuests = {};
+
+  Guest? _guestOn(String? serverId, String userId) => [
+    for (final guests
+        in _guests[serverId]?.values ?? const <Map<String, Guest>>[])
+      ?guests[userId],
+  ].firstOrNull;
+
+  Guest? _guestOnAny(String userId) =>
+      [for (final id in _guests.keys) ?_guestOn(id, userId)].firstOrNull;
+
+  /// What stands beside the name of a guest. Null for everyone else.
+  GuestSign? guestSignOf(String userId) {
+    final guest = _guestOnAny(userId);
+    if (guest == null) return null;
+    final host = guest.guestOf;
+    return GuestSign(
+      host: host == null ? null : currentNameOf(host),
+      until: guest.expiresAt,
+    );
+  }
+
+  /// The name of someone with whose guest they are, for a sentence. Where the name stands
+  /// alone, the mark belongs beside it.
+  String nameInWords(String userId, {String? serverId}) {
+    final name = nameOf(userId, serverId: serverId);
+    final sign = guestSignOf(userId);
+    return sign == null ? name : '$name (${sign.inText})';
+  }
+
+  /// Whether the devices of someone may be noted for later calls. The key of a guest is gone
+  /// after this one.
+  bool canRemember(String userId) => !_wereGuests.contains(userId);
 
   /// Someone on any server that is loaded, and the name of that server.
   ({String name, String server})? findPerson(String userId) => [
@@ -765,6 +1003,10 @@ class Session extends ChangeNotifier {
       (a, b) =>
           a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
+
+  /// Everyone on any server that this person is on, in no order.
+  Iterable<Member> membersOn(String serverId) =>
+      _members[serverId]?.values ?? const [];
 
   /// Everyone who shares a server with this person, by name.
   List<Member> get everyone =>
@@ -834,7 +1076,7 @@ class Session extends ChangeNotifier {
     } on ApiException catch (error) {
       if (_isDisposed) return;
       problem = error;
-      _startAgain = Timer(_pause, start);
+      if (!_isResting) _startAgain = Timer(_pause, start);
     } finally {
       _isStarting = false;
     }
@@ -868,7 +1110,11 @@ class Session extends ChangeNotifier {
   /// Gets everything that was missed since [pause].
   void resume() {
     _isPaused = false;
-    if (isLoaded) _live.start();
+    if (_isResting) {
+      unawaited(askToGoOn());
+    } else if (isLoaded) {
+      _live.start();
+    }
   }
 
   /// Connects again now instead of waiting.
@@ -1023,6 +1269,7 @@ class Session extends ChangeNotifier {
         final members = await api.members(serverId);
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         _members[serverId] = {for (final member in members) member.id: member};
+        _nameChanges.add(null);
         notifyListeners();
       } on ApiException {
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
@@ -1328,6 +1575,7 @@ class Session extends ChangeNotifier {
     _timelines.removeWhere((_, timeline) => closing.contains(timeline));
     _closedThreads.removeWhere((_, timeline) => closing.contains(timeline));
     _disposeLater(closing);
+    counters.forget(channelIds);
     if (!_isDisposed) channelIds.forEach(_lostChannels.add);
   }
 
@@ -1343,6 +1591,7 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _missHealth();
         _notificationChanges.add(null);
+        _settingsChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
@@ -1352,8 +1601,14 @@ class Session extends ChangeNotifier {
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
+        _tableMisses.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
+        knocks.reconnected();
+      case LiveSignInRests(:final at):
+        _restsAt = at;
+        _lookWhetherItRests();
+        notifyListeners();
       case LiveHealth(:final warnings):
         _healthIsOver?.cancel();
         healthWarnings.value = warnings;
@@ -1365,6 +1620,8 @@ class Session extends ChangeNotifier {
         _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveSettingsChanged():
+        _settingsChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
@@ -1375,15 +1632,19 @@ class Session extends ChangeNotifier {
         _cursors[serverId] = seq;
         _members.remove(serverId);
         _missEmoji(serverId);
+        _serverChanges.add(serverId);
         streams.miss(serverId);
         events.miss(serverId);
         predictions.reload();
+        gameNews.miss(serverId);
         channelPeople.changed();
+        if (serverId == _callServerId) _tableMisses.add(null);
         tasks.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
         decisions.lists.allChanged();
         final channels = _details[serverId]?.channels ?? const [];
+        counters.miss([for (final channel in channels) channel.id]);
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
         }
@@ -1404,6 +1665,11 @@ class Session extends ChangeNotifier {
         :final streams,
         :final activities,
         :final idle,
+        :final splits,
+        :final shownTeams,
+        :final guests,
+        :final lines,
+        :final timers,
       ):
         if (!_cursors.containsKey(serverId)) return;
         final wasOnline = _online[serverId];
@@ -1416,10 +1682,26 @@ class Session extends ChangeNotifier {
         _activities[serverId] = activities;
         final wasIdle = _idle[serverId];
         _idle[serverId] = idle;
+        final hasTeamNews = teams.hear(serverId, splits, shownTeams);
+        final hadGuests = _guests[serverId] ?? const {};
+        _guests[serverId] = guests;
+        for (final here in guests.values) {
+          _wereGuests.addAll(here.keys);
+        }
+        final areGuestsSame = _areEqual(hadGuests, guests);
+        if (!areGuestsSame) _nameChanges.add(null);
+        final wrote = _lines[serverId];
+        _lines[serverId] = lines;
+        final timed = _timers[serverId];
+        _timers[serverId] = timers;
         final isSame =
+            !hasTeamNews &&
             old != null &&
+            areGuestsSame &&
             setEquals(wasIdle, idle) &&
+            mapEquals(wrote, lines) &&
             mapEquals(played, activities) &&
+            mapEquals(timed, timers) &&
             setEquals(wasOnline, online) &&
             before != null &&
             _areEqual(old, calls) &&
@@ -1433,8 +1715,12 @@ class Session extends ChangeNotifier {
         if (_cursors.containsKey(serverId)) {
           _connections.hear(serverId, channels);
         }
+      case LiveCounters(:final serverId, :final channelId, counters: final all):
+        if (_cursors.containsKey(serverId)) counters.apply(channelId, all);
       case LiveTyping():
         typing.onNews(update);
+      case LiveTable():
+        _tableNews.add(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
       case LivePrediction(:final channelId, :final prediction):
@@ -1444,6 +1730,8 @@ class Session extends ChangeNotifier {
       case LivePoke(:final serverId, :final userId):
         final isBlocked = _whisperChoices?.blocked.contains(userId) ?? false;
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
+      case LiveBadgesChanged(:final serverId):
+        if (_cursors.containsKey(serverId)) _badgeChanges.add(serverId);
       case LiveReportsChanged(:final serverId, :final isNew) when triesNext:
         reports.changed(serverId);
         if (isNew) _reportUpdates.add(update);
@@ -1471,6 +1759,12 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveKnock(:final channelId, :final knock):
+        knocks.onKnock(channelId, knock);
+      case LiveKnockEnded(:final channelId, :final userId, :final by):
+        knocks.onEnded(channelId, userId, by: by);
+      case LiveLetIn(:final channelId, :final by, :final secondsLeft):
+        knocks.onLetIn(channelId, by: by, secondsLeft: secondsLeft);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -1702,8 +1996,16 @@ class Session extends ChangeNotifier {
   /// Whether the person sees and sets statuses. The server may be too old for them.
   bool get showsStatuses => triesNext && account.hasStatuses;
 
-  /// What someone on the server on screen says about themselves, as others see it.
-  PersonStatus statusOf(String userId) => _statusOn(_serverId, userId);
+  /// Whether the person can compare games with others. The server may be too old for that.
+  bool get comparesGames => triesNext && account.sharesGames != null;
+
+  /// Whether the person gets to their own games. Whoever shares them can always stop.
+  bool get hasMyGames => comparesGames || (account.sharesGames ?? false);
+
+  /// What someone says about themselves, as others see it, on the server on screen or on
+  /// [serverId].
+  PersonStatus statusOf(String userId, {String? serverId}) =>
+      _statusOn(serverId ?? _serverId, userId);
 
   PersonStatus _statusOn(String? serverId, String userId) {
     if (!triesNext) return const PersonStatus();
@@ -1775,9 +2077,48 @@ class Session extends ChangeNotifier {
       ?.where((id) => _members[_serverId]?.containsKey(id) ?? false)
       .length;
 
-  /// Who is in the call in a channel of the server on screen.
-  Map<String, Caller> callers(String channelId) =>
-      _calls[_serverId]?[channelId] ?? const {};
+  /// Who is in the call in a channel of the server on screen, or of [serverId].
+  Map<String, Caller> callers(String channelId, {String? serverId}) =>
+      _calls[serverId ?? _serverId]?[channelId] ?? const {};
+
+  /// The same for a channel of any server.
+  Map<String, Caller> callersAnywhere(String channelId) =>
+      _calls[_serverOf(channelId)]?[channelId] ?? const {};
+
+  final Map<String, Map<String, CallLine>> _lines = {};
+
+  /// What someone in the call of a channel says is going on there. Null without.
+  CallLine? lineOf(Channel channel) =>
+      !triesLater ? null : _lines[_serverOf(channel.id)]?[channel.id];
+
+  /// Whether this person may write that now.
+  bool mayWriteLine(Channel channel) =>
+      triesLater &&
+      _callHasLine &&
+      callChannel?.id == channel.id &&
+      calls.state.value.phase == CallPhase.inCall &&
+      channel.may('speak') &&
+      !channel.isMutedHere;
+
+  Future<void> writeLine(Channel channel, String text) async {
+    await api.setCallLine(channel.id, text);
+    _showLine(channel, text.isEmpty ? null : (text: text, userId: account.id));
+  }
+
+  /// Takes away what someone wrote, also from outside the call.
+  Future<void> removeLine(Channel channel) async {
+    await api.removeCallLine(channel.id);
+    _showLine(channel, null);
+  }
+
+  /// The server says it to everyone within about a second. Until then, this stands here.
+  void _showLine(Channel channel, CallLine? line) {
+    final serverId = _serverOf(channel.id);
+    if (serverId == null) return;
+    _lines[serverId] = {..._lines[serverId] ?? const {}}..remove(channel.id);
+    if (line != null) _lines[serverId]![channel.id] = line;
+    notifyListeners();
+  }
 
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
@@ -1788,9 +2129,6 @@ class Session extends ChangeNotifier {
   /// Whether the server said who is in the calls on [serverId] since it was last connected.
   bool knowsCallsOn(String serverId) =>
       _hasFreshCalls && _calls.containsKey(serverId);
-
-  /// A server, or null until it has loaded.
-  ServerDetails? loadedServer(String id) => _details[id];
 
   /// Whether what the server said about calls is from this connection.
   var _hasFreshCalls = false;
@@ -1818,6 +2156,16 @@ class Session extends ChangeNotifier {
   /// loaded one has it.
   String nameIn(String channelId, String userId) =>
       nameOf(userId, serverId: _serverOf(channelId));
+
+  /// By server, and then by channel.
+  final Map<String, Map<String, CallTimer>> _timers = {};
+
+  /// The timer of the call that this device is in, as the server described it last.
+  CallTimer? get timerInCall => _timers[_callServerId]?[_callChannelId];
+
+  /// Whether the server can run a timer in the call that this device is in.
+  bool get callHasTimer => _callChannelId != null && _callHasTimer;
+  bool _callHasTimer = false;
 
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
@@ -1923,9 +2271,11 @@ class Session extends ChangeNotifier {
     _calls.clear();
     _hasFreshCalls = !_isPaused;
     _liveStreams.clear();
+    _lines.clear();
     _online.clear();
     _activities.clear();
     _idle.clear();
+    _guests.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
@@ -1936,7 +2286,7 @@ class Session extends ChangeNotifier {
     if (_wasReady) {
       _reconnections.add(null);
       predictions.reconnected();
-      unawaited(_loadAccount());
+      unawaited(loadAccount());
       _friends.changed();
       _members.keys.forEach(_loadMembers);
     }
@@ -1945,7 +2295,12 @@ class Session extends ChangeNotifier {
       if (_wasReady) {
         streams.miss(server.id);
         events.miss(server.id);
+        gameNews.miss(server.id);
         _missEmoji(server.id);
+        counters.miss([
+          for (final channel in _details[server.id]?.channels ?? const [])
+            channel.id,
+        ]);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
@@ -1998,7 +2353,7 @@ class Session extends ChangeNotifier {
         unawaited(_loadMembers(serverId));
         if (event.userId case final userId?) {
           _profileChanges.add(userId);
-          if (userId == account.id) unawaited(_loadAccount());
+          if (userId == account.id) unawaited(loadAccount());
         }
       case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
@@ -2027,11 +2382,13 @@ class Session extends ChangeNotifier {
           unawaited(_loadMembers(serverId));
           channelPeople.changed();
         }
+        if (event.kind == 'server_updated') _serverChanges.add(serverId);
         streams.miss(serverId);
         // Other channels may be there now.
         tournaments.changed(serverId);
         decisions.lists.allChanged();
         events.miss(serverId);
+        gameNews.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -2248,14 +2605,19 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
+    _lines.remove(serverId);
     _online.remove(serverId);
     _activities.remove(serverId);
     _idle.remove(serverId);
+    _guests.remove(serverId);
+    _timers.remove(serverId);
     streams.forget(serverId);
     events.forget(serverId);
+    gameNews.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
+    teams.forget(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -2280,6 +2642,30 @@ class Session extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The words for how someone's name and picture look. Both are null if they chose
+  /// nothing, or share no server any more.
+  ({String? effect, String? frame}) lookOf(String userId) {
+    if (userId == account.id) {
+      return (effect: account.nameEffect, frame: account.frame);
+    }
+    for (final members in _members.values) {
+      if (members[userId] case final member?) {
+        return (effect: member.nameEffect, frame: member.frame);
+      }
+    }
+    return (effect: null, frame: null);
+  }
+
+  /// The id of someone's banner on the server on screen. Their profile belongs to no server,
+  /// and does not say that a moderator turned the banner off here.
+  String? bannerOf(String userId) => memberOf(userId)?.banner;
+
+  /// The servers where a moderator turned off this person's own banner.
+  List<ServerSummary> get serversWithoutMyBanner => [
+    for (final server in servers)
+      if (_members[server.id]?[account.id]?.isBannerOff ?? false) server,
+  ];
 
   /// Loads the sound that someone in the call chose for joining. Null if they have none, or
   /// a moderator of the server that the call is on turned it off.
@@ -2309,8 +2695,10 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Another device of the person, or a newer server, may have changed it.
-  Future<void> _loadAccount() async {
+  /// Something else than [changeProfile] may have changed it, such as another device or a newer
+  /// server.
+  Future<void> loadAccount() async {
+    if (_isDisposed) return;
     try {
       _setAccount(await api.me());
     } on ApiException {
@@ -2343,19 +2731,19 @@ class Session extends ChangeNotifier {
   Future<void> handOver(
     String serverId,
     String userId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    await api.handOver(serverId, userId, password, proof: proof);
+    await api.handOver(serverId, userId, who, proof: proof);
     if (!_isDisposed) await _load(serverId);
   }
 
   Future<void> deleteServer(
     String serverId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    await api.deleteServer(serverId, password, proof: proof);
+    await api.deleteServer(serverId, who, proof: proof);
     if (!_isDisposed) _forget(serverId);
   }
 
@@ -2369,10 +2757,10 @@ class Session extends ChangeNotifier {
 
   /// Deletes the account. Throws an [ApiException] if that did not work out, or if
   /// nobody can tell.
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(Identity who, {Proof? proof}) async {
     _isDeletingAccount = true;
     try {
-      await api.deleteAccount(password);
+      await api.deleteAccount(who, proof: proof);
       _onEnded(SessionEnd.deleted);
     } on ApiException catch (error) {
       if (_endedMeanwhile == SessionEnd.deletedElsewhere) {
@@ -2388,7 +2776,199 @@ class Session extends ChangeNotifier {
     }
   }
 
-  void _onSignedOut() => _end(SessionEnd.signedOut);
+  /// The server refused the token.
+  void _onRefused(ApiProblem why) {
+    if (_isDisposed) return;
+    if (_isTying) {
+      // The old token ends before the server answers with the new one.
+      _wasRefusedMeanwhile = true;
+    } else if (why == ApiProblem.resting) {
+      _rest();
+    } else {
+      _end(switch (why) {
+        ApiProblem.loginEnded => SessionEnd.loginEnded,
+        ApiProblem.accountTied => SessionEnd.accountTied,
+        ApiProblem.loginChanged => SessionEnd.loginChanged,
+        _ => SessionEnd.signedOut,
+      });
+    }
+  }
+
+  /// Finds out why the live connection ended, which can't say so itself. Answers whether the
+  /// session is over.
+  Future<bool> askWhyEnded() async {
+    if (_isTying) {
+      _wasRefusedMeanwhile = true;
+      return false;
+    }
+    if (_isDeletingAccount) {
+      _end(SessionEnd.signedOut);
+      return true;
+    }
+    try {
+      await api.me();
+    } on ApiException catch (error) {
+      // The server already told [_onRefused].
+      if (error.isSignedOut) return true;
+      // Without an answer, it may only be a pause. The next connection asks again.
+      if (error.problem != ApiProblem.resting && !_isDisposed && !_isPaused) {
+        _live.tryLater();
+      }
+      return false;
+    }
+    // It goes on already. Not at once, in case the server doesn't know what it wants.
+    if (!_isDisposed && !_isPaused) {
+      _startAgain?.cancel();
+      _startAgain = Timer(const Duration(seconds: 2), resume);
+    }
+    return false;
+  }
+
+  bool _isTied;
+
+  /// Whether the person signs in at the login service of the server. Such an account has no
+  /// password.
+  bool get isTied => _isTied;
+
+  bool _isResting = false;
+
+  /// Whether the server pauses for this person, because the login service can't confirm the
+  /// sign-in. It goes on by itself.
+  bool get isResting => _isResting;
+
+  DateTime? _restsAt;
+
+  /// When that begins, in the last hour before it.
+  DateTime? get restsAt => _restsAt;
+  Timer? _askAgain;
+
+  void _rest() {
+    if (_isResting) return;
+    _isResting = true;
+    _restsAt = null;
+    _startAgain?.cancel();
+    _live.stop();
+    _callDisconnections.add(null);
+    if (_isCallOpen) unawaited(leaveCall());
+    _askLater();
+    notifyListeners();
+  }
+
+  void _askLater() {
+    _askAgain?.cancel();
+    if (_isDisposed) return;
+    _askAgain = Timer(const Duration(seconds: 30), () {
+      // The phone asks by itself then, when it is awake.
+      if (!_isPaused) unawaited(askToGoOn());
+    });
+  }
+
+  /// Asks whether the server goes on for this person.
+  Future<void> askToGoOn() async {
+    if (!_isResting) return;
+    try {
+      await api.me();
+    } on ApiException {
+      return _askLater();
+    }
+    _goOn();
+  }
+
+  void _goOn() {
+    if (!_isResting || _isDisposed) return;
+    _isResting = false;
+    _askAgain?.cancel();
+    if (isLoaded) {
+      if (!_isPaused) _live.start();
+    } else {
+      start();
+    }
+    notifyListeners();
+  }
+
+  /// The server doesn't say when the login service answers again before the pause.
+  void _lookWhetherItRests() {
+    _askAgain?.cancel();
+    if (_isDisposed || _restsAt == null) return;
+    _askAgain = Timer(const Duration(minutes: 1), () async {
+      try {
+        final at = (await api.ownLogin())?.restsAt;
+        if (_isDisposed || _isResting) return;
+        if (at != _restsAt) {
+          _restsAt = at;
+          notifyListeners();
+        }
+      } on ApiException {
+        if (_isResting) return;
+      }
+      _lookWhetherItRests();
+    });
+  }
+
+  /// Goes on with a session that rests, after the person signed in again at the login service.
+  Future<void> signInAgain(FinishedLogin login, {Proof? proof}) async {
+    final old = api.token;
+    final SignedIn(:account, :token) = await api.signInWithLogin(
+      login,
+      proof: proof,
+    );
+    if (account.id != this.account.id) {
+      // That is a session of someone else, which this app has no place for.
+      api.token = token;
+      try {
+        await api.signOut();
+      } on ApiException {
+        // Nobody keeps its token.
+      } finally {
+        api.token = old;
+      }
+      throw const ApiException(
+        ApiProblem.someoneElse,
+        'That was the login of another account.',
+      );
+    }
+    await _useToken(token);
+    _goOn();
+  }
+
+  Future<void> _useToken(String token) async {
+    api.token = token;
+    await _onNewToken?.call(token);
+  }
+
+  bool _isTying = false;
+  bool _wasRefusedMeanwhile = false;
+
+  /// Ties the account to [login]. The [password] is gone then, and so is every other session.
+  Future<void> tieAccount(
+    FinishedLogin login, {
+    required String password,
+    Proof? proof,
+  }) async {
+    _isTying = true;
+    _wasRefusedMeanwhile = false;
+    try {
+      final token = await api.tieAccount(
+        login,
+        password: password,
+        proof: proof,
+      );
+      _isTied = true;
+      await _useToken(token);
+    } on ApiException catch (error) {
+      _isTying = false;
+      // It may have worked without its answer, and then the token is dead.
+      if (_wasRefusedMeanwhile || error.mayHaveWorked) unawaited(askWhyEnded());
+      rethrow;
+    }
+    _isTying = false;
+    if (_isDisposed) return;
+    if (_isCallOpen) unawaited(leaveCall());
+    _live
+      ..stop()
+      ..start();
+    notifyListeners();
+  }
 
   /// The server says that the account is gone.
   void onAccountDeleted() => _end(SessionEnd.deletedElsewhere);
@@ -2435,6 +3015,9 @@ class Session extends ChangeNotifier {
   bool get callHasSigns => _callHasSigns;
   bool _callHasSigns = false;
 
+  /// Whether it knows the line of what is going on there.
+  bool _callHasLine = false;
+
   /// The call that the server took this person out of last. It can end before
   /// the news of a move arrives. Holds good for one [_callAttempt].
   ({String channelId, int attempt})? _lostCall;
@@ -2444,7 +3027,8 @@ class Session extends ChangeNotifier {
 
   /// Asks the call service too, so that no call goes on unseen.
   bool get _isCallOpen =>
-      _callChannelId != null || calls.state.value.phase != CallPhase.idle;
+      _callChannelId != null ||
+      !_isCallElsewhere() && calls.state.value.phase != CallPhase.idle;
 
   /// Whether this device is in a call, or on its way into one.
   bool get hasCall => _isCallOpen || _askedChannelId != null;
@@ -2470,14 +3054,18 @@ class Session extends ChangeNotifier {
   /// Whether choosing [channel] would bring this person into its call. Not if
   /// they are there, or on their way.
   bool canJoin(Channel channel) =>
-      mayTalkIn(channel) && _callChannelId != channel.id && !isJoining(channel);
+      mayTalkIn(channel) &&
+      // A full one, where the page offers to knock.
+      knocks.reasonAt(channel) == null &&
+      _callChannelId != channel.id &&
+      !isJoining(channel);
 
   /// Whether this person may join the call in [channel].
   bool mayTalkIn(Channel channel) =>
       channel.kind == ChannelKind.voice &&
       channel.may('connect') &&
       !channel.isTakenOut &&
-      server?.timedOutUntil == null;
+      _details[_serverOf(channel.id)]?.timedOutUntil == null;
 
   String? get callServerId => _callServerId;
 
@@ -2492,7 +3080,17 @@ class Session extends ChangeNotifier {
   String? nameInCallOf(String channelId) =>
       _channel(_details[_callServerId], channelId)?.name;
 
+  /// Whether `/roll` rolls dice in the channels of the server on screen.
+  bool get rollsInText => triesLater && (server?.hasDice ?? false);
+
+  /// The server of that call.
+  ServerDetails? get callServer => _details[_callServerId];
+
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
+
+  /// Whether someone let this person into a call that their roles don't open. They can't
+  /// share or watch a screen there, or let others in.
+  bool get isVisiting => callChannel?.may('connect') == false;
 
   /// Whether the server of the call lets people record it.
   bool get mayRecordCall =>
@@ -2519,6 +3117,7 @@ class Session extends ChangeNotifier {
       cameras.isOn,
       cameras.mayUse,
       cameras.ended,
+      cameras.background,
       cameras.all
           .where((camera) => camera.sign == CameraSign.problem)
           .map((camera) => camera.personId)
@@ -2578,12 +3177,21 @@ class Session extends ChangeNotifier {
 
   void dismissCallNotice() => _sayOfCall(null);
 
-  void _sayOfCall(String? notice, {FailedCall? failed, _LeftCall? left}) {
+  void _sayOfCall(
+    String? notice, {
+    FailedCall? failed,
+    _LeftCall? left,
+    bool isArrival = false,
+  }) {
     callNotice = notice;
+    this.isArrival = isArrival;
     failedCall = failed;
     _left = left;
     notifyListeners();
   }
+
+  /// Whether [callNotice] is about someone else moving this person, who is muted now.
+  bool isArrival = false;
 
   /// The call that [callNotice] is about, if it went wrong and not because someone wanted
   /// that.
@@ -2662,12 +3270,20 @@ class Session extends ChangeNotifier {
     return here.isNotEmpty ? here : on(_details.values);
   }
 
+  /// Whether this person is in a timeout on the server of a channel.
+  bool isTimedOutAt(String channelId) =>
+      _details[_serverOf(channelId)]?.timedOutUntil != null;
+
+  /// The server of a channel, if it is loaded.
+  String? serverIdOf(String channelId) => _serverOf(channelId);
+
   /// Joins the call in [channel] for someone who did not ask for it just now. They are muted
   /// until they unmute themselves, whatever they chose for their microphone.
   ///
   /// Throws the [ApiException] if the server lets them not in. [callNotice] says what went
   /// wrong after that. Says nothing if they did something else meanwhile.
   Future<void> joinMuted(Channel channel) async {
+    if (_isCallElsewhere() && !await _hasCallsToItself()) return;
     _sayOfCall(null);
     _sinceAsking = null;
     final joining = _joinCall(_serverOf(channel.id), channel, isMuted: true);
@@ -2697,6 +3313,16 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Waits for the call of a guest that is ending. False if one goes on, and then
+  /// [callNotice] says so.
+  Future<bool> _hasCallsToItself() async {
+    if (_isCallElsewhere()) await _untilCallIsFree?.call();
+    if (_isDisposed) return false;
+    if (!_isCallElsewhere()) return true;
+    _sayOfCall('You are a guest in another call. Leave that one first.');
+    return false;
+  }
+
   /// The channels for writing on a server that this person can see. Empty until it is loaded.
   Iterable<Channel> textChannelsOf(String serverId) =>
       (_details[serverId]?.channels ?? const <Channel>[]).where(
@@ -2722,6 +3348,11 @@ class Session extends ChangeNotifier {
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
+    if (_isCallElsewhere()) {
+      throw const CallException(
+        'You are a guest in another call. Leave that one first.',
+      );
+    }
     await calls.streaming.limit(
       shareLimitsOf(_details[serverId]!.myScreenLimits),
     );
@@ -2756,6 +3387,7 @@ class Session extends ChangeNotifier {
     bool isMuted = false,
   }) async {
     if (serverId == null) return;
+    if (_isCallElsewhere() && !await _hasCallsToItself()) return;
     _sayOfCall(null);
     _sinceAsking = isSecondTry ? null : (Stopwatch()..start());
     final before = calls.state.value;
@@ -2769,7 +3401,11 @@ class Session extends ChangeNotifier {
     final problem = await joining;
     // They left, or asked for another call since. That one speaks for itself.
     if (problem == null || attempt != _callAttempt) return;
-    final closed = _isCallOpen ? null : _closed ?? _lastClosed;
+    final last = _isCallOpen ? null : _closed ?? _lastClosed;
+    // Trying again must not open a microphone that was to stay closed.
+    final closed = isMuted
+        ? (isMuted: true, isDeafened: last?.isDeafened ?? false)
+        : last;
     if (!_isCallOpen) _closed = null;
     // Joining the same one again is another button.
     final back = left?.channelId == channel.id ? null : left;
@@ -2925,14 +3561,20 @@ class Session extends ChangeNotifier {
         onLeft?.call((serverId: from, channelId: id, closed: closed));
       }
       _endCall();
+      final hadNightVoice = calls.nightVoice.isOn;
       await calls.leave();
       if (isOff()) return;
+      // Moving to another channel is not leaving.
+      if (hadNightVoice) calls.nightVoice.turnOn();
     }
     final closed = _closed;
     _callServerId = serverId;
     _callChannelId = channel.id;
+    _callHasTimer = grant.hasTimer;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
+    _callHasLine = grant.hasLine;
+    teams.isKnown = grant.hasTeams;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
@@ -2946,6 +3588,7 @@ class Session extends ChangeNotifier {
       );
     } on CallException {
       if (_runningJoin != join) return;
+      calls.nightVoice.turnOff();
       _endCall();
       if (isOff()) return;
       rethrow;
@@ -3076,7 +3719,9 @@ class Session extends ChangeNotifier {
     selectChannel(channelId);
   }
 
-  Future<void> leaveCall() async {
+  Future<void> leaveCall() => _leaveCall();
+
+  Future<void> _leaveCall() async {
     _callAttempt++;
     _askedChannelId = null;
     _closed = null;
@@ -3107,6 +3752,8 @@ class Session extends ChangeNotifier {
   String? _shareNotice;
 
   void _onCallState() {
+    _ownCall.value = _ownCallNow;
+    if (_isCallElsewhere()) return;
     _onMicrophone();
     _followPredictions();
     _sayWhetherTalking();
@@ -3140,6 +3787,15 @@ class Session extends ChangeNotifier {
     if (channel != null) _askOnceMore(serverId, channel, _lastClosed);
   }
 
+  /// Whether someone who moves to another call now is still muted or deafened there.
+  bool get staysClosed {
+    final state = calls.state.value;
+    final closed = state.phase == CallPhase.idle
+        ? _closed
+        : _closedByPerson(state);
+    return closed != null && (closed.isMuted || closed.isDeafened);
+  }
+
   /// What goes along to the next call. A phone call deafens them only for as long as it
   /// lasts, and the microphone stays closed after it.
   static _Closed _closedByPerson(CallState state) => (
@@ -3163,6 +3819,9 @@ class Session extends ChangeNotifier {
   /// Who muted this person, by channel. Nobody says so after starting again.
   final Map<String, String> _mutedBy = {};
 
+  /// Whether nothing would ever let this person speak in their call.
+  bool get isHereToListen => false;
+
   /// Why this person may not speak in the call in [channel].
   String muteReason(Channel channel) => channel.isMutedHere
       ? 'Muted by ${_mutedBy[channel.id] ?? 'a moderator'}'
@@ -3173,7 +3832,10 @@ class Session extends ChangeNotifier {
     final channelId = news.channelId;
     final serverId = _serverOf(channelId);
     if (serverId == null) return;
-    final by = nameOf(news.by, serverId: serverId);
+    // Whoever splits a call into teams can be in one of them.
+    final by = news.by == account.id
+        ? 'You'
+        : nameOf(news.by, serverId: serverId);
     final name = _channel(_details[serverId], channelId)!.name;
     final isInIt = _callChannelId == channelId;
     switch (news.what) {
@@ -3236,6 +3898,7 @@ class Session extends ChangeNotifier {
         (lost?.channelId == fromId && lost?.attempt == _callAttempt);
     if (!wasInIt) return;
     final attempt = _callAttempt;
+    final from = _channel(_details[serverId], fromId);
     if (_channel(_details[serverId], toId) == null) await _load(serverId);
     final channel = _channel(_details[serverId], toId);
     // They may have left or joined another call in the meantime.
@@ -3244,7 +3907,12 @@ class Session extends ChangeNotifier {
       if (_callChannelId == fromId) await leaveCall();
       return _sayOfCall('$by moved you to a call that you cannot open.');
     }
-    _sayOfCall('$by moved you to ${channel.name}. Joining, muted.');
+    final why = CallTeams.whyMoved(by, from, channel);
+    _sayOfCall(
+      why == null
+          ? '$by moved you to ${channel.name}. Joining, muted.'
+          : '$why Joining ${channel.name}, muted.',
+    );
     final wasOnScreen =
         _serverId == serverId && _channelIds[serverId] == fromId;
     final joining = _tryJoin(serverId, channel, isMuted: true);
@@ -3252,11 +3920,15 @@ class Session extends ChangeNotifier {
     final problem = await joining;
     if (!_isCallOpen) _closed = null;
     if (_callChannelId != toId && problem == null) return;
-    _sayOfCall(
-      problem == null
-          ? '$by moved you to ${channel.name}. You are muted until you unmute.'
-          : '$by moved you to ${channel.name}. ${problem.$1}',
-    );
+    _sayOfCall(switch (problem) {
+      null when why != null =>
+        '$why You are in ${channel.name}, and muted until you unmute.',
+      null =>
+        '$by moved you to ${channel.name}. You are muted until you unmute.',
+      (final text, _) when why != null =>
+        '$why You belong in ${channel.name}. $text',
+      (final text, _) => '$by moved you to ${channel.name}. $text',
+    }, isArrival: problem == null);
   }
 
   @override
@@ -3267,12 +3939,13 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     if (_isDisposed) return;
-    if (_isCallOpen) unawaited(leaveCall());
+    if (_isCallOpen) unawaited(_leaveCall());
     // While it can still say so.
     _activity?.dispose();
     _idleNews?.dispose();
     if (voice.onTalkKey == signs.onTalkKey) voice.onTalkKey = null;
     signs.dispose();
+    knocks.dispose();
     streamLog?.removeListener(notifyListeners);
     streams
       ..removeListener(notifyListeners)
@@ -3281,15 +3954,21 @@ class Session extends ChangeNotifier {
       ..removeListener(notifyListeners)
       ..dispose();
     calls.watching.state.removeListener(_followPredictions);
-    calls.watching.use(null);
+    teams
+      ..removeListener(notifyListeners)
+      ..dispose();
+    if (!_isCallElsewhere()) calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
     calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
+    timer.dispose();
     codeChecks.dispose();
+    _ownCall.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
+    counters.dispose();
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
@@ -3298,12 +3977,15 @@ class Session extends ChangeNotifier {
     reports.dispose();
     pictures.dispose();
     events.dispose();
+    gameNews.dispose();
     emojiPictures.dispose();
+    banners.dispose();
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
+    _askAgain?.cancel();
     _healthIsOver?.cancel();
     healthWarnings.dispose();
     _live.stop();
@@ -3328,6 +4010,8 @@ class Session extends ChangeNotifier {
       _chatRequests,
       _directNews,
       _pokes,
+      _badgeChanges,
+      _serverChanges,
       _reportUpdates,
       _liveStarts,
       _readyMatches,
@@ -3339,12 +4023,16 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _tableNews,
+      _tableMisses,
       _callDisconnections,
       _watchMessages,
       _watchConnections,
       _presences,
       _notificationChanges,
+      _settingsChanges,
       _whisperChanges,
+      _nameChanges,
       _profileChanges,
       _reconnections,
     ]) {
@@ -3388,6 +4076,9 @@ class _CallKeyChannel implements KeyChannel {
 
   @override
   String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
+
+  @override
+  Stream<void> get nameChanges => _session._nameChanges.stream;
 
   @override
   DeviceTrust trustOf(String userId, String deviceKey) =>
@@ -3462,6 +4153,12 @@ class _WatchServer implements WatchServer {
         if (stream.userId == userId) stream.watchGroup,
     },
   ];
+  @override
+  List<String> terminalsOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.terminals ?? const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async =>
+      _session._connectTerminal?.call(groupId);
   @override
   Map<String, String> streamsIn(String channelId) => {
     for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)

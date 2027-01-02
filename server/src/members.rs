@@ -8,17 +8,22 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     costs,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    game_votes, incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    players,
     protection::{self, Act},
+    quotes,
     role_limits::Limit,
     stand_ins::{self, Going},
+    stats,
     statuses::Status,
     tasks, text,
 };
@@ -48,6 +53,8 @@ pub struct Member {
     status: Option<sqlx::types::Json<Status>>,
     #[serde(with = "time::serde::rfc3339")]
     joined_at: OffsetDateTime,
+    /// Whether others may save quotes of them here.
+    quotable: bool,
     role_ids: Vec<Uuid>,
 }
 
@@ -93,6 +100,7 @@ pub async fn list(
              CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
                  THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off, st.status,
+             m.quotable,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
@@ -289,6 +297,7 @@ pub struct Had {
     joined_at: OffsetDateTime,
     /// Names, the highest first.
     roles: Vec<String>,
+    highest_role: Option<Uuid>,
     /// How many roles they held in one channel or group. Not which, because the place may be
     /// hidden from whoever reads the log.
     held_in_places: i64,
@@ -298,6 +307,7 @@ pub struct Had {
 impl Had {
     fn note(self, entry: Entry) -> Entry {
         entry
+            .rank(self.highest_role)
             .moment("joined_at", self.joined_at)
             .detail("roles", self.roles)
             .detail_if("held_in_places", (self.held_in_places > 0).then_some(self.held_in_places))
@@ -315,14 +325,19 @@ pub async fn remove_member(
     why: Going,
 ) -> Result<Option<Had>> {
     stand_ins::member_goes(db, server_id, user_id, why).await?;
-    let roles = sqlx::query_scalar(
-        "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
+    let roles: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT r.id, r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
          WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",
     )
     .bind(server_id)
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // While they are still among those who are in.
+    players::forget_member(db, server_id, user_id).await?;
+    game_votes::forget_member(db, server_id, user_id).await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
         "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
     )
@@ -345,7 +360,13 @@ pub async fn remove_member(
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
     costs::forget_member(db, server_id, user_id).await?;
+    quotes::forget_member(db, server_id, user_id).await?;
+    incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
+    stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))
+    let highest_role = roles.first().map(|(id, _)| *id);
+    let roles = roles.into_iter().map(|(_, name)| name).collect();
+    let invites = invites.rows_affected();
+    Ok(Some(Had { joined_at, roles, highest_role, held_in_places, invites }))
 }

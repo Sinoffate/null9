@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -99,6 +99,7 @@ pub async fn explain(
         .map(|(permission, name)| {
             let allowed = person.channel(channel_id).contains(permission);
             let (decided_by, role_ids) = match person.reason(channel_id, permission) {
+                Reason::Closed => ("closed", vec![]),
                 Reason::Owner => ("owner", vec![]),
                 Reason::Administrator(roles) => ("administrator", roles),
                 Reason::CannotView => ("cannot_view", vec![]),
@@ -164,9 +165,34 @@ async fn hands_out(db: &mut PgConnection, person: &Access) -> Result<Vec<Uuid>> 
     Ok(named.map(|role| role.id).collect())
 }
 
+/// Roles that someone could have together, separated by commas in an address.
+pub struct RoleIds(Vec<Uuid>);
+
+impl<'de> Deserialize<'de> for RoleIds {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let ids = String::deserialize(d)?;
+        let ids = ids.split(',').map(|id| id.parse().map_err(de::Error::custom));
+        ids.collect::<std::result::Result<_, _>>().map(Self)
+    }
+}
+
+impl RoleIds {
+    /// Checks that all of them are roles of this server that rank below this person.
+    async fn require_below(&self, db: &mut PgConnection, access: &Access) -> Result<()> {
+        let roles = roles::all(db, access.server_id).await?;
+        for id in &self.0 {
+            let role = roles.iter().find(|role| role.id == *id).ok_or(Error::NotFound)?;
+            access.require_above(role.position)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Whom {
     role_id: Option<Uuid>,
+    /// As if someone had all of these.
+    role_ids: Option<RoleIds>,
     user_id: Option<Uuid>,
     /// With a role: as if someone held it only in this channel or group.
     channel_id: Option<Uuid>,
@@ -206,12 +232,12 @@ pub async fn see_as(
         (None, Some(id)) => Some(Place::Group(id)),
         _ => return invalid("Choose either a channel_id or a group_id."),
     };
-    let other = match (whom.role_id, whom.user_id) {
-        (Some(id), None) => {
+    let other = match (whom.role_id, whom.role_ids, whom.user_id) {
+        (Some(id), None, None) => {
             let role = roles::find(&mut tx, server_id, id).await?;
             access.require_above(role.position)?;
             match place {
-                None => Access::of_role(&mut tx, server_id, id).await?,
+                None => Access::of_roles(&mut tx, server_id, &[id]).await?,
                 Some(place) => {
                     place.require_in(&mut tx, server_id).await?;
                     access.require_in(place.id(), Permissions::VIEW_CHANNEL)?;
@@ -222,30 +248,81 @@ pub async fn see_as(
                 }
             }
         }
-        (None, Some(_)) if place.is_some() => {
+        (None, _, _) if place.is_some() => {
             return invalid("A channel_id or group_id goes with a role_id.");
         }
-        (None, Some(id)) => {
+        (None, Some(roles), None) => {
+            roles.require_below(&mut tx, &access).await?;
+            Access::of_roles(&mut tx, server_id, &roles.0).await?
+        }
+        (None, None, Some(id)) => {
             let person = Access::load(&mut tx, server_id, id).await?;
             access.require_above_member(&mut tx, id).await?;
             person
         }
-        _ => return invalid("Choose either a role_id or a user_id."),
+        _ => return invalid("Choose either a role_id, role_ids or a user_id."),
     };
-    let channels = access
-        .visible_channels(&mut tx)
-        .await?
-        .into_iter()
-        .filter(|id| other.can_view(*id))
-        .map(|id| SeenChannel { id, permissions: other.channel(id) })
-        .collect();
-    Ok(Json(Seen {
-        permissions: other.server,
-        own_only: other.server & !other.grantable(),
-        hands_out: hands_out(&mut tx, &other).await?,
-        limits: other.limits,
-        channels,
-    }))
+    let visible = access.visible_channels(&mut tx).await?;
+    Ok(Json(Seen::by(&mut tx, &other, &visible).await?))
+}
+
+impl Seen {
+    /// Out of `channels`, which are those that the person asking can see.
+    async fn by(db: &mut PgConnection, other: &Access, channels: &[Uuid]) -> Result<Self> {
+        let seen = channels.iter().copied().filter(|id| other.can_view(*id));
+        Ok(Self {
+            permissions: other.server,
+            own_only: other.server & !other.grantable(),
+            hands_out: hands_out(db, other).await?,
+            limits: other.limits,
+            channels: seen.map(|id| SeenChannel { id, permissions: other.channel(id) }).collect(),
+        })
+    }
+}
+
+/// What someone with some roles sees before a change that is only tried, to compare with what
+/// they see after it.
+pub struct Looking {
+    server_id: Uuid,
+    roles: RoleIds,
+    /// Those that the person asking sees without the change, so that trying one shows no others.
+    channels: Vec<Uuid>,
+    before: Seen,
+}
+
+impl Looking {
+    /// Call it before the change. Takes what `see_as` takes.
+    async fn start(
+        db: &mut PgConnection,
+        access: &Access,
+        see_as: Option<RoleIds>,
+        dry_run: bool,
+    ) -> Result<Option<Self>> {
+        let Some(roles) = see_as else { return Ok(None) };
+        if !dry_run {
+            return invalid("see_as goes with dry_run=true.");
+        }
+        access.require(Permissions::EXPLAIN_ACCESS)?;
+        roles.require_below(db, access).await?;
+        let channels = access.visible_channels(db).await?;
+        let other = Access::of_roles(db, access.server_id, &roles.0).await?;
+        let before = Seen::by(db, &other, &channels).await?;
+        Ok(Some(Self { server_id: access.server_id, roles, channels, before }))
+    }
+}
+
+#[derive(Serialize)]
+pub struct Compared {
+    before: Seen,
+    after: Seen,
+}
+
+/// Call it after the change, and before undoing it.
+pub async fn compare(db: &mut PgConnection, looking: Option<Looking>) -> Result<Option<Compared>> {
+    let Some(Looking { server_id, roles, channels, before }) = looking else { return Ok(None) };
+    let other = Access::of_roles(db, server_id, &roles.0).await?;
+    let after = Seen::by(db, &other, &channels).await?;
+    Ok(Some(Compared { before, after }))
 }
 
 /// Everything read in it is from the same moment.
@@ -264,6 +341,31 @@ pub struct Trial {
     pub dry_run: bool,
     /// The `check` from an earlier trial run. Save only if it would still do the same.
     expect: Option<String>,
+    /// With `dry_run`: say also what someone with these roles would see.
+    see_as: Option<RoleIds>,
+}
+
+/// How things are before a change.
+pub struct Before {
+    pub settings: Settings,
+    looking: Option<Looking>,
+}
+
+impl Trial {
+    /// Call it before changing anything in that place, and pass the result to `finish`.
+    pub async fn start(
+        &mut self,
+        db: &mut PgConnection,
+        access: &Access,
+        place: Place,
+    ) -> Result<Before> {
+        let settings = match place {
+            Place::Channel(id) => Settings::of_channel(db, id).await?,
+            Place::Group(id) => Settings::of_group(db, id).await?,
+        };
+        let looking = Looking::start(db, access, self.see_as.take(), self.dry_run).await?;
+        Ok(Before { settings, looking })
+    }
 }
 
 /// What a change does, the same in every one of `channels`.
@@ -276,6 +378,9 @@ pub struct Effect {
     /// Whether more people are affected than are listed.
     more_people: bool,
     check: String,
+    /// For `see_as`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seen: Option<Compared>,
 }
 
 #[derive(Serialize)]
@@ -291,7 +396,7 @@ pub async fn finish(
     mut tx: Transaction<'static, Postgres>,
     access: &Access,
     trial: Trial,
-    before: &Settings,
+    before: Before,
     after: &Settings,
     place: Place,
 ) -> Result<Response> {
@@ -309,26 +414,47 @@ pub async fn tried(
     db: &mut PgConnection,
     access: &Access,
     trial: Trial,
-    before: &Settings,
+    before: Before,
     after: &Settings,
     place: Place,
 ) -> Result<Option<Effect>> {
     if !trial.dry_run && trial.expect.is_none() {
         return Ok(None);
     }
-    let effect = effect(db, access, before, after, place).await?;
+    let mut effect = effect(db, access, &before.settings, after, place).await?;
     if !trial.dry_run && trial.expect.is_some_and(|expected| expected != effect.check) {
         return Err(Error::Conflict("This would now do something else. Look again first."));
     }
+    effect.seen = compare(db, before.looking).await?;
     Ok(trial.dry_run.then_some(effect))
 }
 
-/// Like `Trial`, for a change to a role.
+/// Like `Trial`, for giving someone a role in one place or taking it away.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoleTrial {
     #[serde(default)]
     pub dry_run: bool,
+}
+
+/// Like `Trial`, for a change to a role.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTrial {
+    #[serde(default)]
+    pub dry_run: bool,
+    see_as: Option<RoleIds>,
+}
+
+impl UpdateTrial {
+    /// Call it before the change, and pass the result to `compare`.
+    pub async fn looking(
+        &mut self,
+        db: &mut PgConnection,
+        access: &Access,
+    ) -> Result<Option<Looking>> {
+        Looking::start(db, access, self.see_as.take(), self.dry_run).await
+    }
 }
 
 /// What a change to a role does for the people who have it, in the server as a whole and in
@@ -342,6 +468,9 @@ pub struct RoleEffect {
     /// What a change to the role itself does for others. Missing when someone gets or loses it.
     #[serde(flatten)]
     for_others: Option<ForOthers>,
+    /// For `see_as`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seen: Option<Compared>,
 }
 
 /// What a change to a role does for people who may not even have it.
@@ -440,6 +569,7 @@ pub fn role_effect(
     after: &HashMap<Uuid, Access>,
     channels: &[Uuid],
     for_others: Option<ForOthers>,
+    seen: Option<Compared>,
 ) -> RoleEffect {
     let mut opened = BTreeSet::new();
     let mut people: Vec<RolePerson> = before
@@ -483,7 +613,8 @@ pub fn role_effect(
     people.sort_by_key(|person| person.user_id);
     let more_people = people.len() > PEOPLE;
     people.truncate(PEOPLE);
-    RoleEffect { opened_channels: opened.into_iter().collect(), people, more_people, for_others }
+    let opened_channels = opened.into_iter().collect();
+    RoleEffect { opened_channels, people, more_people, for_others, seen }
 }
 
 async fn effect(
@@ -519,7 +650,7 @@ async fn effect(
     let check = Sha256::digest(&check).iter().map(|byte| format!("{byte:02x}")).collect();
     let more_people = people.len() > PEOPLE;
     people.truncate(PEOPLE);
-    Ok(Effect { channels, unchanged_channels, people, more_people, check })
+    Ok(Effect { channels, unchanged_channels, people, more_people, check, seen: None })
 }
 
 /// Compares what each member may do under the two sets of settings. Timeouts,

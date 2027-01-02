@@ -444,7 +444,9 @@ async fn managing_messages_is_not_enough_to_take_only_the_form(db: PgPool) {
 }
 
 /// A new place that stores messages has to look at `form_only` too. Those of a stream are in
-/// voice channels, which have no forms.
+/// voice channels, which have no forms. What the server itself and its AI write is no message of a
+/// person, and nobody can ask the AI without a form there. The line about a saved copy goes
+/// everywhere, because the channel has to learn of it. Those of a game club start a thread, which stays open.
 #[test]
 fn messages_are_stored_in_known_places_only() {
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
@@ -465,7 +467,10 @@ fn messages_are_stored_in_known_places_only() {
         }
     }
     found.sort();
-    assert_eq!(found, ["messages.rs", "streams.rs"]);
+    assert_eq!(
+        found,
+        ["answer.rs", "clubs.rs", "copies.rs", "messages.rs", "messages.rs", "streams.rs"]
+    );
 }
 
 #[sqlx::test]

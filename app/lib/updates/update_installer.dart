@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -198,12 +199,17 @@ class WindowsInstaller implements UpdateInstaller {
 /// Hands the update to Android, which asks the person and refuses a file that is
 /// signed with another key than this version.
 class AndroidInstaller implements UpdateInstaller {
-  const AndroidInstaller();
+  AndroidInstaller({Abi? abi}) : _abi = abi ?? Abi.current();
+
+  /// What the running app was built for, so Android runs more of the same.
+  final Abi _abi;
 
   static const _channel = MethodChannel('null9/updates');
 
   @override
-  UpdateSystem get system => UpdateSystem.android;
+  UpdateSystem get system => _abi == Abi.androidArm64
+      ? UpdateSystem.androidArm64
+      : UpdateSystem.android;
 
   /// Nothing, because Android closes the app.
   @override

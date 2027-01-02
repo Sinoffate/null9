@@ -12,25 +12,33 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'gif_picture.dart';
 
-/// Has the person choose one of the GIFs that the server on screen keeps. Answers null if they
-/// closed it.
-Future<ServerGif?> chooseGif(BuildContext context, Session session) =>
-    showDialog<ServerGif>(
-      context: context,
-      builder: (_) => _Chooser(session, session.serverId!),
-    );
+/// Has the person choose one of the GIFs that the server on screen keeps, or with
+/// [fromAnyServer] also those of their other servers. Answers null if they closed it.
+Future<ServerGif?> chooseGif(
+  BuildContext context,
+  Session session, {
+  bool fromAnyServer = false,
+}) => showDialog<ServerGif>(
+  context: context,
+  builder: (_) =>
+      _Chooser(session, session.serverId!, fromAnyServer: fromAnyServer),
+);
 
 class _Chooser extends StatefulWidget {
-  const _Chooser(this.session, this.serverId);
+  const _Chooser(this.session, this.serverId, {required this.fromAnyServer});
 
   final Session session;
+
+  /// The one to begin with.
   final String serverId;
+  final bool fromAnyServer;
 
   @override
   State<_Chooser> createState() => _ChooserState();
 }
 
 class _ChooserState extends State<_Chooser> {
+  late String _serverId = widget.serverId;
   bool _isLoading = true;
   GifList? _list;
   String? _problem;
@@ -43,14 +51,15 @@ class _ChooserState extends State<_Chooser> {
   }
 
   Future<void> _load() async {
+    final serverId = _serverId;
     GifList? list;
     String? problem;
     try {
-      list = await widget.session.api.serverGifs(widget.serverId);
+      list = await widget.session.api.serverGifs(serverId);
     } on ApiException catch (error) {
       problem = error.message;
     }
-    if (!mounted) return;
+    if (!mounted || serverId != _serverId) return;
     setState(() {
       _isLoading = false;
       _list = list;
@@ -58,9 +67,11 @@ class _ChooserState extends State<_Chooser> {
     });
   }
 
-  void _retry() {
+  void _loadFrom(String serverId) {
     setState(() {
+      _serverId = serverId;
       _isLoading = true;
+      _list = null;
       _problem = null;
     });
     unawaited(_load());
@@ -82,7 +93,10 @@ class _ChooserState extends State<_Chooser> {
         spacing: 12,
         children: [
           Problem(problem),
-          TextButton(onPressed: _retry, child: const Text('Try again')),
+          TextButton(
+            onPressed: () => _loadFrom(_serverId),
+            child: const Text('Try again'),
+          ),
         ],
       );
     }
@@ -120,6 +134,7 @@ class _ChooserState extends State<_Chooser> {
   @override
   Widget build(BuildContext context) {
     final found = _found;
+    final servers = widget.session.servers;
     return AlertDialog(
       title: const Text('Send a GIF'),
       content: SizedBox(
@@ -128,6 +143,20 @@ class _ChooserState extends State<_Chooser> {
         child: Column(
           spacing: 12,
           children: [
+            if (widget.fromAnyServer && servers.length > 1)
+              DropdownButtonFormField<String>(
+                initialValue: _serverId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'GIFs of'),
+                items: [
+                  for (final server in servers)
+                    DropdownMenuItem(
+                      value: server.id,
+                      child: Text(server.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (id) => _loadFrom(id!),
+              ),
             if (_list?.all.isNotEmpty ?? false)
               TextField(
                 // On a phone, the keyboard would cover the GIFs.

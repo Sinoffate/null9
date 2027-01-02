@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/badges/badge_api.dart';
+import 'package:null9/badges/offer_notice.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/interfaces/edge_strip.dart';
@@ -12,6 +14,7 @@ import 'package:null9/interfaces/grim/hatch.dart';
 import 'package:null9/interfaces/grim/parts.dart';
 import 'package:null9/interfaces/interface_frame.dart';
 import 'package:null9/interfaces/interface_host.dart';
+import 'package:null9/interfaces/power/power_interface.dart';
 import 'package:null9/interfaces/radio/radio_look.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/interfaces/scene_people.dart';
@@ -20,12 +23,15 @@ import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/screens/trust_sign.dart' show soundBlocked;
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/day_themes.dart';
 import 'package:null9/screens/encryption_sign.dart';
 import 'package:null9/screens/look_page.dart';
+import 'package:null9/screens/more_below.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/screens/watching_view.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 
 import '../permissions/open_app.dart';
 import 'scene_app.dart';
@@ -43,7 +49,10 @@ const _sizes = [
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(
-    () => Future.wait([for (final font in SceneFont.values) font.load()]),
+    () => Future.wait([
+      Reading.loadFont(),
+      for (final font in SceneFont.values) font.load(),
+    ]),
   );
 
   final normalView = button('Normal view');
@@ -158,6 +167,36 @@ void main() {
       });
     }
 
+    testWidgets('keeps the call below the look settings', (tester) async {
+      it.settings
+        ..interface = null
+        ..isTestVersion = true
+        ..triesLater = true
+        ..followsDay = true;
+      await it.open(tester, size: phone);
+      await it.joinWorkshop(tester, {'mako': {}});
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapOn(tester, find.text('Look'));
+      await tester.scrollUntilVisible(
+        find.byType(DayThemes),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(LookPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Mute').hitTestable(), findsOne);
+      expect(find.bySemanticsLabel('Leave call').hitTestable(), findsOne);
+      expect(
+        tester.getRect(find.byType(LookPage)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(CallBar)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('offers none that is only for computers', (tester) async {
       final forComputers = AppInterface(
         id: 'test_computer',
@@ -168,8 +207,8 @@ void main() {
       );
       interfaces.add(forComputers);
       addTearDown(() => interfaces.remove(forComputers));
-      expect(offeredInterfaces, contains(sample));
-      expect(offeredInterfaces, isNot(contains(forComputers)));
+      expect(offeredInterfaces(it.settings), contains(sample));
+      expect(offeredInterfaces(it.settings), isNot(contains(forComputers)));
       it.settings.interface = forComputers.id;
       await it.open(tester, size: phone);
       expect(find.byType(ChannelList), findsOne);
@@ -522,6 +561,19 @@ void main() {
     late SceneApp it;
     setUp(() => it = SceneApp('power_lines'));
 
+    testWidgets('has no switch for the light while the themes follow the day', (
+      tester,
+    ) async {
+      await it.open(tester, size: phone);
+      expect(find.byType(LightSwitch), findsOne);
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true
+        ..followsDay = true;
+      await tester.pumpAndSettle();
+      expect(find.byType(LightSwitch), findsNothing);
+    });
+
     testWidgets('joins only from the tag, which says who records', (
       tester,
     ) async {
@@ -852,6 +904,57 @@ void main() {
           }
           semantics.dispose();
         });
+      }
+
+      for (final (size, scale) in [
+        (const Size(844, 390), 1.0),
+        (const Size(360, 640), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        testWidgets(
+          'keeps the notice of a badge off the call at $size, $scale, '
+          'beside the keyboard',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            it.settings
+              ..isTestVersion = true
+              ..triesLater = true;
+            final badges = it.api.badges;
+            badges.putOn(
+              'ann',
+              badges.put('🧭', 'Lost again', isGiven: true),
+              state: BadgeState.waiting,
+            );
+            await it.open(tester, size: size);
+            await it.joinWorkshop(tester, {'mako': {}});
+            tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+            addTearDown(tester.view.resetViewInsets);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text('Look at it'), findsOne);
+            expect(
+              tester.getRect(find.byType(CallBar)).top,
+              greaterThanOrEqualTo(
+                tester
+                    .getRect(
+                      find.ancestor(
+                        of: find.byType(OfferNotice),
+                        matching: find.byType(MoreBelow),
+                      ),
+                    )
+                    .bottom,
+              ),
+            );
+            final semantics = tester.ensureSemantics();
+            for (final label in ['Mute', RegExp('^Deafen'), 'Leave call']) {
+              expect(find.bySemanticsLabel(label).hitTestable(), findsOne);
+            }
+            semantics.dispose();
+          },
+        );
       }
 
       for (final (size, scale) in [

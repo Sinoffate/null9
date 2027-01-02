@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 
+use crate::cover::Cover;
 use crate::protocol::PreviewSize;
 
 /// The largest that the app may ask for. small_picture.h has the same, and share_part.dart
@@ -22,6 +23,7 @@ const EVERY: Duration = Duration::from_nanos(1_000_000_000 / 30);
 const SLACK: Duration = Duration::from_millis(5);
 
 /// A picture with four bytes for each pixel: red, green, blue, and one that is always 255.
+#[derive(Clone)]
 pub struct Small {
     pub width: u32,
     pub height: u32,
@@ -53,11 +55,28 @@ impl Small {
 }
 
 /// The size of the small picture of one with this size. It keeps the shape.
-fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
+pub fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
     let (width, height) = (f64::from(width), f64::from(height));
     let scale = (f64::from(most.width) / width).min(f64::from(most.height) / height).min(1.0);
     let of = |length: f64| ((length * scale).round() as u32).max(1);
     (of(width), of(height))
+}
+
+/// The small picture of what covers the share. It stays the same, so it is only drawn once.
+#[derive(Default)]
+pub struct SmallCover(Option<(Arc<Cover>, (u32, u32), Small)>);
+
+impl SmallCover {
+    /// Of this cover, for a share with pictures of this size.
+    pub fn of(&mut self, cover: Arc<Cover>, captured: (u32, u32), most: PreviewSize) -> Small {
+        let size = fit(captured, most);
+        let is_right = |(before, at, _): &(_, _, _)| Arc::ptr_eq(before, &cover) && *at == size;
+        let last = self.0.take().filter(is_right).unwrap_or_else(|| {
+            let small = Small::of(&mut cover.draw(size), most);
+            (cover, size, small)
+        });
+        self.0.insert(last).2.clone()
+    }
 }
 
 #[derive(Default)]
@@ -145,6 +164,25 @@ mod tests {
         for pixel in small.pixels.chunks(4) {
             assert!(pixel[0] > 250 && pixel[1] < 5 && pixel[2] < 5 && pixel[3] == 255);
         }
+    }
+
+    #[test]
+    fn draws_the_cover_again_only_for_a_change() {
+        let color = |small: &Small| [small.pixels[0], small.pixels[1], small.pixels[2]];
+        let [white, black] = [255, 0].map(|light| Arc::new(Cover::new([light; 3], None)));
+        let mut last = SmallCover::default();
+        let mut of = |cover: &Arc<Cover>, size, most| {
+            let small = last.of(cover.clone(), size, most);
+            (small.width, small.height, color(&small))
+        };
+        assert_eq!(of(&white, (1920, 1080), PANEL), (480, 270, [255; 3]));
+        assert_eq!(of(&white, (1920, 1080), PANEL), (480, 270, [255; 3]));
+        assert_eq!(of(&black, (1920, 1080), PANEL), (480, 270, [0; 3]));
+        assert_eq!(of(&black, (1080, 1920), PANEL), (152, 270, [0; 3]));
+        assert_eq!(of(&black, (1080, 1920), HD), (608, 1080, [0; 3]));
+        // The one from before is still there, unless something changed.
+        let kept = Arc::strong_count(&black);
+        assert_eq!((kept, Arc::strong_count(&white)), (2, 1));
     }
 
     /// How many are due in two seconds of captures at this rate.

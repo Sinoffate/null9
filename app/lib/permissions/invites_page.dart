@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/server_address.dart';
+import '../guests/passes.dart';
 import '../invites/invite_code.dart';
 import '../screens/server_dialogs.dart';
 import '../state/session.dart';
@@ -19,17 +21,21 @@ class InviteRolePicker extends StatefulWidget {
     super.key,
     required this.session,
     required this.onChanged,
+    this.roleId,
   });
 
   final Session session;
   final ValueChanged<String?> onChanged;
+
+  /// The role that is chosen at first. Null for none.
+  final String? roleId;
 
   @override
   State<InviteRolePicker> createState() => _InviteRolePickerState();
 }
 
 class _InviteRolePickerState extends State<InviteRolePicker> {
-  String? _roleId;
+  late String? _roleId = widget.roleId;
 
   @override
   Widget build(BuildContext context) {
@@ -37,10 +43,9 @@ class _InviteRolePickerState extends State<InviteRolePicker> {
     final server = session.server;
     final roles = [
       for (final role in server?.roles ?? const <Role>[])
-        if (!role.isEveryone && session.outranks(Subject.role(role.id))) role,
+        if (session.mayGive(role)) role,
     ];
-    final mayGive = server?.permissions.contains('give_roles') ?? false;
-    if (!mayGive || roles.isEmpty) return const SizedBox.shrink();
+    if (roles.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       width: 240,
       child: DropdownButtonFormField<String?>(
@@ -144,43 +149,52 @@ class _InvitesPageState extends State<InvitesPage> {
   @override
   Widget build(BuildContext context) {
     final server = _session.server!;
+    final mayInvite = server.permissions.contains('create_invites');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
       children: [
-        InviteMaker(
-          key: ValueKey(server.id),
-          session: _session,
-          onMade: () => setState(() => _made++),
-        ),
-        Divider(color: context.palette.line),
-        Loaded(
-          load: () => _session.api.permissions.invites(server.id),
-          version: (server.seq, _made),
-          builder: (context, invites, reload) {
-            final usable = [
-              for (final invite in invites)
-                if (invite.isUsable) invite,
-            ];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (usable.isEmpty)
-                  const Text(
-                    'There is no invite that still works.',
-                    style: TextStyle(fontSize: 16),
-                  ),
-                for (final invite in usable) _invite(invite, reload),
-                if (!server.permissions.contains('manage_invites'))
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Muted('You only see invites that you made.'),
-                  ),
-              ],
-            );
-          },
-        ),
+        if (mayInvite) ...[
+          InviteMaker(
+            key: ValueKey(server.id),
+            session: _session,
+            onMade: () => setState(() => _made++),
+          ),
+          Divider(color: context.palette.line),
+          _invites(server),
+        ],
+        if (OpenPasses.isFor(_session)) ...[
+          if (mayInvite) Divider(color: context.palette.line),
+          OpenPasses(session: _session),
+        ],
       ],
     );
   }
+
+  Widget _invites(ServerDetails server) => Loaded(
+    load: () => _session.api.permissions.invites(server.id),
+    version: (server.seq, _made),
+    builder: (context, invites, reload) {
+      final usable = [
+        for (final invite in invites)
+          if (invite.isUsable) invite,
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (usable.isEmpty)
+            const Text(
+              'There is no invite that still works.',
+              style: TextStyle(fontSize: 16),
+            ),
+          for (final invite in usable) _invite(invite, reload),
+          if (!server.permissions.contains('manage_invites'))
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Muted('You only see invites that you made.'),
+            ),
+        ],
+      );
+    },
+  );
 }

@@ -61,7 +61,7 @@ members know that there are copies.
 - **All machines run the same parts.** Each part looks at the [record](#one-in-charge) to see whether this machine is in charge: only then does its tunnel let the others copy, and only otherwise does it copy itself. So a takeover needs nothing but the server that waits.
 - **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. It never sees the folder with the secrets. While `spare.sh join` runs, `spare.sh` on the main hands over the ones that the table
   below names, once and against the code. The code is marked as used on the disk before anything goes out. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
-- **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. The database holds no hash of a file.
+- **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. That includes the files that only a [report](self-hosting.md#reports-that-only-you-can-read) still keeps. The database holds no hash of a file.
   The tunnel already protects the way, and a spare believes its main in everything else too.
 
 **What a spare holds of the secrets:**
@@ -118,6 +118,8 @@ The spare does these in this order. If one fails, the door stays shut and the ne
 6. It ends sign-ins if the copy is old.
 7. It starts every count of days for a [stand-in](stepping-in.md#counting-days) anew.
 
+**Game servers are off after a takeover,** planned or not. The list and its programs stay on the machine that had them, because the containers are there. They come back once the host copies `game-servers.conf` to the spare and runs `./game-servers.sh on` there.
+
 In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 **An app also remembers under which record it got its numbers.** If the record is another one now, it loads everything again, whatever the numbers say. That covers two spares that both gave out the same new numbers.
@@ -131,11 +133,14 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
+- taking a game, a section or a shared world off the [game shelf](server-api.md#game-shelf), or choosing who sees it
+- no longer sharing [games](server-api.md#games-in-common), all of them or one
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - taking someone off a list of [shared costs](server-api.md#shared-costs), leaving one, and deleting one
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
+- leaving the [stats of a group](security-model.md#stats-of-a-group), because otherwise the server counts that person again
 
 For all of them:
 
