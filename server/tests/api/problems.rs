@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     common::{Client, PASSWORD, TestServer, text},
+    direct,
     server_log::Log,
 };
 
@@ -441,8 +442,9 @@ async fn the_host_hears_of_new_ones_and_marks_them_as_opened(db: PgPool) {
     assert_eq!(bob.get(&format!("/problems/{second}")).await.ok(200).get("is_new"), None);
 
     bob.post("/me/delete", json!({ "password": PASSWORD })).await.ok(204);
+    // That bob left the server can come before it or after it.
     assert_eq!(
-        live.next_of("problems").await,
+        direct::next_of(&mut live, "problems").await,
         json!({ "type": "problems", "new": 0, "latest": null })
     );
     // Nobody else hears of any.

@@ -40,6 +40,11 @@ class MessageFile {
   Future<File> _file() async =>
       File(path.join((await _folder()).path, 'direct', '$_name.db'));
 
+  /// Where the sealed files of messages are. Their keys are in the file above.
+  Future<Directory> sealedFiles() async =>
+      Directory(path.join((await _folder()).path, 'direct', '$_name.files'))
+          .create(recursive: true);
+
   static File _damaged(File file) => File('${file.path}.damaged');
 
   /// Opens the file, or makes a new one. Throws a [SecretStoreException] if the key store
@@ -138,7 +143,9 @@ class MessageFile {
       // Also a damaged one, and what a crash left. Without the library, which may not be
       // loaded when someone signs out.
       await for (final one in folder.list()) {
-        if (path.basename(one.path).startsWith(_name)) await one.delete();
+        if (path.basename(one.path).startsWith(_name)) {
+          await one.delete(recursive: true);
+        }
       }
     } on FileSystemException {
       return false;

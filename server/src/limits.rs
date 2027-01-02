@@ -66,6 +66,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
@@ -89,6 +90,8 @@ pub struct Limits {
     problems: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
+    /// Counts pictures.
+    shows_me: Bucket<Uuid>,
     idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
@@ -147,6 +150,7 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
             requests: Bucket::new(200.0, 20.0),
@@ -171,6 +175,8 @@ impl Default for Limits {
             problems: Bucket::new(10.0, 10.0 / 86_400.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
+            // Nobody has to prove it, so without this one person could empty the wall.
+            shows_me: Bucket::new(20.0, 20.0 / 86_400.0),
             idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
@@ -311,6 +317,11 @@ impl Limits {
         self.themes.take(user)
     }
 
+    /// All of the person's devices load their settings again.
+    pub fn settings(&self, user: Uuid) -> Result<()> {
+        self.settings.take(user)
+    }
+
     pub fn emoji(&self, user: Uuid) -> Result<()> {
         self.emoji.take(user)
     }
@@ -394,6 +405,10 @@ impl Limits {
     /// Every app that shares a server with this person loads the members again.
     pub fn status(&self, user: Uuid) -> Result<()> {
         self.statuses.take(user)
+    }
+
+    pub fn shows_me(&self, user: Uuid, pictures: usize) -> Result<()> {
+        self.shows_me.take_many(user, pictures as f64)
     }
 
     /// For saying that nobody uses a device.

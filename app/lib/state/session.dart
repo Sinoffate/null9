@@ -28,6 +28,8 @@ import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../free_times/own_times.dart';
 import '../health/machine_health.dart';
+import '../own_login/browser_trip.dart';
+import '../own_login/models.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
@@ -43,8 +45,8 @@ import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
 import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
+import '../two_factor/models.dart';
 import '../tasks/channel_tasks.dart';
-import '../two_factor/models.dart' show Proof;
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -86,6 +88,15 @@ class ArrivedMessage {
 /// Why a session ended without the person signing out.
 enum SessionEnd {
   signedOut,
+
+  /// The login service of the server ended it.
+  loginEnded,
+
+  /// The account was tied to the login service on another device.
+  accountTied,
+
+  /// The host changed the login service, so the person needs a code from them.
+  loginChanged,
 
   /// The person deleted their account in this app.
   deleted,
@@ -138,6 +149,9 @@ class Session extends ChangeNotifier {
     required this._onEnded,
     required this.knownDevices,
     this.asksAboutLists = false,
+    this._isTied = false,
+    this.loginBrowser,
+    this._onNewToken,
     bool Function()? sharesTyping,
     bool Function()? triesNext,
     bool Function()? triesLater,
@@ -173,12 +187,12 @@ class Session extends ChangeNotifier {
               'device each time you start Null9.',
       }),
     );
-    api.onSignedOut = _onSignedOut;
+    api.onSignedOut = _onRefused;
     _live = LiveUpdates(
       connect: connectLive,
       cursors: () => Map.of(_cursors),
       onUpdate: _onUpdate,
-      onSignedOut: _onSignedOut,
+      onSignedOut: () => unawaited(askWhyEnded()),
       onAccountDeleted: onAccountDeleted,
     );
     _live.status.addListener(_onLiveStatus);
@@ -214,6 +228,12 @@ class Session extends ChangeNotifier {
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
   final VoiceInput voice;
+
+  /// The way to the login service of the server. Null in an app without one.
+  final LoginBrowser? loginBrowser;
+
+  /// Keeps a token that replaces the one before.
+  final Future<void> Function(String token)? _onNewToken;
   CallService get calls => voice.calls;
   late final LiveUpdates _live;
   late final CodeChecks codeChecks;
@@ -635,6 +655,7 @@ class Session extends ChangeNotifier {
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _settingsChanges = StreamController<void>.broadcast();
   final _profileChanges = StreamController<String>.broadcast();
   final _reconnections = StreamController<void>.broadcast();
   final _ended = Completer<void>();
@@ -724,6 +745,9 @@ class Session extends ChangeNotifier {
   /// When the notification settings on the server may differ from those known
   /// here: after every new connection, and after a change on another device.
   Stream<void> get notificationChanges => _notificationChanges.stream;
+
+  /// The same for what the person's devices have in common.
+  Stream<void> get settingsChanges => _settingsChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -842,7 +866,7 @@ class Session extends ChangeNotifier {
     } on ApiException catch (error) {
       if (_isDisposed) return;
       problem = error;
-      _startAgain = Timer(_pause, start);
+      if (!_isResting) _startAgain = Timer(_pause, start);
     } finally {
       _isStarting = false;
     }
@@ -876,7 +900,11 @@ class Session extends ChangeNotifier {
   /// Gets everything that was missed since [pause].
   void resume() {
     _isPaused = false;
-    if (isLoaded) _live.start();
+    if (_isResting) {
+      unawaited(askToGoOn());
+    } else if (isLoaded) {
+      _live.start();
+    }
   }
 
   /// Connects again now instead of waiting.
@@ -1351,6 +1379,7 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _missHealth();
         _notificationChanges.add(null);
+        _settingsChanges.add(null);
         unawaited(loadWhisperChoices());
         _onReady(cursors);
         _talking.reconnected();
@@ -1362,6 +1391,10 @@ class Session extends ChangeNotifier {
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
+      case LiveSignInRests(:final at):
+        _restsAt = at;
+        _lookWhetherItRests();
+        notifyListeners();
       case LiveHealth(:final warnings):
         _healthIsOver?.cancel();
         healthWarnings.value = warnings;
@@ -1373,6 +1406,8 @@ class Session extends ChangeNotifier {
         _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveSettingsChanged():
+        _settingsChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
@@ -2351,19 +2386,19 @@ class Session extends ChangeNotifier {
   Future<void> handOver(
     String serverId,
     String userId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    await api.handOver(serverId, userId, password, proof: proof);
+    await api.handOver(serverId, userId, who, proof: proof);
     if (!_isDisposed) await _load(serverId);
   }
 
   Future<void> deleteServer(
     String serverId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    await api.deleteServer(serverId, password, proof: proof);
+    await api.deleteServer(serverId, who, proof: proof);
     if (!_isDisposed) _forget(serverId);
   }
 
@@ -2377,10 +2412,10 @@ class Session extends ChangeNotifier {
 
   /// Deletes the account. Throws an [ApiException] if that did not work out, or if
   /// nobody can tell.
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(Identity who, {Proof? proof}) async {
     _isDeletingAccount = true;
     try {
-      await api.deleteAccount(password);
+      await api.deleteAccount(who, proof: proof);
       _onEnded(SessionEnd.deleted);
     } on ApiException catch (error) {
       if (_endedMeanwhile == SessionEnd.deletedElsewhere) {
@@ -2396,7 +2431,199 @@ class Session extends ChangeNotifier {
     }
   }
 
-  void _onSignedOut() => _end(SessionEnd.signedOut);
+  /// The server refused the token.
+  void _onRefused(ApiProblem why) {
+    if (_isDisposed) return;
+    if (_isTying) {
+      // The old token ends before the server answers with the new one.
+      _wasRefusedMeanwhile = true;
+    } else if (why == ApiProblem.resting) {
+      _rest();
+    } else {
+      _end(switch (why) {
+        ApiProblem.loginEnded => SessionEnd.loginEnded,
+        ApiProblem.accountTied => SessionEnd.accountTied,
+        ApiProblem.loginChanged => SessionEnd.loginChanged,
+        _ => SessionEnd.signedOut,
+      });
+    }
+  }
+
+  /// Finds out why the live connection ended, which can't say so itself. Answers whether the
+  /// session is over.
+  Future<bool> askWhyEnded() async {
+    if (_isTying) {
+      _wasRefusedMeanwhile = true;
+      return false;
+    }
+    if (_isDeletingAccount) {
+      _end(SessionEnd.signedOut);
+      return true;
+    }
+    try {
+      await api.me();
+    } on ApiException catch (error) {
+      // The server already told [_onRefused].
+      if (error.isSignedOut) return true;
+      // Without an answer, it may only be a pause. The next connection asks again.
+      if (error.problem != ApiProblem.resting && !_isDisposed && !_isPaused) {
+        _live.tryLater();
+      }
+      return false;
+    }
+    // It goes on already. Not at once, in case the server doesn't know what it wants.
+    if (!_isDisposed && !_isPaused) {
+      _startAgain?.cancel();
+      _startAgain = Timer(const Duration(seconds: 2), resume);
+    }
+    return false;
+  }
+
+  bool _isTied;
+
+  /// Whether the person signs in at the login service of the server. Such an account has no
+  /// password.
+  bool get isTied => _isTied;
+
+  bool _isResting = false;
+
+  /// Whether the server pauses for this person, because the login service can't confirm the
+  /// sign-in. It goes on by itself.
+  bool get isResting => _isResting;
+
+  DateTime? _restsAt;
+
+  /// When that begins, in the last hour before it.
+  DateTime? get restsAt => _restsAt;
+  Timer? _askAgain;
+
+  void _rest() {
+    if (_isResting) return;
+    _isResting = true;
+    _restsAt = null;
+    _startAgain?.cancel();
+    _live.stop();
+    _callDisconnections.add(null);
+    if (_isCallOpen) unawaited(leaveCall());
+    _askLater();
+    notifyListeners();
+  }
+
+  void _askLater() {
+    _askAgain?.cancel();
+    if (_isDisposed) return;
+    _askAgain = Timer(const Duration(seconds: 30), () {
+      // The phone asks by itself then, when it is awake.
+      if (!_isPaused) unawaited(askToGoOn());
+    });
+  }
+
+  /// Asks whether the server goes on for this person.
+  Future<void> askToGoOn() async {
+    if (!_isResting) return;
+    try {
+      await api.me();
+    } on ApiException {
+      return _askLater();
+    }
+    _goOn();
+  }
+
+  void _goOn() {
+    if (!_isResting || _isDisposed) return;
+    _isResting = false;
+    _askAgain?.cancel();
+    if (isLoaded) {
+      if (!_isPaused) _live.start();
+    } else {
+      start();
+    }
+    notifyListeners();
+  }
+
+  /// The server doesn't say when the login service answers again before the pause.
+  void _lookWhetherItRests() {
+    _askAgain?.cancel();
+    if (_isDisposed || _restsAt == null) return;
+    _askAgain = Timer(const Duration(minutes: 1), () async {
+      try {
+        final at = (await api.ownLogin())?.restsAt;
+        if (_isDisposed || _isResting) return;
+        if (at != _restsAt) {
+          _restsAt = at;
+          notifyListeners();
+        }
+      } on ApiException {
+        if (_isResting) return;
+      }
+      _lookWhetherItRests();
+    });
+  }
+
+  /// Goes on with a session that rests, after the person signed in again at the login service.
+  Future<void> signInAgain(FinishedLogin login, {Proof? proof}) async {
+    final old = api.token;
+    final SignedIn(:account, :token) = await api.signInWithLogin(
+      login,
+      proof: proof,
+    );
+    if (account.id != this.account.id) {
+      // That is a session of someone else, which this app has no place for.
+      api.token = token;
+      try {
+        await api.signOut();
+      } on ApiException {
+        // Nobody keeps its token.
+      } finally {
+        api.token = old;
+      }
+      throw const ApiException(
+        ApiProblem.someoneElse,
+        'That was the login of another account.',
+      );
+    }
+    await _useToken(token);
+    _goOn();
+  }
+
+  Future<void> _useToken(String token) async {
+    api.token = token;
+    await _onNewToken?.call(token);
+  }
+
+  bool _isTying = false;
+  bool _wasRefusedMeanwhile = false;
+
+  /// Ties the account to [login]. The [password] is gone then, and so is every other session.
+  Future<void> tieAccount(
+    FinishedLogin login, {
+    required String password,
+    Proof? proof,
+  }) async {
+    _isTying = true;
+    _wasRefusedMeanwhile = false;
+    try {
+      final token = await api.tieAccount(
+        login,
+        password: password,
+        proof: proof,
+      );
+      _isTied = true;
+      await _useToken(token);
+    } on ApiException catch (error) {
+      _isTying = false;
+      // It may have worked without its answer, and then the token is dead.
+      if (_wasRefusedMeanwhile || error.mayHaveWorked) unawaited(askWhyEnded());
+      rethrow;
+    }
+    _isTying = false;
+    if (_isDisposed) return;
+    if (_isCallOpen) unawaited(leaveCall());
+    _live
+      ..stop()
+      ..start();
+    notifyListeners();
+  }
 
   /// The server says that the account is gone.
   void onAccountDeleted() => _end(SessionEnd.deletedElsewhere);
@@ -2527,6 +2754,7 @@ class Session extends ChangeNotifier {
       cameras.isOn,
       cameras.mayUse,
       cameras.ended,
+      cameras.background,
       cameras.all
           .where((camera) => camera.sign == CameraSign.problem)
           .map((camera) => camera.personId)
@@ -3312,6 +3540,7 @@ class Session extends ChangeNotifier {
     predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
+    _askAgain?.cancel();
     _healthIsOver?.cancel();
     healthWarnings.dispose();
     _live.stop();
@@ -3352,6 +3581,7 @@ class Session extends ChangeNotifier {
       _watchConnections,
       _presences,
       _notificationChanges,
+      _settingsChanges,
       _whisperChanges,
       _profileChanges,
       _reconnections,

@@ -7,15 +7,24 @@ import '../api/server_address.dart';
 
 /// What the app needs to start again without asking for the password.
 class SavedSession {
-  const SavedSession(this.address, this.token, this.account);
+  const SavedSession(
+    this.address,
+    this.token,
+    this.account, {
+    this.isTied = false,
+  });
 
   final ServerAddress address;
   final String token;
   final Account account;
 
+  /// Whether the person signed in at the login service of the server.
+  final bool isTied;
+
   String encode() => jsonEncode({
     'address': '$address',
     'token': token,
+    'is_tied': isTied,
     'account': {
       'id': account.id,
       'username': account.username,
@@ -32,6 +41,7 @@ class SavedSession {
         ServerAddress.parse(json['address'] as String),
         json['token'] as String,
         Account.fromJson(json['account'] as Json),
+        isTied: json['is_tied'] == true,
       );
     } on FormatException {
       return null;

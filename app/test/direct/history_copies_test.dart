@@ -275,6 +275,9 @@ void main() {
   test('a file in an older message can be opened', () async {
     final pc = signIn(ann), t = signIn(tess);
     final (chat, there) = await talk(pc, t);
+    // The server has it no longer, so it comes from another device.
+    await pc.direct.setConnectDirectly(true);
+    await t.direct.setConnectDirectly(true);
     there.send(
       'Notes',
       files: [
@@ -294,6 +297,7 @@ void main() {
     await copied.open();
     await copied.shows(['Hello', 'Notes']);
     final file = copied.message('Notes').files.single;
+    await until(() => copied.devices.length == 3, 'the laptop is in');
     final bytes = await laptop.direct.readFile(file.id, limit: 100);
     expect(utf8.decode(bytes), 'Notes');
   });
