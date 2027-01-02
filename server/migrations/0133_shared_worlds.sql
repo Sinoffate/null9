@@ -26,6 +26,10 @@ ALTER TABLE files
         world_id IS NULL AND NOT is_save
         OR world_id IS NOT NULL AND shelf_of IS NOT NULL AND section_id IS NULL AND sha256 IS NOT NULL);
 CREATE INDEX ON files (world_id) WHERE world_id IS NOT NULL;
+-- The files of hidden messages are kept as rows, and `is_save` can't be empty.
+UPDATE hidden_messages
+SET files = (SELECT jsonb_agg(file || '{"is_save": false}') FROM jsonb_array_elements(files) file)
+WHERE jsonb_array_length(files) > 0;
 
 -- The last 5 saves and the last 5 copies of each world. Deleting the file deletes the row.
 CREATE TABLE world_saves (

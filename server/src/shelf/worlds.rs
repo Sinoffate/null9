@@ -6,7 +6,7 @@
 //! **Whoever sees a world may take it,** and people who may edit the shelf see all of them. For
 //! anyone else there is no world, no name, no size and no change: see the start of `shelf`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -19,14 +19,14 @@ use super::{
     CHANGED, Change, Readers, State, are_same, check_readers, everyone, games, may_read, names,
     roles_of,
     save_list::{self, Contents},
-    world_notices::{tell, tell_notified},
+    world_notices::{notified, tell, tell_notified},
 };
 use crate::{
     App,
     access::Access,
     auth::Caller,
     error::{Error, Result, invalid},
-    events::{self, Personal},
+    events,
     extract::{Json, Path, present},
     files::{self, File},
     log::Entry,
@@ -400,6 +400,7 @@ pub async fn update(
         let (roles_before, roles) =
             (names(&mut tx, &old.role_ids).await?, names(&mut tx, &readers).await?);
         let change = Change::start(&mut tx, old.game_id).await?;
+        let before = notified(&mut tx, &[id]).await?;
         sqlx::query(
             "UPDATE worlds SET name = $2, role_ids = $3, revision = gen_random_uuid(),
                  state = gen_random_uuid()
@@ -417,7 +418,7 @@ pub async fn update(
         };
         entry.change("roles", roles_before, roles).add(&mut tx, &access).await?;
         change.tell(&mut tx, access.server_id).await?;
-        tell_notified(&mut tx, &[id]).await?;
+        tell_notified(&mut tx, &[id], before).await?;
     }
     let page = page(&mut tx, id, caller).await?;
     tx.commit().await?;
@@ -431,7 +432,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     let (access, world) = lock(&mut tx, id, caller).await?;
     access.require(Permissions::EDIT_SHELF)?;
     let change = Change::start(&mut tx, world.game_id).await?;
-    tell_notified(&mut tx, &[id]).await?;
+    tell_notified(&mut tx, &[id], BTreeSet::new()).await?;
     sqlx::query("DELETE FROM worlds WHERE id = $1").bind(id).execute(&mut *tx).await?;
     let entry = Entry::new("shelf_world_deleted").detail("game", world.game_name);
     entry.detail("name", world.name).add(&mut tx, &access).await?;
@@ -439,6 +440,11 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     tx.commit().await?;
     files::wake_remover(&app);
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn ids_of(db: &mut PgConnection, game_id: Uuid) -> Result<Vec<Uuid>> {
+    let query = "SELECT id FROM worlds WHERE game_id = $1";
+    Ok(sqlx::query_scalar(query).bind(game_id).fetch_all(db).await?)
 }
 
 /// Deletes all worlds of a game that is taken off the shelf, and returns their names. Whoever
@@ -458,11 +464,8 @@ pub async fn delete_all(
     if known == 0 {
         return Ok(None);
     }
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM worlds WHERE game_id = $1")
-        .bind(game_id)
-        .fetch_all(&mut *db)
-        .await?;
-    tell_notified(db, &ids).await?;
+    let ids = ids_of(db, game_id).await?;
+    tell_notified(db, &ids, BTreeSet::new()).await?;
     let names = sqlx::query_scalar("DELETE FROM worlds WHERE game_id = $1 RETURNING name")
         .bind(game_id)
         .fetch_all(db)
@@ -597,9 +600,14 @@ pub async fn announce(
 
 /// Looks at the names in a save that someone has sent.
 async fn check(app: &App, file_id: Uuid, world_id: Uuid, caller: Caller) -> Result<Contents> {
-    let _turn = CHECKS.acquire().await.map_err(|error| Error::Internal(error.to_string()))?;
+    let turn = CHECKS.acquire().await.map_err(|error| Error::Internal(error.to_string()))?;
     let mut file = files::open_save(app, file_id, world_id, caller.user_id).await?;
-    let found = tokio::task::spawn_blocking(move || save_list::read(&mut file)).await?;
+    // The work keeps its turn, because it runs on even if the client goes away.
+    let look = move || {
+        let _turn = turn;
+        save_list::read(&mut file)
+    };
+    let found = tokio::task::spawn_blocking(look).await?;
     found
         .map_err(|error| Error::Internal(format!("could not read a save: {error}")))?
         .ok_or(BAD_SAVE)
@@ -801,29 +809,17 @@ pub async fn make_newest(
 
 /// The world is free, and nobody has to be reminded of it.
 async fn end_take(db: &mut PgConnection, world_id: Uuid, holder: Uuid) -> Result<()> {
-    let was_reminded: Option<bool> = sqlx::query_scalar(
-        "DELETE FROM world_takes WHERE world_id = $1
-         RETURNING reminded_at IS NOT NULL AND NOT reminder_seen",
-    )
-    .bind(world_id)
-    .fetch_optional(&mut *db)
-    .await?;
-    if was_reminded == Some(true) {
-        events::tell_person(db, holder, Personal::WorldNoticesChanged).await?;
-    }
+    tell(db, world_id, holder).await?;
+    sqlx::query("DELETE FROM world_takes WHERE world_id = $1").bind(world_id).execute(db).await?;
     Ok(())
 }
 
 async fn end_release(db: &mut PgConnection, world_id: Uuid, caller: Caller) -> Result<()> {
-    let was_seen: Option<bool> = sqlx::query_scalar(
-        "DELETE FROM world_releases WHERE world_id = $1 AND user_id = $2 RETURNING is_seen",
-    )
-    .bind(world_id)
-    .bind(caller.user_id)
-    .fetch_optional(&mut *db)
-    .await?;
-    if was_seen == Some(false) {
-        events::tell_person(db, caller.user_id, Personal::WorldNoticesChanged).await?;
-    }
+    tell(db, world_id, caller.user_id).await?;
+    sqlx::query("DELETE FROM world_releases WHERE world_id = $1 AND user_id = $2")
+        .bind(world_id)
+        .bind(caller.user_id)
+        .execute(db)
+        .await?;
     Ok(())
 }

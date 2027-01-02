@@ -379,8 +379,14 @@ pub async fn reserve(
     .bind(world_id)
     .bind(sha256)
     .fetch_one(db)
-    .await?;
-    Ok(file)
+    .await;
+    match file {
+        // Someone deleted what it is for just now.
+        Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
+            Err(Error::NotFound)
+        }
+        file => Ok(file?),
+    }
 }
 
 /// How large a file of this size is once an app has sealed it: a byte for the version, and 16

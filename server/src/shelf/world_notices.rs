@@ -2,7 +2,7 @@
 //! one after a day, or that an editor took one from them.
 
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::{BTreeSet, HashMap, hash_map::Entry},
     time::Duration,
 };
 
@@ -133,8 +133,8 @@ pub async fn saw_notice(app: State, caller: Caller, Path(id): Path<Uuid>) -> Res
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Tells people who have a notice about one of these worlds that something about it changes.
-pub async fn tell_notified(db: &mut PgConnection, world_ids: &[Uuid]) -> Result<()> {
+/// Who has a notice about one of these worlds, and can see that world at this moment.
+pub async fn notified(db: &mut PgConnection, world_ids: &[Uuid]) -> Result<BTreeSet<Uuid>> {
     let people: Vec<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM world_releases WHERE world_id = ANY($1) AND NOT is_seen
          UNION SELECT user_id FROM world_takes
@@ -143,6 +143,26 @@ pub async fn tell_notified(db: &mut PgConnection, world_ids: &[Uuid]) -> Result<
     .bind(world_ids)
     .fetch_all(&mut *db)
     .await?;
+    let mut notified = BTreeSet::new();
+    for user_id in people {
+        let notices = notices(db, user_id, false).await?;
+        if notices.iter().any(|notice| world_ids.contains(&notice.world_id)) {
+            notified.insert(user_id);
+        }
+    }
+    Ok(notified)
+}
+
+/// Tells people who have a notice about one of these worlds that it changed: those who can see it
+/// now, and those who could `before`. Nobody else hears of it.
+pub async fn tell_notified(
+    db: &mut PgConnection,
+    world_ids: &[Uuid],
+    before: BTreeSet<Uuid>,
+) -> Result<()> {
+    let mut people = notified(db, world_ids).await?;
+    people.extend(before);
+    let people: Vec<Uuid> = people.into_iter().collect();
     events::tell_people(db, &people, Personal::WorldNoticesChanged).await
 }
 

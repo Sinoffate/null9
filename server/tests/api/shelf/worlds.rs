@@ -771,3 +771,124 @@ async fn what_someone_made_goes_with_their_account(db: PgPool) {
     assert_eq!((&left["taken"], &left["saves"]), (&Value::Null, &json!([])));
     wait_until_empty(&w.s.server.files).await;
 }
+
+/// Waits until they hear of this, whatever else changes on the shelf.
+async fn hear(live: &mut Live, what: &str) {
+    loop {
+        let heard = live.next().await;
+        if heard["type"] == what {
+            return;
+        }
+        assert_eq!(heard["type"], "shelf_changed", "{heard}");
+    }
+}
+
+/// Nobody hears that something changed about a world that they can't see any more.
+#[sqlx::test]
+async fn a_notice_changes_only_for_people_who_see_the_world(db: PgPool) {
+    let w = Worlds::start(db.clone()).await;
+    let (ann, cat, world) = (&w.s.ann, &w.s.cat, &w.world);
+    let (game, role) = (
+        format!("/shelf/games/{}", w.game),
+        format!("/servers/{}/members/{}/roles/{}", w.s.id, cat.id, w.s.keys),
+    );
+    let taken = take(cat, world).await;
+    sql(&db, "UPDATE world_takes SET reminded_at = now()").await;
+    let listen = async || {
+        let seq = cat.get(&format!("/servers/{}", w.s.id)).await.ok(200)["seq"].clone();
+        let mut live = cat.live(json!({ (w.s.id.as_str()): seq })).await;
+        live.next_of("ready").await;
+        live
+    };
+
+    // The notice has the name of the game, and ends with its roles.
+    let change = async |path: &str, mut change: Value| {
+        change["revision"] = ann.get(path).await.ok(200)["revision"].clone();
+        ann.patch(path, change).await.ok(200);
+    };
+    let mut live = listen().await;
+    change(&game, json!({ "name": "Valheim 2" })).await;
+    hear(&mut live, "world_notices_changed").await;
+    assert_eq!(w.notices(cat).await[0]["game_name"], "Valheim 2");
+    for path in [&game, &at(world, "")] {
+        change(path, json!({ "role_ids": [] })).await;
+        hear(&mut live, "world_notices_changed").await;
+        assert_eq!(w.notices(cat).await, json!([]));
+        let back = if *path == game { Value::Null } else { json!([w.s.keys]) };
+        change(path, json!({ "role_ids": back })).await;
+        hear(&mut live, "world_notices_changed").await;
+        assert_eq!(w.notices(cat).await.as_array().unwrap().len(), 1);
+    }
+
+    ann.delete(&role).await.ok(204);
+    let mut live = listen().await;
+    change(&game, json!({ "name": "Valheim 3" })).await;
+    hear(&mut live, "shelf_changed").await;
+    change(&at(world, ""), json!({ "name": "Summer" })).await;
+    ann.post(&at(world, "/release"), json!({ "take": taken["id"] })).await.ok(200);
+    change(&at(world, ""), json!({ "name": "Autumn" })).await;
+    ann.delete(&at(world, "")).await.ok(204);
+    hears_nothing_until(&mut live, ann.say(&w.s.channel, "hello")).await;
+}
+
+#[sqlx::test]
+async fn a_save_for_a_world_that_goes_meanwhile_finds_nothing(db: PgPool) {
+    let w = Worlds::start(db.clone()).await;
+    let mut deletion = db.begin().await.unwrap();
+    sqlx::query("DELETE FROM worlds").execute(&mut *deletion).await.unwrap();
+    let path = at(&w.world, "/files");
+    let announce = w.s.cat.post(&path, json!({ "size": 5, "sha256": "00".repeat(32) }));
+    let end = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        deletion.commit().await.unwrap();
+    };
+    tokio::join!(announce, end).0.ok(404);
+}
+
+/// The files of a hidden message are kept as rows from before the update.
+#[sqlx::test(migrations = false)]
+async fn messages_hidden_before_the_update_can_be_shown_again(db: PgPool) {
+    crate::common::empty(&db).await;
+    let update = null9_server::MIGRATOR.iter().find(|m| m.description == "shared worlds").unwrap();
+    for migration in null9_server::MIGRATOR.iter().filter(|m| m.version < update.version) {
+        sqlx::raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
+    }
+    sqlx::raw_sql(
+        "INSERT INTO users (id, username, display_name, password_hash)
+             VALUES (gen_random_uuid(), 'ann', 'ann', '');
+         INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 's', id FROM users;
+         INSERT INTO channels (id, server_id, name, topic, position, kind)
+             SELECT gen_random_uuid(), id, 'c', '', 0, 'text' FROM servers;
+         INSERT INTO messages (id, channel_id, author_id, nonce, seq, body)
+             SELECT gen_random_uuid(), c.id, u.id, gen_random_uuid(), n, '' FROM channels c, users u,
+                 generate_series(1, 2) n;
+         INSERT INTO reports (id, code, server_id, for_host, kind, body, excerpt)
+             SELECT gen_random_uuid(), 'r', id, false, 'message', '', '{}' FROM servers;
+         INSERT INTO files (id, channel_id, uploader_id, name, size)
+             SELECT gen_random_uuid(), c.id, u.id, n, 1 FROM channels c, users u,
+                 (VALUES ('a'), ('b')) v (n);
+         INSERT INTO hidden_messages (message_id, report_id, body, files)
+             SELECT m.id, r.id, '', CASE m.seq WHEN 1 THEN '[]'
+                 ELSE (SELECT jsonb_agg(to_jsonb(f)) FROM files f) END
+             FROM messages m, reports r;
+         DELETE FROM files;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::raw_sql(update.sql.clone()).execute(&db).await.unwrap();
+    // As in `reports/handling.rs`.
+    let back: Vec<(String, bool)> = sqlx::query_as(
+        "INSERT INTO files SELECT f.* FROM hidden_messages h,
+             jsonb_populate_recordset(NULL::files, h.files) f RETURNING name, is_save",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(back, [("a".to_owned(), false), ("b".into(), false)]);
+    let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM hidden_messages WHERE files = '[]'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(empty, 1);
+}

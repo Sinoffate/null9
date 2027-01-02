@@ -13,6 +13,7 @@ use super::{
     CHANGED, Change, Game, Readers, State, are_same, check_readers, kept_for, may_read, names,
     roles_of,
     sections::{self, Section},
+    world_notices::{notified, tell_notified},
     worlds::{self, World},
 };
 use crate::{
@@ -186,6 +187,8 @@ pub async fn update(
         let (roles_before, roles) =
             (names(&mut tx, &old.role_ids).await?, names(&mut tx, &readers).await?);
         let change = Change::start(&mut tx, id).await?;
+        let worlds = worlds::ids_of(&mut tx, id).await?;
+        let before = notified(&mut tx, &worlds).await?;
         sqlx::query(
             "UPDATE shelf_games SET name = $2, role_ids = $3, revision = gen_random_uuid()
              WHERE id = $1",
@@ -199,6 +202,7 @@ pub async fn update(
         let entry = entry.change("name", &old.name, &name).change("roles", roles_before, roles);
         entry.add(&mut tx, &access).await?;
         change.tell(&mut tx, access.server_id).await?;
+        tell_notified(&mut tx, &worlds, before).await?;
     }
     let page = page(&mut tx, id, caller).await?;
     tx.commit().await?;
