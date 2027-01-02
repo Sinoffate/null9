@@ -17,7 +17,8 @@ You need Flutter 3.50.4, its
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
 `libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
-with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`. The
+models that find a person in a picture go to `packages/camera_background/rust/effect/model/`.
 On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
 OpenSSL is built along with the call key library, which needs Perl. On Windows, install
 [Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
@@ -295,6 +296,11 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
+  color. `native/guard.h` stands in the media library between the camera and everything else, and
+  `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
+  must never happen. `GatedCamera` in `lib/call/gated_tracks.dart` puts it there: open no camera in
+  another way. Run its tests from its own folder.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
@@ -498,8 +504,8 @@ with `null9-server create-admin ann` first.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
   recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
   nothing else may play meanwhile.
-- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
-  needs the same as `watch_share_test.dart`.
+- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera, and
+  looks for clear pictures of what is behind a person. It needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the

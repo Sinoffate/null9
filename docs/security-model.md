@@ -582,6 +582,10 @@ the people in the call have. Nobody who runs a server can see it.
 - **Only the person can turn their camera on.** They see their own picture first, and nothing of
   it is sent until they say so. No server and no moderator can turn it on, or on again. The
   server can end it, and does when they lose the permission.
+- **What is behind a person is hidden on their own computer,** if they choose that, before the picture
+  is encrypted. If that fails or is late, [no picture leaves](cameras.md#what-is-behind-a-person). It is
+  no promise of privacy: in a trial, a clear piece of the room showed in 16 % of the pictures. The app
+  says so at the choice. The server can't see the choice, but that the track is muted for a while.
 - **Everyone in the call who receives a picture can keep it,** with any program that films a
   screen. The app promises nothing about that.
 

@@ -16,6 +16,11 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Blur what is behind you.** On Windows and Linux, the window "Your camera" has the choice "Behind
+  you": your room as it is, blurred, or one plain color. It happens on your computer, before anything
+  is sent. It is no promise of privacy. Parts of your room, people behind you and what you hold can
+  still show clearly. The plain color hides the most. If your computer can't keep up, others see
+  nothing instead of your room, and Null9 tells you.
 - **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
   settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
   Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
