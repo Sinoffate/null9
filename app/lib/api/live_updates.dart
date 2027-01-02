@@ -13,7 +13,6 @@ import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
-import 'home_network.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -47,7 +46,6 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
     final socket = await WebSocket.connect(
       '$at',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
-      customClient: HttpClient()..connectionFactory = HomeNetwork.connect,
     ).timeout(const Duration(seconds: 15));
     socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);

@@ -84,10 +84,7 @@ struct Upload {
 
 /// Creates a folder that other accounts on the machine cannot look into.
 async fn private_folder(path: &FilePath) -> std::io::Result<()> {
-    let mut folder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    folder.mode(0o700);
-    folder.recursive(true).create(path).await
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(path).await
 }
 
 impl Store {

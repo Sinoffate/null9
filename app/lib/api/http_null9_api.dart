@@ -14,7 +14,6 @@ import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
-import 'home_network.dart';
 import 'host_info.dart';
 import '../direct/direct_api.dart';
 import '../permissions/http_permission_api.dart';
@@ -47,9 +46,7 @@ typedef _Content = ({int size, Stream<List<int>> parts});
 
 class HttpNull9Api implements Null9Api, PartialFileSource {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
-    : _client = HttpClient()
-        ..connectionTimeout = timeout
-        ..connectionFactory = HomeNetwork.connect;
+    : _client = HttpClient()..connectionTimeout = timeout;
 
   final ServerAddress address;
   final Duration timeout;

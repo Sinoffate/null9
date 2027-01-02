@@ -161,10 +161,9 @@ impl Session {
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
                 }
-                (Command::Connect { address, token, track, sound, home }, Some(share))
+                (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
                 {
-                    crate::home::is_at(home);
                     self.connect(address, token, track, sound);
                 }
                 (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {

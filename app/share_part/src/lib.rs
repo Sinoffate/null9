@@ -9,7 +9,6 @@ pub mod av1;
 pub mod capture;
 pub mod checks;
 pub mod h265;
-pub mod home;
 pub mod obs;
 pub mod previews;
 mod process;

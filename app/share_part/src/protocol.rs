@@ -46,8 +46,6 @@ pub enum Command {
         track: String,
         #[serde(default)]
         sound: Option<String>,
-        #[serde(default)]
-        home: Option<std::net::SocketAddr>,
     },
     /// Put a key in a slot, and the one for the sound in the slot next to it.
     Key {
