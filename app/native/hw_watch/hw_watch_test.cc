@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "../av1_frames/av1_frames.h"
 #include "card.h"
 #include "encoder.h"
 #include "failure.h"
@@ -315,8 +316,22 @@ struct Maker {
   Open open;
 };
 
+// Shares pass on only these parts of a frame. See rebuild.rs in app/share_part/.
+std::vector<uint8_t> AsShared(const std::vector<uint8_t>& frame) {
+  std::vector<uint8_t> rest;
+  for (const hw_share::Av1Part& part : hw_share::Av1Parts(frame)) {
+    if (part.kind != null9::av1::kSequenceHeader && part.kind != null9::av1::kFrameHeader &&
+        part.kind != null9::av1::kTileGroup && part.kind != null9::av1::kFrame) {
+      continue;
+    }
+    rest.insert(rest.end(), frame.begin() + static_cast<std::ptrdiff_t>(part.start),
+                frame.begin() + static_cast<std::ptrdiff_t>(part.end));
+  }
+  return rest;
+}
+
 Test Encode(const Maker& maker, const Wanted& wanted, int count) {
-  const char* const format = wanted.format == hw_share::Format::kH265 ? "H.265" : "H.264";
+  const char* const format = NameOf(wanted.format);
   Step("opening the %s encoder for %dx%d", format, wanted.width, wanted.height);
   const auto device = MakeDevice(maker.adapter.Get());
   Upload upload(device.Get(), wanted.width, wanted.height);
@@ -342,6 +357,9 @@ Test Encode(const Maker& maker, const Wanted& wanted, int count) {
   }
   if (test.frames.size() != static_cast<size_t>(count)) {
     throw Failure{E_FAIL, "the encoder left out frames"};
+  }
+  if (wanted.format == hw_share::Format::kAv1) {
+    for (Frame& made : test.frames) made.data = AsShared(made.data);
   }
   Step("closing the %s encoder for %dx%d", format, wanted.width, wanted.height);
   return test;
@@ -480,6 +498,16 @@ void CheckSwitch(const Test& test) {
   Expect(!hw_watch::OpenOnCard(decode_path, mode), "off has to stop new streams");
   hw_watch::AllowCard(true);
   Expect(decode(stream.get()) == Answer::kUnfit, "a stream must not go back to the card");
+
+  // The test itself ends at the first frame of this, as a program does when its driver breaks.
+  for (int i = 0; i < 3; ++i) {
+    const auto bad = hw_watch::OpenOnCard(own_path, hw_watch::kAv1);
+    Expect(bad && decode(bad.get()) == Answer::kFailed, "the bad program has to fail for AV1");
+  }
+  Expect(!hw_watch::OpenOnCard(own_path, hw_watch::kAv1),
+         "a card that fails at AV1 has to be left alone with it");
+  Expect(hw_watch::OpenOnCard(decode_path, mode) != nullptr,
+         "a card that fails at AV1 has to stay for the other formats");
 
   for (int i = 0; i < 3; ++i) {
     const auto bad = hw_watch::OpenOnCard(own_path, L"crash");
@@ -725,7 +753,7 @@ void Measure(const Test& test, const std::wstring& how) {
     std::printf(", video part of the card not used\n");
   }
   std::fflush(stdout);
-  if (how != hw_watch::kH264 && how != hw_watch::kH265) return;
+  if (how == L"processor") return;
   Expect(busy > 0, "Windows has to see the card's video part at work");
   Expect(static_cast<double>(took.size()) / seconds > rate * 0.95,
          "the card has to keep up");
@@ -812,29 +840,31 @@ void CheckH264(const Maker& maker) {
   }
 }
 
-// Needs a graphics card, as Windows has no other decoder for it.
-void CheckH265(const Maker& maker) {
+// Needs a graphics card, as Windows has no other decoder for these formats.
+void CheckNewer(const Maker& maker, hw_share::Format format) {
+  const wchar_t* const on_card =
+      format == hw_share::Format::kAv1 ? hw_watch::kAv1 : hw_watch::kH265;
   std::string failure;
-  if (!StartStream(decode_path, &failure, hw_watch::kH265)) {
+  if (!StartStream(decode_path, &failure, on_card)) {
     std::printf("  No graphics card here can decode it: %s\n", failure.c_str());
     return;
   }
-  mode = hw_watch::kH265;
-  const auto wanted = [](int width, int height, int kbps) {
+  mode = on_card;
+  const auto wanted = [format](int width, int height, int kbps) {
     Wanted made = {width, height, 60, kbps};
-    made.format = hw_share::Format::kH265;
+    made.format = format;
     return made;
   };
   const Wanted full = wanted(1920, 1080, 12000);
   if (!IsThere(maker, full)) return;
   const Test first = Encode(maker, full, 30);
-  hw_share::PrintParts(first.frames, hw_share::Format::kH265);
-  CheckOrder(first, EncodeUneven(maker, hw_share::Format::kH265));
+  hw_share::PrintParts(first.frames, format);
+  CheckOrder(first, EncodeUneven(maker, format));
   CheckDamage(first);
   for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
     const Test test = Encode(maker, large, 30);
     if (const auto stream = MustStart()) CheckPictures(stream.get(), test);
-    Measure(test, hw_watch::kH265);
+    Measure(test, on_card);
   }
 }
 
@@ -877,7 +907,10 @@ std::vector<Part> ListParts(const std::vector<Maker>& makers) {
   std::vector<Part> parts;
   for (const Maker& maker : makers) {
     if (!maker.adapter) continue;
-    parts.push_back({"H.265: " + maker.name, [&maker] { CheckH265(maker); }});
+    for (const hw_share::Format format : {hw_share::Format::kH265, hw_share::Format::kAv1}) {
+      parts.push_back({std::string(NameOf(format)) + ": " + maker.name,
+                       [&maker, format] { CheckNewer(maker, format); }});
+    }
   }
   for (const Maker& maker : makers) {
     parts.push_back({"H.264: " + maker.name, [&maker] { CheckH264(maker); }});
