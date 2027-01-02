@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../screens/call_places.dart';
 import '../screens/streams_view.dart' show channelsToStreamIn;
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -29,13 +30,14 @@ Future<Message?> showStartVideo(
   Session session, {
   required List<Channel> channels,
   Channel? first,
-}) => showDialog<Message>(
-  context: context,
-  builder: (_) => _StartVideo(
+}) => showCallWindow<Message>(
+  context,
+  _StartVideo(
     session: session,
     channels: channels,
     first: channels.contains(first) ? first! : channels.first,
   ),
+  keepsCall: true,
 );
 
 class _StartVideo extends StatefulWidget {
@@ -99,79 +101,10 @@ class _StartVideoState extends State<_StartVideo> {
   Widget build(BuildContext context) {
     final video = _video;
     final isWrong = _link.text.trim().isNotEmpty && video == null;
-    return AlertDialog(
-      title: const Text('Watch a video together'),
-      scrollable: true,
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 14,
-          children: [
-            TextField(
-              controller: _link,
-              autofocus: true,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _start(),
-              decoration: InputDecoration(
-                labelText: 'Link to a video on YouTube',
-                errorText: isWrong
-                    ? 'That is no link to a YouTube video'
-                    : null,
-                helperText: video == null || video.start == Duration.zero
-                    ? 'It starts paused, so that nobody misses the beginning.'
-                    : 'It starts paused, at ${videoTime(video.start)}.',
-                helperMaxLines: 3,
-              ),
-            ),
-            TextField(
-              controller: _title,
-              maxLength: 100,
-              decoration: InputDecoration(
-                labelText: 'Title (optional)',
-                helperText:
-                    'Everyone who can see ${_channel.name} sees the title and the '
-                    'chat. The server and everyone who watches know which video '
-                    'it is.',
-                helperMaxLines: 5,
-              ),
-            ),
-            if (widget.channels.length > 1)
-              DropdownButtonFormField<Channel>(
-                initialValue: _channel,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Voice channel'),
-                items: [
-                  for (final one in widget.channels)
-                    DropdownMenuItem(
-                      value: one,
-                      child: Text(one.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (one) => setState(() => _channel = one!),
-              ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Viewers can pause and skip'),
-              value: _viewersControl,
-              onChanged: (may) => setState(() => _viewersControl = may),
-            ),
-            if (_problem case final problem?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  problem,
-                  style: TextStyle(color: context.palette.danger),
-                ),
-              ),
-          ],
-        ),
-      ),
+    return CallWindow(
+      title: 'Watch a video together',
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
@@ -179,6 +112,64 @@ class _StartVideoState extends State<_StartVideo> {
           onPressed: video == null || _isBusy ? null : _start,
           child: const Text('Start the video'),
         ),
+      ],
+      children: [
+        TextField(
+          controller: _link,
+          autofocus: true,
+          autocorrect: false,
+          keyboardType: TextInputType.url,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _start(),
+          decoration: InputDecoration(
+            labelText: 'Link to a video on YouTube',
+            errorText: isWrong ? 'That is no link to a YouTube video' : null,
+            helperText: video == null || video.start == Duration.zero
+                ? 'It starts paused, so that nobody misses the beginning.'
+                : 'It starts paused, at ${videoTime(video.start)}.',
+            helperMaxLines: 3,
+          ),
+        ),
+        TextField(
+          controller: _title,
+          maxLength: 100,
+          decoration: InputDecoration(
+            labelText: 'Title (optional)',
+            helperText:
+                'Everyone who can see ${_channel.name} sees the title and the '
+                'chat. The server and everyone who watches know which video '
+                'it is.',
+            helperMaxLines: 5,
+          ),
+        ),
+        if (widget.channels.length > 1)
+          DropdownButtonFormField<Channel>(
+            initialValue: _channel,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Voice channel'),
+            items: [
+              for (final one in widget.channels)
+                DropdownMenuItem(
+                  value: one,
+                  child: Text(one.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (one) => setState(() => _channel = one!),
+          ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Viewers can pause and skip'),
+          value: _viewersControl,
+          onChanged: (may) => setState(() => _viewersControl = may),
+        ),
+        if (_problem case final problem?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              problem,
+              style: TextStyle(color: context.palette.danger),
+            ),
+          ),
       ],
     );
   }

@@ -248,6 +248,9 @@ void main() {
     await tapOn(tester, find.text('Workshop').first);
     await tapOn(tester, button('Activities'));
     await tapOn(tester, find.text('Watch together'));
+    for (final name in ['Mute', 'Deafen', 'Leave']) {
+      expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
+    }
     await tester.enterText(
       find.widgetWithText(TextField, 'Link to a video on YouTube'),
       'https://youtu.be/dQw4w9WgXcQ',
@@ -304,12 +307,15 @@ void main() {
     const channel = MethodChannel('null9/youtube');
 
     /// Stands in for the system, which has a web view.
-    void haveWindow(WidgetTester tester) {
+    void haveWindow(WidgetTester tester, {Duration? opensAfter}) {
       calls = [];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         calls.add(call);
+        if (call.method == 'open' && opensAfter != null) {
+          await Future<void>.delayed(opensAfter);
+        }
         return call.method == 'open' ? true : null;
       });
     }
@@ -438,6 +444,32 @@ void main() {
       expect(find.text('Open on YouTube'), findsOneWidget);
     });
 
+    testWidgets('can be seen again after a slow start anew', (tester) async {
+      await watch(tester);
+      await hear(tester, 'at 1 95.00 600.00');
+      final number = (last('open')! as Map)['number'] as int;
+      haveWindow(tester, opensAfter: const Duration(milliseconds: 700));
+      await hear(tester, '', method: 'gone', number: number);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      // The app draws meanwhile, and nothing could show yet.
+      for (var i = 0; i < 5; i++) {
+        tester.binding.scheduleFrame();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(calls.map((call) => call.method), ['close', 'open']);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await hear(tester, 'ready');
+      expect(calls.map((call) => call.method), [
+        'close',
+        'open',
+        'show',
+        'say',
+      ]);
+    });
+
     testWidgets('comes back after its program ended, but not for ever', (
       tester,
     ) async {
@@ -455,7 +487,11 @@ void main() {
       api.posted.add(film());
       await open(tester, size: size, text: 2);
       await tapOn(tester, button('Watch a video'));
-      await tapOn(tester, button('Cancel'));
+      expect(find.text('Viewers can pause and skip'), findsOneWidget);
+      await tapOn(
+        tester,
+        size == _desktop ? button('Cancel') : find.byTooltip('Back').last,
+      );
       await tapOn(tester, button('Watch'));
       await push(tester, viewersControl: false);
       expect(find.byTooltip('Play for everyone'), findsOneWidget);

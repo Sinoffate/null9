@@ -88,6 +88,8 @@ class _YoutubePlayerState extends State<YoutubePlayer>
   void _onGone() {
     _window?.close();
     _window = null;
+    // Until the next one is there, nothing can show.
+    _hasWindow = null;
     _shownAt = null;
     _follower
       ..isSeen = false

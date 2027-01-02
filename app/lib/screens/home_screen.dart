@@ -1850,18 +1850,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final channels = channelsForVideos(_session);
     return channels.isEmpty
         ? const SizedBox.shrink()
-        : OutlinedButton.icon(
-            onPressed: () async {
-              final video = await showStartVideo(
-                context,
-                _session,
-                channels: channels,
-                first: _session.callChannel,
-              );
-              if (video != null && mounted) _openStream(video);
-            },
-            icon: const Icon(Icons.ondemand_video, size: 20),
-            label: const Text('Watch a video'),
+        : Builder(
+            builder: (context) => OutlinedButton.icon(
+              onPressed: () async {
+                final video = await showStartVideo(
+                  context,
+                  _session,
+                  channels: channels,
+                  first: _session.callChannel,
+                );
+                if (video != null && mounted) _openStream(video);
+              },
+              icon: const Icon(Icons.ondemand_video, size: 20),
+              label: const Text('Watch a video'),
+            ),
           );
   }
 

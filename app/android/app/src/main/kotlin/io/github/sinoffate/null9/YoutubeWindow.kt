@@ -2,6 +2,8 @@ package io.github.sinoffate.null9
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
@@ -153,13 +155,19 @@ class YoutubeWindow(messenger: BinaryMessenger) {
         ): Boolean {
             if (!isUserGesture) return false
             val asks = WebView(view.context)
+            // Without an address, nothing else would end it. It lies on no screen, so its own
+            // queue never runs.
+            val main = Handler(Looper.getMainLooper())
+            val end = Runnable { asks.destroy() }
+            main.postDelayed(end, LINK_WAIT_MS)
             asks.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     from: WebView,
                     request: WebResourceRequest,
                 ): Boolean {
                     tell("link", request.url.toString())
-                    from.post { from.destroy() }
+                    main.removeCallbacks(end)
+                    main.post(end)
                     return true
                 }
             }
@@ -172,6 +180,7 @@ class YoutubeWindow(messenger: BinaryMessenger) {
     private companion object {
         const val ORIGIN = "https://io.github.sinoffate.null9/"
         const val LONGEST = 60
+        const val LINK_WAIT_MS = 10_000L
         val hosts = setOf("www.youtube.com", "www.youtube-nocookie.com")
         val order = Regex("[A-Za-z0-9 ._-]+")
     }
