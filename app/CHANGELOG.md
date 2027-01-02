@@ -264,9 +264,9 @@ The first version of the app, for testing calls between a few people.
   NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
   share window.
   Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
-- On Windows, your graphics card can decode the streams you watch, when the person who shares
-  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
-  Null9 settings, under Streams.
+- On Windows, your graphics card can decode the streams you watch, in H.264 or AV1, when the
+  person who shares encodes on theirs. The processor takes over when that doesn't work. You can
+  turn it off in Null9 settings, under Streams.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004

@@ -466,8 +466,10 @@ With real media, next to the tests for the Flutter kit:
 
 ## AV1 only for shares
 
-AV1 is decoded inside the app, so only the picture of a share that someone chose to watch may
-reach that decoder, never a camera. The app takes care of it before anything is decoded:
+On Windows, a program of its own decodes AV1 on the graphics card where that works, as [the README
+of hw_watch](../app/native/hw_watch/README.md) says. Everywhere else, AV1 is decoded inside the app.
+So only the picture of a share that someone chose to watch may reach a decoder of AV1, never a
+camera. The app takes care of it before anything is decoded:
 
 - The server's offer names the track in each of its parts. The app leaves AV1 only in a part that
   names the share it asked for. In every other part, and in what the app itself sends, there is
