@@ -17,6 +17,7 @@ import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -189,6 +190,11 @@ sealed class LiveUpdate {
               id: Guest.fromJson(guest as Json),
           },
       },
+      timers: {
+        for (final MapEntry(key: channelId, value: timer)
+            in (json['timers'] as Json? ?? const {}).entries)
+          channelId: CallTimer.fromJson(timer as Json),
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -345,6 +351,7 @@ class LivePresence extends LiveUpdate {
     this.splits = const {},
     this.shownTeams = const {},
     this.guests = const {},
+    this.timers = const {},
   });
 
   final String serverId;
@@ -368,6 +375,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;
+
+  /// The timer of the call that this person is in, by its channel.
+  final Map<String, CallTimer> timers;
 }
 
 /// Who is talking in each call of a server, by channel.

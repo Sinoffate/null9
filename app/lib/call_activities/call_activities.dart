@@ -9,6 +9,7 @@ import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
 import '../teams/split_window.dart';
 import '../theme/palette.dart';
+import '../timer/start_timer.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -39,6 +40,18 @@ CallActivity? _tableOf(Session session) =>
         whyNot: null,
         start: (context) => CallPlaces.of(context).openTable(),
       );
+
+/// Null if the server of the call has no timers.
+CallActivity? _timingOf(Session session) {
+  final timers = session.timer;
+  if (!timers.isOffered) return null;
+  return (
+    icon: Icons.timer_outlined,
+    text: 'Start a timer',
+    whyNot: timers.whyNotStart,
+    start: (context) => unawaited(showStartTimer(context)),
+  );
+}
 
 /// Opens the window for teams. Null if the server of the call has none.
 CallActivity? splittingOf(Session session) {
@@ -91,7 +104,11 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
           (title: 'Play', activities: [?_tableOf(session)]),
           (
             title: 'For the evening',
-            activities: [?splittingOf(session), ?_endingOf(session)],
+            activities: [
+              ?splittingOf(session),
+              ?_endingOf(session),
+              ?_timingOf(session),
+            ],
           ),
         ])
           if (group.activities.isNotEmpty) group,
@@ -182,7 +199,7 @@ class _ActivitiesWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, session.calls.state]),
+    listenable: Listenable.merge([session, session.calls.state, session.timer]),
     builder: (context, _) {
       final groups = activitiesOf(session);
       if (groups.isEmpty) {
@@ -224,7 +241,11 @@ class _ActivitiesSheet extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
     child: ListenableBuilder(
-      listenable: Listenable.merge([session, session.calls.state]),
+      listenable: Listenable.merge([
+        session,
+        session.calls.state,
+        session.timer,
+      ]),
       builder: (_, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

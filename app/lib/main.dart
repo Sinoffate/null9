@@ -197,6 +197,7 @@ Future<void> main(List<String> arguments) async {
     player: tones,
     headsetPlayer:
         tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
+    playOnPhone: phone == null ? null : playOnPhone,
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -281,6 +282,7 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    playTimerSound: sounds.timer,
     sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
