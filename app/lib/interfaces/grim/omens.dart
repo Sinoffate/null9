@@ -144,12 +144,17 @@ class Omens extends StatelessWidget {
   static List<_Omen> _all(BuildContext context) {
     final GrimScope(:host, :state) = GrimScope.of(context);
     final session = host.session;
-    final call = session.calls.state.value;
+    final call = session.callState.value;
     final isIn = call.phase == CallPhase.inCall;
     final talkers = [
       for (final person in call.people)
         if (person.isTalking && !person.isMuted)
-          person.isMe ? 'You' : person.name,
+          person.isMe
+              ? 'You'
+              : switch (session.guestSignOf(person.userId)) {
+                  final sign? => '${person.name} (${sign.inText})',
+                  null => person.name,
+                },
     ];
     final isLive = isIn && call.isMicrophoneOpen && !call.isMuted;
     final encryption = EncryptionStatus.of(call);
@@ -237,7 +242,7 @@ class Omens extends StatelessWidget {
       listenable: Listenable.merge([
         state,
         host.session,
-        host.session.calls.state,
+        host.session.callState,
       ]),
       builder: (context, _) {
         final omens = _all(context);

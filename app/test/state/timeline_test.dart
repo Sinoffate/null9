@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/state/slow_wait.dart';
 import 'package:null9/state/timeline.dart';
 
@@ -338,6 +340,69 @@ void main() {
         for (final byte in content) [byte],
       ]),
     );
+
+    group('with words', () {
+      late Completer<String> read;
+      late OutgoingFile picture;
+      setUp(() {
+        read = Completer();
+        picture = OutgoingFile(
+          name: 'a.png',
+          size: 2,
+          open: () => Stream.value([1, 2]),
+        );
+        picture.words = OutgoingWords(WordsReader((_) => read.future), picture);
+      });
+
+      List<String> requests() => [
+        for (final line in api.log)
+          if (line.startsWith(RegExp('upload|words|send'))) line.split(' ')[0],
+      ];
+
+      test('gives them to the server before the message', () async {
+        read.complete('Route test');
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'words', 'send']);
+        expect(api.words.values, ['Route test']);
+      });
+
+      test('waits for them, but not for more than 3 seconds', () {
+        fakeAsync((time) {
+          final slow = OutgoingFile(
+            name: 'a.png',
+            size: 2,
+            open: () => Stream.value([1, 2]),
+          );
+          slow.words = OutgoingWords(
+            WordsReader((_) => Completer<String>().future),
+            slow,
+          );
+          final here = Timeline.channel(api, 'netcode');
+          unawaited(here.send('Look', files: [slow]));
+          time.elapse(const Duration(milliseconds: 2900));
+          expect(requests(), ['upload']);
+          time.elapse(const Duration(milliseconds: 200));
+          expect(requests(), ['upload', 'send']);
+          here.dispose();
+        });
+      });
+
+      test('says nothing when they were taken out', () async {
+        read.complete('Route test');
+        await picture.words!.settled;
+        picture.words!.areOut = true;
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'send']);
+      });
+
+      test('sends the picture anyway when the server takes no words', () async {
+        read.complete('Route test');
+        api.wordsFailure = const ApiException(ApiProblem.notFound, 'No.');
+        await timeline.send('Look', files: [picture]);
+        expect(requests(), ['upload', 'words', 'send']);
+        expect(timeline.pending, isEmpty);
+      });
+    });
 
     test('uploads files first, and says how far it is', () async {
       await timeline.load();

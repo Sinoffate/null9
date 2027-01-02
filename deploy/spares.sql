@@ -108,10 +108,12 @@ SET search_path = pg_catalog, pg_temp AS 'SELECT pg_promote(true, 60)';
 REVOKE ALL ON FUNCTION promote() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION promote() TO null9;
 
--- On a spare: whether it follows the main right now.
+-- On a spare: whether it follows the main right now. As in spare.sh: one that the main is about to
+-- refuse says "streaming" too, but got nothing yet.
 CREATE OR REPLACE FUNCTION follows() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS
-$$ SELECT EXISTS (SELECT FROM pg_stat_wal_receiver WHERE status = 'streaming') $$;
+$$ SELECT EXISTS (SELECT FROM pg_stat_wal_receiver WHERE status = 'streaming' AND
+    last_msg_send_time <> last_msg_receipt_time) $$;
 REVOKE ALL ON FUNCTION follows() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION follows() TO null9;
 

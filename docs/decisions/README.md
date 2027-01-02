@@ -27,6 +27,7 @@ decision, and what follows from it.
 | [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
 | [0018](0018-reports-copy-and-serious-ones-to-the-host.md) | Keep a copy of what is reported, and send the most serious reports only to the host | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
+| [0020](0020-restart-game-servers-from-the-app.md) | Restart the group's game servers from the app | Proposed |
 | [0021](0021-guests-without-an-account.md) | Keep guests apart from accounts | Proposed |
 | [0022](0022-spare-server-with-one-in-charge.md) | Follow with spare servers, and keep one in charge | Proposed |
 | [0023](0023-linked-servers-with-signed-statements.md) | Link servers with signed statements that the visitor's app carries | Proposed |
@@ -35,4 +36,7 @@ decision, and what follows from it.
 | [0026](0026-evening-server-trusted-by-fingerprint.md) | Trust an evening's server by the fingerprint in its invite | Proposed |
 | [0027](0027-move-as-a-planned-takeover.md) | Move a server as a planned takeover, in a file for one machine | Proposed |
 | [0028](0028-look-at-a-copy-through-the-real-server.md) | Look at a copy only through the real server | Proposed |
+| [0029](0029-the-senders-app-fetches-link-previews.md) | Let the sender's app fetch link previews | Accepted |
 | [0030](0030-step-in-with-a-way-back.md) | Let a picked member step in, slowly and with a way back | Accepted |
+| [0031](0031-fdroid-list-for-test-versions.md) | Bring test versions to Android through an F-Droid list of our own | Proposed |
+| [0032](0032-compiled-rust-only-for-pull-requests.md) | Take compiled Rust from a cache only in pull requests | Proposed |

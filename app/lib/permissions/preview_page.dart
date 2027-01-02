@@ -153,6 +153,22 @@ class PreviewPage extends StatelessWidget {
               const SectionTitle('Always and never'),
               Text(firm.join('\n'), style: const TextStyle(fontSize: 16)),
             ],
+            if (heldIn == null &&
+                (preview.ownOnly.isNotEmpty ||
+                    preview.handsOut.isNotEmpty)) ...[
+              const SectionTitle('Giving to others'),
+              Text(
+                [
+                  if (preview.ownOnly.isNotEmpty)
+                    'Not to give to others: '
+                        '${session.wordsFor(preview.ownOnly, isHere: false).join(', ')}',
+                  if (preview.handsOut.isNotEmpty)
+                    'Can hand out: '
+                        '${listed(preview.handsOut.map(session.roleName))}',
+                ].join('\n'),
+                style: const TextStyle(fontSize: 16),
+              ),
+            ],
             if (limits.isNotEmpty) ...[
               const SectionTitle('Limits'),
               Text(limits.join('\n'), style: const TextStyle(fontSize: 16)),

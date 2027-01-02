@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
 import '../theme/people_look.dart';
 import '../theme/reading.dart';
 
@@ -143,6 +144,7 @@ class LabelledField extends StatelessWidget {
     this.isCode = false,
     this.isEnabled = true,
     this.autofocus = false,
+    this.focusNode,
     this.keyboardType,
     this.autofillHints,
     this.onSubmitted,
@@ -168,6 +170,7 @@ class LabelledField extends StatelessWidget {
   final bool isCode;
   final bool isEnabled;
   final bool autofocus;
+  final FocusNode? focusNode;
   final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
   final VoidCallback? onSubmitted;
@@ -190,6 +193,7 @@ class LabelledField extends StatelessWidget {
           controller: controller,
           enabled: isEnabled,
           autofocus: autofocus,
+          focusNode: focusNode,
           obscureText: isSecret,
           minLines: lines,
           maxLines: lines,
@@ -381,21 +385,7 @@ TextStyle windowTitle(BuildContext context) => context.palette.heading(24);
 
 /// Such as "3 December".
 String dayInWords(DateTime day, {bool withYear = false}) {
-  const months = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-  return '${day.day} ${months[day.month - 1]}${withYear ? ' ${day.year}' : ''}';
+  return '${day.day} ${monthNames[day.month - 1]}${withYear ? ' ${day.year}' : ''}';
 }
 
 /// Whether text is so large that things side by side on a phone need lines of their own.

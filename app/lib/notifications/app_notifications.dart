@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../channel_copy/channel_copies.dart';
+import '../channel_copy/save_copy_dialog.dart' show copyInWords;
 import '../direct/direct_messages.dart';
 import '../events/event_notices.dart';
 import '../events/planned_event.dart';
@@ -17,6 +19,7 @@ import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../tasks/task_news.dart';
+import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -56,13 +59,14 @@ class AppNotifications {
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
         open: (arrival) => _opened.add(arrival.message),
+        openBadge: () => _badgeOpened.add(null),
         openHealth: () => _healthOpened.add(null),
+        openCopy: () {
+          if (_copyShown case final channelId?) _copiesOpened.add(channelId);
+        },
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
-        textOf: (arrival) => readMentions(
-          arrival.message.words,
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
         namesNobody: () => _app.streamerMode.isOn,
@@ -151,6 +155,19 @@ class AppNotifications {
 
   final _opened = _Clicks<Message>();
   final _healthOpened = _Clicks<void>();
+  final _badgeOpened = _Clicks<void>();
+  final _copiesOpened = _Clicks<String>();
+
+  /// The channel whose copy the last notice was about.
+  String? _copyShown;
+
+  String _textOf(ArrivedMessage arrival) => readMoments(
+    readMentions(
+      arrival.message.words,
+      (id) => _session?.nameOf(id, serverId: arrival.serverId),
+    ),
+    isLocal: _device.triesLater,
+  );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
@@ -209,6 +226,9 @@ class AppNotifications {
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
 
+  /// Tells when the notification of a badge was clicked.
+  Stream<void> get badgeOpened => _badgeOpened.stream;
+
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
 
@@ -220,6 +240,18 @@ class AppNotifications {
 
   /// Private conversations whose notification was clicked.
   Stream<DirectChat> get openedChats => _openedChats.stream;
+
+  /// Channels whose copy ended, from the notifications about that.
+  Stream<String> get copiesOpened => _copiesOpened.stream;
+
+  /// Says how a copy of a channel ended, if nobody saw that.
+  Future<void> copyEnded(ChannelCopy copy) async {
+    if (_store.settings.value.doNotDisturb || _app.streamerMode.holdsBack) {
+      return;
+    }
+    _copyShown = copy.channelId;
+    await _notifier?.copyEnded(copyInWords(copy), copy.channelName);
+  }
 
   /// Matches whose notification was clicked.
   Stream<ReadyMatch> get openedMatches => _openedMatches.stream;
@@ -244,6 +276,9 @@ class AppNotifications {
     _liveNews.value = const [];
     _opened.forget();
     _healthOpened.forget();
+    _badgeOpened.forget();
+    _copiesOpened.forget();
+    _copyShown = null;
     _openedChats.forget();
     _openedEvents.forget();
     _openedMatches.forget();
@@ -417,6 +452,7 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
     }
@@ -512,6 +548,27 @@ class AppNotifications {
     }
   }
 
+  /// Tells someone who is looking at another app that it is their turn in the call, until
+  /// it is not.
+  Future<void> myTurn({required bool isIt}) async {
+    _isMyTurn = isIt;
+    if (!isIt) return _notifier?.clearYourTurn();
+    final session = _session;
+    await _store.current;
+    if (!_isMyTurn ||
+        session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    await _notifier?.yourTurn();
+  }
+
+  /// It may have ended while the settings were loading.
+  bool _isMyTurn = false;
+
   /// Tells someone who is looking at another app. The window about it waits in Null9.
   Future<void> _onPoke(LivePoke poke) async {
     final session = _session;
@@ -526,6 +583,23 @@ class AppNotifications {
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
   }
+
+  /// Tells someone who is looking at another app that they were given a badge.
+  Future<void> badgeOffered(String title) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.badgeOffered(title));
+  }
+
+  /// The person knows of the badge that they were given.
+  void badgeSeen() => unawaited(_notifier?.clearBadge());
 
   /// The app itself shows it to someone who is looking at it.
   Future<void> _onReport(LiveUpdate update) async {
@@ -656,9 +730,11 @@ class AppNotifications {
     _liveNews.dispose();
     _store.use(null);
     _opened.close();
+    _badgeOpened.close();
     _openedEvents.close();
     _openedMatches.close();
     _healthOpened.close();
+    _copiesOpened.close();
     _openedTasks.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
