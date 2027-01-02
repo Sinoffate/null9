@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
@@ -514,13 +515,51 @@ class GatedCamera extends LocalVideoTrack with _Gated {
   GatedCamera(
     rtc.MediaStream stream,
     rtc.MediaStreamTrack track,
-    CameraCaptureOptions options,
-  ) : super(TrackSource.camera, stream, track, options);
+    CameraCaptureOptions options, {
+    this.background,
+  }) : super(TrackSource.camera, stream, track, options);
 
-  static Future<GatedCamera> open(CameraCaptureOptions options) async {
-    final stream = await LocalTrack.createStream(options);
-    return GatedCamera(stream, stream.getVideoTracks().first, options);
+  /// What stands before the camera, also while the person shows their room as it is. Null on
+  /// a phone.
+  final CameraBackground? background;
+
+  static Future<GatedCamera> open(
+    CameraCaptureOptions options, [
+    Behind behind = Behind.asItIs,
+  ]) async =>
+      guard(await LocalTrack.createStream(options), options, behind: behind);
+
+  /// Puts [behind] before the camera in [stream], which nothing shows or sends yet. If that
+  /// doesn't work, it closes the camera and throws.
+  static Future<GatedCamera> guard(
+    rtc.MediaStream stream,
+    CameraCaptureOptions options, {
+    required Behind behind,
+    CameraBackground? Function(String trackId, Behind behind) attach =
+        CameraBackground.attach,
+  }) async {
+    final track = stream.getVideoTracks().first;
+    final background = attach(track.id!, behind);
+    if (background == null && behind != Behind.asItIs) {
+      await track.stop();
+      await stream.dispose();
+      throw StateError('Nothing can stand before this camera.');
+    }
+    return GatedCamera(stream, track, options, background: background);
   }
+
+  /// The camera stops first. Without its guard, the next picture would be a clear one.
+  @override
+  Future<bool> stop() async {
+    final didStop = await super.stop();
+    background?.close();
+    return didStop;
+  }
+
+  /// That would open the camera anew, with nothing before it.
+  @override
+  Future<void> restartTrack([LocalTrackOptions? options]) =>
+      throw UnsupportedError('Open another camera instead.');
 
   bool Function()? _maySend;
 

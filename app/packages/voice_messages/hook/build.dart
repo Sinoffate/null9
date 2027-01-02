@@ -11,12 +11,14 @@ void main(List<String> args) => build(args, (input, output) async {
   await FlutterRustBridgeNativeAssetsBuilder(
     assetName: 'src/library.dart',
     extraCargoBuildArgs: const ['--locked'],
-    extraCargoEnvironmentVariables: code.targetOS == OS.android
-        ? {
-            'ANDROID_NDK_HOME': _ndkOf(code.cCompiler!.compiler),
-            'ANDROID_PLATFORM': 'android-${code.android.targetNdkApi}',
-          }
-        : const {},
+    extraCargoEnvironmentVariables: {
+      // One place for the tests and the app, or each would compile everything again.
+      'CARGO_TARGET_DIR': input.packageRoot.resolve('rust/target').toFilePath(),
+      if (code.targetOS == OS.android) ...{
+        'ANDROID_NDK_HOME': _ndkOf(code.cCompiler!.compiler),
+        'ANDROID_PLATFORM': 'android-${code.android.targetNdkApi}',
+      },
+    },
   ).run(input: input, output: output);
 });
 

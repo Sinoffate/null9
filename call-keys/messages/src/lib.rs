@@ -49,7 +49,7 @@ pub use conversation::State;
 pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
-pub use history::{Message, Page, Reaction, Shown, Summary};
+pub use history::{KnownFile, Message, Page, Reaction, Shown, Summary};
 pub use line::{Entry, EntryKind, Event};
 pub use news::{News, NewsKind};
 pub use outbox::{Next, Outgoing, Post, Wait, What};
@@ -333,6 +333,11 @@ impl Messages {
     /// One message as it is now, or `None` if it is not here or was deleted.
     pub fn message(&self, conversation: Uuid, id: Uuid) -> Result<Option<Message>> {
         self.store.look(|change| change.message(conversation, id))
+    }
+
+    /// The files of every message that is here and was not deleted, and of those that wait.
+    pub fn files(&self) -> Result<Vec<KnownFile>> {
+        self.store.look(|change| change.files())
     }
 
     /// Finds messages with all of these whole words, the newest first. Words in quotation
