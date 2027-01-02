@@ -21,6 +21,7 @@ Two sizes are larger than on the list, where the stream on the phone and the bat
 - **What it does:** someone shares their screen and picks one viewer, who can then show things on the picture with a dot and a ring. "Press here" becomes easy to say.
 - **Nothing on the computer is touched.** The dot is only drawn. It can't press, move or open anything.
 - **The person who shares allows it,** anew in each share, for one person from the list of viewers. One press ends it, and so does the end of the share.
+- **The viewer then presses "Start pointing".** Before that, nothing of their mouse is sent.
 - **Everyone who watches sees the dot,** with the name of whoever points. It fades three seconds after it stops moving.
 - **On Windows the dot also lies on the real screen,** as our overlay for games does, and viewers don't see it twice. Under Wayland an app can't place such a thing, so the person sees it in the preview
   of their own share.
@@ -95,10 +96,10 @@ Two sizes are larger than on the list, where the stream on the phone and the bat
 - **Most of it is there already:** many parts of Null9 stand still when the system asks for less motion. The switch does the same for Null9 alone, and for the parts that don't listen yet.
 - **The own choices stay stored,** and are back when the switch goes off.
 - **Null9 offers it when it notices that it draws too slowly,** for ten seconds or more while the person uses it. A line says "Null9 runs slowly here. Keep it light?" with "Yes" and "No". After "No" it never asks again on
-  this device, and it doesn't ask during a stream or a share of one's own.
+  this device. Somebody who leaves it alone sees it again at most once each time Null9 starts. It doesn't ask during a stream or a share of one's own.
 - **It measures only how long its own drawing takes.** Nothing is sent or kept.
 - **On phones too,** where it goes well with saving battery.
-- **Done when:** with the switch on, a window that nobody touches draws nothing new, a test goes through all interfaces for anything that still moves, and on a slow computer the offer comes once and never on a fast one.
+- **Done when:** with the switch on, a window that nobody touches draws nothing new, a test goes through all interfaces for anything that still moves, and the offer comes on a slow computer and never on a fast one.
 - **Left out:** lower quality of streams or voices. Streams get a lighter picture with [two sizes](https://github.com/Sinoffate/null9/issues/712).
 
 ## In which order
