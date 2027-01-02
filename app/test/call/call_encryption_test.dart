@@ -507,6 +507,19 @@ void main() {
         await library.report('ok', from: index + 2);
         expect(encryption.isWorkingOn(publication), isTrue);
       }
+      // In another network, nothing leaves until we know which keys are in use.
+      final heard = await start(tester, 'ann');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(heard), isTrue);
+      encryption.isHeld = true;
+      for (final publication in sent) {
+        expect(encryption.isWorkingOn(publication), isFalse);
+      }
+      expect(encryption.isWorkingOn(heard), isTrue);
+      encryption.isHeld = false;
+      for (final publication in sent) {
+        expect(encryption.isWorkingOn(publication), isTrue);
+      }
       // It has the wrong key for a voice.
       encryption.forgetTrack(sound);
       expect(encryption.isWorkingOn(sent.last), isFalse);

@@ -17,6 +17,10 @@ import org.webrtc.PeerConnection.RTCConfiguration
  * for how soon it gives up a way that no longer answers, but flutter_webrtc 1.8.0 doesn't hand
  * them on and keeps its connections to itself. Their names are kept when the app is made
  * smaller, by flutter_webrtc's own rules.
+ *
+ * What it keeps are the settings from when the connection was made. So this puts those back in
+ * place of any that came later, such as other addresses of the server for relaying. With Null9's
+ * own settings they stay the same. Take the later ones over here if they ever change.
  */
 class CallNetwork(messenger: BinaryMessenger) {
     private val later = Handler(Looper.getMainLooper())
