@@ -54,11 +54,16 @@ impl Pair {
     }
 }
 
-/// The next that a device hears of a call in this state.
+/// The next that a device hears of a call, which has to be in this state. A device that connects
+/// just before a call can hear twice that it rings: as news, and with all that goes on.
 async fn hears(live: &mut Live, state: &str) -> Value {
-    let call = next_of(live, "direct_call").await;
-    assert_eq!(call["state"], state, "{call}");
-    call
+    loop {
+        let call = next_of(live, "direct_call").await;
+        if call["state"] == state {
+            return call;
+        }
+        assert_eq!(call["state"], "ringing", "wanted {state}: {call}");
+    }
 }
 
 /// Starts the call, alone.

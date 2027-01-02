@@ -82,9 +82,10 @@ pub async fn pin(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Jso
     let mut tx = app.db.begin().await?;
     let (channel_id, access) = lock(&mut tx, id, caller.user_id).await?;
     // Read now that nothing can change: the message may have just been deleted.
-    let (is_pinned, count, kind): (bool, i64, Kind) = sqlx::query_as(
+    let (is_pinned, count, kind, is_by_person): (bool, i64, Kind, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT FROM pins WHERE message_id = m.id),
-             (SELECT count(*) FROM pins WHERE channel_id = m.channel_id), c.kind
+             (SELECT count(*) FROM pins WHERE channel_id = m.channel_id), c.kind,
+             m.kind = 'message'
          FROM messages m JOIN channels c ON c.id = m.channel_id
          WHERE m.id = $1 AND m.deleted_at IS NULL",
     )
@@ -93,6 +94,9 @@ pub async fn pin(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Jso
     .await?;
     if kind != Kind::Text {
         return Err(Error::Conflict("Only messages in text channels can be pinned."));
+    }
+    if !is_by_person {
+        return Err(Error::Conflict("Only messages that a person wrote can be pinned."));
     }
     if !is_pinned {
         if count >= PINS_PER_CHANNEL {

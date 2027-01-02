@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../state/session.dart';
@@ -43,13 +44,7 @@ class CallMessage extends StatelessWidget {
       style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
     );
     final body = Text(text, style: const TextStyle(fontSize: 16, height: 1.5));
-    final close = onClose == null
-        ? null
-        : IconButton(
-            tooltip: 'Close this message',
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
-          );
+    final close = onClose == null ? null : CloseButtonOf(onPressed: onClose);
     Widget words(Widget child) =>
         Semantics(container: true, liveRegion: true, child: child);
     return Container(
@@ -66,7 +61,7 @@ class CallMessage extends StatelessWidget {
         borderRadius: palette.corners,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth < 600
+        builder: (context, box) => box.maxWidth < 600 || LargeForm.of(context)
             // The text gets the whole width, or this would fill much of a phone.
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,9 +181,11 @@ class CallEnded extends StatelessWidget {
           runSpacing: 8,
           children: [
             ...buttons,
-            OutlinedButton(
-              onPressed: session.dismissCallNotice,
-              child: const Text('OK'),
+            Careful(
+              child: OutlinedButton(
+                onPressed: session.dismissCallNotice,
+                child: const Text('OK'),
+              ),
             ),
           ],
         ),
@@ -258,7 +255,7 @@ class _BlockedNotesState extends State<BlockedNotes> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<CallState>(
-    valueListenable: widget.session.calls.state,
+    valueListenable: widget.session.callState,
     builder: (context, state, _) {
       final blocked = EncryptionStatus.of(state).blocked;
       _closed.retainAll([for (final one in blocked) one.id]);

@@ -204,6 +204,25 @@ async fn someone_inside_lets_a_person_into_a_full_channel(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_app_that_lost_its_connection_asks_where_its_knock_stands(db: PgPool) {
+    let mut s = Scene::private(db).await;
+    let path = s.path("/call/knock");
+    s.dan.get(&path).await.ok(404);
+    s.knock("").await.ok(204);
+    let mine = s.dan.get(&path).await.ok(200);
+    assert_eq!(mine["let_in_by"], Value::Null);
+    assert!((100..=120).contains(&mine["seconds_left"].as_u64().unwrap()));
+    s.cat.get(&path).await.ok(404);
+
+    s.bob.post(&s.let_in(), Value::Null).await.ok(204);
+    let mine = s.dan.get(&path).await.ok(200);
+    assert_eq!(mine["let_in_by"], s.bob.id.as_str());
+    let channel = s.channel.clone();
+    joined(&mut s.bobs, &mut [&mut s.cats], &s.dan, &channel).await;
+    s.dan.get(&path).await.ok(404);
+}
+
+#[sqlx::test]
 async fn a_knock_needs_a_reason_and_can_be_taken_back(db: PgPool) {
     let mut s = Scene::full(db).await;
     let own = s.path("/call/knock");

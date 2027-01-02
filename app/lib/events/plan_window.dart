@@ -16,6 +16,7 @@ import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
 import 'stream_plans.dart';
@@ -91,7 +92,10 @@ class _PlanWindowState extends State<PlanWindow> {
     text:
         widget.before?.title ??
         switch (widget.from) {
-          final from? => readMentions(from.times.title, _session.usernameOf),
+          // Everyone reads it, wherever they are.
+          final from? => withoutMomentMarks(
+            readMentions(from.times.title, _session.usernameOf),
+          ),
           null => null,
         },
   );

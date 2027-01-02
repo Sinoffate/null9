@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
@@ -256,11 +257,7 @@ class RecordingNotes extends StatelessWidget {
               child: Text(isMuted ? 'Unmute' : 'Mute'),
             ),
           OutlinedButton(onPressed: onLeave, child: const Text('Leave')),
-          IconButton(
-            tooltip: 'Close this message',
-            onPressed: recordings.dismissNews,
-            icon: const Icon(Icons.close),
-          ),
+          CloseButtonOf(onPressed: recordings.dismissNews),
         ],
       ),
     );
@@ -277,9 +274,11 @@ class RecordingNotes extends StatelessWidget {
                 'by itself once it does.'
           : 'Their apps have not confirmed that they show the sign. They are '
                 'added by themselves once they do.',
-      action: OutlinedButton(
-        onPressed: recordings.dismissMissing,
-        child: const Text('OK'),
+      action: Careful(
+        child: OutlinedButton(
+          onPressed: recordings.dismissMissing,
+          child: const Text('OK'),
+        ),
       ),
     );
   }
@@ -300,9 +299,11 @@ class RecordingNotes extends StatelessWidget {
               'It is not encrypted.',
         if (end.problem != null) 'It does not start again by itself.',
       ].join(' '),
-      action: OutlinedButton(
-        onPressed: recordings.dismissFinished,
-        child: const Text('OK'),
+      action: Careful(
+        child: OutlinedButton(
+          onPressed: recordings.dismissFinished,
+          child: const Text('OK'),
+        ),
       ),
     );
   }

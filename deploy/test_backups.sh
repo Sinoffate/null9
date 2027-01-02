@@ -1,6 +1,7 @@
 #!/bin/sh
 # The part of test.sh about backups.sh. It runs in the middle of that, with a server that has
-# an account, a message and a shared file ($file, in $text on $server).
+# an account, a message, a shared file ($file, in $text on $server) and another one that only
+# a report still holds ($reported).
 # shellcheck disable=SC2154 # test.sh sets these.
 
 backup_fail() {
@@ -89,13 +90,14 @@ if ! echo "$inside" | grep -q 'TABLE DATA public messages ' || ! echo "$inside" 
     backup_fail "a backup does not hold what one by hand does: $inside"
 fi
 same "$(kept_file nightly)" "$(kept_file .)" || backup_fail "the shared file is not in the backup"
+same "nightly/$reported" "$reported" || backup_fail "the file that only a report holds is not in the backup"
 if grep -rqF -e "$two_factor_key" -e "$signing_key" nightly; then backup_fail "a key is in the backup"; fi
 echo "ok: a backup is private, and holds the same as one by hand"
 
 first=$(stat -c '%i %Y' "$(kept_file nightly)")
 sleep 1
 says "another backup can be made now" yes 'made' ./backups.sh now
-if [ "$first" != "$(stat -c '%i %Y' "$(kept_file nightly)")" ] || [ "$(find nightly/files -type f | wc -l)" != 1 ]; then
+if [ "$first" != "$(stat -c '%i %Y' "$(kept_file nightly)")" ] || [ "$(find nightly/files -type f | wc -l)" != 2 ]; then
     backup_fail "a file that did not change was copied again"
 fi
 [ "$backup" != "$(newest nightly)" ] || backup_fail "there is no new backup"
@@ -184,6 +186,10 @@ rm "$(kept_file nightly)"
 says "a missing file is noticed" no 'missing' ./backups.sh test
 says "the next backup" yes 'made' ./backups.sh now
 says "has the file again" yes 'it works' ./backups.sh test
+rm "nightly/$reported"
+says "so is a missing one of a report" no 'missing' ./backups.sh test
+says "the next backup" yes 'made' ./backups.sh now
+says "has that again too" yes 'it works' ./backups.sh test
 echo jello > "$(kept_file nightly)"
 says "a damaged file is noticed" no 'damaged' ./backups.sh test
 says "the next backup" yes 'made' ./backups.sh now
@@ -260,7 +266,7 @@ in_backup backup test -e /copy/null9-backups || backup_fail "setup.sh turned the
 echo "ok: running setup again keeps the backups on"
 
 api PATCH "/servers/$server" name '{"name":"After the nightly backup"}' >/dev/null
-rm "$(kept_file .)"
+rm "$(kept_file .)" "$reported"
 ./backups.sh on >/dev/null
 [ -n "$(in_backup backup printenv NULL9_BACKUP_COPY)" ] || backup_fail "turning it on again forgets the second folder"
 ./restore.sh "$copy/backups/$(newest "$copy" | xargs basename)" 2>/dev/null >/dev/null
@@ -268,6 +274,8 @@ sign_in
 expect_name "a nightly backup can be restored, from the second folder too" Test
 [ "$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")" = hello ] ||
     backup_fail "restore.sh did not bring back the shared file"
+[ "$(docker compose exec -T server /null9-server report TEST file 1)" = reported ] ||
+    backup_fail "restore.sh did not bring back the file that only a report holds"
 echo "ok: with its shared files"
 if docker compose logs backup backup-check | grep -qF -e hello -e tester -e "$password"; then
     backup_fail "something private is in the log of the backups"

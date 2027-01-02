@@ -9,6 +9,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
+import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
@@ -114,8 +115,15 @@ class _Receiver implements ShareConnection {
   bool isClosed = false;
   VideoTrack? picture;
 
+  /// Which shares rested at the last update, because only that reaches the media server.
+  List<bool> resting = const [];
+
   @override
-  void update(Iterable<Watch> watches) => this.watches = [...watches];
+  void update(Iterable<Watch> watches) {
+    this.watches = [...watches];
+    resting = [for (final one in watches) one.isResting];
+  }
+
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
@@ -127,6 +135,10 @@ class _Receiver implements ShareConnection {
   List<double> volumes = const [];
   @override
   void applyVolumes() => volumes = [for (final one in watches) one.volume];
+  @override
+  KeptNow? keptOf(Watch watch) => watch.isKept
+      ? (bytes: 5, pictures: 1, length: Duration.zero, samples: 0)
+      : null;
   @override
   Future<void> close() async => isClosed = true;
 }
@@ -152,13 +164,18 @@ void main() {
   late Map<String, _Receiver> alone;
   late void Function() pictureChanged;
 
+  /// What the pictures count together.
+  late ({int received, int lost}) packets;
+
   /// Runs a test on a clock that only moves when told to.
   void testWatching(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
         server = _Server();
         alone = {};
+        packets = (received: 0, lost: 0);
         watching = WatchingShares(
           loadLibrary: () async {},
+          count: (_) async => packets,
           connect: (channelId, _, onChanged) {
             pictureChanged = onChanged;
             return alone[channelId] = _Receiver();
@@ -231,6 +248,25 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('keeps the last seconds of a share only when asked', (
+    tester,
+  ) async {
+    await open(tester);
+    bool isKept() => alone['here']!.watches.single.isKept;
+    expect(isKept(), isFalse);
+    watching.keep(shown(), isKept: true);
+    expect(isKept(), isTrue);
+    expect(watching.keptOf(shown()), (
+      bytes: 5,
+      pictures: 1,
+      length: Duration.zero,
+      samples: 0,
+    ));
+    watching.keep(shown(), isKept: false);
+    expect(isKept(), isFalse);
+    expect(watching.keptOf(shown()), isNull);
   });
 
   testWatching('watches a stream of someone who is not in the call', (
@@ -451,6 +487,139 @@ void main() {
     expect(paused(), [false, true]);
     watching.useCall(null);
     expect(paused(), [false, false]);
+  });
+
+  Future<void> openThree(WidgetTester tester) async {
+    server.shares = {
+      'ben': ['g', 'g2', 'g3'],
+    };
+    for (final id in ['g', 'g2', 'g3']) {
+      watching.watch('here', 'ben');
+      await tester.pump();
+      for (final (type, more) in [
+        (
+          'watch_welcome',
+          {
+            'confirmation_tag': _bytes,
+            'welcome': _bytes,
+            'sharer': _ben,
+            'server_key': base64Encode([9]),
+          },
+        ),
+        ('watch_sending', <String, Object?>{}),
+      ]) {
+        server.fromServer.add({
+          'type': type,
+          'group_id': id,
+          'epoch': 1,
+          ...more,
+        });
+      }
+    }
+    alone['here']?.picture = _Picture();
+    pictureChanged();
+  }
+
+  testWatching('lets a picture rest a while after it left the screen', (
+    tester,
+  ) async {
+    await openThree(tester);
+    final [first, second, third] = watching.state.value.watched;
+    List<bool> resting() => [
+      for (final one in alone['here']!.watches) one.isResting,
+    ];
+    final (tile, window) = (Object(), Object());
+    watching
+      ..place(first.id, tile, const Size(1280, 720))
+      ..place(first.id, window, const Size(320, 900))
+      ..place(second.id, tile, const Size(320, 180));
+    expect(alone['here']!.watches.first.shownSize, const Size(1280, 900));
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    // Gone for a moment is not gone.
+    watching.place(second.id, tile, null);
+    await tester.pump(const Duration(seconds: 4));
+    watching.place(second.id, tile, const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    // One of its two places is enough.
+    watching.place(first.id, tile, null);
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    watching.place(first.id, window, null);
+    expect(alone['here']!.watches.first.shownSize, isNull);
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [true, false, true]);
+    // We stay a viewer, and it is there at once.
+    expect(server.sent, isNot(contains('watch_leave')));
+    expect(watching.state.value.watched.last.hasPicture, isTrue);
+    watching.place(third.id, tile, const Size(320, 180));
+    expect(resting(), [true, false, false]);
+  });
+
+  testWatching('a share that is kept for clips never rests', (tester) async {
+    await open(tester);
+    final here = alone['here']!..picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+    final share = watching.state.value.watched.single;
+    watching.keep(share, isKept: true);
+    expect(here.resting, [false]);
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [false]);
+    watching.keep(share, isKept: false);
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+  });
+
+  testWatching('a resting share that lost its picture comes in again', (
+    tester,
+  ) async {
+    await open(tester);
+    final here = alone['here']!..picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isTrue);
+    here.picture = null;
+    pictureChanged();
+    expect(here.watches.single.isResting, isFalse);
+  });
+
+  testWatching('pauses pictures without a call when too much arrives', (
+    tester,
+  ) async {
+    await openThree(tester);
+    final shares = watching.state.value.watched;
+    for (final one in shares) {
+      watching.place(one.id, one, const Size(320, 180));
+    }
+    List<bool> paused() => [
+      for (final one in watching.state.value.watched) one.isPaused,
+    ];
+    Future<void> arrive(int looks, {required int losing}) async {
+      for (var i = 0; i < looks; i++) {
+        packets = (
+          received: packets.received + 1000 - losing,
+          lost: packets.lost + losing,
+        );
+        await tester.pump(const Duration(seconds: 2));
+      }
+    }
+
+    await arrive(4, losing: 0);
+    expect(paused(), [false, false, false]);
+    await arrive(2, losing: 200);
+    expect(paused(), [false, false, true]);
+    await arrive(2, losing: 200);
+    expect(paused(), [false, true, true]);
+    // The one that matters most always stays.
+    await arrive(4, losing: 200);
+    expect(paused(), [false, true, true]);
+    watching.prefer(shares.last);
+    expect(paused(), [true, true, false]);
+    await arrive(40, losing: 0);
+    expect(paused(), [false, false, false]);
   });
 
   testWatching('closes a share that is over by itself, after a while', (

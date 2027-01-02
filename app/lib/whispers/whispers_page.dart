@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkey_settings.dart';
+import '../permissions/protection.dart';
+import '../permissions/ranks.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/parts.dart';
@@ -326,7 +328,10 @@ class _EditWhisperState extends State<_EditWhisper> {
       final muted = TextStyle(fontSize: 14, color: palette.muted);
       final everyone = [
         for (final member in _session.members)
-          if (member.id != _session.account.id) member,
+          if (member.id != _session.account.id &&
+              (_people.contains(member.id) ||
+                  _session.mayAct(Act.whisper, member.id)))
+            member,
       ];
       final looked = _search.text.trim().toLowerCase();
       final shown = [

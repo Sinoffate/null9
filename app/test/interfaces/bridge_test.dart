@@ -521,7 +521,9 @@ class _Places extends StatelessWidget {
       recordings: places.recordings,
       whispers: places.whispers,
       sleepTimer: places.sleepTimer,
+      table: places.table,
       settings: places.settings,
+      people: places.people,
       openCall: places.openCall,
       openVerified: places.openVerified,
       openSound: places.openSound,
@@ -531,6 +533,7 @@ class _Places extends StatelessWidget {
       openSummary: places.openSummary,
       sheet: places.sheet,
       openEvent: places.openEvent,
+      openTable: places.openTable,
       child: child,
     );
   }

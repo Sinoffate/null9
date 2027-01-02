@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
@@ -14,6 +15,7 @@ import 'package:null9/ui/share_dialog.dart';
 
 import '../fake_null9_api.dart';
 import '../permissions/open_app.dart';
+import '../type_to_talk/fake_speech.dart';
 import '../voice_input/fake_watcher.dart';
 import 'fake_held_keys_watcher.dart';
 import 'fake_hotkey_watcher.dart';
@@ -24,13 +26,16 @@ void main() {
   late OpenApp app;
   late FakeHotkeyWatcher watcher;
   late int raised;
+  void Function({required bool worked})? counted;
 
   Future<void> open(
     WidgetTester tester, {
     ServerDetails? server,
     bool hasSigns = false,
   }) async {
-    app = OpenApp();
+    app = OpenApp()
+      ..counted = counted
+      ..speech = FakeSpeech();
     if (hasSigns) {
       app.settings
         ..isTestVersion = true
@@ -201,12 +206,90 @@ void main() {
     expect(state().isMuted, isTrue);
   });
 
+  group('a counter', () {
+    const more = CounterHotkey('d', CounterStep.more);
+
+    Future<List<bool>> openWithSounds(WidgetTester tester) async {
+      final heard = <bool>[];
+      counted = ({required worked}) => heard.add(worked);
+      await open(tester);
+      await app.app.hotkeys!.change(
+        app.app.hotkeys!.choices.having(more, const Hotkey(HoldKey.f10)),
+      );
+      await tester.pumpAndSettle();
+      return heard;
+    }
+
+    testDesktop('counts without a call, and says so by ear', (tester) async {
+      final heard = await openWithSounds(tester);
+      watcher.press(more.id);
+      await tester.pumpAndSettle();
+      expect(app.api.log, contains('count d more'));
+      expect(heard, [true]);
+    });
+
+    testDesktop('says by ear that the server refused', (tester) async {
+      final heard = await openWithSounds(tester);
+      app.api.failure = const ApiException(ApiProblem.conflict, 'No more.');
+      watcher.press(more.id);
+      await tester.pumpAndSettle();
+      expect(heard, [false]);
+      app.api.failure = null;
+    });
+
+    testDesktop('is not counted later when there is no connection', (
+      tester,
+    ) async {
+      final heard = await openWithSounds(tester);
+      app.live
+        ..failure = ApiException.offline
+        ..drop();
+      await tester.pump();
+      watcher.press(more.id);
+      await tester.pump();
+      expect(heard, [false]);
+      expect(app.api.log, isNot(contains('count d more')));
+      app.live.failure = null;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(app.api.log, isNot(contains('count d more')));
+    });
+  });
+
   testDesktop('leave the call', (tester) async {
     await open(tester);
     inCall();
     await press(tester, HotkeyAction.leave);
     expect(app.calls.leaveCount, 1);
     expect(state().phase, CallPhase.idle);
+  });
+
+  testDesktop('type to talk brings the window to the front, with the cursor', (
+    tester,
+  ) async {
+    await open(tester);
+    await app.session.joinCall(
+      app.session.server!.channels.firstWhere(
+        (channel) => channel.kind == ChannelKind.voice,
+      ),
+    );
+    inCall();
+    await press(tester, HotkeyAction.typeToTalk);
+    expect(find.text('Say it'), findsNothing);
+    expect(raised, 0);
+    app.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    for (var i = 0; i < 2; i++) {
+      await press(tester, HotkeyAction.typeToTalk);
+      expect(raised, i + 1);
+      final field = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Type what to say'),
+      );
+      expect(field.focusNode!.hasFocus, isTrue);
+      field.focusNode!.unfocus();
+      await tester.pump();
+    }
   });
 
   testDesktop('sharing brings the window to the front and opens one picker', (

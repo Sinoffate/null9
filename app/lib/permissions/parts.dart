@@ -26,8 +26,14 @@ Future<bool> attempt(
   BuildContext context,
   Session session,
   Future<void> Function() action,
+) => attemptWith(ScaffoldMessenger.of(context), session, action);
+
+/// The same, for what outlives the widget that starts it.
+Future<bool> attemptWith(
+  ScaffoldMessengerState messenger,
+  Session session,
+  Future<void> Function() action,
 ) async {
-  final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
     await session.reload();
@@ -139,8 +145,8 @@ class ActionDialog extends StatefulWidget {
     required this.session,
     required this.title,
     required this.children,
-    required this.action,
-    required this.onAction,
+    this.action,
+    this.onAction,
     this.isHarmful = false,
     this.cancel = 'Cancel',
   });
@@ -148,7 +154,9 @@ class ActionDialog extends StatefulWidget {
   final Session session;
   final String title;
   final List<Widget> children;
-  final String action;
+
+  /// Null for a window without anything to do.
+  final String? action;
 
   /// Throws a [FormatException] for something the person should fix first.
   /// Null while there is nothing to do yet.
@@ -204,16 +212,17 @@ class _ActionDialogState extends State<ActionDialog> {
           onPressed: () => Navigator.pop(context, false),
           child: Text(widget.cancel),
         ),
-        FilledButton(
-          style: widget.isHarmful
-              ? FilledButton.styleFrom(
-                  backgroundColor: palette.leave,
-                  foregroundColor: palette.onLeave,
-                )
-              : null,
-          onPressed: _isBusy || widget.onAction == null ? null : _act,
-          child: Text(widget.action),
-        ),
+        if (widget.action case final action?)
+          FilledButton(
+            style: widget.isHarmful
+                ? FilledButton.styleFrom(
+                    backgroundColor: palette.leave,
+                    foregroundColor: palette.onLeave,
+                  )
+                : null,
+            onPressed: _isBusy || widget.onAction == null ? null : _act,
+            child: Text(action),
+          ),
       ],
     );
   }
