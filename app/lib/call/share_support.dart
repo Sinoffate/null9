@@ -71,6 +71,8 @@ class EncoderChoice {
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
     this.format = ShareFormat.h264,
+    this.inTwoSizes = false,
+    this.mayZoom = false,
   ]);
 
   final ShareEncoder encoder;
@@ -83,15 +85,27 @@ class EncoderChoice {
   /// It is H.264 anyway while someone watches who can't play this.
   final ShareFormat format;
 
+  /// Whether a smaller picture goes out too, for viewers with a slow connection.
+  final bool inTwoSizes;
+
+  /// Whether the person may enlarge it during the share. Linux desktops hear of that at the
+  /// start, and leave the mouse to us then.
+  final bool mayZoom;
+
+  EncoderChoice zooming({required bool mayZoom}) =>
+      EncoderChoice(encoder, preset, format, inTwoSizes, mayZoom);
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
       other.preset == preset &&
-      other.format == format;
+      other.format == format &&
+      other.inTwoSizes == inTwoSizes &&
+      other.mayZoom == mayZoom;
 
   @override
-  int get hashCode => Object.hash(encoder, preset, format);
+  int get hashCode => Object.hash(encoder, preset, format, inTwoSizes, mayZoom);
 }
 
 /// What this computer can share.

@@ -414,7 +414,7 @@ The checks in the app do not cover this connection, so the share part does its o
   that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs and no
   dynacast.
 - **The picture goes out once, or in exactly two sizes.** Two only if the app asks for that, and a
-  graphics card encodes both as H.264. They have one key and one encryptor, as with a
+  graphics card encodes both, as H.264 or AV1. They have one key and one encryptor, as with a
   [camera](#cameras): the nonce has the number of the stream, and each size is a stream of its own.
   The program stops if there are more. The small size runs all the time, whether someone watches
   it or not. If the program stops it, because there is no room for it, it stays away until the next
@@ -533,6 +533,9 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   that its encryption is attached, uses the current key, and that the codec in use is an
   allowed one. This applies each time a stream starts: first publish, reconnect, republish
   and codec change.
+- **In another network:** when the device moves from Wi-Fi to mobile data or back, nothing is sent
+  until the Null9 server has said which epoch the group is in, and the app uses its keys. See
+  [Coming back](call-key-messages.md#coming-back).
 - **Starting to send:** encryption is attached before the app agrees with the media server
   to send anything. It starts on a slot that never holds a key, so nothing leaves. It
   moves to the real key once the first moment of sound or picture has been dropped,

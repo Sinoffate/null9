@@ -50,6 +50,7 @@ enum HotkeyAction implements HotkeyUse {
   leave('Leave the call', HotkeyReach.call),
   share('Share a screen or stop sharing', HotkeyReach.call),
   cover('Put up or take away the pause card', HotkeyReach.streaming),
+  zoom('Zoom in for your viewers', HotkeyReach.streaming),
   camera('Turn your camera on or off', HotkeyReach.call),
   terminal('Pause my terminal', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
@@ -77,11 +78,12 @@ enum HotkeyAction implements HotkeyUse {
   /// Whether it is only for who tries what comes after 0.5.0.
   bool get isLater =>
       this == cover ||
+      this == zoom ||
       this == skipMessage ||
       this == readAloud ||
       this == typeToTalk;
   @override
-  bool get isHeld => this == talk;
+  bool get isHeld => this == talk || this == zoom;
 }
 
 /// Plays one of the person's own sounds into the call.
@@ -311,11 +313,19 @@ class HotkeyChoices {
   /// Those of [duringCall] that can also work without a call.
   Map<String, Hotkey> get outsideCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach
-          case HotkeyReach.streaming ||
-              HotkeyReach.signedIn ||
-              HotkeyReach.always)
-        action.id: hotkey,
+      if (!action.isHeld)
+        if (action.reach
+            case HotkeyReach.streaming ||
+                HotkeyReach.signedIn ||
+                HotkeyReach.always)
+          action.id: hotkey,
+  };
+
+  /// Those of [held] that also work during a stream without a call.
+  Map<String, HoldTrigger> get heldWhileStreaming => {
+    for (final MapEntry(key: action, value: hotkey) in _keys.entries)
+      if (action.isHeld && action.reach == HotkeyReach.streaming)
+        action.id: hotkey.trigger,
   };
 
   /// The keys that the person holds during a call, other than to talk.

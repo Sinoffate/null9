@@ -2,7 +2,7 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", "release/**", "server/Dockerfile", ".dockerignore", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "server/Dockerfile", ".dockerignore", "scripts/opus_notice.sh", "scripts/test_app_part.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml and test-builds.yml make their files with the same steps.
   workflow_call:
@@ -155,16 +155,20 @@ jobs:
     # Windows takes about 45 minutes with all its tests.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Steps with a name after & are also used by "App tests" below.
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Linux build tools
-        if: matrix.name == 'Linux'
+      - &linux-tools
+        name: Install Linux build tools
+        if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev \
             libsecret-1-dev libwebkit2gtk-4.1-dev desktop-file-utils opensc softhsm2 xdotool xvfb
-      - name: Install Flutter
+      - &flutter
+        name: Install Flutter
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
             https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -179,7 +183,8 @@ jobs:
           else
             echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           fi
-      - name: Get packages
+      - &packages
+        name: Get packages
         working-directory: app
         run: flutter pub get --enforce-lockfile
       # Most of the time here goes into compiling Rust, which few pull requests change. So they
@@ -189,16 +194,17 @@ jobs:
       # The share part is kept by itself, because it changes more often. This file isn't in the
       # names: Cargo sees other flags, features and compilers by itself, and compiles again.
       # Raise the 1 in both after a change here that it can't see, such as another library of
-      # the system.
-      - name: Name the compiled Rust after everything it is made of
-        if: matrix.name != 'Android'
+      # the system. Flutter's version is in the name because it chooses Android's compiler.
+      - &name-rust
+        name: Name the compiled Rust after everything it is made of
         id: compiled
         env:
-          KEY: compiled-1-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock') }}
+          KEY: compiled-1-${{ matrix.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock') }}
           SHARE: compiled-share-1-${{ matrix.os }}-${{ hashFiles('app/share_part/**', 'app/native/av1_frames/**', 'app/native/hdr_share/**', 'app/native/hw_share/**', 'app/native/share_sound/**') }}
         run: printf 'key=%s\nshare=%s\n' "$KEY" "$SHARE" | tee -a "$GITHUB_OUTPUT"
-      - name: Take the Rust that main compiled
-        if: matrix.name != 'Android' && github.event_name == 'pull_request'
+      - &take-rust
+        name: Take the Rust that main compiled
+        if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.compiled.outputs.key }}
@@ -213,11 +219,33 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/share_part
         run: python3 -I prepare_kit.py
+      # The builds check the hashes of these three. Without them, they download them.
+      - &noise-model
+        name: Keep the noise model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/voice_cleaner/rust/model
+          key: noise-model-${{ hashFiles('app/packages/voice_cleaner/rust/build.rs') }}
+          enableCrossOsArchive: true
+      - &person-models
+        name: Keep the models that find a person
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/camera_background/rust/effect/model
+          key: person-models-${{ hashFiles('app/packages/camera_background/rust/effect/build.rs') }}
+          enableCrossOsArchive: true
+      - &voice-source
+        name: Keep the source of the voice
+        if: matrix.os == 'ubuntu-22.04'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/speech/rust/flite
+          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
       # Cargo compiles again what is newer than its last build, and a fresh checkout is. The key
       # says that the files are the same. So only folders that a key above covers belong here:
       # a source that was forgotten there keeps its new date and gets compiled.
-      - name: Date the Rust sources before what main compiled
-        if: matrix.name != 'Android'
+      - &date-rust
+        name: Date the Rust sources before what main compiled
         run: |
           find call-keys app/packages/*/rust app/packages/*/native app/words_part app/terminal_part/picture \
             app/share_part app/native/{av1_frames,hdr_share,hw_share,share_sound} \
@@ -228,8 +256,7 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed .
           flutter analyze
-          # By itself it uses only half of the cores.
-          flutter test --concurrency="$(nproc)"
+          ../scripts/test_app_part.sh 1
       - name: Test where the window goes
         if: matrix.name == 'Linux'
         run: |
@@ -264,25 +291,10 @@ jobs:
         if: matrix.name == 'Linux'
         working-directory: app/packages/screenshot
         run: dart test
-      # The build checks its hash. Without it, the build downloads it.
-      - name: Keep the noise model
-        if: matrix.name != 'Android'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/packages/voice_cleaner/rust/model
-          key: noise-model-${{ hashFiles('app/packages/voice_cleaner/rust/build.rs') }}
-          enableCrossOsArchive: true
       - name: Test the voice cleaner
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_cleaner
         run: flutter test
-      - name: Keep the models that find a person
-        if: matrix.name != 'Android'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/packages/camera_background/rust/effect/model
-          key: person-models-${{ hashFiles('app/packages/camera_background/rust/effect/build.rs') }}
-          enableCrossOsArchive: true
       - name: Test what stands before the camera
         if: matrix.name != 'Android'
         working-directory: app/packages/camera_background
@@ -291,13 +303,6 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/soundboard
         run: flutter test
-      # The build checks its hash too.
-      - name: Keep the source of the voice
-        if: matrix.name == 'Linux'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/packages/speech/rust/flite
-          key: flite-${{ hashFiles('app/packages/speech/rust/build.rs') }}
       - name: Test the voices of the computer
         if: matrix.name != 'Android'
         working-directory: app/packages/speech
@@ -508,7 +513,7 @@ jobs:
           # Those of a pull request are only for the signing script below.
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
       - name: See if what main compiled is there already
-        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         id: kept
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -516,7 +521,7 @@ jobs:
           path: ${{ env.COMPILED }}
           lookup-only: true
       - name: Keep the compiled Rust for pull requests
-        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.compiled.outputs.key }}
@@ -535,6 +540,30 @@ jobs:
         with:
           key: ${{ steps.compiled.outputs.share }}
           path: ${{ env.COMPILED_SHARE }}
+
+  # The other half of the tests that "Linux" runs. Together they would take 20 minutes there.
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      matrix:
+        include:
+          - name: App tests
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *linux-tools
+      - *flutter
+      - *packages
+      - *name-rust
+      - *take-rust
+      - *noise-model
+      - *person-models
+      - *voice-source
+      - *date-rust
+      - name: Run the second half
+        run: scripts/test_app_part.sh 2
 
   # For updates from the app, which docs/decisions/0012 describes. "Server package" packs every
   # change of the server the same way, so pull requests need this only for the signing script.

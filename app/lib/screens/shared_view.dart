@@ -298,7 +298,12 @@ class _SharedViewState extends State<SharedView> {
 
   Widget _filters({required bool isWide}) {
     void pickKind(SharedKind? kind) => _look(
-      SharedFilter(kind: kind, authorId: _filter.authorId, name: _filter.name),
+      SharedFilter(
+        kind: kind,
+        authorId: _filter.authorId,
+        // What was typed a moment ago counts too.
+        name: _name.text.trim(),
+      ),
     );
     final from = _choice<String>(
       label: 'From',

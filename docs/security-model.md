@@ -701,7 +701,8 @@ their server.
 People who run a server can see its version in the server's settings, and press "Check for
 updates" there. That is the same request, from their app, and says nothing about the server.
 The server's machine contacts GitHub only if its host turned on
-[updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
+[updates from the app](#updating-a-server-from-the-app) and someone pressed the button, and once when the host
+[sets it up with one command](#setting-up-a-server-with-one-command). It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
 It contacts a second place only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
@@ -810,6 +811,20 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
   into our GitHub account would be enough there. A host has to choose test versions on the
   machine, and is told this.
 
+## Setting up a server with one command
+
+`deploy/install.sh` [sets up a server](self-hosting.md#set-it-up-with-one-command), most often as root.
+
+- **It holds our public keys,** so they never come from the place of the download. It gets minisign in a fixed version, compares its hash, and
+  checks the signed list with it, then the package with the list. Nothing of the package is unpacked before that.
+- The list has to name the version that it stands for, so an older one can't pass for a new one. Someone who controls our
+  releases can still hide the newest versions.
+- **Which kind of version it takes is written in the script,** and not decided by what GitHub shows. Until the first stable version
+  that is the test version, and breaking into our GitHub account is enough to sign a harmful one. The script and the guide say so.
+- **The script itself is the weak point.** It comes from the repository, as the guide with its hash does, so whoever can change `main` can
+  change both. The hash finds a download that is broken or not the one of the guide. This is the same trust as in building from the source.
+- It opens nothing to the internet by itself but the server, and never changes a firewall, other containers or a server that is there.
+
 ## Game servers
 
 A host can let a server show the group's own game servers, and let people restart them. Both are off by
@@ -911,6 +926,10 @@ it down. It passes on only names that it knows, and refuses a list of more than 
   uses them only to keep this player in step. Nothing of it goes to the server or other members.
 - **Members and the server send 11 characters,** never an address. The server and the app both check them.
 
+A share can go out [in two sizes](watch-keys.md#two-sizes), sharp and light, both encrypted for the same people. The media
+server learns which one each viewer gets, and so roughly how large the picture stands on their screen and whether their
+connection is slow. Nobody else learns it, and the sharer's app doesn't show it.
+
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as
@@ -1010,10 +1029,11 @@ person chooses that, and only during a call.
 ## Pictures that nobody can see
 
 A viewer's app doesn't ask for a picture that is off the screen: scrolled out of sight, on another page,
-or on a phone with its screen off or another app in front.
+on a phone with its screen off or another app in front, or in a minimized window on a computer.
 
 - **The media server can tell when someone stops looking,** and when they look again. So it can guess when a phone
-  lies dark. If nobody else watches, the app of the person who shares may notice it too. Nobody is told.
+  lies dark or a window is minimized. If nobody else watches, the app of the person who shares may notice it
+  too. Nobody is told.
 - **The keys, the group and the list of viewers stay as they are.** Someone who doesn't look still counts as a
   viewer, and their sound goes on.
 - **The checks of the encryption go on** as often as before, also in the dark.

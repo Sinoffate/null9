@@ -30,6 +30,7 @@ import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../tabletop/call_table.dart';
@@ -626,11 +627,15 @@ class _InCallState extends State<_InCall> {
         _PhoneShare(),
       ],
       if (isPhone && state.phase == CallPhase.inCall)
-        CallDetailsButton(
-          connection: calls.connection,
-          colour: palette.muted,
-          warning: palette.warning,
-          onCheck: () => showSoundCheck(context, session),
+        MovingSign(
+          isMoving: state.isMoving,
+          colour: palette.text,
+          child: CallDetailsButton(
+            connection: calls.connection,
+            colour: palette.muted,
+            warning: palette.warning,
+            onCheck: () => showSoundCheck(context, session),
+          ),
         ),
       Wrap(
         spacing: 12,

@@ -358,8 +358,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                   Text(
                     hasNoService
                         ? "Your desktop can't pass keys on, so they work only while "
-                              'Null9 is in front, and push to talk and whispers do '
-                              'not work at all.'
+                              'Null9 is in front, and keys that you hold, as for push '
+                              'to talk and whispers, do not work at all.'
                         : _limits,
                     style: text.bodySmall,
                   ),
@@ -528,6 +528,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     }
     if (action == HotkeyAction.talk) {
       yield* _talkLines(key.trigger);
+    } else if (action == HotkeyAction.zoom) {
+      yield* _zoomLines(key.trigger);
     } else if (action.isHeld) {
       yield* _whisperLines(key.trigger);
     } else if (action == HotkeyAction.screenshot && _onWayland) {
@@ -552,6 +554,19 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       yield 'Some desktops cut you off when you press or let go of other keys, '
           'and your microphone can stay open for up to 10 seconds after you '
           'let go. An X11 session, if your system has one, has neither problem.';
+    }
+  }
+
+  Iterable<String> _zoomLines(HoldTrigger key) sync* {
+    yield 'Hold it while you share. "Streams" says whether it works here.';
+    if (key is HoldKey && key.typesText) {
+      yield _onWayland
+          ? '${key.label} will stop typing in every app while Null9 uses it.'
+          : '${key.label} also types, so typing it zooms in.';
+    }
+    if (_onWayland) {
+      yield 'Some desktops stop the zoom when you press or let go of other '
+          'keys, or go on with it for up to 10 seconds after you let go.';
     }
   }
 

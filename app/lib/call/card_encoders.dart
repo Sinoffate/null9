@@ -18,6 +18,7 @@ class CardEncoders {
   /// The newer formats that the app can send.
   final Set<ShareFormat> _formats;
   Future<CardFormats>? _found;
+  bool _zooms = false;
 
   /// Tries which ones work now.
   Future<CardFormats> find() => _found = _find();
@@ -27,6 +28,7 @@ class CardEncoders {
     try {
       final part = await SharePart.start(_sharePart!);
       final found = await part.encoders();
+      _zooms = part.zooms;
       return {
         for (final MapEntry(key: encoder, value: made) in found.entries)
           encoder: made.intersection(_formats),
@@ -34,6 +36,12 @@ class CardEncoders {
     } on ProcessException {
       return const {};
     }
+  }
+
+  /// Whether the share part can enlarge what it shares.
+  Future<bool> canZoom() async {
+    await (_found ?? find());
+    return _zooms;
   }
 
   /// What the share part has to capture, or null if the kit has to share [source].

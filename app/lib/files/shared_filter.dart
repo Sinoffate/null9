@@ -37,7 +37,10 @@ class SharedFilter {
     if (authorId != null && message.authorId != authorId) return null;
     final fileIds = {
       for (final file in message.files)
-        if ((kind == null || kindOf(file) == kind) && _fits(file.name)) file.id,
+        if (!file.isCleared &&
+            (kind == null || kindOf(file) == kind) &&
+            _fits(file.name))
+          file.id,
     };
     final hasLinks =
         (kind == null || kind == SharedKind.links) &&

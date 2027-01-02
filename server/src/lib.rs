@@ -143,6 +143,7 @@ mod slow_mode;
 mod sound;
 mod sound_check;
 mod sound_packs;
+mod space;
 mod spacers;
 pub mod spare;
 pub mod stand_ins;
@@ -555,6 +556,12 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/space", get(space::on_machine))
+        .route("/space/free", post(space::free))
+        .route("/servers/{server}/space", get(space::show))
+        .route("/servers/{server}/space/files", post(space::find))
+        .route("/servers/{server}/space/clearings", post(space::clear))
+        .route("/servers/{server}/space/clearings/{clearing}", delete(space::bring_back))
         .route("/servers/{server}/reports", get(handling::list).post(reports::send))
         .route("/servers/{server}/reports/sent", get(reports::list_sent))
         .route("/servers/{server}/reports/readers", get(reports::readers))

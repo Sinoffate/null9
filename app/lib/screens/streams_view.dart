@@ -70,6 +70,7 @@ Future<Message?> startStream(
           limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
           offersFormats: session.triesLater,
+          mayHaveLight: session.triesLater,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),
@@ -110,7 +111,9 @@ Future<Message?> startStream(
         width: choice.width,
         height: choice.height,
         maxKbps: choice.maxKbps,
-        encoder: choice.encoder ?? const EncoderChoice(),
+        encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+          mayZoom: session.triesLater,
+        ),
         withSound: choice.withSound ?? false,
         tellFollowers: choice.tellsFollowers,
         isPlanned: choice.isPlanned,

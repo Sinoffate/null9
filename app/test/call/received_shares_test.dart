@@ -1,6 +1,7 @@
 // Only a room tells of tracks, and the kit makes them itself.
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 import 'dart:collection';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -8,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/proto/livekit_models.pb.dart' as models;
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/picture_sizes.dart';
 import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 
@@ -18,14 +20,25 @@ class _MediaTrack extends Fake implements rtc.MediaStreamTrack {
   String get id => 'picture';
 }
 
+/// Says how many pictures have arrived.
+class _Counter extends Fake implements rtc.RTCRtpReceiver {
+  int frames = 0;
+  @override
+  Future<List<rtc.StatsReport>> getStats() async => [
+    rtc.StatsReport('i', 'inbound-rtp', 0, {'framesReceived': frames}),
+  ];
+}
+
 class _Picture extends Fake implements RemoteVideoTrack {
   @override
   final rtc.MediaStreamTrack mediaStreamTrack = _MediaTrack();
+  @override
+  final _Counter receiver = _Counter();
 }
 
 /// The kit's own, so that two of them are equal whenever the kit says so.
 class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
-  _Publication(RemoteParticipant participant)
+  _Publication(RemoteParticipant participant, {bool inTwoSizes = false})
     : super(
         participant: participant,
         info: models.TrackInfo(
@@ -34,6 +47,11 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
           type: models.TrackType.VIDEO,
           source: models.TrackSource.SCREEN_SHARE,
           encryption: models.Encryption_Type.GCM,
+          // The kit still goes by this.
+          // ignore: deprecated_member_use
+          simulcast: inTwoSizes,
+          width: 1920,
+          height: 1080,
         ),
       );
 
@@ -50,6 +68,11 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
   @override
   Future<void> unsubscribe() async => track = null;
 
+  /// The size that the media server was last asked for.
+  VideoQuality? size;
+  @override
+  Future<void> setVideoQuality(VideoQuality newValue) async => size = newValue;
+
   /// Whether the media server was last told to send it.
   bool? isComing;
   @override
@@ -59,7 +82,9 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
 }
 
 class _Sharer extends Fake implements RemoteParticipant {
-  late final publication = _Publication(this);
+  _Sharer({this.inTwoSizes = false});
+  final bool inTwoSizes;
+  late final publication = _Publication(this, inTwoSizes: inTwoSizes);
   @override
   Map<String, RemoteTrackPublication> get trackPublications => {
     publication.sid: publication,
@@ -147,6 +172,12 @@ class _Watch extends Fake implements Watch {
   double get volume => 1;
   @override
   bool isResting = false;
+  @override
+  bool mustSave = false;
+  @override
+  PictureChoice choice = PictureChoice.automatic;
+  @override
+  Size? shownSize;
 }
 
 void main() {
@@ -165,8 +196,8 @@ void main() {
   });
 
   /// The person who shares, as a new connection finds them.
-  _Publication arrive() {
-    final sharer = _Sharer();
+  _Publication arrive({bool inTwoSizes = false}) {
+    final sharer = _Sharer(inTwoSizes: inTwoSizes);
     room.people['ben:1'] = sharer;
     return sharer.publication;
   }
@@ -176,6 +207,56 @@ void main() {
     shares.update([watch]);
     shares.update([watch]);
     expect(share.asked, 1);
+  });
+
+  test('a picture comes as large as it is shown', () {
+    final share = arrive(inTwoSizes: true);
+    shares.update([watch]);
+    expect(shares.hasTwoSizes(watch), isFalse, reason: 'it is not there yet');
+    share.track = _Picture();
+    watch.shownSize = const Size(800, 2000);
+    shares.update([watch]);
+    expect(shares.hasTwoSizes(watch), isTrue);
+    expect(share.size, VideoQuality.LOW, reason: 'it has only 450 lines there');
+    expect(shares.canGoLight(watch), isFalse, reason: 'it is light already');
+    watch.choice = PictureChoice.sharp;
+    shares.applySizes();
+    expect(share.size, VideoQuality.HIGH);
+    expect(shares.canGoLight(watch), isFalse, reason: 'the viewer chose that');
+    shares.stop();
+  });
+
+  test('a share in one size is asked for as it is', () {
+    final share = arrive();
+    shares.update([watch]);
+    share.track = _Picture();
+    watch.choice = PictureChoice.light;
+    shares.update([watch]);
+    expect(shares.hasTwoSizes(watch), isFalse);
+    expect(share.size, isNull);
+  });
+
+  test('it asks for the other size when the pictures stop', () async {
+    final share = arrive(inTwoSizes: true);
+    shares.update([watch]);
+    final picture = share.track = _Picture();
+    shares.update([watch]);
+    expect(share.size, VideoQuality.HIGH);
+    expect(shares.canGoLight(watch), isTrue);
+    Future<void> pass({required int frames}) async {
+      picture.receiver.frames += frames;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+
+    for (var i = 0; i < 3; i++) {
+      await pass(frames: 30);
+    }
+    expect(share.size, VideoQuality.HIGH);
+    for (var i = 0; i < 3; i++) {
+      await pass(frames: 0);
+    }
+    expect(share.size, VideoQuality.LOW);
+    shares.stop();
   });
 
   test('a share that nobody sees does not come in', () {

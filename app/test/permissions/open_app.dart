@@ -124,10 +124,12 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasClearing = false,
   bool hasCelebrations = false,
   bool hasShelf = false,
   bool hasPredictions = false,
 }) => ServerDetails(
+  hasClearing: hasClearing,
   hasShelf: hasShelf,
   hasPredictions: hasPredictions,
   hasForms: hasForms,

@@ -30,6 +30,7 @@ const _labels = {
   'invites_deleted': 'Their invites deleted',
   'sent_at': 'Sent on',
   'files': 'Files',
+  'size': 'Size in bytes',
   'is_reply': 'Was a reply',
   'emoji': 'Emoji',
   'kind': 'Kind',

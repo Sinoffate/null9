@@ -111,6 +111,9 @@ class WatchingShares implements Watching, WatchHost {
   /// The same, without silence.
   final _heard = <String, double>{};
 
+  /// How sharp this person wants the shares of someone, also the next ones.
+  final _choices = <String, PictureChoice>{};
+
   /// The groups of shares that this device was taken out of.
   final _takenOutOf = <String>{};
   int _lastId = 0;
@@ -153,6 +156,7 @@ class WatchingShares implements Watching, WatchHost {
     _opened.clear();
     _volumes.clear();
     _heard.clear();
+    _choices.clear();
     _takenOutOf.clear();
     _connections();
     _device?.dispose();
@@ -193,6 +197,9 @@ class WatchingShares implements Watching, WatchHost {
     callChanged();
   }
 
+  /// This device went to another network.
+  void networkChanged() => _agreement?.networkChanged();
+
   /// Someone came into the group of the call or left it, or the media server has something
   /// else.
   void callChanged() {
@@ -217,15 +224,19 @@ class WatchingShares implements Watching, WatchHost {
     required int received,
     required int lost,
   }) {
-    final before = _allowance.paused;
+    final before = (_allowance.paused, _allowance.isLighter);
+    final canWait = _canWait;
     _allowance.look(
       now: now,
       delay: delay,
       received: received,
       lost: lost,
-      pictures: _canWait.length,
+      pictures: canWait.length,
+      sharp: canWait
+          .where((watch) => _receiverOf(watch)?.canGoLight(watch) ?? false)
+          .length,
     );
-    if (_allowance.paused == before) return;
+    if ((_allowance.paused, _allowance.isLighter) == before) return;
     _connections();
     _show();
   }
@@ -325,9 +336,16 @@ class WatchingShares implements Watching, WatchHost {
     final one = _opened.where((one) => one.id == shareId).firstOrNull;
     if (one == null) return;
     size == null ? one.places.remove(place) : one.places[place] = size;
-    final wasResting = one.watch?.isResting ?? false;
+    final watch = one.watch;
+    final wasResting = watch?.isResting ?? false;
+    final before = watch?.shownSize;
     _lookAtPlaces(one);
-    if (wasResting && !one.watch!.isResting) _connections();
+    if (watch == null) return;
+    if (wasResting && !watch.isResting) {
+      _connections();
+    } else if (watch.shownSize != before) {
+      _receiverOf(watch)?.applySizes();
+    }
   }
 
   void _lookAtPlaces(_Opened one) {
@@ -473,6 +491,7 @@ class WatchingShares implements Watching, WatchHost {
       );
       if (opened.watch case final watch?) {
         watch.volume = _volumes[opened.userId] ?? 1;
+        watch.choice = _choices[opened.userId] ?? PictureChoice.automatic;
         break;
       }
     }
@@ -612,6 +631,19 @@ class WatchingShares implements Watching, WatchHost {
     _show();
   }
 
+  @override
+  void chooseSize(WatchedShare share, PictureChoice choice) {
+    final opened = _find(share);
+    if (opened == null) return;
+    _choices[opened.userId] = choice;
+    for (final watch in _agreement?.watches ?? const <Watch>[]) {
+      if (watch.userId != opened.userId) continue;
+      watch.choice = choice;
+      _receiverOf(watch)?.applySizes();
+    }
+    _show();
+  }
+
   // The pictures
 
   /// The picture of a share, if there is one now and it is encrypted.
@@ -674,7 +706,9 @@ class WatchingShares implements Watching, WatchHost {
     final call = _call;
     final receiver = call?.receiver;
     final waiting = _waiting;
+    final saving = _allowance.isLighter ? {..._canWait} : const <Watch>{};
     for (final watch in watches) {
+      watch.mustSave = saving.contains(watch);
       final sharer = watch.sharer;
       // By the members of the call, and never by what the server says.
       watch.isHeardInCall =
@@ -784,6 +818,9 @@ class WatchingShares implements Watching, WatchHost {
       volume: _volumes[one.userId] ?? 1,
       volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
+      hasTwoSizes:
+          watch != null && (_receiverOf(watch)?.hasTwoSizes(watch) ?? false),
+      choice: _choices[one.userId] ?? PictureChoice.automatic,
       isPausedBySharer:
           watch != null && (_receiverOf(watch)?.isPaused(watch) ?? false),
     );

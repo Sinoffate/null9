@@ -187,6 +187,8 @@ pub struct Details {
     has_shared_list: bool,
     /// The host's own AI, or null without a model.
     ai: Option<ai::Seen>,
+    /// Whether files can be cleared here, for the same reason.
+    has_clearing: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -372,6 +374,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         owner_change,
         quotes,
         ai: ai::seen(app),
+        has_clearing: true,
         away,
         lockdown,
     })

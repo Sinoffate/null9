@@ -324,6 +324,26 @@ void DrawLikeAGame(HWND window, float white) {
   CheckColor("A window that draws like an HDR game", picture.At(200, 150), {177, 128, 128}, 2);
 }
 
+// A computer without a mouse may hide it, and then there is no place.
+void CheckMouse(const std::string& what, const hdr_share::HdrShare& share, const RECT& whole) {
+  const int width = whole.right - whole.left;
+  const int height = whole.bottom - whole.top;
+  const auto place_at = [&](int x, int y) {
+    SetCursorPos(x, y);
+    Wait(50);
+    return share.Mouse();
+  };
+  const auto place = place_at(whole.left + width * 3 / 4, whole.top + height / 4);
+  CURSORINFO mouse = {};
+  mouse.cbSize = sizeof(mouse);
+  GetCursorInfo(&mouse);
+  const bool is_shown = mouse.flags == CURSOR_SHOWING;
+  Check(place.has_value() == is_shown, what + " knows whether there is a mouse");
+  if (!place) return;
+  Check(std::abs(place->across - 0.75) < 0.01 && std::abs(place->down - 0.25) < 0.01,
+        what + " says where the mouse is");
+}
+
 void TestScreen(int number, const hdr_share::Display& display) {
   const std::string name = "Screen " + std::to_string(number);
   const float white = display.is_hdr ? hdr_share::WhiteOf(display.name).value_or(0) : 80;
@@ -347,6 +367,9 @@ void TestScreen(int number, const hdr_share::Display& display) {
   bool has_picture = Capture(*share, of_window) == hdr_share::Answer::kNew;
   Check(has_picture, "A window gives a picture" + Reason(*share));
   CheckPatches("Window", of_window, 0, 0, display.is_hdr);
+  RECT frame;
+  GetWindowRect(window, &frame);
+  CheckMouse("Window", *share, frame);
 
   SetWindowPos(window, nullptr, 0, 0, 501, 401, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   InvalidateRect(window, nullptr, TRUE);
@@ -364,6 +387,7 @@ void TestScreen(int number, const hdr_share::Display& display) {
   has_picture = Capture(*share, of_screen) == hdr_share::Answer::kNew;
   Check(has_picture, "The screen gives a picture" + Reason(*share));
   CheckPatches("Screen", of_screen, 100, 100, display.is_hdr);
+  CheckMouse("Screen", *share, about.rcMonitor);
 
   share = hdr_share::ForWindow(id, {false, 80});
   Capture(*share, ignored);
