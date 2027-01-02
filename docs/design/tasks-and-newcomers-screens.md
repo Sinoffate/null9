@@ -112,7 +112,8 @@ the arrow keys and removed with Delete. A screen reader says what was drawn and 
 
 ## Something broke
 
-For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). It has no issue yet.
+For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). The server's part is [#806](https://github.com/Sinoffate/null9/issues/806), described in the
+[server interface](../server-api.md#something-broke), and the app's is [#807](https://github.com/Sinoffate/null9/issues/807).
 
 ![Saying what is wrong, and who should know](desktop-broke-start.png)
 

@@ -23,6 +23,7 @@ use crate::{
     access::Access,
     auth::Caller,
     config::FileConfig,
+    copies,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Personal},
     extract::{Json, Path, Query},
@@ -267,11 +268,26 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     if there.server_id != access.server_id || message.deleted {
         return Err(Error::NotFound);
     }
+    if message.is_talk {
+        return Err(Error::Conflict("Nobody wrote this message. Report one of the others."));
+    }
+    if message.is_closed() {
+        return Err(Error::Conflict("Open this talk first, to see what you report."));
+    }
+    if message.kind.is_some() {
+        return Err(Error::Conflict(
+            "No person wrote that. Whoever asked the AI can delete its answer, and so can a \
+             moderator.",
+        ));
+    }
+    // Hiding it would take away what tells the channel of the copy. It says nothing of its own.
+    copies::refuse_change(&message)?;
     // Without what the server adds for older apps.
-    let text = match (message.poll, message.free_times, message.players) {
+    let text = match (message.poll, message.free_times, message.players, message.game_vote) {
         (Some(poll), ..) => poll.written(),
-        (_, Some(question), _) => question.written(),
-        (.., Some(players)) => players.written(),
+        (_, Some(question), ..) => question.written(),
+        (_, _, Some(players), _) => players.written(),
+        (.., Some(vote)) => vote.written(),
         _ => message.body,
     };
     Ok(Target {
@@ -617,8 +633,9 @@ async fn handlers(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Handler>
 ///
 /// Left out are those for the host, those about the person themselves or someone who ranks at or
 /// above them, and those from channels that they can't see. A deleted channel counts as seen if
-/// everyone could see it, as in the log. For the rank, the higher of what the
-/// reported person has now and had then counts, so that they can't leave to be judged by friends.
+/// everyone could see it and they may see channels at all, as in the log. For the rank, the higher
+/// of what the reported person has now and had then counts, so that they can't leave to be judged
+/// by friends.
 pub async fn readable(
     db: &mut PgConnection,
     access: &Access,
@@ -635,7 +652,8 @@ pub async fn readable(
              AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
                  OR o.id IN (SELECT h.role_id FROM member_roles h
                      WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
-             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6) OR r.was_open)",
+             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6)
+                 OR r.was_open AND $7)",
     )
     .bind(access.server_id)
     .bind(one)
@@ -643,6 +661,7 @@ pub async fn readable(
     .bind(access.highest_role)
     .bind(access.server.contains(Permissions::ADMINISTRATOR))
     .bind(channels)
+    .bind(access.server.contains(Permissions::VIEW_CHANNEL))
     .fetch_all(db)
     .await?;
     Ok(ids)

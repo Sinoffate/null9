@@ -84,6 +84,30 @@ void main() {
     expect(cleaner.status, CleanerStatus.starting);
   });
 
+  test('takes out less for a soft voice, and keeps the choice', () {
+    removal.isForSoftVoice = true;
+    for (final (choice, isBuiltIn) in [
+      (NoiseSuppression.strong, true),
+      (NoiseSuppression.builtIn, true),
+      (NoiseSuppression.off, false),
+    ]) {
+      removal
+        ..choice = choice
+        ..start();
+      expect(cleaner.status, CleanerStatus.off);
+      expect(removal.isBuiltIn, isBuiltIn, reason: '$choice');
+    }
+    removal
+      ..isForMusic = true
+      ..choice = NoiseSuppression.strong;
+    expect(removal.isBuiltIn, isFalse);
+    removal
+      ..isForMusic = false
+      ..isForSoftVoice = false
+      ..start();
+    expect(cleaner.status, CleanerStatus.starting);
+  });
+
   // It always starts awake, also when it starts again during a call.
   test('goes on resting when it starts again', () {
     final rested = <bool>[];

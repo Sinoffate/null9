@@ -20,6 +20,7 @@ final frontPageInterface = AppInterface(
     page: (settings) => Paper.of(settings).palette,
   ),
   pages: Paper.pages.of,
+  dayAndNight: 'a morning and an evening paper',
   trim: paperTrim,
   fonts: const [headlineFont, labelFont],
 );

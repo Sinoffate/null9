@@ -1,3 +1,6 @@
+// What a publication says about its stream is something that the kit keeps for itself.
+// ignore_for_file: invalid_use_of_internal_member
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -29,6 +32,14 @@ class SoundSender {
   /// moderator's mute stops both.
   static const trackName = CallEncryption.soundTrack;
 
+  /// The stream that a typed line goes out on, which tells others what they hear. It is only
+  /// a word for the media server to pass on. An app that doesn't know it shows a sound.
+  static const _lineStream = 'reads-out';
+
+  /// Whether a track with sounds says that it carries a typed line.
+  static bool isLine(TrackPublication publication) =>
+      publication.latestInfo?.stream.startsWith(_lineStream) ?? false;
+
   /// How long the first sound may wait for the server and for encryption.
   static const _patience = Duration(seconds: 5);
 
@@ -50,6 +61,13 @@ class SoundSender {
   final SoundboardOutput _output;
 
   GatedSound? _track;
+
+  /// What [_track] was started for.
+  SentSound? _trackUse;
+
+  /// What was asked for last, and whether it has begun to play.
+  SentSound? _use;
+  bool _hasBegun = false;
   bool _isClosed = false;
 
   /// Counts what the person asked for, because only the last thing counts.
@@ -66,6 +84,9 @@ class SoundSender {
 
   Duration? get position => _track == null ? null : _output.position;
 
+  /// What plays now, or is about to.
+  SentSound? get use => _hasBegun && _output.position == null ? null : _use;
+
   /// Call this when anything about encryption or the connection has changed.
   void check() {
     if (_track case final track?) {
@@ -79,15 +100,20 @@ class SoundSender {
     _news = Completer();
   }
 
-  Future<void> play(Int16List sound, {required double volume}) async {
-    final press = ++_press;
-    _output.stop();
+  Future<void> play(
+    Int16List sound, {
+    required double volume,
+    required SentSound use,
+  }) async {
+    stop();
+    final press = _press;
     if (!_mayPublish()) {
       throw const CallException('You may not play sounds in this call.');
     }
+    _use = use;
     bool isOver() => press != _press || _isClosed;
     try {
-      await _publish();
+      await _publish(use);
       final limit = Stopwatch()..start();
       while (!isOver() && !(_track != null && isOpen(_track!))) {
         final left = _patience - limit.elapsed;
@@ -103,18 +129,23 @@ class SoundSender {
     }
     if (isOver()) return;
     _output.play(sound, volume: volume);
+    _hasBegun = true;
     _onChanged();
   }
 
   void stop() {
     _press++;
+    _use = null;
+    _hasBegun = false;
     _output.stop();
   }
 
   /// Starts the track, unless there is one that fits.
-  Future<void> _publish() => _inTurn(() async {
+  Future<void> _publish(SentSound use) => _inTurn(() async {
     final builtIn = _hasBuiltInNoiseRemoval();
-    if (_track?.hasBuiltInNoiseRemoval != builtIn) await _takeBack();
+    if (_track?.hasBuiltInNoiseRemoval != builtIn || _trackUse != use) {
+      await _takeBack();
+    }
     if (_track != null || _isClosed || !_mayPublish()) return;
     GatedSound? opened;
     final track = opened = await GatedSound.open(
@@ -126,16 +157,18 @@ class SoundSender {
       return;
     }
     _track = track;
+    _trackUse = use;
     final id = track.mediaStreamTrack.id;
     if (id != null) _connections.ownSteadyTracks.add(id);
     _encryption.useForSounds(track);
     await _room.localParticipant!.publishAudioTrack(
       track,
-      publishOptions: const AudioPublishOptions(
+      publishOptions: AudioPublishOptions(
         name: trackName,
+        stream: use == SentSound.line ? _lineStream : null,
         // Pauses would give away which sound it is.
         dtx: false,
-        encoding: AudioEncoding(maxBitrate: 96000),
+        encoding: const AudioEncoding(maxBitrate: 96000),
       ),
     );
     if (_track != track) await _unpublish(track);

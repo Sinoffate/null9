@@ -75,11 +75,12 @@ async fn others_see_it_live_and_nothing_becomes_unread(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let message = ann.say(&channel, "hello").await;
-    let read = json!({ "seq": message["seq"] });
-    bob.put(&format!("/channels/{channel}/read"), read).await.ok(204);
-    let message = text(&message["id"]);
     let mut live = bob.live(json!({})).await;
     live.next_of("ready").await;
+    let read = json!({ "seq": message["seq"] });
+    bob.put(&format!("/channels/{channel}/read"), read).await.ok(204);
+    live.next_of("channel_read").await;
+    let message = text(&message["id"]);
 
     pin(&ann, &message).await.ok(200);
     // Neither of these changes anything, so nobody hears of it.

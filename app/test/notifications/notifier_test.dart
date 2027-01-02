@@ -107,12 +107,13 @@ void main() {
     await notifier.askStillThere(isHeard: true);
     await notifier.poked('Ana', '');
     await notifier.leavingToSleep(isWholeMinute: true);
+    await notifier.yourTurn();
     for (final about in HealthPart.values) {
       await notifier.warned(
         HealthWarning(about: about, id: about.name, level: HealthState.act),
       );
     }
-    expect(system.visible, hasLength(5 + HealthPart.values.length));
+    expect(system.visible, hasLength(6 + HealthPart.values.length));
   });
 
   Future<bool> shows(ArrivedMessage arrival) async {

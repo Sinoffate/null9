@@ -235,19 +235,21 @@ pub async fn require(
     }
 }
 
-/// Those of these people to whom this person may not whisper in a channel.
+/// Those of these people whose roles don't let this person do this to them in a channel. The
+/// same as `require`, for many at once.
 pub async fn out_of_reach(
     db: &mut PgConnection,
-    speaker: &Access,
+    access: &Access,
     people: &[Uuid],
+    act: Act,
     channel_id: Uuid,
 ) -> Result<Vec<Uuid>> {
-    if speaker.is_unrestricted() || people.is_empty() {
+    if access.is_unrestricted() || people.is_empty() {
         return Ok(vec![]);
     }
-    let roles = speaker.role_ids_in(Some(channel_id));
-    let all = protecting(db, speaker.server_id, people, Some(channel_id)).await?;
-    let out = all.into_iter().filter(|one| !one.protection.allows(Act::Whisper, &roles));
+    let roles = access.role_ids_in(Some(channel_id));
+    let all = protecting(db, access.server_id, people, Some(channel_id)).await?;
+    let out = all.into_iter().filter(|one| !one.protection.allows(act, &roles));
     Ok(out.map(|one| one.user_id).collect())
 }
 

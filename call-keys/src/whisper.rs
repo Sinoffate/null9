@@ -7,13 +7,14 @@ use zeroize::Zeroizing;
 
 use crate::{
     device::Device,
-    group::{Commit, Group, Outcome, Person, Welcome, first},
+    group::{Commit, Group, Opened, Outcome, Person, Welcome, first},
     rules::{Call, Error, Identity, check_key_package},
 };
 
 /// What a group is for. Each kind has labels of its own, so no key ever fits another.
 struct Labels {
-    media: &'static str,
+    /// `None` if nothing goes over the media server.
+    media: Option<&'static str>,
     /// For a second track that is sent at the same time. No two tracks share a key.
     sound: Option<&'static str>,
     /// For what the speaker says to those who only watch.
@@ -21,23 +22,38 @@ struct Labels {
     person: &'static str,
     /// For the whole group.
     code: Option<&'static str>,
+    /// What every message says, checked but readable. Only a terminal has messages.
+    messages: Option<&'static str>,
 }
 
 static WHISPER: Labels = Labels {
-    media: "null9 whisper v1",
+    media: Some("null9 whisper v1"),
     sound: None,
     voice: None,
     person: "null9 whisper person code v1",
     code: Some("null9 whisper code v1"),
+    messages: None,
 };
 
 /// A shared screen, as in `docs/watch-keys.md`. The speaker is the one who shares.
 static SHARE: Labels = Labels {
-    media: "null9 watch v1",
+    media: Some("null9 watch v1"),
     sound: Some("null9 watch sound v1"),
     voice: Some("null9 watch voice v1"),
     person: "null9 watch person code v1",
     code: None,
+    messages: None,
+};
+
+/// A shared terminal, as in `docs/shared-terminal.md`. It has messages and no keys, so its
+/// group can never open a picture or a sound.
+static TERMINAL: Labels = Labels {
+    media: None,
+    sound: None,
+    voice: None,
+    person: "null9 terminal person code v1",
+    code: None,
+    messages: Some("null9 terminal v1"),
 };
 
 /// What the speaker and the listeners of a whisper have in common.
@@ -52,7 +68,7 @@ struct Whisper {
 impl Whisper {
     /// The key for what the speaker sends in this epoch. Nobody else ever sends.
     fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
-        self.key(self.labels.media)
+        self.key(self.labels.media.ok_or(Error::NotAllowed)?)
     }
 
     fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
@@ -66,6 +82,12 @@ impl Whisper {
     fn key(&self, label: &str) -> Result<Zeroizing<[u8; 32]>, Error> {
         let context = [self.channel.as_bytes(), self.speaker.to_string().as_bytes()].concat();
         self.group.export(label, &context)
+    }
+
+    /// The readable part of every message in this group.
+    fn heading(&self) -> Result<Vec<u8>, Error> {
+        let label = self.labels.messages.ok_or(Error::NotAllowed)?;
+        Ok([label.as_bytes(), &self.group.id()?].concat())
     }
 
     fn code(&self) -> Result<[u32; 6], Error> {
@@ -124,6 +146,16 @@ impl Whispering {
         channel: Uuid,
     ) -> Result<(Self, Vec<u8>), Error> {
         Self::start(&SHARE, device, call, channel)
+    }
+
+    /// The same for a terminal that this device shares in `channel`. The listeners are those
+    /// who watch.
+    pub fn create_for_terminal(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start(&TERMINAL, device, call, channel)
     }
 
     fn start(
@@ -264,6 +296,14 @@ impl Whispering {
         self.whisper.voice_key()
     }
 
+    /// Seals what the terminal shows for everyone who watches. Only a terminal can do this,
+    /// and not while the server's list changes who is in the group: the next commit does that
+    /// first.
+    pub fn seal(&mut self, content: &[u8]) -> Result<Vec<u8>, Error> {
+        let heading = self.whisper.heading()?;
+        self.whisper.group.seal(heading, content)
+    }
+
     /// Six groups of five digits, the same for everyone in this group. A share has none.
     pub fn code(&self) -> Result<[u32; 6], Error> {
         self.whisper.code()
@@ -313,6 +353,17 @@ impl Listening {
         welcome: &Welcome,
     ) -> Result<Self, Error> {
         Self::enter(&SHARE, device, call, channel, sharer, welcome)
+    }
+
+    /// The same for a terminal that `sharer` shares.
+    pub fn join_terminal(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+        sharer: Identity,
+        welcome: &Welcome,
+    ) -> Result<Self, Error> {
+        Self::enter(&TERMINAL, device, call, channel, sharer, welcome)
     }
 
     fn enter(
@@ -373,6 +424,13 @@ impl Listening {
     /// has none.
     pub fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.0.voice_key()
+    }
+
+    /// Opens a message of a terminal. Refuses it from anyone but the one who shares, and one
+    /// that was opened before. An error harms nothing: the next message can still be opened.
+    pub fn open(&mut self, message: &[u8]) -> Result<Opened, Error> {
+        let heading = self.0.heading()?;
+        self.0.group.open_from_first(&heading, message)
     }
 
     /// Six groups of five digits, the same for everyone in this group. A share has none.

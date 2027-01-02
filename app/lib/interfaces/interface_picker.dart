@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import 'app_interface.dart';
 import 'page_look.dart';
 import 'scene_theme.dart';
@@ -44,7 +45,7 @@ class InterfacePicker extends StatelessWidget {
                   isChosen: chosen == null,
                   onTap: () => settings.interface = null,
                 ),
-                for (final one in offeredInterfaces)
+                for (final one in offeredInterfaces(settings))
                   _Card(
                     name: one.name,
                     about: one.about,
@@ -132,13 +133,22 @@ class _Card extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 4,
                     children: [
-                      Text(
-                        name,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: palette.text,
-                        ),
+                      Row(
+                        spacing: 6,
+                        children: [
+                          if (isChosen && SignShapes.hasSecondIn(context))
+                            Icon(Icons.check, size: 18, color: palette.warning),
+                          Expanded(
+                            child: Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: palette.text,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       Text(
                         about,

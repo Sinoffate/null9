@@ -2,7 +2,7 @@
 //! connection continue from the last event it saw.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -25,14 +25,14 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
-    activity,
+    activity, ai,
     auth::Caller,
     batches::Batch,
     counters,
     direct::{self, News},
     error::{Error, Result},
     events::{self, Personal, Wake},
-    health, keys,
+    game_votes, health, keys,
     messages::Message,
     own_login::ties::HOURS_WITHOUT,
     planned, players, pokes, predictions,
@@ -41,7 +41,7 @@ use crate::{
     rounds, spots, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
-    voice_state,
+    videos, voice_state,
 };
 
 type State = axum::extract::State<App>;
@@ -76,6 +76,9 @@ enum FromApp {
         /// The app can show whose guest someone is. Apps from before call them "Someone".
         #[serde(default)]
         knows_guests: bool,
+        /// Whether it knows the event `messages_deleted`. It gets a `resync` otherwise.
+        #[serde(default)]
+        knows_messages_deleted: bool,
     },
 }
 
@@ -101,6 +104,12 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        club: Option<ChangedClub>,
+        #[serde(flatten)]
+        deleted: Option<Deleted>,
+        #[serde(flatten)]
+        incident: Option<ChangedIncident>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -130,6 +139,8 @@ enum ToApp {
     },
     /// All counters of a channel, replacing what was sent before.
     Counters { server_id: Uuid, channel_id: Uuid, counters: Arc<Vec<counters::Counter>> },
+    /// The questions of a channel that wait for the AI, replacing what was sent before.
+    AiQuestions { server_id: Uuid, channel_id: Uuid, questions: Arc<Vec<ai::Waiting>> },
     /// Who picks next in a channel changed. An app that shows it loads it again.
     PicksChanged { server_id: Uuid, channel_id: Uuid },
     /// What the people who run this machine should know, replacing what was sent before.
@@ -169,6 +180,11 @@ enum ToApp {
         #[serde(flatten)]
         notice: spots::Notice,
     },
+    /// The result of a vote on a game night, or a tie that this person has to decide.
+    GameVoteNotice {
+        #[serde(flatten)]
+        notice: game_votes::Notice,
+    },
 }
 
 /// The app loads it again if it shows it.
@@ -180,9 +196,32 @@ struct ChangedTournament {
 
 /// The app loads it again if it shows it.
 #[derive(Serialize)]
+struct ChangedClub {
+    channel_id: Uuid,
+    club_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedIncident {
+    channel_id: Uuid,
+    incident_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
 struct ChangedTask {
     channel_id: Uuid,
     task_id: Uuid,
+}
+
+/// Messages of one channel that were deleted together.
+#[derive(Serialize)]
+struct Deleted {
+    channel_id: Uuid,
+    message_ids: Vec<Uuid>,
+    /// The threads that they were replies in.
+    thread_root_ids: BTreeSet<Uuid>,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -311,6 +350,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
+    let mut questions = app.ai.line.news.subscribe();
     let mut warnings = app.health.warnings.subscribe();
     let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
@@ -328,17 +368,20 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         qualities: HashMap::new(),
         rests_at: None,
         warnings: Arc::default(),
+        knows_messages_deleted: false,
     };
-    let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
+    let Some(FromApp::Resume { cursors, knows_guests, knows_messages_deleted }) = hello else {
         End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
+    feed.knows_messages_deleted = knows_messages_deleted;
 
     let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
     let device = (feed.wire.caller.user_id, feed.wire.caller.session_id);
     let (mut line, mut calls) = feed.app.keys.connect(device.0, device.1);
+    let mut videos = feed.app.videos.connect(&feed.wire.caller, connection);
     let app = feed.app.clone();
     let work = async {
         feed.start(cursors).await?;
@@ -364,6 +407,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.show_direct(news).await?;
                         }
                     }
+                    // Whoever has the board open has another connection for it.
+                    Ok(Wake::Board(_)) => {}
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     // These come by themselves, below.
                     Ok(Wake::Counters(..)) => {}
@@ -410,6 +455,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             && !voice_state::receive(&app, device, connection, &text)
                             && !quality::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
+                            && !videos::receive(&app, &feed.wire.caller, connection, &text).await
                             && !stream_reactions::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
@@ -418,6 +464,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 },
                 news = counters.recv() => match news {
                     Ok(news) => feed.show_counters(news).await?,
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
+                news = questions.recv() => match news {
+                    Ok(news) => feed.show_questions(news).await?,
                     Err(RecvError::Lagged(_)) => feed.resync_all().await?,
                     Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
@@ -483,6 +534,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     // Too slow for the call.
                     None => return Err(End::Close(TRY_AGAIN)),
                 },
+                message = videos.recv() => match message {
+                    Some(text) => feed.wire.send_frame(Frame::Text((&*text).into())).await?,
+                    // Too slow for the video.
+                    None => return Err(End::Close(TRY_AGAIN)),
+                },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
                         return Err(SILENT);
@@ -502,6 +558,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     app.idle.forget(connection);
     app.voice_states.forget(feed.wire.caller.session_id, connection);
     app.said_qualities.forget(feed.wire.caller.session_id, connection);
+    app.videos.disconnect(connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.wire.close(reason).await;
@@ -525,6 +582,8 @@ struct Feed {
     rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
+    /// What the app said when it connected.
+    knows_messages_deleted: bool,
 }
 
 /// What an app was last told about who is present in a server.
@@ -618,6 +677,16 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::GameVoteNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = game_votes::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::GameVoteNotice { notice }).await?;
+                }
+                Ok(())
+            }
             change => self.wire.send(&change).await,
         }
     }
@@ -626,7 +695,8 @@ impl Feed {
         let (app, user_id) = (&self.app, self.wire.caller.user_id);
         planned::tell_devices(&app.db, &app.wakes, user_id).await?;
         players::tell_devices(&app.db, &app.wakes, user_id).await?;
-        Ok(spots::tell_devices(&app.db, &app.wakes, user_id).await?)
+        spots::tell_devices(&app.db, &app.wakes, user_id).await?;
+        Ok(game_votes::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.
@@ -814,6 +884,14 @@ impl Feed {
         Ok(())
     }
 
+    async fn show_questions(&mut self, news: ai::News) -> Result<(), End> {
+        let ai::News { server_id, channel_id, questions } = news;
+        if self.can_view_now(server_id, channel_id).await? {
+            self.wire.send(&ToApp::AiQuestions { server_id, channel_id, questions }).await?;
+        }
+        Ok(())
+    }
+
     /// For news about a channel that is not an event.
     async fn can_view_now(&mut self, server_id: Uuid, channel_id: Uuid) -> Result<bool, End> {
         if !self.cursors.contains_key(&server_id) {
@@ -866,8 +944,8 @@ impl Feed {
     /// Sends everything new in one server. `newest` is the event that this is about, if
     /// it is known.
     ///
-    /// Every change to what people can see comes with an event that is not a message, in
-    /// the same transaction. So what someone may do is only looked up again after such an
+    /// Every change to what people can see comes with an event without a channel, in the
+    /// same transaction. So what someone may do is only looked up again after such an
     /// event, or when in doubt, and always after reading the events: what is looked up
     /// before could already be out of date for them.
     async fn update(&mut self, server_id: Uuid, newest: Option<i64>) -> Result<(), End> {
@@ -884,7 +962,7 @@ impl Feed {
             let known = self
                 .access
                 .get(&server_id)
-                .filter(|_| newest.is_some_and(|newest| batch.only_messages_up_to(newest)));
+                .filter(|_| newest.is_some_and(|newest| batch.only_in_channels_up_to(newest)));
             let access = match known {
                 Some(access) => Arc::clone(access),
                 None => {
@@ -907,6 +985,8 @@ impl Feed {
                 .iter()
                 .filter(|row| !row.is_message())
                 .filter_map(|row| row.channel_id)
+                // A write-up may lead to a channel that not everyone can see.
+                .chain(batch.messages.values().filter_map(|m| m.write_up.as_ref()?.channel_id()))
                 .collect();
             let still_there: Vec<Uuid> = if places.is_empty() {
                 vec![]
@@ -932,7 +1012,10 @@ impl Feed {
                 }) {
                     continue;
                 }
-                if row.kind == events::ACCOUNT_DELETED {
+                let deleted = row.channel_id.zip(row.subject_ids.as_ref());
+                if row.kind == events::ACCOUNT_DELETED
+                    || deleted.is_some() && !self.knows_messages_deleted
+                {
                     // Too many messages may have changed to send each of them.
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
@@ -950,9 +1033,33 @@ impl Feed {
                         channel_id,
                         tournament_id,
                     });
+                let club = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::CLUB_CHANGED)
+                    .map(|(channel_id, club_id)| ChangedClub { channel_id, club_id });
+                let incident = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::INCIDENT_CHANGED)
+                    .map(|(channel_id, incident_id)| ChangedIncident { channel_id, incident_id });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
                     Arc::make_mut(shared).seen_by(newest_access);
+                }
+                let deleted = deleted.map(|(channel_id, ids)| Deleted {
+                    channel_id,
+                    message_ids: ids.clone(),
+                    thread_root_ids: ids
+                        .iter()
+                        .filter_map(|id| batch.roots.get(id))
+                        .copied()
+                        .collect(),
+                });
+                if let Some(shared) = message.as_mut().filter(|m| m.write_up.is_some())
+                    && let Some(write_up) = &mut Arc::make_mut(shared).write_up
+                {
+                    write_up.show_to(|id| access.can_view(id) && still_there.contains(&id));
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
@@ -970,6 +1077,9 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        club,
+                        deleted,
+                        incident,
                     })
                     .await?;
             }
@@ -1090,7 +1200,8 @@ impl Wire {
 pub async fn send_frame(sink: &mut SplitSink<WebSocket, Frame>, frame: Frame) -> Result<(), End> {
     match time::timeout(PATIENCE, sink.send(frame)).await {
         Ok(Ok(())) => Ok(()),
-        _ => Err(STUCK),
+        Ok(Err(_)) => Err(LEFT),
+        Err(_) => Err(STUCK),
     }
 }
 

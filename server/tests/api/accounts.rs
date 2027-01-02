@@ -187,11 +187,12 @@ async fn strangers_can_read_who_runs_it_and_nothing_else(db: PgPool) {
         });
         assert_eq!(person.get("/about").await.ok(200), about);
     }
-    let mut last = 200;
-    for _ in 0..70 {
-        last = server.anyone().get("/about").await.status;
+    // 60 at once, and one more each second that this takes.
+    let mut asked = 0;
+    while server.anyone().get("/about").await.status != 429 {
+        asked += 1;
+        assert!(asked < 300, "no limit");
     }
-    assert_eq!(last, 429);
     let elsewhere = server.anyone().send_from("198.51.100.7", Method::GET, "/about", None).await;
     elsewhere.ok(200);
 }

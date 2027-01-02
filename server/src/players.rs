@@ -722,10 +722,11 @@ pub async fn start(
 ) -> Result<Json<Message>> {
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    let (ask, _) = lock(&mut tx, message_id, caller.user_id).await?;
+    let (ask, access) = lock(&mut tx, message_id, caller.user_id).await?;
     if ask.author_id != Some(caller.user_id) {
         return Err(Error::Forbidden("Only the person who asked can start it."));
     }
+    access.require_not_over(ask.text_channel)?;
     match ask.state {
         Stage::Open => {}
         Stage::Started => {
@@ -789,15 +790,6 @@ async fn finish(
 /// Fails for a message that asks for players. They would be in for something else.
 pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.players.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
-}
-
-/// Takes it away from a message, with everyone who is in. The voice channel stays.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM player_asks WHERE message_id = $1")
-        .bind(message_id)
-        .execute(db)
-        .await?;
-    Ok(())
 }
 
 /// What it takes to ask again after a message was hidden, with the spots and the one of whoever

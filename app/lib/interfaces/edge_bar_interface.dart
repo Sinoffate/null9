@@ -11,11 +11,13 @@ import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/call_bar.dart';
 import '../screens/caller_menu.dart';
+import '../screens/closed_sign.dart';
 import '../screens/encryption_sign.dart';
 import '../screens/watch_parts.dart' show WatchButton;
 import '../screens/who_is_here.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../ui/edge_window.dart';
 import 'app_interface.dart';
 import 'edge_face.dart';
@@ -134,7 +136,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
   void _endMessage() => setState(() => _message = null);
 
   void _closePanel() {
-    if (_host.board != null) _host.toggleSoundboard?.call();
+    if (_host.board != null) _host.closeBoard();
     _message?.cancel();
     setState(() {
       _panel = null;
@@ -410,7 +412,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
       session.talking,
       session.codeChecks,
       session.voice,
-      session.calls.state,
+      session.callState,
       session.calls.streaming.state,
       session.calls.viewerVoice.state,
       session.calls.watching.state,
@@ -564,6 +566,12 @@ class _EdgeBarViewState extends State<EdgeBarView> {
                                   : palette.listText,
                             ),
                           ),
+                          if (hidesWarning && SignShapes.hasSecondIn(context))
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: palette.listDanger,
+                            ),
                           if (all.any(
                             (one) => one.isTalking && !shown.contains(one),
                           ))
@@ -602,10 +610,15 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final palette = context.palette;
     final session = _host.session;
     final InterfaceHost(:recordings) = _host;
-    final state = session.calls.state.value;
+    final state = session.callState.value;
     final isIn = session.callChannel != null;
     void openCall() => _toggle(const _Call());
     final hasIcons = _isFolded || isLow;
+    final background = BackgroundNote(
+      session: session,
+      settings: _host.settings,
+      onChange: _host.call.changeCamera,
+    );
     Widget sign(Widget child, {bool isIcon = false}) => _isFolded || isIcon
         ? _OnlyIcon(child: child)
         : Padding(
@@ -694,6 +707,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
             _microphone(palette, (child) => sign(child, isIcon: hasIcons)),
           if (session.isCameraOn)
             sign(SeenSign(session: session), isIcon: hasIcons),
+          if (background.hasNews && !_isFolded) sign(background),
           for (final control in callControls(
             _host.call,
             session,
@@ -741,7 +755,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     }
     final now = MicrophoneSign(
       voice: session.voice,
-      state: session.calls.state.value,
+      state: session.callState.value,
       isCallOpen: false,
     );
     return Tooltip(
@@ -880,7 +894,8 @@ class _MutedByOther extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Icon(Icons.mic_off_outlined, size: 16, color: colour),
+        // A folded bar has room for nothing else.
+        TakenIcon(Icons.mic_off_outlined, colour: colour, isNarrow: true),
         Flexible(
           child: Text(reason, style: TextStyle(fontSize: 14, color: colour)),
         ),

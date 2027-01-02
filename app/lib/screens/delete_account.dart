@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
+import '../own_login/identity_field.dart';
+import '../own_login/models.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -27,15 +29,20 @@ class DeleteAccount extends StatefulWidget {
 }
 
 class _DeleteAccountState extends State<DeleteAccount> {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied)
+    ..addListener(_changed);
   bool _isBusy = false;
   String? _problem;
 
   Session get _session => widget.session;
 
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     super.dispose();
   }
 
@@ -51,13 +58,19 @@ class _DeleteAccountState extends State<DeleteAccount> {
     try {
       await action();
     } on ApiException catch (error) {
+      _who.heard(error);
       _problem = explain(error);
     }
     if (mounted) setState(() => _isBusy = false);
   }
 
   Future<void> _delete() => _attempt(
-    () => _session.deleteAccount(_password.text),
+    () => withSecondStep(
+      context,
+      server: _session.address,
+      purpose: CardPurpose.deleteAccount,
+      action: (proof) => _session.deleteAccount(_who.identity, proof: proof),
+    ),
     (error) => switch (error.problem) {
       ApiProblem.offline || ApiProblem.notNull9 => perhapsDeleted,
       ApiProblem.notFound => 'This server is too old to delete accounts. Ask the person who runs it.',
@@ -79,8 +92,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
           'the server. You cannot take it back.',
       action: 'Hand over',
       purpose: CardPurpose.giveServer,
-      onAction: (password, proof) =>
-          _session.handOver(server.id, owner.id, password, proof: proof),
+      aim: LoginAim.giveServer(server.id),
+      onAction: (who, proof) =>
+          _session.handOver(server.id, owner.id, who, proof: proof),
     );
   }
 
@@ -91,9 +105,10 @@ class _DeleteAccountState extends State<DeleteAccount> {
         'for everyone. It cannot be undone.',
     action: 'Delete server',
     purpose: CardPurpose.deleteServer,
-    onAction: (password, proof) async {
+    aim: LoginAim.deleteServer(server.id),
+    onAction: (who, proof) async {
       try {
-        await _session.deleteServer(server.id, password, proof: proof);
+        await _session.deleteServer(server.id, who, proof: proof);
       } on ApiException catch (error) {
         if (error.problem != ApiProblem.notFound) rethrow;
         throw const ApiException(
@@ -105,13 +120,14 @@ class _DeleteAccountState extends State<DeleteAccount> {
     },
   );
 
-  /// Does [onAction] once the person gave their password and second step.
+  /// Does [onAction] once the person showed who they are.
   Future<void> _askWhoItIs({
     required String title,
     required String text,
     required String action,
     required CardPurpose purpose,
-    required Future<void> Function(String password, Proof? proof) onAction,
+    required LoginAim aim,
+    required Future<void> Function(Identity who, Proof? proof) onAction,
   }) async {
     TwoFactorStatus? status;
     await _attempt(
@@ -129,8 +145,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
         text: text,
         action: action,
         purpose: purpose,
-        onAction: (password, proof) async {
-          await onAction(password, proof);
+        aim: aim,
+        onAction: (who, proof) async {
+          await onAction(who, proof);
           if (context.mounted) Navigator.pop(context);
         },
       ),
@@ -191,12 +208,11 @@ class _DeleteAccountState extends State<DeleteAccount> {
     }
     return [
       // Without onSubmitted, so that Enter can't delete the account.
-      LabelledField(
-        label: 'Password',
-        controller: _password,
+      IdentityField(
+        session: _session,
+        controller: _who,
+        aim: LoginAim.deleteAccount,
         isEnabled: !_isBusy,
-        isSecret: true,
-        autofillHints: const [AutofillHints.password],
       ),
       ...problem,
       Wrap(
@@ -205,7 +221,9 @@ class _DeleteAccountState extends State<DeleteAccount> {
         children: [
           FilledButton(
             style: _dangerous(context),
-            onPressed: _isBusy || !_session.knowsOwnServers ? null : _delete,
+            onPressed: _isBusy || !_who.isReady || !_session.knowsOwnServers
+                ? null
+                : _delete,
             child: Text(_isBusy ? 'Deleting…' : 'Delete my account'),
           ),
           cancel,

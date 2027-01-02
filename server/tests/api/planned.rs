@@ -654,9 +654,10 @@ async fn whoever_manages_messages_can_take_a_post_away(db: PgPool) {
 async fn a_post_gives_nothing_to_those_who_cannot_see_the_event(db: PgPool) {
     let s = Scene::start(db).await;
     let hidden = s.hidden().await;
+    let mut live = connect(&s.bob).await;
     let everything = json!({ "level": "all" });
     s.bob.put(&format!("/channels/{}/notifications", s.text), everything).await.ok(204);
-    let mut live = connect(&s.bob).await;
+    live.next_of("notifications_changed").await;
     let mut phone = s.bob.quiet().await;
     phone.next().await;
 

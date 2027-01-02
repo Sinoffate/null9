@@ -54,7 +54,7 @@ impl Measure {
 mod tests {
     use super::*;
 
-    const LIMITS: Limits = Limits { frame_rate: 30, height: Some(1080), kbps: 8000 };
+    const LIMITS: Limits = Limits { frame_rate: 30, height: Some(1080), kbps: 8000, light: None };
 
     /// Streams for 20 seconds.
     fn stream(rate: u32, kbps: u32, height: u32) -> Option<Why> {

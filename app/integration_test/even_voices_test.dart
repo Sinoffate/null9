@@ -13,11 +13,15 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/message_recorder.dart';
+import 'package:null9/call/microphone_test.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/sound_sender.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/whisper_agreement.dart';
 import 'package:null9/call/whispers.dart';
+import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 import 'package:soundboard/soundboard.dart';
 
 import 'test_server.dart';
@@ -46,7 +50,10 @@ Future<void> _talk(Map<String, Object?> call) async {
   final server = await TestCall.from(call).person();
   final app = LiveKitCallService();
   // Nothing evens out the sound of music before it is sent.
-  await app.setSound(const VoiceSound(mode: SoundMode.music));
+  if (call['isForMusic']! as bool) {
+    await app.setSound(const VoiceSound(mode: SoundMode.music));
+  }
+  await app.setNoiseSuppression(NoiseSuppression.builtIn);
   // What they hear would count as an echo in their microphone.
   app.state.addListener(() {
     for (final person in app.state.value.people) {
@@ -77,6 +84,10 @@ Future<void> _talk(Map<String, Object?> call) async {
     switch (line) {
       case 'whisper':
         await app.startWhisper('k');
+      case 'night':
+        app.nightVoice.turnOn();
+      case 'day':
+        app.nightVoice.turnOff();
       case 'stop':
         await app.stopWhisper();
       case 'sound':
@@ -122,7 +133,12 @@ void main() {
     await me.disconnect();
   });
 
-  Future<_Talker> talker(String microphone, double height, double pitch) async {
+  Future<_Talker> talker(
+    String microphone,
+    double height,
+    double pitch, {
+    bool isForMusic = true,
+  }) async {
     await addTalker(microphone, height, pitch);
     final process = await Process.start(
       Platform.environment['NULL9_TEST_PROGRAM']!,
@@ -132,6 +148,7 @@ void main() {
           ...call.toJson(),
           'listener': me.id,
           'microphone': microphone,
+          'isForMusic': isForMusic,
         }),
       },
     );
@@ -270,6 +287,168 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 4)),
   );
+
+  testWidgets('night voice brings a soft voice close to a normal one', (
+    _,
+  ) async {
+    await app.join(await me.access(), isMuted: true);
+    final normal = await talker('Null9TestNormal', 0.4, 150, isForMusic: false);
+    final soft = await talker('Null9TestSoft', 0.02, 190, isForMusic: false);
+    await _until(
+      'both are heard',
+      () =>
+          app.state.value.isPrivate &&
+          app.state.value.people.length == 3 &&
+          app.state.value.people.every((person) => person.isEncrypted),
+    );
+    // The library makes a quiet microphone a little louder, and needs a while for it.
+    await _wait(15);
+    Future<(double, double)> both(String when) async {
+      final heard = await Future.wait([loudness(normal), loudness(soft)]);
+      debugPrint(
+        '$when: normal ${heard[0].toStringAsFixed(1)} dB, '
+        'soft ${heard[1].toStringAsFixed(1)} dB',
+      );
+      return (heard[0], heard[1]);
+    }
+
+    final before = await both('Off');
+    expect(before.$1 - before.$2, greaterThan(12));
+    soft.ask('night');
+    await _wait(6);
+    final night = await both('On');
+    expect((night.$1 - night.$2).abs(), lessThan(6));
+    soft.ask('day');
+    await _wait(1);
+    final after = await both('Off again');
+    expect(after.$1 - after.$2, closeTo(before.$1 - before.$2, 2));
+
+    // Who talks normally is no louder with it.
+    normal.ask('night');
+    await _wait(6);
+    final loud = await both('On for the normal one');
+    expect(loud.$1, lessThan(after.$1 + 3));
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  /// How loud [speaker] plays on the left and the right for [seconds], in decibels.
+  Future<(double, double)> ears(String speaker, {int seconds = 5}) async {
+    final recorder = await Process.start('parec', [
+      '--device=$speaker.monitor',
+      '--rate=48000',
+      '--channels=2',
+      '--format=s16le',
+      '--latency-msec=50',
+    ]);
+    final bytes = BytesBuilder();
+    final recording = recorder.stdout.listen(bytes.add);
+    await _wait(seconds);
+    recorder.kill();
+    await recording.asFuture<void>();
+    final all = bytes.toBytes();
+    final sound = all.buffer.asInt16List(0, all.length ~/ 4 * 2);
+    final sums = [0.0, 0.0];
+    for (final (i, one) in sound.indexed) {
+      sums[i % 2] += pow(one / 32768, 2);
+    }
+    final [left, right] = [
+      for (final sum in sums) 10 * log(sum / (sound.length / 2)) / ln10,
+    ];
+    debugPrint(
+      '$speaker: ${left.toStringAsFixed(1)} dB on the left, '
+      '${right.toStringAsFixed(1)} dB on the right',
+    );
+    return (left, right);
+  }
+
+  testWidgets('a lifted voice is heard from where the listener put it', (
+    _,
+  ) async {
+    const speaker = 'Null9TestSpeaker';
+    await addSpeaker(speaker);
+    await chooseSpeaker(speaker);
+    app.preparesPlaces = true;
+    await app.join(await me.access(), isMuted: true);
+    final soft = await talker('Null9TestSoft', 0.02, 190, isForMusic: false);
+    await _until(
+      'it is heard',
+      () =>
+          app.state.value.isPrivate &&
+          app.state.value.people.length == 2 &&
+          app.state.value.people.every((person) => person.isEncrypted),
+    );
+    await _wait(15);
+    final before = await ears(speaker);
+    expect(before.$1, closeTo(before.$2, 0.5));
+
+    soft.ask('night');
+    await _wait(6);
+    final lifted = await ears(speaker);
+    expect(lifted.$1, greaterThan(before.$1 + 6));
+    expect(lifted.$1, closeTo(lifted.$2, 0.5));
+
+    await app.setPlaces({soft.id: -85});
+    await _wait(1);
+    final placed = await ears(speaker);
+    expect(app.placingProblem.value, isNull);
+    expect(placed.$1, greaterThan(placed.$2 + 3));
+    expect(placed.$1, greaterThan(before.$1 + 6));
+
+    // The place stays when the lift ends.
+    soft.ask('day');
+    await _wait(2);
+    final after = await ears(speaker);
+    expect(after.$1, greaterThan(after.$2 + 3));
+    expect(after.$1, lessThan(placed.$1 - 6));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('a soft voice opens the microphone, and the lifted room does not '
+      'keep it open', (_) async {
+    final goQuiet = await addTalker('Null9TestMine', 0.0025, 200, 0.0006);
+    await chooseForSystem('Null9TestMine');
+    final voice = VoiceInput(
+      calls: app,
+      watcher: null,
+      test: LoopbackMicrophoneTest(),
+      recorder: MicrophoneRecorder(app),
+      save: (_) async {},
+      // It would take this made up voice away, which it doesn't do with a real one.
+      settings: const VoiceSettings(
+        noise: NoiseSuppression.off,
+        microphoneAlerts: false,
+      ),
+    );
+    addTearDown(voice.dispose);
+    await voice.join(await me.access());
+    await _until('it began', () => app.state.value.isPrivate);
+    var opened = 0;
+    var wasOpen = false;
+    app.state.addListener(() {
+      final isOpen = app.state.value.isMicrophoneOpen;
+      if (isOpen && !wasOpen) opened++;
+      wasOpen = isOpen;
+    });
+    var loudest = 0.0;
+    final levels = app.microphoneLevel.listen((level) {
+      loudest = max(loudest, level);
+    });
+    await _wait(10);
+    debugPrint('The loudest of 10 seconds: $loudest');
+    expect(opened, 0, reason: 'it is too soft');
+    app.nightVoice.turnOn();
+    await _until('a soft voice opens it', () => wasOpen, 5);
+    await _wait(10);
+    debugPrint('With night voice: $loudest');
+    goQuiet();
+    await _until('it closes', () => !wasOpen);
+    await _wait(4);
+    opened = 0;
+    loudest = 0;
+    await _wait(10);
+    debugPrint('The room alone: $loudest');
+    await levels.cancel();
+    expect(wasOpen, isFalse);
+    expect(opened, 0);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   for (final (trouble, height) in [
     (MicrophoneTrouble.distorted, 30.0),

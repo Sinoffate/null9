@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/activity/installed_games.dart';
+import 'package:null9/call/call_access.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
@@ -30,9 +31,16 @@ const _hillsChoices = GameChoices(
     joinSounds: 0.1,
   ),
   soundboards: 0.2,
+  everyone: 0.8,
   people: {'ben': 0.5},
 );
 const _trainsChoices = GameChoices(_trains, soundboards: 0);
+const _changed = 'the settings for Hollow Hills changed';
+final _access = CallAccess.parse(
+  server: 'ws://127.0.0.1:7880',
+  token: 'a.b.c',
+  testKey: 'a key for this test',
+);
 
 void main() {
   late FakeSettingsStore store;
@@ -151,6 +159,85 @@ void main() {
     programs = {5: '/games/hills/hills'};
     await pass(tester, 10);
     expect(games.playing, _hills);
+    games.dispose();
+  });
+
+  testWidgets('knows which other games run too', (tester) async {
+    var changes = 0;
+    games
+      ..isOn = true
+      ..keep(_trainsChoices)
+      ..keep(_hillsChoices)
+      ..addListener(() => changes++);
+    programs = {5: '/games/hills/hills'};
+    games.open();
+    await pass(tester, 1);
+    expect((games.isRunning(_hills), games.isRunning(_trains)), (true, false));
+    programs = {...programs, 6: '/games/trains/train'};
+    await pass(tester, 10);
+    expect((games.playing, games.isRunning(_hills)), (_trains, true));
+    changes = 0;
+    programs = {6: '/games/trains/train'};
+    await pass(tester, 10);
+    expect((games.playing, games.isRunning(_hills)), (_trains, false));
+    expect(changes, 1);
+    games.dispose();
+  });
+
+  for (final (name, change, why) in <(String, void Function(), String)>[
+    ('ended', () => programs = {}, 'Hollow Hills ended'),
+    ('was turned off', () => games.isOn = false, _changed),
+    ('has no settings now', () => games.remove(_hills), _changed),
+  ]) {
+    testWidgets('says why the person is muted when a game $name', (
+      tester,
+    ) async {
+      programs = {5: '/games/hills/hills'};
+      games
+        ..isOn = true
+        ..keep(_hillsChoices)
+        ..open();
+      await pass(tester, 1);
+      change();
+      await pass(tester, 10);
+      await voice.join(_access);
+      expect(voice.mutedBecause, why);
+      games.dispose();
+      voice.dispose();
+    });
+  }
+
+  testWidgets('says that a game which started mutes the person', (
+    tester,
+  ) async {
+    await voice.change(const VoiceSettings(mode: VoiceMode.pushToTalk));
+    programs = {5: '/games/trains/train'};
+    games
+      ..isOn = true
+      ..keep(
+        const GameChoices(
+          _trains,
+          voice: GameVoice(mode: VoiceMode.voiceActivation),
+        ),
+      )
+      ..open();
+    await pass(tester, 1);
+    await voice.join(_access);
+    expect(voice.mutedBecause, 'Tiny Trains started');
+    games.dispose();
+    voice.dispose();
+  });
+
+  testWidgets('one volume for everyone counts during the game', (tester) async {
+    programs = {5: '/games/trains/train'};
+    games
+      ..isOn = true
+      ..keep(const GameChoices(_trains, everyone: 0.7))
+      ..open();
+    await pass(tester, 1);
+    expect(settings.everyoneVolume, 0.7);
+    games.isOn = false;
+    expect(settings.everyoneVolume, 1);
     games.dispose();
   });
 
@@ -311,7 +398,7 @@ void main() {
     settings.setChoice(
       'games.choices',
       '[7, {"name": "No place"}, {"name": "Hills", "folder": "/hills", '
-          '"mode": "shout", "talkKey": 4, "joinSounds": 9, "soundboards": -1, '
+          '"everyone": 3, "mode": "shout", "talkKey": 4, "joinSounds": 9, "soundboards": -1, '
           '"people": {"ben": 99, "cat": "loud"}}]',
     );
     expect(games.games, [
@@ -319,6 +406,7 @@ void main() {
         Game.inFolder('Hills', '/hills'),
         voice: GameVoice(joinSounds: 1),
         soundboards: 0,
+        everyone: 1,
         people: {'ben': CallVolumes.loudest},
       ),
     ]);

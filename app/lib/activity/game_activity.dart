@@ -87,12 +87,12 @@ final _hidden = RegExp(
 final _spaces = RegExp(r'\s+');
 
 /// [text] from a game or a file as one line that the server takes. Null if nothing is left.
-String? tidyLine(Object? text) {
+String? tidyLine(Object? text, {int most = _mostCharacters}) {
   // Enough for what is kept, however long it is.
   if (text is! String) return null;
   final start = text.length > 2000 ? text.substring(0, 2000) : text;
   final line = start.replaceAll(_spaces, ' ').replaceAll(_hidden, '').trim();
   if (line.isEmpty) return null;
-  if (line.runes.length <= _mostCharacters) return line;
-  return '${String.fromCharCodes(line.runes.take(_mostCharacters - 1)).trimRight()}…';
+  if (line.runes.length <= most) return line;
+  return '${String.fromCharCodes(line.runes.take(most - 1)).trimRight()}…';
 }
