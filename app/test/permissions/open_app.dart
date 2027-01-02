@@ -35,8 +35,10 @@ import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_releases.dart';
+import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../games_in_common/fake_steam.dart';
 import '../notifications/fake_notices.dart';
 import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
@@ -108,6 +110,7 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool? hasLinkPreviews,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
   int? slowMode,
@@ -118,6 +121,7 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasLinkPreviews: hasLinkPreviews,
   hasEvents: hasEvents,
   hasStreamPlans: hasStreamPlans,
   hasFreeTimes: hasFreeTimes,
@@ -229,6 +233,11 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+  final steamKey = FakeSecretStore();
+  final steam = FakeSteam();
+
+  /// Looks at the pages behind links. Null finds none.
+  FindPreview? findPreview;
 
   /// Null as on a phone, unless a test sets them before it opens the app.
   ScreenCamera? screenCamera;
@@ -290,6 +299,7 @@ class OpenApp {
     addTearDown(tester.view.reset);
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
+      findPreview: findPreview,
       store: FakeSessionStore()
         ..saved = SavedSession(
           ServerAddress.parse('voice.example.org'),
@@ -308,6 +318,8 @@ class OpenApp {
       games: games,
       screenCamera: screenCamera,
       gameSwitcher: gameSwitcher,
+      steamKey: steamKey,
+      steam: steam,
       programs: programs,
       soundFiles: soundFiles,
       plex: plex,

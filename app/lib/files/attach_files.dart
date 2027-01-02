@@ -39,6 +39,7 @@ class AttachButton extends StatefulWidget {
     this.onFindTime,
     this.onAddTask,
     this.takesScreenshots = true,
+    this.onAddTime,
     this.picker = const SystemFilePicker(),
   });
 
@@ -58,6 +59,9 @@ class AttachButton extends StatefulWidget {
 
   /// False in a private conversation. The window of a screenshot sends to channels only.
   final bool takesScreenshots;
+
+  /// Writes a time into the message. Null when nobody can do that here.
+  final VoidCallback? onAddTime;
   final FilePicker picker;
 
   @override
@@ -106,6 +110,8 @@ class _AttachButtonState extends State<AttachButton> {
             'Take a screenshot',
             takeScreenshot,
           ),
+        if (widget.onAddTime case final add?)
+          MenuAction(Icons.schedule, 'Add a time', add, typed: '/time'),
       ],
       [
         if (widget.onMakePoll case final make?)
@@ -137,7 +143,8 @@ class _AttachButtonState extends State<AttachButton> {
         tooltip:
             widget.onAddTask != null ||
                 widget.onFindTime != null ||
-                takeScreenshot != null
+                takeScreenshot != null ||
+                widget.onAddTime != null
             ? 'Add something'
             : 'Add files or a poll',
         color: colour,

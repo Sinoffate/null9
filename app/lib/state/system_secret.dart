@@ -41,6 +41,14 @@ class SystemSecret implements SecretStore {
         note: 'stream_password.saved',
       );
 
+  /// The key that someone made on Steam to read their list of games.
+  SystemSecret.steamKey(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('steam_key'),
+        note: 'steam_key.saved',
+      );
+
   /// The sign-in to Plex.
   SystemSecret.plex(Settings settings)
     : this(settings, const SystemKeyEntry('plex'), note: 'plex.saved');

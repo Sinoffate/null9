@@ -102,6 +102,7 @@ class VoiceInput extends ChangeNotifier {
   /// Set once a game changed push to talk to talking by voice, until the person unmutes
   /// themselves in a call. Until then, calls start muted. Says why, as [mutedBecause] does.
   String? _startsMuted;
+  bool get startsMuted => _startsMuted != null;
 
   /// What muted the person, such as "Valheim started". Null once they unmute, and if they
   /// did it themselves.

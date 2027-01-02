@@ -62,7 +62,6 @@ void main() {
               hasSoundboard: false,
               hasWhispers: false,
               hasGames: false,
-              triesLater: false,
               hasCardDecoding: has,
               hasTray: false,
               hasStart: false,

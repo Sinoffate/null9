@@ -141,6 +141,10 @@ void main() {
         'server_updated',
         details: change('recording_allowed', true, false),
       ): 'changed whether people may record calls',
+      entry('server_updated', details: change('link_previews', true, false)):
+          'changed whether links have previews',
+      entry('link_preview_removed', user: 'tess', channel: 'netcode'):
+          'removed the preview of a link by Tess in netcode',
       entry(
         'role_updated',
         role: 'mod',
@@ -225,6 +229,8 @@ void main() {
       entry('invite_created', role: 'builder', details: {'max_uses': 1}):
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
+      entry('board_cleared', user: 'tess', channel: 'room'):
+          'cleared the whiteboard of Tess in Staff room',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
       entry('tournament_deleted', user: 'tess', channel: 'netcode'):
           'deleted a tournament by Tess in netcode',

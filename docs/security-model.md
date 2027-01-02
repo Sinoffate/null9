@@ -10,7 +10,10 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
+| The timeline of [something broken](server-api.md#something-broke) | Encrypted in transit, stored on your server. It links to messages and holds no copies. Whoever can see the channel can see it | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
+| [Whiteboards](#whiteboards) in voice channels, with their pictures | Encrypted in transit, stored on your server while they are open, or until someone deletes one that was kept | Yes. The app says so the whole time a board is open |
+| Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
@@ -41,7 +44,9 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
+| The games that someone shares to find one to play, if they turned that on | Encrypted in transit, stored on your server until they take them out. People who share a server with them, and share their own, see which games they have in common | Yes |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
+| Previews of links in messages: the title, a few words and a small picture | Encrypted in transit, stored on your server with the message | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
 | That someone uses none of their devices, if they turned that on | Encrypted in transit, never stored or logged | Yes, but not for how long |
 
@@ -226,6 +231,29 @@ pictures.
 - Removing one erases it, also from messages. So does deleting the account that added it. Only a
   report of a message with it keeps a copy, as with other files.
 - Null9 has no search for GIFs on the internet, because each search would go to another company.
+
+## Game shelf
+
+A group can keep the addresses and passwords of its game servers here, for some roles only.
+
+- **What someone may not see leaves no trace.** They get no title, number, date or gap, and the
+  answer is the same as for something that does not exist. Search, files, pictures, the log and
+  live updates follow the same rule. A change to something hidden has no number in the line of
+  events, because the gap would show.
+- People with `edit_shelf` read all of it, or a section could end up with nobody who can repair
+  it. The permission has a name of its own, is in no ready-made role, and an app from before it can't
+  give it by accident.
+- A section with an address or a password starts closed, and an open one can't get a
+  new or changed one without a choice of who sees it. Deleting a role opens nothing.
+- Earlier versions are only for people who can edit, also when the section is open now. If an
+  older text counts again because someone deleted their account, the section is closed.
+- Addresses, passwords and texts are never in a log. Search does not look through addresses
+  and passwords.
+- **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
+  backups. So it is a place for the password of a game server, not for one that protects more.
+- Someone who could read a password may have kept it. After taking a role away, change it.
+- Other parts of the server that link to a section ask `shelf::seen` each time, and say
+  nothing about one that the person may not see.
 
 ## Join sounds
 
@@ -513,10 +541,24 @@ When someone presses Update, the app also downloads the new version from GitHub,
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
 
+Someone who [connects Steam](games-in-common.md#connecting-steam) makes their app ask
+`api.steampowered.com` for the list of their games, with a key of their own: when they connect it, when
+they press "Sync now", and at most once a day if they turn that on. Steam then sees their internet
+address. The key stays in the system's key store, goes to Steam in a header and never in an address,
+and follows no redirect. Null9's servers get neither the key nor the Steam account. Without a key store,
+the app asks for the key each time.
+
 If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.
+
+When someone sends a link in a channel, their app opens that page once and adds its title, a few words and a
+small picture to the message. The site then sees the sender's internet address, as if they had opened it. People who only
+read the message contact nobody but the server, and the server never opens a link. People can turn this off in
+the settings under Look, and whoever manages a server for everyone there.
+[Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) says how the app keeps out of private networks. A
+preview proves nothing: a changed app can attach any words and picture, so the card names the site from the link itself.
 
 People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
 itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
@@ -853,6 +895,24 @@ who share a server with them see it.
   connected, and never stores or logs it.
 - The server can note such times all the same if its host changes it, as with who is online.
 - There is no way to seem offline while connected, because calls and typing would show it anyway.
+
+## Whiteboards
+
+A whiteboard is opened in a call, but it is not protected like one. **The server can read it,** because
+it puts what everyone draws in one order and gives the whole board to people who come later.
+
+- The app says so beside the board's name the whole time it is open, and never calls a board encrypted.
+- Only people who can see the channel get a board or its picture. The server checks again
+  whenever permissions change, and ends the connection of someone who lost the channel.
+- Drawing takes the permission to write in the channel and to join its calls. The server decides who drew
+  a shape, whatever an app says. People take away only their own, except for whoever opened the
+  board and people who may delete messages.
+- The server takes only kinds of shapes that it knows, within fixed sizes, and limits how much a
+  board holds and how fast each person can draw. Words are cleaned like a display name and shown as plain
+  text.
+- A board that nobody kept is deleted with its picture 10 minutes after the call is empty. A kept one
+  stays until someone deletes it, its channel or its server. Backups can still hold either.
+- What is on a board, and what it is called, never reaches a log.
 
 ## Forms
 

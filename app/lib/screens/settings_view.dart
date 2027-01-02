@@ -4,6 +4,7 @@ import '../activity/activity_page.dart';
 import '../control/control_page.dart';
 import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
+import '../games_in_common/my_games_window.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
@@ -60,20 +61,16 @@ final streamerPage = SettingsPage(
   (settings, _, _) => StreamerPage(settings: settings),
 );
 
-/// Only where the app can see which games run.
-final activityPage = SettingsPage(
-  'Activity',
-  Icons.sports_esports_outlined,
-  (_, session, _) => ActivityPage(games: session.games!),
-);
-
-/// Takes the place of [activityPage] for who sees what comes after 0.5.0.
+/// Only where the app can see which games run, or the server can compare games.
 final gamesPage = SettingsPage(
   'Games',
   Icons.sports_esports_outlined,
-  (_, session, _) => Builder(
+  (settings, session, _) => Builder(
     builder: (context) => ActivityPage(
-      games: session.games!,
+      games: session.games,
+      above: session.hasMyGames
+          ? MyGamesSection(session: session, settings: settings)
+          : null,
       switcher: VoiceScope.gameSwitcherOf(context),
     ),
   ),
@@ -218,7 +215,7 @@ final settingsHeadings = <(String, List<SettingsPage>)>[
   ('Talking', [soundPage, soundboardPage, whispersPage]),
   (
     'Playing and streaming',
-    [activityPage, gamesPage, streamsPage, streamerPage, controlPage],
+    [gamesPage, streamsPage, streamerPage, controlPage],
   ),
   (
     'The app',
@@ -247,7 +244,6 @@ class SettingsList extends StatelessWidget {
     required this.hasSoundboard,
     required this.hasWhispers,
     required this.hasGames,
-    required this.triesLater,
     required this.hasCardDecoding,
     required this.hasTray,
     required this.hasStart,
@@ -262,9 +258,6 @@ class SettingsList extends StatelessWidget {
   final bool hasSoundboard;
   final bool hasWhispers;
   final bool hasGames;
-
-  /// Whether the person sees what comes after 0.5.0.
-  final bool triesLater;
   final bool hasCardDecoding;
   final bool hasTray;
   final bool hasStart;
@@ -279,8 +272,7 @@ class SettingsList extends StatelessWidget {
       (page != hotkeysPage || hasHotkeys) &&
       (page != whispersPage || hasWhispers) &&
       (page != soundboardPage || hasSoundboard) &&
-      (page != activityPage || hasGames && !triesLater) &&
-      (page != gamesPage || hasGames && triesLater) &&
+      (page != gamesPage || hasGames) &&
       (page != streamsPage || hasCardDecoding) &&
       (page != statusPage || hasStatuses) &&
       (page != controlPage || hasControl) &&

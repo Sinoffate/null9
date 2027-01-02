@@ -9,23 +9,26 @@ import 'game_sharing.dart';
 import 'installed_games.dart';
 import 'pick_program.dart';
 
-/// Whether others see which game the person plays, and for which games. Below that, the
-/// settings for each game.
+/// Whether others see which game the person plays, and for which games. Above that is [above],
+/// and below it are the settings for each game.
 class ActivityPage extends StatelessWidget {
   const ActivityPage({
     super.key,
     required this.games,
+    this.above,
     this.switcher,
     this.pickProgram,
   });
 
-  final GameSharing games;
+  /// Null where the app can't see which games run.
+  final GameSharing? games;
+  final Widget? above;
 
   /// Null until the person sees what comes after 0.5.0.
   final GameSwitcher? switcher;
   final PickProgram? pickProgram;
 
-  Future<void> _add(BuildContext context) async {
+  Future<void> _add(BuildContext context, GameSharing games) async {
     final game = await pickProgramAsGame(
       context,
       label: 'Name that others see',
@@ -41,15 +44,21 @@ class ActivityPage extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 640),
       child: Material(
         type: MaterialType.transparency,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([games, games.settings]),
-          builder: _content,
-        ),
+        child: switch (games) {
+          final games? => ListenableBuilder(
+            listenable: Listenable.merge([games, games.settings]),
+            builder: (context, _) => _content(context, games),
+          ),
+          null => ListView(
+            padding: context.palette.page(top: 12),
+            children: [?above],
+          ),
+        },
       ),
     ),
   );
 
-  Widget _content(BuildContext context, Widget? _) {
+  Widget _content(BuildContext context, GameSharing games) {
     final muted = TextStyle(fontSize: 16, color: context.palette.muted);
     final found = games.games;
     return CustomScrollView(
@@ -60,6 +69,10 @@ class ActivityPage extends StatelessWidget {
             slivers: [
               SliverList.list(
                 children: [
+                  if (above case final above?) ...[
+                    above,
+                    const SizedBox(height: 28),
+                  ],
                   if (switcher != null) const PageHeading('What others see'),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -111,7 +124,7 @@ class ActivityPage extends StatelessWidget {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: OutlinedButton(
-                        onPressed: () => _add(context),
+                        onPressed: () => _add(context, games),
                         child: const Text('Add a game'),
                       ),
                     ),

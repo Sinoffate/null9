@@ -84,6 +84,29 @@ void main() {
     expect(find.textContaining('were taken out'), findsNothing);
   });
 
+  testWidgets('the menu has a time, and what to type for it', (tester) async {
+    var added = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Palette.of(Look.standard).theme,
+        home: Scaffold(
+          body: AttachButton(
+            files: files,
+            maxFileBytes: 100000,
+            onAddTime: () => added++,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Add something'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add files'), findsOneWidget);
+    expect(find.text('/time'), findsOneWidget);
+    await tester.tap(find.text('Add a time'));
+    await tester.pumpAndSettle();
+    expect(added, 1);
+  });
+
   testWidgets('says that it took the details out of a photo', (tester) async {
     await add(tester, [_file('a.jpg', photo)]);
     expect(files.value.single.isCleaned, isTrue);

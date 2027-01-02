@@ -255,8 +255,12 @@ void main() {
     );
     await settle(tester);
     expect(find.widgetWithText(TextField, 'Message Mako'), findsOneWidget);
-    expect(find.byTooltip('Add something'), findsNothing);
-    expect(find.byTooltip('Add files'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add something'));
+    await settle(tester);
+    expect(find.text('Add a time'), findsOneWidget);
+    expect(find.text('Take a screenshot'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
 
     await shoot(tester);
     expect(find.textContaining('No text channel is open'), findsOneWidget);

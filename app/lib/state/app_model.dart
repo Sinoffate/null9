@@ -7,6 +7,7 @@ import '../activity/game_sharing.dart';
 import '../control/programs.dart';
 import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
+import '../quick_switcher/visited.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
@@ -19,6 +20,9 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../games_in_common/my_games.dart';
+import '../games_in_common/steam.dart';
+import '../games_in_common/steam_link.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
 import '../phone_call/making_way.dart';
@@ -65,16 +69,20 @@ class AppModel extends ChangeNotifier {
     this.sayHandUp,
     this.games,
     this.screenCamera,
+    this._steamKey,
+    SteamApi? steam,
     this.plex,
     this.gameSwitcher,
     this.programs,
     this.seerr,
     this.makeDirect,
+    this.findPreview,
     this.eraseDirect,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
     DebugLog? log,
   }) : _log = log ?? debugLog,
+       _steam = steam ?? HttpSteam(),
        _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
@@ -83,6 +91,13 @@ class AppModel extends ChangeNotifier {
 
   final SessionStore store;
   final DebugLog _log;
+
+  /// Null keeps no key for Steam.
+  final SecretStore? _steamKey;
+  final SteamApi _steam;
+
+  /// Looks at the page behind a link that the person sent. Null makes no previews.
+  final FindPreview? findPreview;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -320,8 +335,17 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      wantsLinkPreviews: () => settings.showsLinkPreviews,
+      findPreview: findPreview,
       settings: settings,
       games: games,
+      steam: SteamLink(
+        api: _steam,
+        settings: settings,
+        keys: _steamKey,
+        server: '$address',
+        accountId: account.id,
+      ),
       makeDirect: makeDirect,
       streamLog: streamLog,
       idleness: switch (idleTime) {
@@ -356,10 +380,13 @@ class AppModel extends ChangeNotifier {
   void _onEnded(SessionEnd end) {
     // The server may say so before it answers, and the person asked for more than that.
     if (_isSigningOut) return;
+    final accountId = session?.account.id;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
+        MyGames.forget(settings, session.account.id);
+        SteamLink.forget(settings, session.account.id);
         settings
           ..saveWhispers(session.account.id, const [])
           ..setStartPlace(session.signedInId, null);
@@ -379,6 +406,11 @@ class AppModel extends ChangeNotifier {
         SessionEnd.perhapsDeleted => perhapsDeleted,
       }),
     );
+    // Not before, because the session still says where it is until it is closed.
+    if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere
+        when accountId != null) {
+      VisitedPlaces.forget(settings, accountId);
+    }
   }
 
   Future<void> signOut() async {
@@ -417,9 +449,13 @@ class AppModel extends ChangeNotifier {
     // Before the end of the session ends a stream, which would be counted.
     streamLog.close();
     // Before anything that can fail.
-    if (isByPerson) _forgetForms(closing);
+    if (isByPerson) {
+      _forgetForms(closing);
+      SteamLink.forget(settings, closing.account.id);
+    }
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {
+      closing.steam?.cancel();
       closing.dispose();
       // Another account can't see what stays, but their own can once they are back.
       if (!isByPerson) {
@@ -448,10 +484,15 @@ class AppModel extends ChangeNotifier {
   }) async {
     // It says when this device was in a call.
     if (isByPerson) unawaited(_log.clear());
+    // Nobody has to connect Steam to sign out, so that asks nothing of the key store.
+    final steamKey = _steamKey?.wasSaved ?? false ? _steamKey : null;
     final isDirectGone = await directEnd;
     final left = [
       if (!isDirectGone)
         'Your private messages could not be deleted from this device.',
+      if (isByPerson && !await _erase(steamKey))
+        "Your Steam key could not be erased from the system's key store. Cancel it "
+            "on Steam's page for keys.",
       if (isByPerson && !(await seerr?.signOut() ?? true)) "Your sign-in to Seerr could not be erased from the system's key store.",
       if (isByPerson && !(await plex?.signOut() ?? true))
         "Your sign-in to Plex could not be erased from the system's key store.",

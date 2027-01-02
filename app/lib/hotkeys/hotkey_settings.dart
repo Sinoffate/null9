@@ -41,7 +41,8 @@ class HotkeySettings extends StatefulWidget {
   /// What else there is to choose about screenshots.
   final Widget? aboutScreenshots;
 
-  /// Whether to list the actions that come after 0.5.0.
+  /// Whether to list the actions that come after 0.5.0, and the key for searching opens the
+  /// quick switcher.
   final bool showsLater;
 
   /// Whether the person sees anything about cameras.
@@ -104,11 +105,14 @@ class _HotkeySettingsState extends State<HotkeySettings> {
   }
 
   /// The saved keys don't know what a sound or a whisper is called.
-  String _titleOf(HotkeyUse use) => [
-    ...widget.sounds,
-    ...widget.whispers,
-    use,
-  ].firstWhere((one) => one == use).title;
+  String _titleOf(HotkeyUse use) =>
+      use == HotkeyAction.search && widget.showsLater
+      ? 'Jump to a channel or person'
+      : [
+          ...widget.sounds,
+          ...widget.whispers,
+          use,
+        ].firstWhere((one) => one == use).title;
 
   void _wait(HotkeyUse action) {
     _hotkeys.beginChoosing(_onTaken);
@@ -199,7 +203,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     final action = _waiting!;
     final hotkey = _waitingFor(trigger, _withHeld(trigger));
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
-      return _refuse('${action.title} only takes keys. Press one.');
+      return _refuse('${_titleOf(action)} only takes keys. Press one.');
     }
     if (_onWayland && action.reach != HotkeyReach.app) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
@@ -287,8 +291,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
           '${_hotkeys.takesScreenshots ? 'Neither will screenshots. ' : ''}'
-          'Next channel, previous channel and search go back to Alt + Down, Alt + Up and '
-          'Ctrl + K. Push to talk stays as it is.',
+          'Next channel, previous channel and '
+          '${widget.showsLater ? 'jumping to a channel or person' : 'search'} '
+          'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
         ),
         actions: [
           TextButton(
@@ -439,12 +444,12 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(action.title)),
+              Expanded(child: Text(_titleOf(action))),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null
-                    ? 'Set a key for ${action.title}'
-                    : 'Change the key for ${action.title}',
+                    ? 'Set a key for ${_titleOf(action)}'
+                    : 'Change the key for ${_titleOf(action)}',
                 (name) => TextButton(
                   focusNode: _buttonOf(action),
                   onPressed: () => _wait(action),
@@ -460,7 +465,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                 child: key == null
                     ? null
                     : _button(
-                        'Clear the key for ${action.title}',
+                        'Clear the key for ${_titleOf(action)}',
                         (name) => IconButton(
                           onPressed: () => _keep(action, null),
                           icon: Icon(Icons.close, semanticLabel: name),

@@ -53,7 +53,6 @@ Future<void> _pump(
           hasCardDecoding: has,
           hasTray: has,
           hasStart: hasStart,
-          triesLater: hasStart,
           hasDirect: has,
           hasStatuses: has,
           hasControl: has,
@@ -79,7 +78,7 @@ void main() {
       ],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
       'Playing and streaming': [
-        'Activity',
+        'Games',
         'Streams',
         'Streamer mode',
         'Control pad',

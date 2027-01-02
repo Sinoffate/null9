@@ -68,10 +68,10 @@ void main() {
     games = it.gameSwitcher = switcher();
   });
 
-  Future<void> openPage(WidgetTester tester, [String page = 'Games']) async {
+  Future<void> openPage(WidgetTester tester) async {
     await it.open(tester);
     await tapOn(tester, find.byTooltip('Null9 settings'));
-    await tapOn(tester, find.text(page));
+    await tapOn(tester, find.text('Games'));
   }
 
   Future<void> choose(WidgetTester tester, String now, String next) async {
@@ -83,8 +83,9 @@ void main() {
     tester,
   ) async {
     it.settings.triesLater = false;
-    await openPage(tester, 'Activity');
-    expect(find.text('Games'), findsNothing);
+    await openPage(tester);
+    expect(find.text('Show others which game you play'), findsOne);
+    expect(find.text('What others see'), findsNothing);
     expect(find.text('Settings for each game'), findsNothing);
   });
 
@@ -92,7 +93,6 @@ void main() {
     tester,
   ) async {
     await openPage(tester);
-    expect(find.text('Activity'), findsNothing);
     expect(find.text('What others see'), findsOne);
     expect(find.text('Add a game'), findsNothing);
     await tapOn(tester, find.text('Switch my settings when a game starts'));

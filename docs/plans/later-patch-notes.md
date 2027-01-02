@@ -16,6 +16,19 @@ without the switch "Try what comes after 0.5.0", which
 - Null9's own windows can be left out of your screenshots, on Windows and on most Linux desktops
   with X11.
 
+## Every day
+
+- Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
+  Arrow keys choose, and Enter goes there. On Android, the search button opens it.
+  "Jump to a channel or person" on the search page opens it without the key.
+- Before you type, it lists where you were last and what is unread.
+- A voice channel first shows who is there and whether your microphone will be on. A second press
+  joins.
+- To search messages, choose the last line of the box or press the search button at the top.
+- Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
+  Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
+  full date, or press it on a phone. Nobody sees which time zone is yours.
+
 ## Calls
 
 - **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in

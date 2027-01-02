@@ -86,8 +86,8 @@ lifts, the call reconnects, or anything else takes its place.
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
 
 `lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
-has [rules](../docs/security-model.md#settings-for-each-game). Its page is "Games", which takes the
-place of "Activity" with the switch "Try what comes after 0.5.0".
+has [rules](../docs/security-model.md#settings-for-each-game). It stands on the
+page "Games", with the switch "Try what comes after 0.5.0".
 
 What does not work, and what to do instead:
 
@@ -225,6 +225,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
+- `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
+  `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
+  Steam.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).

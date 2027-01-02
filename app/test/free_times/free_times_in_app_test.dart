@@ -337,7 +337,9 @@ void main() {
     testDesktop('is not there on an older server', (tester) async {
       it.api.serverList = [_server(hasFreeTimes: false)];
       await open(tester);
-      expect(find.byTooltip('Add files'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Add something'));
+      expect(find.text('Add files'), findsOneWidget);
+      expect(find.text('Find a time'), findsNothing);
     });
 
     testDesktop('works from the command line too', (tester) async {
