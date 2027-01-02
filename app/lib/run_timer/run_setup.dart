@@ -158,7 +158,8 @@ class _RunSetupState extends State<RunSetup> {
     _settings.deleteRun(run.id);
     if (!mounted) return;
     setState(() {
-      _show(_settings.runs.firstOrNull);
+      final next = _settings.runs.firstOrNull;
+      _show(_changed[next?.id] ?? next);
       _changed.remove(run.id);
     });
   }

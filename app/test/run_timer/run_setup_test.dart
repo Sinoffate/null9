@@ -261,6 +261,27 @@ void main() {
     expect(settings.runs.single.name, 'Tea');
   });
 
+  testWidgets('after deleting one, the next shows what was changed of it', (
+    tester,
+  ) async {
+    settings
+      ..saveRun(Run(id: 'b', name: 'Harbor'))
+      ..saveRun(Run(id: 'a', name: 'Lantern Road'))
+      ..rememberRun('a');
+    await window(tester);
+    await press(tester, 'Add a split');
+    await tester.enterText(splitField(1), 'Bridge');
+    await tester.pump();
+    await press(tester, 'Lantern Road');
+    await press(tester, 'Harbor');
+    await press(tester, 'Harbor');
+    await press(tester, 'Delete it…');
+    await press(tester, 'Delete');
+    expect(names(tester), ['Bridge']);
+    await press(tester, 'Open the timer');
+    expect(open.timer!.run.splits, ['Bridge']);
+  });
+
   testWidgets('a run that goes on is not thrown away', (tester) async {
     settings.saveRun(lanternRoad());
     open.open(lanternRoad());
