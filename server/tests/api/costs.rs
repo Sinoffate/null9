@@ -535,10 +535,13 @@ async fn someone_who_goes_leaves_only_a_sum(db: PgPool) {
     let list = join(&s.cat, &s.list).await.ok(200);
     assert_eq!(carried(&list), [150, -230, 0]);
 
-    // Whoever gets that money can let it go, and whoever owes it can't.
+    // Each of them can let their own sum go, also Bob, who owes it.
     let path = format!("/costs/{}/let-go", s.list);
-    s.bob.post(&path, Value::Null).await.ok(409);
+    let before = balances(&show(&s.ann, &s.list).await);
     assert_eq!(carried(&s.ann.post(&path, Value::Null).await.ok(200)), [0, -230, 0]);
+    let list = s.bob.post(&path, Value::Null).await.ok(200);
+    assert_eq!(carried(&list), [0, 0, 0]);
+    assert_eq!(balances(&list), before, "nobody else's sum changed");
 
     // The list then belongs to whoever joined first.
     s.bob.delete(&format!("/costs/{}", s.list)).await.ok(403);
@@ -558,6 +561,24 @@ async fn someone_who_goes_leaves_only_a_sum(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Otherwise someone could write down what they like for another person and go, and that person
+/// could neither say that it is not right nor get rid of it.
+#[sqlx::test]
+async fn nobody_is_stuck_with_a_debt_from_someone_who_went(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.add(&s.cat, AMOUNT, &s.cat, &[&s.bob]).await;
+    take_off(&s.cat, &s.list, &s.cat).await.ok(204);
+    assert_eq!(carried(&s.show().await), [0, -AMOUNT]);
+    assert_eq!(entries(&s.bob, &s.list).await, Vec::<Value>::new());
+
+    let path = format!("/costs/{}/let-go", s.list);
+    // Nobody can do it for Bob.
+    assert_eq!(carried(&s.ann.post(&path, Value::Null).await.ok(200)), [0, -AMOUNT]);
+    let list = s.bob.post(&path, Value::Null).await.ok(200);
+    assert_eq!(carried(&list), [0, 0]);
+    assert_eq!(balances(&list), [("ann".to_owned(), 0), ("bob".to_owned(), 0)]);
 }
 
 #[sqlx::test]

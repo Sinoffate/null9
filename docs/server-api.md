@@ -2087,7 +2087,7 @@ runs the server can read it in the database, and the app says so.
 | `PUT /costs/{list}/join` | | Whoever was asked |
 | `PUT /costs/{list}/people/{user}` | | On the list, with `send_messages`. Asks someone who sees the channel |
 | `DELETE /costs/{list}/people/{user}` | | The person themselves, to say no or leave. Whoever runs the list. For an ask, also whoever asked |
-| `POST /costs/{list}/let-go` | | On the list, for what people who left owe the caller |
+| `POST /costs/{list}/let-go` | | On the list, for the sum between the caller and people who left |
 | `GET /costs/{list}/entries` | | On the list. `before` is the id of an entry, `limit` is 1 to 100 |
 | `POST /costs/{list}/entries` | See below | On the list, with `send_messages` |
 | `PUT /costs/{list}/entries/{entry}` | The same, and `version` | Whoever wrote it or paid, with `send_messages` |
@@ -2138,7 +2138,7 @@ Apart from leaving and saying no, everything also needs `view_channel`. Who lost
 - **When someone goes,** because they leave the list or the server, are taken off or delete their account, what was open
   between them and each other person becomes one sum, `from_people_who_left`. It is more than 0 if that person gets money, and is not in `balance`. Entries
   that they paid and their payments go, and the other entries keep only the others' parts. So nothing says any more who it was.
-  `let-go` sets that sum to 0, and answers `409` to someone who owes it. An entry that didn't count leaves nothing in the sum.
+  `let-go` sets that sum to 0 for the caller, whether they get money or owe it: they may never have agreed to a cost that someone wrote down just before leaving, and have nothing left to object to. Nobody else's sum changes. An entry that didn't count leaves nothing in the sum.
 - A list goes with its channel, or when the last person who joined leaves it.
 - **Limits.** `name` has 1 to 60 characters, `what` 1 to 100 and `words` at most 200, each in one line. A list has at most 15 people with
   those who were asked, and 2,000 entries and payments. A person is on at most 50 lists of a server. `day` is at most 366 days away.

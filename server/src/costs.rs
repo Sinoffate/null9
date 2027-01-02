@@ -585,22 +585,17 @@ pub async fn take_off(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Lets go of what people who left still owe the caller.
+/// Lets go of what is open between the caller and people who left. Also of what the caller owes:
+/// whoever left can have written it down just before, and nothing is left to object to.
 pub async fn let_go(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Whole>> {
     app.limits.cost(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let on = On::lock(&mut tx, id, caller.user_id).await?;
-    let changed = sqlx::query(
-        "UPDATE cost_people SET carried = 0
-         WHERE list_id = $1 AND user_id = $2 AND carried >= 0",
-    )
-    .bind(id)
-    .bind(caller.user_id)
-    .execute(&mut *tx)
-    .await?;
-    if changed.rows_affected() == 0 {
-        return Err(Error::Conflict("You owe this, so you can't let it go."));
-    }
+    sqlx::query("UPDATE cost_people SET carried = 0 WHERE list_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(caller.user_id)
+        .execute(&mut *tx)
+        .await?;
     finish(tx, &on).await
 }
 
