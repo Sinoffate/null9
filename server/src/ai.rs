@@ -20,6 +20,7 @@ use crate::{
     accounts,
     auth::Caller,
     channels::Kind,
+    clubs,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
@@ -222,6 +223,14 @@ pub async fn reserve(
     line::reserve(app, asker)
 }
 
+/// The answer would be made from a talk of a game club that the person wants to stay closed.
+pub async fn require_open(db: &mut PgConnection, root_id: Uuid, asker: Uuid) -> Result<()> {
+    if clubs::is_closed_for(db, root_id, asker).await? {
+        return Err(Error::Conflict("Open this talk first, to ask the AI in it."));
+    }
+    Ok(())
+}
+
 pub async fn note_question(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
     sqlx::query("INSERT INTO ai_questions (message_id, state) VALUES ($1, 'waiting')")
         .bind(message_id)
@@ -250,6 +259,8 @@ pub async fn ask_again(
     if !text::asks_ai(&message.body) {
         return Err(Error::Conflict("That message doesn't ask the AI any more."));
     }
+    let root_id = message.thread_root_id.unwrap_or(message_id);
+    require_open(&mut tx, root_id, caller.user_id).await?;
     let reservation = reserve(&app, &mut tx, message.channel_id, caller.user_id).await?;
     let is_new: bool = sqlx::query_scalar("SELECT ai_since_seq < $2 FROM channels WHERE id = $1")
         .bind(message.channel_id)
@@ -261,7 +272,7 @@ pub async fn ask_again(
     }
     let question = Question {
         id: message_id,
-        root_id: message.thread_root_id.unwrap_or(message_id),
+        root_id,
         channel_id: message.channel_id,
         server_id: access.server_id,
         asker: caller.user_id,
@@ -514,5 +525,6 @@ pub async fn settle(app: &App) -> Result<()> {
 async fn may_ask(db: &mut PgConnection, question: &Question) -> Result<bool> {
     let access = Access::find(db, question.server_id, question.asker).await?;
     let needed = Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES;
-    Ok(access.is_some_and(|access| access.channel(question.channel_id).contains(needed)))
+    Ok(access.is_some_and(|access| access.channel(question.channel_id).contains(needed))
+        && !clubs::is_closed_for(db, question.root_id, question.asker).await?)
 }

@@ -41,7 +41,7 @@ class ShareAdvice {
     final fastest = min(_rates.first, limits.maxFrameRate ?? _rates.first);
     final heights = {tallest, ..._heights.where((height) => height < tallest)};
     final rates = {for (final rate in _rates) min(rate, fastest)};
-    final upload = uploadKbps == null ? null : uploadKbps * 7 ~/ 10;
+    final upload = uploadKbps == null ? null : _partOf(uploadKbps);
     // A computer that was not measured is expected to manage 1080 lines at 30 frames per
     // second.
     final pixels = pixelsPerSecond ?? 1920 * 1080 * 30;
@@ -82,6 +82,13 @@ class ShareAdvice {
       bound: bound,
     );
   }
+
+  /// What a share may take of the upload.
+  static int _partOf(int uploadKbps) => uploadKbps * 7 ~/ 10;
+
+  /// Whether the upload can carry [kbps] and has room to spare.
+  static bool fits(int kbps, {required int uploadKbps}) =>
+      kbps <= _partOf(uploadKbps);
 
   final int height;
   final int frameRate;

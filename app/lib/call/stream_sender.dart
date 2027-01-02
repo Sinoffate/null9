@@ -308,6 +308,7 @@ class StreamSender implements Streaming {
         _limitPart();
         _refresh();
       },
+      canZoom: _encoders.canZoom,
       onNoSound: (why) {
         if (stream.isOver || !stream.wantsSound) return;
         stream
@@ -351,6 +352,8 @@ class StreamSender implements Streaming {
       frameRate: encoding.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
       kbps: encoding.bitrate ~/ 1000,
+      // Once the voice has suffered, the second size is the first thing to go.
+      hasLight: !(_allowance?.isCareful ?? false),
     );
   }
 
@@ -660,6 +663,12 @@ class StreamSender implements Streaming {
     _refresh();
   }
 
+  @override
+  void zoom({required bool isOn}) {
+    _now?.part?.zoom(isOn: isOn);
+    _refresh();
+  }
+
   /// Whether the picture that the kit captures has to stay here.
   bool get _isPaused => _isHeld || _cover != null;
 
@@ -697,6 +706,7 @@ class StreamSender implements Streaming {
       covering: _cover == null
           ? Covering.off
           : stream.part?.covering ?? Covering.stopped,
+      zooming: stream.part?.zooming ?? Zooming.impossible,
     );
   }
 }

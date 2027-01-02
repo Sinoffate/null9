@@ -1,10 +1,10 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
+# Fixes two crashes and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
 # what the soundboard, recording, placing people and a second sound device need, and shows video
 # with less work on Windows.
 #
-# This compiles changed copies of four files, or seven on Windows, and leaves the package as
+# This compiles changed copies of five files, or seven on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
 # flutter_webrtc has fixed this itself. If it has, remove this file and the lines that include it.
 
@@ -990,6 +990,54 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
   endif()
 endif()
 
+# Another crash. Flutter draws on a thread of its own, which may still be reading a picture when
+# the app lets go of it. On Windows, flutter_webrtc waits for that thread. On Linux it freed
+# the picture at once, and the thread then wrote over whatever came to that place, or read
+# from it. So leaving a stream could end the app.
+read_original(flutter_video_renderer.cc
+  c4edbd4ec7c692ceb4f5a0b02f2dc2fe253d8a3a3a91fa79a3d8184026712ab6)
+# Also when a picture goes on with another track. Its size is set with the next picture.
+replace_code([[
+    pixel_buffer_.reset(new FlutterDesktopPixelBuffer());
+    pixel_buffer_->width = 0;
+    pixel_buffer_->height = 0;
+    first_frame_rendered = true;
+]] [[
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!pixel_buffer_)
+        pixel_buffer_ = std::make_unique<FlutterDesktopPixelBuffer>();
+    }
+    first_frame_rendered = true;
+]])
+if(NOT WIN32)
+  # Flutter for Linux doesn't say when its thread is done. No picture takes it this long.
+  replace_code([[
+    base_->textures_->UnregisterTexture(texture_id);
+#endif
+]] [[
+    // The id is the address of what Flutter reads the picture through.
+    struct Ended {
+      scoped_refptr<FlutterVideoRenderer> renderer;
+      GObject* texture;
+    };
+    auto* ended = new Ended{
+        renderer, G_OBJECT(g_object_ref(reinterpret_cast<gpointer>(texture_id)))};
+    base_->textures_->UnregisterTexture(texture_id);
+    g_timeout_add_seconds(
+        10,
+        [](gpointer data) -> gboolean {
+          auto* ended = static_cast<Ended*>(data);
+          g_object_unref(ended->texture);
+          delete ended;
+          return G_SOURCE_REMOVE;
+        },
+        ended);
+#endif
+]])
+  compile_instead(flutter_video_renderer.cc)
+endif()
+
 # Showing video. hw_show/README.md says how. flutter_webrtc turns every picture into RGB on the
 # processor, which the graphics card does here instead. Where it can't, all stays as it was.
 if(WIN32)
@@ -1002,8 +1050,6 @@ if(WIN32)
     set(SHOW_ON_PROCESSOR true)
   endif()
 
-  read_original(flutter_video_renderer.cc
-    c4edbd4ec7c692ceb4f5a0b02f2dc2fe253d8a3a3a91fa79a3d8184026712ab6)
   replace_code([[
 #include "flutter_video_renderer.h"
 

@@ -17,6 +17,11 @@ class OverviewPlace extends ServerPlace {
   const OverviewPlace();
 }
 
+/// What takes up space there, and clearing old files.
+class SpacePlace extends ServerPlace {
+  const SpacePlace();
+}
+
 class RolesPlace extends ServerPlace {
   const RolesPlace([this.roleId]);
   final String? roleId;
@@ -197,6 +202,12 @@ extension Openable on Session {
       'switch_recording',
       'set_away_channel',
     }),
+    SpacePlace() =>
+      triesLater &&
+          (server?.hasClearing ?? false) &&
+          server!.channels.any(
+            (channel) => channel.permissions.contains('manage_messages'),
+          ),
     RolesPlace() => _mayAny(const {'manage_roles'}),
     PreviewPlace() => _mayAny(const {'explain_access'}),
     PeoplePlace() =>
@@ -235,6 +246,7 @@ extension Openable on Session {
 
   String titleOf(ServerPlace place) => switch (place) {
     OverviewPlace() => 'Server',
+    SpacePlace() => 'What takes up space',
     RolesPlace() => 'Roles',
     ChannelsPlace() => 'Channel permissions',
     WhyPlace() => 'Why can they do this?',
@@ -257,6 +269,7 @@ extension Openable on Session {
   String detailOf(ServerPlace place) => switch (place) {
     OverviewPlace() =>
       'Its name, limits for shared screens, and the away channel.',
+    SpacePlace() => 'The files in the channels where you may delete messages.',
     RolesPlace() => 'A role higher in the list outranks those below it.',
     ChannelsPlace() => 'What roles and people can do in one place.',
     WhyPlace() =>

@@ -607,6 +607,10 @@ class _Pages {
           '${file.name}, $size. Left out, because it is larger than '
           '${sizeText(content.largest ?? 0)}.',
         );
+      case MissingFile(why: WhyMissing.cleared):
+        return line(
+          '${file.name}, $size. Not here, because it was cleared to save space.',
+        );
       case MissingFile(why: WhyMissing.gone):
         return line('${file.name}, $size. Not here, because it was deleted.');
       case MissingFile(why: WhyMissing.unreadable):

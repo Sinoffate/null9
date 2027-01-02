@@ -95,9 +95,11 @@ class Hotkeys extends ChangeNotifier {
 
   /// Does [change], and watches again if it makes other keys work now.
   void _switchKeys(VoidCallback change) {
-    final old = _wantedNow;
+    final (old, oldHeld) = (_wantedNow, _heldNow);
     change();
-    if (!mapEquals(old, _wantedNow)) unawaited(_watch());
+    if (!mapEquals(old, _wantedNow) || !mapEquals(oldHeld, _heldNow)) {
+      unawaited(_watch());
+    }
   }
 
   /// What the system is asked about during a call.
@@ -108,6 +110,17 @@ class Hotkeys extends ChangeNotifier {
 
   Map<String, Hotkey> get _wantedNow =>
       _isInCall ? _wantedOf(_choices) : _outsideCall;
+
+  /// What the person can hold now.
+  Map<String, HoldTrigger> get _heldNow => _isInCall
+      ? _choices.held
+      : _isStreaming
+      ? _choices.heldWhileStreaming
+      : const {};
+
+  Future<void> _startHeld(Map<String, HoldTrigger> keys) async => keys.isEmpty
+      ? await _watchers.held.stop()
+      : await _watchers.held.start(keys);
 
   bool _worksOutsideCall(HotkeyUse use) => switch (use.reach) {
     HotkeyReach.always => use != HotkeyAction.screenshot || _takesScreenshots,
@@ -253,7 +266,7 @@ class Hotkeys extends ChangeNotifier {
     if (action == null) return;
     if (sign == HeldSign.down) {
       if (_isQuiet) return _onTaken?.call(action);
-      if (!_isInCall) return;
+      if (!_isInCall && !_worksOutsideCall(action)) return;
     }
     _holds.add((action, sign));
   }
@@ -299,14 +312,15 @@ class Hotkeys extends ChangeNotifier {
     }
     if (!_isInCall) {
       final outside = _outsideCall;
+      final held = _heldNow;
       if (outside.isEmpty) {
-        await _stop();
+        await (_watchers.hotkeys.stop(), _startHeld(held)).wait;
       } else if (triesAll && mapEquals(outside, wanted)) {
-        await _watchers.held.stop();
+        await _startHeld(held);
       } else {
         final (results, _) = await (
           _watchers.hotkeys.start(outside),
-          _watchers.held.stop(),
+          _startHeld(held),
         ).wait;
         if (turn != _turn) return;
         _results = {..._results, ...results};

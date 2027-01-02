@@ -58,6 +58,16 @@ void main() {
     );
   });
 
+  test('counts files', () {
+    expect([1, 2, 999, 4912, 1234567].map(filesText), [
+      '1 file',
+      '2 files',
+      '999 files',
+      '4,912 files',
+      '1,234,567 files',
+    ]);
+  });
+
   group('opening a picture', () {
     testWidgets('draws it no larger than asked', (tester) async {
       await tester.runAsync(() async {
@@ -494,6 +504,18 @@ void main() {
       expect(tester.getSize(small).longestSide, lessThanOrEqualTo(96));
       expect(find.text('b.png'), findsOneWidget);
       expect(find.text('notes.pdf'), findsOneWidget);
+    });
+
+    testWidgets('says that a file was cleared, and loads nothing', (
+      tester,
+    ) async {
+      await show(tester, const [
+        SharedFile(id: 'f1', name: 'raid.png', size: 96000000, isCleared: true),
+      ]);
+      await settle(tester);
+      expect(find.text('This file was cleared to save space'), findsOneWidget);
+      expect(find.text('raid.png, 96 MB'), findsOneWidget);
+      expect(api.log, isEmpty);
     });
 
     testWidgets('loads no small picture unless the person wants that', (

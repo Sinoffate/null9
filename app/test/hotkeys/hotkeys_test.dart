@@ -126,6 +126,45 @@ void main() {
     });
   }
 
+  for (final asksForAll in [true, false]) {
+    test('the key for the zoom also works during a stream without a call'
+        '${asksForAll ? ', where all are asked for' : ''}', () {
+      run((time) {
+        final holds = <(HotkeyUse, HeldSign)>[];
+        hotkeys.holds.listen(holds.add);
+        hotkeys.change(
+          muteOnly
+              .having(HotkeyAction.zoom, f10)
+              .having(const WhisperHotkey('w'), const Hotkey(HoldKey.f8)),
+        );
+        time.flushMicrotasks();
+        expect(held.watching, isNull);
+        calls.streaming.state.value = const StreamState(
+          phase: StreamPhase.live,
+          channelId: 'here',
+        );
+        time.flushMicrotasks();
+        expect(held.watching, {'zoom': HoldKey.f10});
+        expect(watcher.watching, isNull);
+        held
+          ..say('zoom', HeldSign.down)
+          ..say('zoom', HeldSign.up)
+          ..say('whisper.w', HeldSign.down);
+        expect(holds, [
+          (HotkeyAction.zoom, HeldSign.down),
+          (HotkeyAction.zoom, HeldSign.up),
+        ]);
+        join(time);
+        expect(held.watching?.keys, {'zoom', 'whisper.w'});
+        leave(time);
+        expect(held.watching, {'zoom': HoldKey.f10});
+        calls.streaming.state.value = const StreamState();
+        time.flushMicrotasks();
+        expect(held.watching, isNull);
+      }, asksForAllAtOnce: asksForAll);
+    });
+  }
+
   test('a changed hotkey counts at once during a call', () {
     run((time) {
       join(time);

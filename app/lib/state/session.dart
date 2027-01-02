@@ -19,6 +19,7 @@ import '../call/call_details.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/keys/api.dart' show CallDevice;
+import '../call/network_changes.dart';
 import '../call/cameras.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
@@ -82,6 +83,7 @@ import 'settings.dart';
 import 'slow_wait.dart';
 import '../timer/call_timer.dart';
 import '../timer/call_timers.dart';
+import '../zoom/share_zoom.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -146,6 +148,14 @@ class ReadMark {
 /// What someone closed in a call.
 typedef _Closed = ({bool isMuted, bool isDeafened});
 
+/// Where this device is, after it lost a call on a server that only works at home.
+enum HomeCall {
+  away,
+
+  /// In another network than that, which may be the one at home.
+  back,
+}
+
 /// A call that could not be joined, or that ended by itself.
 typedef FailedCall = ({
   String serverId,
@@ -192,6 +202,7 @@ class Session extends ChangeNotifier {
     this._findPreview,
     this._settings,
     this.games,
+    this._networks,
     this.steam,
     this._makeDirect,
     Idleness? idleness,
@@ -261,6 +272,9 @@ class Session extends ChangeNotifier {
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
     if (!_isCallElsewhere()) calls.watching.use(_WatchServer(this));
+    _moves = _networks?.changes.listen(_onNetworkChanged);
+    _needsNetwork.addListener(_lookForNetworks);
+    _lookForNetworks();
     calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
     rounds = CallRounds(this);
@@ -289,6 +303,9 @@ class Session extends ChangeNotifier {
 
   /// Covers what this person shares or streams.
   late final pauseCard = PauseCard(calls, callState);
+
+  /// Enlarges it for viewers.
+  late final shareZoom = ShareZoom(calls, callState);
 
   /// Whether the call on this device belongs to another session. Then nothing here may take
   /// it for its own.
@@ -1225,6 +1242,54 @@ class Session extends ChangeNotifier {
 
   /// Whether the live updates run, so that what this knows is right at this moment.
   bool get isLive => _hasFreshCalls;
+
+  final NetworkChanges? _networks;
+  StreamSubscription<void>? _moves;
+
+  late final _needsNetwork = Listenable.merge([
+    calls.state,
+    calls.streaming.state,
+    calls.watching.state,
+  ]);
+
+  void _lookForNetworks() => _networks?.isUrgent =
+      calls.state.value.phase != CallPhase.idle ||
+      calls.streaming.state.value.isOn ||
+      calls.watching.state.value.watched.isNotEmpty ||
+      homeCall == HomeCall.away;
+
+  /// Everything goes over at once. By itself, each connection would wait until the old way
+  /// has failed.
+  void _onNetworkChanged(NetworkKind kind) {
+    // The call is first, and sends nothing before the server knows us again. The session that
+    // it belongs to does this, because only its connection gets the answer.
+    if (!_isCallElsewhere()) calls.networkChanged(kind);
+    _live.networkChanged();
+    _leftNetwork = kind == NetworkKind.mobile || kind == NetworkKind.other;
+    if (homeCall == HomeCall.away && kind != NetworkKind.mobile) {
+      homeCall = HomeCall.back;
+      _lookForNetworks();
+      notifyListeners();
+    }
+  }
+
+  /// Whether this device left a network since it joined the call, for one that may not lead
+  /// to everything at home.
+  bool _leftNetwork = false;
+
+  /// Set beside [failedCall] when that call is lost because its server only works at home.
+  HomeCall? homeCall;
+
+  Future<void> _lookWhetherAtHome() async {
+    final failed = failedCall;
+    if (!await isOnlyAtHome(address.host)) return;
+    if (_isDisposed || failedCall != failed || failed == null) return;
+    // It can have come back already.
+    if (!_leftNetwork) return;
+    homeCall = HomeCall.away;
+    _lookForNetworks();
+    notifyListeners();
+  }
 
   /// Gets everything that was missed since [pause].
   void resume() {
@@ -3624,6 +3689,8 @@ class Session extends ChangeNotifier {
     bool isArrival = false,
   }) {
     callNotice = notice;
+    homeCall = null;
+    _lookForNetworks();
     this.isArrival = isArrival;
     failedCall = failed;
     _left = left;
@@ -3641,6 +3708,7 @@ class Session extends ChangeNotifier {
   Channel? get callToRetry {
     final failed = failedCall;
     if (failed == null || _callChannelId != null) return null;
+    if (homeCall == HomeCall.away) return null;
     final channel = _channel(_details[failed.serverId], failed.channelId);
     return channel != null && channel.may('connect') ? channel : null;
   }
@@ -4019,6 +4087,7 @@ class Session extends ChangeNotifier {
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
+    _leftNetwork = false;
     notifyListeners();
     try {
       await voice.join(
@@ -4215,6 +4284,7 @@ class Session extends ChangeNotifier {
     final channel = callChannel;
     if (state.notice case final notice?) {
       callNotice = notice;
+      homeCall = null;
       failedCall = (
         serverId: _callServerId!,
         channelId: _callChannelId!,
@@ -4222,6 +4292,7 @@ class Session extends ChangeNotifier {
         trouble: state.trouble,
         closed: _lastClosed,
       );
+      if (state.wasLost && _leftNetwork) unawaited(_lookWhetherAtHome());
     }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
@@ -4394,6 +4465,9 @@ class Session extends ChangeNotifier {
     tasks
       ..removeListener(notifyListeners)
       ..dispose();
+    unawaited(_moves?.cancel());
+    _needsNetwork.removeListener(_lookForNetworks);
+    _networks?.isUrgent = false;
     shelves
       ..removeListener(_onShelves)
       ..dispose();

@@ -30,6 +30,7 @@ import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
@@ -162,6 +163,7 @@ Future<void> pickShare(
       startsWithSound: sharesSound(settings),
       maySendSound: session.callChannel?.may('share_sound') ?? true,
       offersFormats: session.triesLater,
+      mayHaveLight: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
@@ -200,7 +202,9 @@ Future<void> pickShare(
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
-      encoder: choice.encoder ?? const EncoderChoice(),
+      encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+        mayZoom: session.triesLater,
+      ),
     ),
   );
 }
@@ -1074,12 +1078,16 @@ class CallBar extends StatelessWidget {
               children: [
                 if (!isSignFixed) sign,
                 if (isShort)
-                  CallDetailsButton(
-                    connection: calls.connection,
+                  MovingSign(
+                    isMoving: state.isMoving,
                     colour: palette.listText,
-                    warning: palette.listAccent,
-                    isSmall: true,
-                    onCheck: () => showSoundCheck(context, session),
+                    child: CallDetailsButton(
+                      connection: calls.connection,
+                      colour: palette.listText,
+                      warning: palette.listAccent,
+                      isSmall: true,
+                      onCheck: () => showSoundCheck(context, session),
+                    ),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],

@@ -246,7 +246,8 @@ first.
   secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
-  LiveKit.
+  LiveKit. While nothing of the app can be seen, the service lets pictures rest. On a phone it then also asks
+  less often who is talking. Something that isn't drawn but needs to know that at once calls `setFollowsVoices`.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
@@ -265,6 +266,8 @@ first.
   captures itself can't carry it, so there the picture stops and viewers see "Paused". Say "covered" only for `Covering.isDone`.
   Whatever keeps pictures of a share for its viewers has to empty them while `WatchedShare.isPausedBySharer` is true, and needs a
   sign of its own for the card of the share part, which looks like any picture.
+- `lib/zoom/` enlarges one's own share for viewers, around the mouse. `ShareZoom` follows the button and the key, and the
+  [share part](share_part/README.md#the-zoom) does it. It is off where `CallService.canZoom` says so.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -656,9 +659,10 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
-`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
-speakers with two channels, or virtual ones, but no server. Run it after each new version of
-`flutter_webrtc` or the media library.
+`placed_voice_test.dart` places a voice that the app sends to itself. On Windows and Linux it needs
+speakers with two channels, or virtual ones, but no server. It also runs on an Android phone or emulator,
+and waits there until `adb shell pm grant io.github.sinoffate.null9 android.permission.RECORD_AUDIO` allows
+the microphone. Run it after each new version of `flutter_webrtc` or the media library.
 
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
@@ -694,7 +698,9 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
 manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
-Windows after every change of the Flutter version.
+Windows after every change of the Flutter version. Run `integration_test/hidden_window_test.dart`
+then too. It minimizes and hides real windows and needs nothing else. It finds out whether the
+app knows that nobody can see it, because pictures rest then.
 
 The runners remember where the app's window was (`window_memory` in `linux/runner` and
 `windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.

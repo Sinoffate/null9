@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "planes.h"
 
@@ -24,6 +25,11 @@ enum class Answer {
   // Nothing has changed since the last picture.
   kSame,
   kNew,
+};
+
+struct Place {
+  double across;
+  double down;
 };
 
 // Use it from one thread at a time.
@@ -42,6 +48,10 @@ class HdrShare {
   // After kSame, waits until there may be a newer picture. False if none came for so long, which
   // is counted in whole milliseconds.
   virtual bool WaitForNew(std::chrono::microseconds patience) = 0;
+
+  // Where the mouse is in what is captured, from 0 to 1 across and down. Nothing while it is hidden
+  // or outside.
+  virtual std::optional<Place> Mouse() const = 0;
 
   // Windows' code for why it last failed, or 0.
   virtual int32_t failure() const = 0;

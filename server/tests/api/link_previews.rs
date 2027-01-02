@@ -392,3 +392,30 @@ async fn only_the_newest_pictures_stay(db: PgPool) {
     add(&cat, &newest, preview(LINK)).await.ok(201);
     assert_eq!(without().await, ["https://1", "https://2"]);
 }
+
+#[sqlx::test]
+async fn a_closed_talk_of_a_game_club_keeps_them_to_itself(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let club = json!({ "title": "Lantern Road", "parts": [{ "name": "The harbor" }] });
+    let club = ann.post(&format!("/channels/{channel}/clubs"), club).await.ok(201);
+    let part = text(&club["parts"][0]["id"]);
+    let url = "https://a.example/dragon";
+    let said = json!({ "body": url, "club_part_id": part });
+    let said = ann.post_message(&channel, said).await.ok(201);
+    let message = text(&said["id"]);
+    let added = add(&ann, &message, preview(url)).await.ok(201);
+    let picture = text(&added["previews"][0]["id"]);
+
+    assert!(show(&bob, &message).await.get("previews").is_none());
+    assert_eq!(load(&bob, &picture).await.0, 404);
+    // Its author sees it without having finished the part.
+    assert_eq!(load(&ann, &picture).await.0, 200);
+
+    let talk = format!("/messages/{}/talk", text(&said["thread_root_id"]));
+    bob.put(&talk, json!({ "open": true })).await.ok(204);
+    assert_eq!(show(&bob, &message).await["previews"][0]["title"], "Snow peaks");
+    assert_eq!(load(&bob, &picture).await.0, 200);
+}

@@ -46,6 +46,24 @@ void main() {
     passes(const SharedFilter(name: 'ROUTE'), {'Route.png'}, links: true);
   });
 
+  test('leaves out what was cleared', () {
+    final message = Message(
+      id: 'm1',
+      channelId: 'c1',
+      seq: 1,
+      authorId: 'tess',
+      authorName: 'Tess',
+      body: '',
+      nonce: 'n',
+      createdAt: DateTime(2026),
+      files: const [
+        SharedFile(id: 'f1', name: 'a.zip', size: 5, isCleared: true),
+        SharedFile(id: 'f2', name: 'b.zip', size: 5),
+      ],
+    );
+    expect(const SharedFilter().entryOf(message)?.fileIds, {'f2'});
+  });
+
   test('finds the links of a message, and none in code', () {
     final links = linksIn(
       parseMessage(

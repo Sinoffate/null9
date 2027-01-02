@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 /// What encodes a share.
 enum ShareEncoder {
   /// The best that works.
@@ -25,11 +27,17 @@ enum ShareFormat {
   /// Those that a viewer's app may not play.
   static const newer = {h265, av1};
 
-  /// The newer formats that this app can play. Our build of the media library plays AV1. The
-  /// one on Android does not, because encrypted AV1 needs steps that it lacks. See
+  /// The newer formats that this app can play now. Our build of the media library plays AV1.
+  /// The one on Android does not, because encrypted AV1 needs steps that it lacks. See
   /// `native/av1_frames/README.md`.
-  static final Set<ShareFormat> playedHere =
-      Platform.isWindows || Platform.isLinux ? const {av1} : const {};
+  static Set<ShareFormat> get playedHere => {
+    if (h265Played.value) h265,
+    if (Platform.isWindows || Platform.isLinux) av1,
+  };
+
+  /// Whether the graphics card decodes H.265 now, which nothing else here can. Only
+  /// `CardDecoding` changes it.
+  static final h265Played = ValueNotifier(false);
 
   /// The newer format that is called [codec], such as `video/AV1`.
   static ShareFormat? ofCodec(String? codec) => newer
@@ -47,7 +55,7 @@ enum ShareFormat {
 
 /// The newer formats that this version of the app can send, on a computer whose graphics card
 /// makes them.
-const Set<ShareFormat> sendableFormats = {ShareFormat.av1};
+const Set<ShareFormat> sendableFormats = {ShareFormat.h265, ShareFormat.av1};
 
 /// The encoders of the graphics card that work, the best first, each with the newer formats
 /// that it can make too.
@@ -63,6 +71,8 @@ class EncoderChoice {
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
     this.format = ShareFormat.h264,
+    this.inTwoSizes = false,
+    this.mayZoom = false,
   ]);
 
   final ShareEncoder encoder;
@@ -75,15 +85,27 @@ class EncoderChoice {
   /// It is H.264 anyway while someone watches who can't play this.
   final ShareFormat format;
 
+  /// Whether a smaller picture goes out too, for viewers with a slow connection.
+  final bool inTwoSizes;
+
+  /// Whether the person may enlarge it during the share. Linux desktops hear of that at the
+  /// start, and leave the mouse to us then.
+  final bool mayZoom;
+
+  EncoderChoice zooming({required bool mayZoom}) =>
+      EncoderChoice(encoder, preset, format, inTwoSizes, mayZoom);
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
       other.preset == preset &&
-      other.format == format;
+      other.format == format &&
+      other.inTwoSizes == inTwoSizes &&
+      other.mayZoom == mayZoom;
 
   @override
-  int get hashCode => Object.hash(encoder, preset, format);
+  int get hashCode => Object.hash(encoder, preset, format, inTwoSizes, mayZoom);
 }
 
 /// What this computer can share.

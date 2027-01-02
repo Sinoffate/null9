@@ -9,7 +9,7 @@ target_compile_definitions(hdr_share PRIVATE NOMINMAX UNICODE _UNICODE)
 target_compile_options(hdr_share PRIVATE /W4 /WX /EHsc)
 target_include_directories(hdr_share PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hdr_share PRIVATE
-  d3d11.lib d3dcompiler.lib dxgi.lib ole32.lib runtimeobject.lib user32.lib)
+  d3d11.lib d3dcompiler.lib dwmapi.lib dxgi.lib ole32.lib runtimeobject.lib user32.lib)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_executable(hdr-share-test hdr_share_test.cc)

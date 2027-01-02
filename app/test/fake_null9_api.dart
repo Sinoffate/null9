@@ -2308,6 +2308,78 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return now;
   }
 
+  /// What takes up space, on the server and on the whole machine.
+  ServerSpace spaceNow = const ServerSpace(total: FilesTotal(0, 0));
+  MachineSpace? machineNow;
+
+  /// The files that could be cleared.
+  List<OldFile> oldOnes = [];
+
+  /// Makes the sums wait.
+  Completer<void>? holdSpace;
+
+  @override
+  Future<ServerSpace> space(String serverId) async {
+    _check('space $serverId');
+    await holdSpace?.future;
+    return spaceNow;
+  }
+
+  @override
+  Future<(List<OldFile>, bool)> oldFiles(
+    String serverId, {
+    required int largerThan,
+    required int olderThan,
+    String? channelId,
+  }) async {
+    _check('old files $largerThan $olderThan ${channelId ?? 'everywhere'}');
+    return (
+      [
+        for (final file in oldOnes)
+          if (file.size > largerThan &&
+              (channelId == null || file.channelId == channelId))
+            file,
+      ],
+      false,
+    );
+  }
+
+  @override
+  Future<FilesTotal> clearFiles(
+    String serverId,
+    List<String> ids, {
+    List<String> pinnedIds = const [],
+  }) async {
+    _check('clear ${ids.join(' ')}, pinned ${pinnedIds.join(' ')}');
+    final gone = [
+      for (final file in oldOnes)
+        if (ids.contains(file.id)) file,
+    ];
+    oldOnes = [...oldOnes.where((file) => !gone.contains(file))];
+    return FilesTotal(
+      gone.length,
+      gone.fold(0, (all, file) => all + file.size),
+    );
+  }
+
+  @override
+  Future<FilesTotal> bringBack(String serverId, String clearingId) async {
+    _check('bring back $clearingId');
+    return const FilesTotal(2, 1000);
+  }
+
+  @override
+  Future<MachineSpace> machineSpace() async {
+    _check('machine space');
+    return machineNow!;
+  }
+
+  @override
+  Future<FilesTotal> freeCleared(String upTo) async {
+    _check('free $upTo');
+    return const FilesTotal(2, 1000);
+  }
+
   /// How many messages a page of shared files and links holds.
   int sharedPageSize = 50;
 

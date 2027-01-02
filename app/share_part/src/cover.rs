@@ -131,7 +131,7 @@ fn fit((width, height): (u32, u32), room: (u32, u32)) -> (u32, u32) {
     (of(width, room.0), of(height, room.1))
 }
 
-fn copy(
+pub fn copy(
     from: &[u8],
     from_stride: u32,
     to: &mut [u8],

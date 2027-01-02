@@ -150,8 +150,10 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
     .bind(report.id)
     .fetch_all(&mut *tx)
     .await?;
-    let files: Vec<(Uuid, String, i64, bool)> = sqlx::query_as(
-        "SELECT file_id, name, size, kept FROM report_files WHERE report_id = $1 ORDER BY position",
+    let files: Vec<(Uuid, String, i64, bool, bool)> = sqlx::query_as(
+        "SELECT file_id, name, size, kept,
+             EXISTS (SELECT FROM files f WHERE f.id = file_id AND f.gone_at IS NOT NULL)
+         FROM report_files WHERE report_id = $1 ORDER BY position",
     )
     .bind(report.id)
     .fetch_all(&mut *tx)
@@ -193,9 +195,10 @@ pub async fn read(db: &PgPool, code: &str) -> Result<String> {
         lines.push(format!("Sent:        {}, now {state}", day(sent_at)));
         lines.push(format!("Message as it was reported:\n    {}", plain(&report.body)));
     }
-    for (i, (id, name, size, is_kept)) in files.iter().enumerate() {
+    for (i, (id, name, size, is_kept, is_gone)) in files.iter().enumerate() {
         let reported = if report.file_id == Some(*id) { ", the one that was reported" } else { "" };
         let kept = match (is_kept, report.is_there) {
+            _ if !is_kept && *is_gone => ", not kept: it had been cleared to save space",
             (true, _) => "",
             (false, true) => ", goes with its message unless you hide that: no room for a copy",
             (false, false) => ", not kept: there was no room for it",

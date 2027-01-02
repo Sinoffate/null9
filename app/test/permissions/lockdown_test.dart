@@ -339,15 +339,21 @@ void main() {
     });
   });
 
-  testDesktop('starts from the menu of the server at the top', (tester) async {
-    serve(_guard);
-    await it.open(tester);
-    await tester.tap(
-      find.bySemanticsLabel(RegExp('nullHybrid, server')),
-      buttons: kSecondaryButton,
-    );
-    await tester.pumpAndSettle();
-    await tapOn(tester, find.text('Start a lockdown…'));
-    expect(button('Start lockdown'), findsOne);
-  });
+  for (final later in [false, true]) {
+    testDesktop('starts from the menu of the server at the top, '
+        '${later ? 'with' : 'without'} the rest of that menu', (tester) async {
+      it.settings.triesLater = later;
+      serve(_guard);
+      await it.open(tester);
+      await tester.tap(
+        find.bySemanticsLabel(RegExp('nullHybrid, server')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      // The sidebar has one too.
+      expect(find.text('Server settings'), findsNWidgets(later ? 2 : 1));
+      await tapOn(tester, find.text('Start a lockdown…'));
+      expect(button('Start lockdown'), findsOne);
+    });
+  }
 }

@@ -128,11 +128,13 @@ ServerDetails serverWith({
   bool knowsLockdown = false,
   bool hasCounters = false,
   bool hasSpoilers = true,
+  bool hasClearing = false,
   bool hasCelebrations = false,
   bool hasShelf = false,
   bool hasPredictions = false,
 }) => ServerDetails(
   hasCounters: hasCounters,
+  hasClearing: hasClearing,
   hasShelf: hasShelf,
   hasPredictions: hasPredictions,
   hasForms: hasForms,

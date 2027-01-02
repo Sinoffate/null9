@@ -69,6 +69,10 @@ pub struct File {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[sqlx(skip)]
     pub spoiler: Option<Shape>,
+    /// Someone cleared it to save space. Its contents can't be loaded, now or ever again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[sqlx(default)]
+    pub cleared: bool,
 }
 
 /// How large a picture is, in pixels, as the app that sent it says.
@@ -297,7 +301,7 @@ pub async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> 
         "SELECT coalesce(sum(f.size), 0)::bigint
          FROM files f LEFT JOIN channels c ON c.id = f.channel_id
          WHERE f.uploader_id = $1 AND (c.server_id = $2 OR f.shelf_of = $2)
-             AND f.gif_id IS NULL",
+             AND f.gif_id IS NULL AND f.gone_at IS NULL",
     )
     .bind(access.user_id)
     .bind(access.server_id)
@@ -312,6 +316,21 @@ pub async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> 
 pub async fn lock_space(db: &mut PgConnection) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))").execute(db).await?;
     Ok(())
+}
+
+/// What all files take on the disk. One that only a report still keeps counts here, but not for the
+/// person who shared it: they must not learn from it that there is a report.
+pub async fn used(db: &mut PgConnection) -> Result<i64> {
+    let used = sqlx::query_scalar(
+        "SELECT coalesce(sum(size), 0)::bigint + (
+             SELECT coalesce(sum(size), 0)::bigint FROM (
+                 SELECT DISTINCT file_id, size FROM report_files k
+                 WHERE k.kept AND NOT EXISTS (
+                     SELECT FROM files f
+                     WHERE f.id = k.file_id AND f.gif_id IS NULL AND f.gone_at IS NULL)) kept)
+         FROM files WHERE gif_id IS NULL AND gone_at IS NULL",
+    );
+    Ok(used.fetch_one(db).await?)
 }
 
 /// Reserves the space. Whether the person may share files there has to be checked already.
@@ -342,20 +361,12 @@ pub async fn reserve(
     text::at_most("The file size in bytes", size, most)?;
     deletion::hold_off(db, caller.user_id).await?;
     lock_space(db).await?;
-    // Files that only a report still keeps count for the server, but not for the person: they must
-    // not learn from it that there is one.
-    let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
-        "SELECT coalesce(sum(size) FILTER (WHERE gif_id IS NULL), 0)::bigint + (
-                 SELECT coalesce(sum(size), 0)::bigint FROM (
-                     SELECT DISTINCT file_id, size FROM report_files k
-                     WHERE k.kept AND NOT EXISTS (SELECT FROM files f
-                         WHERE f.id = k.file_id AND f.gif_id IS NULL)) kept),
-             coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
-                 AND gif_id IS NULL), 0)::bigint,
-             count(*) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
-                 AND message_id IS NULL AND board_id IS NULL AND NOT sent_direct
+    let used = used(db).await?;
+    let (own, waiting): (i64, i64) = sqlx::query_as(
+        "SELECT coalesce(sum(size) FILTER (WHERE gif_id IS NULL), 0)::bigint,
+             count(*) FILTER (WHERE message_id IS NULL AND board_id IS NULL AND NOT sent_direct
                  AND section_id IS NULL)
-         FROM files",
+         FROM files WHERE uploader_id = $1 AND in_backup IS NULL AND gone_at IS NULL",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *db)
@@ -557,6 +568,7 @@ struct Stored {
     name: String,
     uploader_id: Uuid,
     sent: bool,
+    cleared: bool,
 }
 
 /// Sends a file to anyone who can see the message or the section of the shelf it is in.
@@ -571,8 +583,8 @@ pub async fn download(
         "SELECT channel_id, conversation_id, shelf_of, section_id, name, uploader_id,
              message_id IS NOT NULL OR board_id IS NOT NULL OR sent_direct
                  OR section_id IS NOT NULL AS sent,
-             coalesce(gif_id, id) AS content
-         FROM files WHERE id = $1 AND uploaded AND in_backup IS NULL",
+             coalesce(gif_id, id) AS content, clearing_id IS NOT NULL AS cleared
+         FROM files WHERE id = $1 AND (uploaded OR gone_at IS NOT NULL) AND in_backup IS NULL",
     )
     .bind(id)
     .fetch_one(&mut *db)
@@ -597,6 +609,10 @@ pub async fn download(
         }
     }
     drop(db);
+    if file.cleared {
+        // Older apps show these words in place of the file.
+        return Err(Error::Gone("This file was cleared to save space."));
+    }
     serve(&app, file.content, &file.name, request).await
 }
 
@@ -788,8 +804,8 @@ fn is_picture(start: &[u8]) -> bool {
         || start.starts_with(b"RIFF") && start.ends_with(b"WEBP")
 }
 
-/// Removes files from disk when their message, channel or server is deleted, for ever. Those that
-/// a report keeps are moved out of the way instead.
+/// Removes files from disk when their message, channel or server is deleted, or a week after they
+/// were cleared. Those that a report keeps are moved out of the way instead. Runs for ever.
 pub async fn remove_deleted(db: PgPool, store: Arc<Store>) {
     loop {
         if let Err(error) = remove_deleted_once(&db, &store).await {

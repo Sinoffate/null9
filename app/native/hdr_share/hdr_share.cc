@@ -1,6 +1,7 @@
 #include "hdr_share.h"
 
 #include <d3d11_4.h>
+#include <dwmapi.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.Metadata.h>
@@ -221,6 +222,33 @@ class HdrShareImpl : public HdrShare {
 
   bool WaitForNew(std::chrono::microseconds patience) override {
     return session_ && session_->WaitForNew(patience);
+  }
+
+  std::optional<Place> Mouse() const override {
+    // All in real pixels, as in the picture. Otherwise Windows makes up other numbers for a
+    // program that doesn't say that it knows of enlarged screens.
+    const auto before =
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CURSORINFO mouse = {};
+    mouse.cbSize = sizeof(mouse);
+    const bool is_shown = GetCursorInfo(&mouse) && mouse.flags == CURSOR_SHOWING;
+    RECT whole = {};
+    bool is_known = false;
+    if (window_) {
+      // Without the invisible edge around it, which is not in the picture either.
+      is_known = SUCCEEDED(
+          DwmGetWindowAttribute(window_, DWMWA_EXTENDED_FRAME_BOUNDS, &whole, sizeof(whole)));
+    } else if (display_) {
+      MONITORINFO about = {};
+      about.cbSize = sizeof(about);
+      is_known = GetMonitorInfoW(display_->monitor, &about) != 0;
+      whole = about.rcMonitor;
+    }
+    SetThreadDpiAwarenessContext(before);
+    const POINT at = mouse.ptScreenPos;
+    if (!is_shown || !is_known || !PtInRect(&whole, at)) return std::nullopt;
+    return Place{(at.x - whole.left + 0.5) / (whole.right - whole.left),
+                 (at.y - whole.top + 0.5) / (whole.bottom - whole.top)};
   }
 
   int32_t failure() const override { return failure_; }

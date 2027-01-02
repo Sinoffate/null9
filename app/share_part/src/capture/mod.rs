@@ -23,7 +23,7 @@ pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 /// graphics card fails. The share then connects again, so this should be rare.
 pub enum Picture {
     /// The media library makes it smaller, and encodes it with the processor. It always shows the
-    /// screen, and the share puts the cover in its place.
+    /// screen, or the part of it that is enlarged, and the share puts the cover in its place.
     Plain(I420Buffer),
     /// The graphics card did both already.
     Encoded {
@@ -62,6 +62,9 @@ pub struct Wanted {
     pub turn: u64,
     /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
     pub cover: Option<Arc<Cover>>,
+    /// Enlarge the part of the screen around the mouse, but never the cover. Whoever can't know where
+    /// the mouse is goes on without it.
+    pub zoom: bool,
     /// Encode every picture in this size too. Whoever can't, leaves it out, and the larger size
     /// goes on.
     pub light: Option<WantedLight>,
@@ -103,6 +106,7 @@ impl Wanted {
             format,
             turn: 0,
             cover: None,
+            zoom: false,
             // Only a connection can take it.
             light: None,
         }
@@ -192,6 +196,18 @@ pub fn encoders() -> Vec<(Encoder, Format)> {
     return windows::encoders();
     #[cfg(target_os = "linux")]
     return linux::encoders();
+}
+
+/// Whether the part around the mouse can be enlarged on this computer, where these encoders work.
+pub fn zooms(encoders: &[Encoder]) -> bool {
+    #[cfg(target_os = "windows")]
+    return !encoders.is_empty();
+    #[cfg(target_os = "linux")]
+    {
+        // The processor can do it too, but the desktop has to say where the mouse is.
+        let _ = encoders;
+        livekit::webrtc::desktop_capturer::gives_mouse_apart()
+    }
 }
 
 /// Every encoder of a graphics card with every format that `works` says it can make.

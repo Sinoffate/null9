@@ -147,6 +147,10 @@ pub struct Details {
     has_shelf: bool,
     /// The same for polls.
     has_polls: bool,
+    /// Whether people can ask for players here. That also takes calls.
+    has_players: bool,
+    /// Whether people can vote on a game night here.
+    has_game_votes: bool,
     /// So that an app can tell that groups can lie in other groups.
     has_inner_groups: bool,
     /// The same for forms of a channel.
@@ -167,6 +171,8 @@ pub struct Details {
     has_boards: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for game clubs.
+    has_clubs: bool,
     /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
     has_game_news: bool,
     /// The same for days that people want celebrated.
@@ -185,6 +191,8 @@ pub struct Details {
     has_shared_list: bool,
     /// The host's own AI, or null without a model.
     ai: Option<ai::Seen>,
+    /// Whether files can be cleared here, for the same reason.
+    has_clearing: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -351,6 +359,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_shared_list: true,
         has_shelf: true,
         has_polls: true,
+        has_players: app.media.is_some(),
+        has_game_votes: true,
         has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
@@ -361,6 +371,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_dice: true,
         has_boards: true,
         has_counters: true,
+        has_clubs: true,
         has_game_news: true,
         has_celebrations: true,
         has_predictions: true,
@@ -369,6 +380,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         owner_change,
         quotes,
         ai: ai::seen(app),
+        has_clearing: true,
         away,
         lockdown,
     })

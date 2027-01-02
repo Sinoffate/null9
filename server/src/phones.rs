@@ -25,18 +25,19 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    clubs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
-    game_news,
+    game_news, game_votes,
     health::{self, Warning},
     home_screen::{self, Questions},
     incidents,
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, spoilers, stand_ins, tasks,
+    planned, players, spoilers, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -79,6 +80,12 @@ struct Notices {
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// About games that the person is in for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    players: Vec<players::Notice>,
+    /// About votes on game nights. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    game_votes: Vec<game_votes::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
@@ -126,6 +133,16 @@ struct Notice {
     /// News of a game. The text only says that.
     #[serde(skip_serializing_if = "Option::is_none")]
     game_news: Option<sqlx::types::Json<game_news::Post>>,
+    /// The message is in a talk of this game club that is closed for the person. The text says
+    /// only that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed_in: Option<sqlx::types::Json<ClosedIn>>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct ClosedIn {
+    club_id: Uuid,
+    title: String,
 }
 
 pub async fn connect(
@@ -295,6 +312,9 @@ impl Phone {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            // The person may come now, or the event was called off.
+            || (!self.shown.game_votes.is_empty()
+                && batch.rows.iter().any(|row| row.kind == events::PLANS_CHANGED))
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
@@ -303,8 +323,11 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id)
-            || self.shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+        let shown = &self.shown;
+        if shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+            || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.game_votes.iter().any(|notice| notice.message_id == message.id)
         {
             return true;
         }
@@ -371,8 +394,12 @@ impl Phone {
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
+            | Personal::PlayersNotice { .. }
+            | Personal::GameVoteNotice { .. }
             | Personal::BadgesChanged { .. }
-            | Personal::SettingsChanged => false,
+            | Personal::SettingsChanged
+            // What is on the screen already stays. The next one is as it should be.
+            | Personal::ClubMarked { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -413,6 +440,14 @@ impl Phone {
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,
+            },
+            players: match self.settings.silences() {
+                true => vec![],
+                false => players::notices(&mut db, user_id, None).await?,
+            },
+            game_votes: match self.settings.silences() {
+                true => vec![],
+                false => game_votes::notices(&mut db, user_id, None).await?,
             },
         })
     }
@@ -474,8 +509,13 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              w.channel_name, msg.thread_root_id, msg.seq,
              coalesce(author.display_name,
                  CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
-             -- Whole when it can hold a spoiler, whose end may come later.
-             CASE WHEN msg.body LIKE '%||%' THEN msg.body ELSE left(msg.body, 500) END AS body,
+             CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
+                 THEN 'Who''s up for ' || msg.body || '?'
+                 WHEN EXISTS (SELECT FROM game_votes v WHERE v.message_id = msg.id)
+                 THEN 'Game night vote: ' || left(msg.body, 480)
+                 -- Whole when it can hold a spoiler, whose end may come later.
+                 WHEN msg.body LIKE '%||%' THEN msg.body
+                 ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
@@ -483,7 +523,14 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              msg.kind = 'ai_answer' AS is_ai_answer,
              (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
                   'link', g.link)
-              FROM game_posts g WHERE g.message_id = msg.id) AS game_news
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news,
+             (SELECT json_build_object('club_id', club.id, 'title', club.title)
+              FROM club_parts part JOIN clubs club ON club.id = part.club_id
+              WHERE part.root_id = msg.thread_root_id
+                  AND NOT EXISTS (SELECT FROM club_marks
+                      WHERE part_id = part.id AND user_id = $1)
+                  AND NOT EXISTS (SELECT FROM club_opens
+                      WHERE part_id = part.id AND user_id = $1)) AS closed_in
          FROM newest w JOIN messages msg ON msg.id = w.id
          LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
@@ -493,6 +540,12 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
     .bind(streams)
     .fetch_all(&mut *db)
     .await?;
+    for notice in &mut notices {
+        if let Some(closed_in) = &notice.closed_in {
+            notice.body = clubs::closed_text(&closed_in.title);
+            notice.names.clear();
+        }
+    }
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
     for notice in &notices {
         if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {

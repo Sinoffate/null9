@@ -8,6 +8,7 @@ import '../stream_reactions/floating_reactions.dart';
 import '../stream_reactions/reactions_button.dart';
 import '../stream_windows/stream_source.dart';
 import 'share_volume.dart';
+import 'picture_size_button.dart';
 import 'stream_view.dart';
 import 'watching_view.dart';
 
@@ -18,7 +19,8 @@ class WatchedShareSource implements StreamSource {
   final Session _session;
   final WatchedShare _opened;
 
-  /// Whether the controls have a button for reactions. A small picture has no room for it.
+  /// Whether the controls have buttons for reactions and for the size. A small picture has
+  /// no room for them.
   final bool canReact;
 
   Watching get _watching => _session.calls.watching;
@@ -89,6 +91,9 @@ class WatchedShareSource implements StreamSource {
     if (_session.streams.find(_share?.streamId ?? '') case final stream?
         when ShowCounterButton.isNeeded(_session, stream))
       ShowCounterButton(session: _session, stream: stream),
+    if (_share case final share?
+        when canReact && share.hasPicture && share.hasTwoSizes)
+      PictureSizeButton(watching: _watching, share: share, onHold: onHold),
     StreamDetailsButton(
       sharer: name,
       measure: () => _watching.detailsOf(_opened),

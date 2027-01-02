@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../live_alerts/live_follows.dart';
+import '../call/picture_sizes.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/share_picks.dart';
@@ -113,6 +114,7 @@ class ShareDialog extends StatefulWidget {
     this.maySendSound = true,
     this.offersStream = false,
     this.offersFormats = false,
+    this.mayHaveLight = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -158,6 +160,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether someone can choose a newer format than H.264.
   final bool offersFormats;
+
+  /// Whether a graphics card may send a smaller picture too.
+  final bool mayHaveLight;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -381,6 +386,20 @@ class _ShareDialogState extends State<ShareDialog> {
     );
   }
 
+  /// Whether the upload has room for a smaller picture next to one of [kbps]. If nobody
+  /// knows, the share part finds out.
+  bool _hasLight(int kbps) =>
+      widget.mayHaveLight &&
+      _chosenFormat != ShareFormat.h265 &&
+      _expectedEncoder != ShareEncoder.processor &&
+      switch (_upload) {
+        final upload? => ShareAdvice.fits(
+          kbps + LightSize.kbps,
+          uploadKbps: upload.kbps,
+        ),
+        null => true,
+      };
+
   /// Nothing tells the size of a window, or which screen is which. It is at most that of
   /// the tallest screen, and a share is never made larger than it is.
   Size? _sizeOfSource() {
@@ -432,6 +451,7 @@ class _ShareDialogState extends State<ShareDialog> {
       return;
     }
     final isAdvice = frameRate == _advice.frameRate && height == _advice.height;
+    final maxKbps = isAdvice ? _advice.kbps : null;
     Navigator.pop(
       context,
       ShareChoice(
@@ -439,13 +459,28 @@ class _ShareDialogState extends State<ShareDialog> {
         frameRate,
         height,
         width: width,
-        maxKbps: isAdvice ? _advice.kbps : null,
+        maxKbps: maxKbps,
         withSound: _offersSound ? _withSound : null,
         tellsFollowers: _tellsFollowers,
         isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
-            : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
+            : EncoderChoice(
+                _chosenEncoder,
+                _preset,
+                _chosenFormat,
+                _hasLight(
+                  widget.limits
+                          .apply(
+                            frameRate: frameRate,
+                            sourceHeight: _sizeOfSource()?.height.round(),
+                            height: height,
+                            mostKbps: maxKbps,
+                          )
+                          .bitrate ~/
+                      1000,
+                ),
+              ),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
@@ -653,7 +688,10 @@ class _ShareDialogState extends State<ShareDialog> {
       };
 
   String get _aboutAdvice => [
-    'It sends up to ${_mbps(_advice.kbps)}.',
+    _hasLight(_advice.kbps)
+        ? 'It sends up to ${_mbps(_advice.kbps + LightSize.kbps)}. A part of '
+              'that is a smaller picture for viewers with a slow connection.'
+        : 'It sends up to ${_mbps(_advice.kbps)}.',
     if (widget.sendTest != null) _aboutUpload,
     ?switch (_advice.bound) {
       ShareBound.server => 'This server allows no more.',

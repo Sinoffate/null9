@@ -325,6 +325,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   BadgeOffer? _newOffer;
   late final StreamSubscription<void> _fromOffers;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
+  late final StreamSubscription<void>? _fromHeldKeys;
   late final CallVolumes _volumes;
   late final PeoplePlaces _people;
   late final CallCameraChoices _cameraChoices;
@@ -486,6 +487,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _isChannelOpen = _starter.takeShow();
     _starter.addListener(_onStarter);
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
+    _fromHeldKeys = _hotkeys?.holds.listen(
+      (change) => _session.shareZoom.onKey(
+        change,
+        mayStart: widget.settings.triesLater,
+      ),
+    );
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _keepScreenOn();
@@ -1082,6 +1089,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       headset.actions = null;
     }
     unawaited(_fromHotkeys?.cancel());
+    unawaited(_fromHeldKeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
     unawaited(_fromHealth.cancel());
@@ -1337,6 +1345,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       case HotkeyAction.cover:
         unawaited(call.toggleCover?.call());
+      case HotkeyAction.zoom:
+        // Held too.
+        break;
       case HotkeyAction.camera:
         if (call.stopCamera case final stop?) {
           unawaited(stop());
