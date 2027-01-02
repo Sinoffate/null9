@@ -21,10 +21,14 @@ The places follow [the map of the app](where-things-go.md).
 | What | Where | Who |
 | --- | --- | --- |
 | Find a setting | The box at the top of the settings, and Ctrl+F there | Everyone. In the settings of a server, whoever can open them |
-| Tell us what went wrong | "Updates" in the Null9 settings. Also at the end of an answer in the help, and on the message after a fault | Everyone, also before signing in |
+| Tell us what went wrong | The bottom of the page "Help". Also at the end of an answer, on "Updates" beside what to try, and on the message after a fault | Everyone, also before signing in |
 | What to try in this version | "Updates", below the version | Everyone with a test version |
 | Help | The bottom of the settings, below a line, and below the buttons before signing in | Everyone |
+| Show the tour | "Help", in the group "Starting" | Everyone who is signed in |
 | Problems | "This machine" in the settings of a server, after "Health" | Accounts that can host |
+
+- **If the reports are built before the help,** they start on "Updates" alone, and get their line on "Help" once it is there.
+- **The tour** moves from "Updates" with the help. The last note of the tour says "under Updates" today, and changes in the same pull request.
 
 ## Find a setting
 
@@ -48,6 +52,8 @@ It has two pages. On the first one the person writes, on the second one they rea
 
 ![Writing down what went wrong](desktop-tell-write.png)
 
+- **The line at the top** keeps it apart from two others that sound alike. "Report" in the menu of a person or a message goes to the moderators, and
+  "Something broke…" in the plus is about the group's own machines.
 - **Pictures and the log are off** until the person adds them. The picture here was chosen from a file, or pasted.
 - **"How much of the log"** is there once the log is on: the last hour, today, or all of it. The last hour is chosen at first, because nobody reads
   two thousand lines.
@@ -74,7 +80,7 @@ It has two pages. On the first one the person writes, on the second one they rea
   security faults on GitHub, and nothing is filled in there.
 - **Without a server,** "Into a file" is chosen, so there is always one way that works.
 - **What the person wrote** is kept until Null9 closes, and never written to the disk.
-- **"What you told Ann"** stands on "Updates" for as long as there is something in it. "Take it back" deletes it on the server.
+- **"What you told Ann"** stands at the bottom of "Help", above the line that leads here, for as long as there is something in it. "Take it back" deletes it on the server.
 - **Without a name,** the page says that the server still keeps who sent it. It needs that for taking back, for the limit, and for deleting an account.
 
 ## What to try in this version
@@ -96,6 +102,9 @@ It has two pages. On the first one the person writes, on the second one they rea
 ![The help, with its five groups](desktop-help.png)
 
 - **Forty answers in five groups:** starting, talking, sharing and streaming, writing, running a server. One group is open at a time.
+- **"Tell us what went wrong"** is always at the bottom of this page, also when no answer was opened.
+- **"Help" stays in view** at the bottom of the list while the pages above it scroll. The list of a server has about 20 pages, and would push it out of sight.
+- **"Starting"** ends with "Show the tour". It isn't an answer, so it isn't counted.
 - **One search.** The box at the top of the settings finds answers too, so the page has no second box. On a phone, and before signing in, the page has
   its own.
 
@@ -162,7 +171,7 @@ All pages here open in the normal view, as the settings do. `/help` opens the he
 
 ## Beyond the plan
 
-1. **Help is at the bottom of the list of pages,** below a line, and not under one of the headings.
+1. **Help is at the bottom of the list of pages,** below a line, always in view, and not under one of the headings. The reports and the tour have their home there.
 2. **"How much of the log"** starts with the last hour.
 3. **Lines that were taken out leave a line behind** that goes along.
 4. **On a phone, "Send" waits** until the text was opened. On a computer the text is beside the button, so nothing waits.
