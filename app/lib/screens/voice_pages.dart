@@ -180,6 +180,9 @@ class _SoundPageState extends State<SoundPage> {
               },
               usesButton: voice.usesButton,
               hasSigns: widget.settings.triesLater,
+              countsByKey:
+                  widget.settings.triesLater &&
+                  VoiceScope.hotkeysOf(context) != null,
               timerSound: widget.settings.triesLater
                   ? playsTimerSound(widget.settings)
                   : null,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../counters/counter_on_stream.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
@@ -296,6 +297,8 @@ class _StreamPageState extends State<StreamPage> {
                           // The keyboard can leave no room for both.
                           if (height >= 90)
                             SizedBox(height: height, child: picture),
+                          if (isPhone && source != null)
+                            CounterSwitch(session: _session, stream: stream),
                           Expanded(child: side(onClose: close)),
                         ],
                       );

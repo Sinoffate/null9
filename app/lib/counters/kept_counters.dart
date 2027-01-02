@@ -16,6 +16,15 @@ enum CounterFileText {
 
   const CounterFileText(this.title);
   final String title;
+
+  /// What is in the file.
+  String of(Counter counter) => switch (this) {
+    // A name on two lines would push the number out of sight.
+    nameAndNumber =>
+      '${counter.name.replaceAll(RegExp(r'[\s\p{C}]+', unicode: true), ' ')}: '
+          '${counter.number}',
+    number => '${counter.number}',
+  };
 }
 
 /// A file for a program such as OBS, which shows the counter on a stream.
@@ -146,6 +155,7 @@ class KeptCounters extends ChangeNotifier {
     required this._accountId,
     required this._counters,
     this._documents = getApplicationDocumentsDirectory,
+    this._onGone,
   }) {
     for (final one in _settings._countersOf(_accountId)) {
       _kept[one.id] = one;
@@ -159,6 +169,9 @@ class KeptCounters extends ChangeNotifier {
   final String _accountId;
   final Counters _counters;
   final Future<Directory> Function() _documents;
+
+  /// Called with the id of a counter that was removed.
+  final void Function(String counterId)? _onGone;
 
   final _kept = <String, _Kept>{};
 
@@ -191,18 +204,38 @@ class KeptCounters extends ChangeNotifier {
     }
   }
 
+  /// The file of [counter], or the one that it would get.
+  CounterFile fileFor(Counter counter) =>
+      fileOf(counter.id) ??
+      CounterFile(
+        counterFileName(counter.name, {
+          for (final one in _kept.values) ?one.file?.name,
+        }),
+        CounterFileText.nameAndNumber,
+      );
+
+  /// Where that is, as other programs need it. Null if there is no folder for documents.
+  Future<String?> wholePathFor(Counter counter) async {
+    try {
+      return _pathIn(await _documents(), fileFor(counter));
+    } on MissingPlatformDirectoryException {
+      return null;
+    }
+  }
+
+  static String _pathIn(Directory documents, CounterFile file) => [
+    documents.path,
+    CounterFile._folder,
+    file.name,
+  ].join(Platform.pathSeparator);
+
   Future<void> startFile(
     String channelId,
     Counter counter,
     CounterFileText text,
   ) {
-    final old = fileOf(counter.id);
-    final name =
-        old?.name ??
-        counterFileName(counter.name, {
-          for (final one in _kept.values) ?one.file?.name,
-        });
-    if (old == null) _counters.show(channelId);
+    final name = fileFor(counter).name;
+    if (fileOf(counter.id) == null) _counters.show(channelId);
     _put(
       counter,
       channelId,
@@ -280,6 +313,7 @@ class KeptCounters extends ChangeNotifier {
         _letGo(one);
         _kept.remove(one.id);
         _save();
+        _onGone?.call(one.id);
         continue;
       }
       if (counter.name != one.name) {
@@ -290,15 +324,7 @@ class KeptCounters extends ChangeNotifier {
   }
 
   void _write(Counter counter) {
-    // A name on two lines would push the number out of sight.
-    final name = counter.name.replaceAll(
-      RegExp(r'[\s\p{C}]+', unicode: true),
-      ' ',
-    );
-    final text = switch (_kept[counter.id]!.file!.text) {
-      CounterFileText.nameAndNumber => '$name: ${counter.number}',
-      CounterFileText.number => '${counter.number}',
-    };
+    final text = _kept[counter.id]!.file!.text.of(counter);
     if (_wanted[counter.id] == text && _done[counter.id] == text) return;
     _wanted[counter.id] = text;
     _writing = _writing.then((_) => _writeNow(counter.id));
@@ -313,14 +339,10 @@ class KeptCounters extends ChangeNotifier {
     }
     String? problem;
     try {
-      final folder = Directory(
-        '${(await _documents()).path}${Platform.pathSeparator}'
-        '${CounterFile._folder}',
-      );
-      await folder.create();
+      final path = File(_pathIn(await _documents(), file));
+      await path.parent.create();
       // In place, because OBS holds on to the file it opened.
-      await File('${folder.path}${Platform.pathSeparator}${file.name}')
-          .writeAsString(text, flush: true);
+      await path.writeAsString(text, flush: true);
       _done[id] = text;
     } on FileSystemException catch (error) {
       problem = error.osError?.message ?? error.message;

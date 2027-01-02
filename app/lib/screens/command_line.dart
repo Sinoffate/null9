@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../counters/counter_windows.dart';
 import '../files/attach_files.dart';
 import '../guests/guest_mark.dart';
 import '../guests/models.dart';
@@ -360,6 +361,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
+    final hasCounters = mayWrite && _session.hasCountersIn(channel.id);
     final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
     final prompt = TextStyle(
@@ -456,6 +458,7 @@ class _CommandLineState extends State<CommandLine> {
                         mayMakePolls ||
                         mayFindTimes ||
                         hasTasks ||
+                        hasCounters ||
                         mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -471,6 +474,11 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onAddCounter: hasCounters
+                        ? () => unawaited(
+                            addCounterIn(context, _session, channel),
+                          )
                         : null,
                     onAddTime: mayAddTime
                         ? () => unawaited(addMoment(context, _text, _focus))

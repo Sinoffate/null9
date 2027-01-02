@@ -32,6 +32,7 @@ import '../guests/guest_visit.dart';
 import '../guests/models.dart';
 import '../headset/headset_buttons.dart';
 import '../phone_call/making_way.dart';
+import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
@@ -358,6 +359,17 @@ class AppModel extends ChangeNotifier {
     for (final one in _ending) ?one.callEnded,
   ]);
 
+  /// So that no key goes on for a counter that is gone.
+  void _dropCounterKeys(String counterId) {
+    final hotkeys = this.hotkeys;
+    if (hotkeys == null) return;
+    var choices = hotkeys.choices;
+    for (final step in const [CounterStep.more, CounterStep.less]) {
+      choices = choices.having(CounterHotkey(counterId, step), null);
+    }
+    if (choices != hotkeys.choices) unawaited(hotkeys.change(choices));
+  }
+
   void _putAway(GuestVisit closing) {
     closing.dispose();
     if (!closing.holdsCall) return;
@@ -583,6 +595,7 @@ class AppModel extends ChangeNotifier {
       settings,
       accountId: account.id,
       counters: opened.counters,
+      onGone: _dropCounterKeys,
     );
     hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);

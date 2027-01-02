@@ -45,6 +45,7 @@ import '../free_times/free_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import '../tasks/tasks_view.dart';
+import '../counters/counter_windows.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
@@ -890,6 +891,16 @@ class _TimelineViewState extends State<TimelineView>
                                           ),
                                         )
                                       : null,
+                                  onAddCounter:
+                                      _session.hasCountersIn(widget.channel.id)
+                                      ? () => unawaited(
+                                          addCounterIn(
+                                            context,
+                                            _session,
+                                            widget.channel,
+                                          ),
+                                        )
+                                      : null,
                                   onSendGif: _sendGif,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
@@ -1181,6 +1192,7 @@ class Composer extends StatelessWidget {
     required this.onSendGif,
     required this.onFindTime,
     required this.onAddTask,
+    required this.onAddCounter,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -1221,6 +1233,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when nothing can be counted here.
+  final VoidCallback? onAddCounter;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -1359,6 +1374,7 @@ class Composer extends StatelessWidget {
                               onMakePoll == null &&
                               onFindTime == null &&
                               onAddTask == null &&
+                              onAddCounter == null &&
                               !session.triesLater
                           ? null
                           : AttachButton(
@@ -1367,6 +1383,7 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
                               onAddTask: onAddTask,
+                              onAddCounter: onAddCounter,
                               takesScreenshots: channelId != null,
                               onAddTime: session.triesLater
                                   ? () => unawaited(

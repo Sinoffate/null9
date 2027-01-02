@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../counters/counters_scope.dart';
 import '../screenshots/mark_up_page.dart';
 import '../picture_words/attached_words.dart';
 import '../screens/menu_parts.dart';
@@ -39,6 +40,7 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onFindTime,
     this.onAddTask,
+    this.onAddCounter,
     this.takesScreenshots = true,
     this.onAddTime,
     this.picker = const SystemFilePicker(),
@@ -57,6 +59,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when nothing can be counted here.
+  final VoidCallback? onAddCounter;
 
   /// False in a private conversation. The window of a screenshot sends to channels only.
   final bool takesScreenshots;
@@ -123,6 +128,8 @@ class _AttachButtonState extends State<AttachButton> {
       [
         if (widget.onAddTask case final add?)
           MenuAction(Icons.check_box_outlined, 'Add a task', add),
+        if (widget.onAddCounter case final add?)
+          MenuAction(counterIcon, 'Add a counter', add),
       ],
     ];
     final actions = [for (final group in groups) ...group];
@@ -143,6 +150,7 @@ class _AttachButtonState extends State<AttachButton> {
       builder: (context, menu, _) => IconButton(
         tooltip:
             widget.onAddTask != null ||
+                widget.onAddCounter != null ||
                 widget.onFindTime != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null

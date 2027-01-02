@@ -6,11 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../counters/counter_on_stream.dart';
 import '../emoji/emoji_picture.dart';
 import '../state/session.dart';
 
-/// The picture of a stream in [child], with the reactions to it on top. Nothing of them can be
-/// pressed, and they are never part of the picture.
+/// The picture of a stream in [child], with its counter and the reactions to it on top. They are
+/// never part of the picture, and no reaction can be pressed.
 class ReactionsOver extends StatelessWidget {
   const ReactionsOver({
     super.key,
@@ -18,6 +19,7 @@ class ReactionsOver extends StatelessWidget {
     required this.channelId,
     required this.streamId,
     this.hasControls = true,
+    this.isCovered = false,
     required this.child,
   });
 
@@ -29,13 +31,21 @@ class ReactionsOver extends StatelessWidget {
 
   /// Whether controls can stand at the top of the picture.
   final bool hasControls;
+
+  /// Whether something stands in place of the picture, such as why there is none.
+  final bool isCovered;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      child,
+      CounterOnStream(
+        session: session,
+        channelId: channelId,
+        streamId: isCovered ? null : streamId,
+        child: child,
+      ),
       if (streamId case final id?)
         ListenableBuilder(
           listenable: session.streamReactions,

@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
+import '../counters/counter_signs.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../timer/timer_sign.dart';
@@ -12,7 +14,7 @@ import 'parts.dart';
 
 /// The small signs above the people in a call, in one row: what is going on beside talking.
 /// `docs/design/where-things-go.md` says what belongs here. Another one is one more entry
-/// in [_signs].
+/// in [_signs]. Counters come last, because there can be many.
 class SignRow extends StatelessWidget {
   const SignRow({super.key, required this.session});
 
@@ -23,15 +25,59 @@ class SignRow extends StatelessWidget {
   ];
 
   /// Whether there is any. Changes with what [changesOf] says.
-  static bool hasAny(Session session) => _signs(session).isNotEmpty;
+  static bool hasAny(Session session) =>
+      _signs(session).isNotEmpty || _counters(session).isNotEmpty;
 
-  static Listenable changesOf(Session session) => session.timer;
+  /// Those of the channel of the call.
+  static List<Counter> _counters(Session session) =>
+      switch (session.callChannel) {
+        final channel? when session.hasCountersIn(channel.id) =>
+          session.counters.of(channel.id) ?? const [],
+        _ => const [],
+      };
+
+  static Listenable changesOf(Session session) =>
+      Listenable.merge([session.timer, session.counters, session.liveStatus]);
+
+  static const _gap = 8.0;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: changesOf(session),
-    builder: (context, _) =>
-        Wrap(spacing: 8, runSpacing: 8, children: _signs(session)),
+    builder: (context, _) {
+      final signs = _signs(session);
+      final counters = _counters(session);
+      if (counters.isEmpty) {
+        return Wrap(spacing: _gap, runSpacing: _gap, children: signs);
+      }
+      final row = CounterSigns(
+        session: session,
+        channel: session.callChannel!,
+        counters: counters,
+      );
+      if (signs.isEmpty) return row;
+      return LayoutBuilder(
+        builder: (context, box) {
+          final free =
+              box.maxWidth -
+              CounterSigns.leastWidth(context) -
+              signs.length * _gap;
+          return Row(
+            spacing: _gap,
+            children: [
+              for (final sign in signs)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: max(0, free / signs.length),
+                  ),
+                  child: sign,
+                ),
+              Expanded(child: row),
+            ],
+          );
+        },
+      );
+    },
   );
 }
 
@@ -40,14 +86,32 @@ class SignRow extends StatelessWidget {
 class CallSign extends StatefulWidget {
   const CallSign({
     super.key,
-    required this.leading,
+    this.leading,
+    this.name,
     required this.text,
     this.detail = '',
     required this.label,
+    this.action,
     required this.builder,
   });
 
-  final Widget leading;
+  /// At both ends of a sign, and between its parts.
+  static const inset = 13.0, spacing = 10.0;
+  static const textStyle = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.bold,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// The group of [TapRegion]s of the panel around [context]. Whatever opens from there
+  /// needs it, or a press would close the panel. Null on a phone.
+  static Object? groupOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_PanelGroup>()?.group;
+
+  final Widget? leading;
+
+  /// What [text] is about, in front of it. It is the first to get shorter.
+  final String? name;
 
   /// The most important part. Its digits are equally wide, so that nothing jumps.
   final String text;
@@ -55,6 +119,9 @@ class CallSign extends StatefulWidget {
 
   /// What a screen reader says for the whole sign.
   final String label;
+
+  /// A button at the end that does something without opening the rest.
+  final Widget? action;
 
   /// What a press opens. [close] closes it.
   final Widget Function(BuildContext context, VoidCallback close) builder;
@@ -123,52 +190,71 @@ class _CallSignState extends State<CallSign> {
         child: OverlayPortal.overlayChildLayoutBuilder(
           controller: _panel,
           overlayChildBuilder: _place,
-          child: Semantics(
-            button: true,
-            expanded: _isOpen,
-            label: widget.label,
-            onTap: () => _press(isPhone: isPhone),
-            excludeSemantics: true,
-            child: Material(
-              color: _isOpen ? palette.selection : palette.panel,
-              borderRadius: palette.corners,
-              child: InkWell(
-                onTap: () => _press(isPhone: isPhone),
-                borderRadius: palette.corners,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: isPhone ? 48 : 40),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 13),
-                    child: _words(palette),
+          child: Material(
+            color: _isOpen ? palette.selection : palette.panel,
+            borderRadius: palette.corners,
+            child: widget.action == null
+                ? _opener(palette, isPhone: isPhone)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: _opener(palette, isPhone: isPhone)),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 2),
+                        child: widget.action,
+                      ),
+                    ],
                   ),
-                ),
-              ),
-            ),
           ),
         ),
       ),
     );
   }
 
+  Widget _opener(Palette palette, {required bool isPhone}) => Semantics(
+    button: true,
+    expanded: _isOpen,
+    label: widget.label,
+    onTap: () => _press(isPhone: isPhone),
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: () => _press(isPhone: isPhone),
+      borderRadius: palette.corners,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: isPhone ? 48 : 40),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: CallSign.inset),
+          child: _words(palette),
+        ),
+      ),
+    ),
+  );
+
   Widget _words(Palette palette) {
     final colour = _isOpen ? palette.listText : palette.text;
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 10,
+      spacing: CallSign.spacing,
       children: [
-        widget.leading,
-        Flexible(
-          child: Text(
-            widget.text,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: colour,
+        ?widget.leading,
+        if (widget.name case final name?) ...[
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16, color: colour),
             ),
           ),
-        ),
+          Text(widget.text, style: CallSign.textStyle.copyWith(color: colour)),
+        ] else
+          Flexible(
+            child: Text(
+              widget.text,
+              overflow: TextOverflow.ellipsis,
+              style: CallSign.textStyle.copyWith(color: colour),
+            ),
+          ),
         if (widget.detail.isNotEmpty)
           Flexible(
             child: Text(
@@ -221,7 +307,12 @@ class _CallSignState extends State<CallSign> {
               ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
-                child: widget.builder(context, _close),
+                child: _PanelGroup(
+                  group: this,
+                  child: Builder(
+                    builder: (context) => widget.builder(context, _close),
+                  ),
+                ),
               ),
             ),
           ),
@@ -229,4 +320,13 @@ class _CallSignState extends State<CallSign> {
       ),
     );
   }
+}
+
+class _PanelGroup extends InheritedWidget {
+  const _PanelGroup({required this.group, required super.child});
+
+  final Object group;
+
+  @override
+  bool updateShouldNotify(_PanelGroup old) => false;
 }

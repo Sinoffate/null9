@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../api/models.dart';
+import '../counters/counter_words.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
@@ -198,6 +199,7 @@ class CommandPlaces {
     required this.events,
     required this.people,
     required this.decisions,
+    required this.counters,
     required this.soundboard,
     required this.sleepTimer,
     required this.settings,
@@ -244,6 +246,9 @@ class CommandPlaces {
 
   /// Null where nothing of decisions is shown.
   final void Function()? decisions;
+
+  /// Null where nothing can be counted.
+  final void Function()? counters;
   final void Function()? soundboard;
 
   /// Null without the switch for what comes after 0.5.0.
@@ -580,6 +585,24 @@ List<Command> commandsFor(
     ];
   }
 
+  final countable = [
+    for (final channel in {?session.channel, ?callChannel})
+      if (session.hasCountersIn(channel.id) && mayCount(channel))
+        for (final counter in session.counters.of(channel.id) ?? const [])
+          (counter: counter as Counter, channel: channel),
+  ];
+  Future<Said> count(Counter counter) async {
+    if (!session.liveStatus.value.isConnected) {
+      return _cannot('There is no connection, so nothing was counted.');
+    }
+    try {
+      await session.counters.count(counter.id, CounterStep.more);
+      return _did('One more for ${counter.name}.');
+    } on ApiException catch (error) {
+      return _cannot(counterProblem(error, what: 'Not counted'));
+    }
+  }
+
   final isSharing = to.stopSharing != null;
   final forms = switch (session.channel) {
     final channel? => session.formsOf(channel),
@@ -863,6 +886,26 @@ List<Command> commandsFor(
         'decisions',
         'See what was decided here',
         () => go(decisions, ''),
+      ),
+    if (to.counters case final counters?)
+      Command('counters', 'See what is counted here', () => go(counters, '')),
+    if (countable.isNotEmpty)
+      Command.about(
+        'count',
+        'name',
+        'Count one more',
+        (typed) => [
+          for (final one in _called(
+            typed,
+            countable,
+            (one) => one.counter.name,
+          ))
+            Suggestion(
+              '/count ${one.counter.name}',
+              '${one.counter.number} now, in ${one.channel.name}',
+              () => count(one.counter),
+            ),
+        ],
       ),
     if (session.servers.length > 1)
       Command.about(

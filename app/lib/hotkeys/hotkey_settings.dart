@@ -20,6 +20,7 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.onlyTitle,
     this.aboutScreenshots,
     this.showsLater = false,
     this.hasCameras = false,
@@ -37,6 +38,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
+
+  /// What [only] is called in such a place, if that is shorter.
+  final String? onlyTitle;
 
   /// What else there is to choose about screenshots.
   final Widget? aboutScreenshots;
@@ -291,6 +295,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
           '${_hotkeys.takesScreenshots ? 'Neither will screenshots. ' : ''}'
+          '${_hotkeys.choices.uses.any((use) => use is CounterHotkey) ? 'Neither will your counters. ' : ''}'
           'Next channel, previous channel and '
           '${widget.showsLater ? 'jumping to a channel or person' : 'search'} '
           'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
@@ -444,7 +449,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(_titleOf(action))),
+              Expanded(child: Text(widget.onlyTitle ?? _titleOf(action))),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null

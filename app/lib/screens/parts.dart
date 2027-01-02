@@ -151,6 +151,7 @@ class LabelledField extends StatelessWidget {
     this.onSubmitted,
     this.onChanged,
     this.longest,
+    this.formatters = const [],
   });
 
   final String label;
@@ -179,6 +180,9 @@ class LabelledField extends StatelessWidget {
 
   /// How many characters fit. Null for no limit.
   final int? longest;
+
+  /// What else keeps some characters out.
+  final List<TextInputFormatter> formatters;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -209,6 +213,7 @@ class LabelledField extends StatelessWidget {
               ? TextInputAction.next
               : TextInputAction.done,
           inputFormatters: [
+            ...formatters,
             if (longest case final longest?) ...noLongerThan(longest),
           ],
           onChanged: onChanged,

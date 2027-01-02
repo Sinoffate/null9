@@ -28,6 +28,7 @@ void main() {
     VoiceSettings initial = const VoiceSettings(),
     Stream<double>? callLevel,
     bool usesButton = false,
+    bool countsByKey = false,
   }) async {
     test = FakeTest();
     settings = initial;
@@ -48,6 +49,7 @@ void main() {
                 test: test,
                 callLevel: callLevel,
                 usesButton: usesButton,
+                countsByKey: countsByKey,
                 sounds: usesButton ? null : TonePlayer.forThisSystem(),
               ),
             ),
@@ -313,6 +315,16 @@ void main() {
   testWidgets('has no words about timers where there are none', (tester) async {
     await show(tester);
     expect(find.textContaining('timer'), findsNothing);
+  });
+
+  testWidgets('the sounds of counting by hotkey are there with the hotkeys', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(find.text('Sounds for counters'), findsNothing);
+    await show(tester, countsByKey: true);
+    expect(find.text('Sounds for counters'), findsOneWidget);
+    expect(find.text('A hotkey did not count'), findsOneWidget);
   });
 
   testWidgets('a phone offers a button to hold, not a key', (tester) async {

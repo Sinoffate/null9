@@ -119,6 +119,11 @@ class Hotkeys extends ChangeNotifier {
       ..removeWhere((id, _) => !_worksOutsideCall(HotkeyUse.fromId(id)!));
   }
 
+  /// Whether even those that work without a call do nothing outside one.
+  bool get restsOutsideCalls =>
+      _watchers.asksForAllAtOnce &&
+      !_wantedOf(_choices).containsKey(HotkeyAction.screenshot.id);
+
   Future<void> change(HotkeyChoices choices) async {
     final old = _choices;
     _set(choices);

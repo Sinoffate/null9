@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../counters/counter_windows.dart';
+import '../counters/counter_words.dart';
+import '../counters/counters_scope.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
@@ -51,6 +54,18 @@ CallActivity? _timingOf(Session session) {
   );
 }
 
+/// Null if the server of the call has no counters, or this person may not add one.
+CallActivity? _counterOf(Session session) {
+  final channel = session.callChannel!;
+  if (!session.hasCountersIn(channel.id) || !mayCount(channel)) return null;
+  return (
+    icon: counterIcon,
+    text: 'Counter',
+    whyNot: null,
+    start: (context) => unawaited(showAddCounter(context, session, channel)),
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
@@ -58,7 +73,10 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     : [
         for (final ActivityGroup group in [
           (title: 'Play', activities: [?_tableOf(session)]),
-          (title: 'For the evening', activities: [?_timingOf(session)]),
+          (
+            title: 'For the evening',
+            activities: [?_timingOf(session), ?_counterOf(session)],
+          ),
         ])
           if (group.activities.isNotEmpty) group,
       ];
