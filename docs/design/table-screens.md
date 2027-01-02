@@ -27,8 +27,8 @@ stay in reach. Drawings without that panel show someone who is not in a call.
 
 ## Whiteboard
 
-For [#585](https://github.com/Sinoffate/null9/issues/585). `security-engineer` has not yet agreed that
-the server stores boards, so that part can change.
+For [#585](https://github.com/Sinoffate/null9/issues/585). `security-engineer` agreed that
+the server stores boards, as the [security model](../security-model.md#whiteboards) says.
 
 ![Opening a whiteboard](desktop-board-start.png)
 

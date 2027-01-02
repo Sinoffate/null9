@@ -152,6 +152,7 @@ class _BoardPreviewState extends State<BoardPreview> {
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: boardSize.aspectRatio,
     child: Semantics(
+      container: true,
       image: true,
       label: [
         'Whiteboard ${widget.board.name}',

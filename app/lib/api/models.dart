@@ -224,6 +224,7 @@ class ServerDetails extends ServerSummary {
     this.seerrAddress,
     this.knowsSeerr = false,
     this.hasDice = false,
+    this.hasBoards = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
@@ -274,6 +275,7 @@ class ServerDetails extends ServerSummary {
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
       hasDice = json['has_dice'] as bool? ?? false,
+      hasBoards = json['has_boards'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
@@ -415,6 +417,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to roll dice and keep a list of turns.
   final bool hasDice;
 
+  /// Whether its voice channels can have whiteboards.
+  final bool hasBoards;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -497,6 +502,7 @@ class ServerDetails extends ServerSummary {
     hasStreamPlans: hasStreamPlans,
     limits: limits,
     hasDice: hasDice,
+    hasBoards: hasBoards,
   );
 }
 

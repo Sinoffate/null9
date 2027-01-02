@@ -534,6 +534,7 @@ class _Places extends StatelessWidget {
       sheet: places.sheet,
       openEvent: places.openEvent,
       openTable: places.openTable,
+      openBoard: places.openBoard,
       child: child,
     );
   }

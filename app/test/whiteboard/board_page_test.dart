@@ -13,6 +13,7 @@ import 'package:null9/state/session.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/whiteboard/board_page.dart';
+import 'package:null9/whiteboard/board_room.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -25,6 +26,7 @@ void main() {
   late FakeNull9Api api;
   late FakeLive server;
   late Session session;
+  late BoardRoom room;
   late int closed;
   late _Picker picker;
   BoardDetails? board;
@@ -60,6 +62,7 @@ void main() {
       testWidgets(what, (tester) async {
         await body(tester);
         await tester.pumpWidget(const SizedBox());
+        room.dispose();
         session.dispose();
         await tester.pump(const Duration(seconds: 10));
       });
@@ -107,17 +110,17 @@ void main() {
     await tester.pump();
     live.ready({'s1': 100});
     await tester.pump();
+    room = BoardRoom(
+      session: session,
+      boardId: 'b1',
+      channelId: 'workshop',
+      onClosed: () => closed++,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: Palette.of(Look.standard).theme,
         home: Scaffold(
-          body: BoardPage(
-            session: session,
-            boardId: 'b1',
-            channelId: 'workshop',
-            onClosed: () => closed++,
-            picker: picker,
-          ),
+          body: BoardPage(room: room, picker: picker),
         ),
       ),
     );

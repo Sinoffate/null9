@@ -31,6 +31,8 @@ class BoardView extends StatefulWidget {
     this.onShowGrid,
     this.onClose,
     this.notes = const [],
+    this.buttons = const [],
+    this.hasTools = true,
     this.saver = const SystemFileSaver(),
   });
 
@@ -63,6 +65,12 @@ class BoardView extends StatefulWidget {
 
   /// What to tell the person, below the board.
   final List<Widget> notes;
+
+  /// Stand before the menu, such as the one for the full screen.
+  final List<Widget> buttons;
+
+  /// Whether the tools show. Hidden, they leave their room to the board, and it still draws.
+  final bool hasTools;
   final FileSaver saver;
 
   @override
@@ -262,7 +270,7 @@ class _BoardViewState extends State<BoardView> {
               if (_problem case final problem?)
                 Note(text: problem, isError: true),
               ...widget.notes,
-              if (_controller.mayErase && !isBeside)
+              if (widget.hasTools && _controller.mayErase && !isBeside)
                 hasOneRow ? _oneRow(context) : _twoRows(context),
             ],
           );
@@ -325,6 +333,7 @@ class _BoardViewState extends State<BoardView> {
             icon: const Icon(Icons.bookmark_border, size: 18),
             label: const Text('Keep'),
           ),
+        ...widget.buttons,
         MenuAnchor(
           menuChildren: [
             if (_controller.mayDraw &&
@@ -446,7 +455,7 @@ class _BoardViewState extends State<BoardView> {
                   ),
                 ),
               ),
-            if (_controller.mayErase && isBeside)
+            if (widget.hasTools && _controller.mayErase && isBeside)
               Positioned(
                 left: 10,
                 top: 10,

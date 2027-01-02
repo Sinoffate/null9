@@ -133,6 +133,7 @@ ServerDetails serverWith({
   hasPermissionParts: hasParts,
   limits: limits,
   hasDice: true,
+  hasBoards: true,
   hasPins: hasPins,
   hasTournaments: hasTournaments,
   id: 's1',
@@ -288,6 +289,9 @@ class OpenApp {
   InviteLinks? links;
   bool isSignedIn = true;
 
+  /// The connections of open whiteboards.
+  final boards = FakeLive();
+
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
@@ -343,6 +347,7 @@ class OpenApp {
       makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (address) => '$address'.startsWith('friends') ? guestApi : api,
       connectLive: (_, _) => live.connect(),
+      connectBoard: (_, _, _) => boards.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
       now: now ?? tester.binding.clock.now,

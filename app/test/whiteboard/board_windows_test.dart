@@ -101,7 +101,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Palette.of(Look.standard).theme,
-        home: Scaffold(body: SingleChildScrollView(child: child)),
+        home: Scaffold(
+          body: child is KeptBoards
+              ? child
+              : SingleChildScrollView(child: child),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -198,11 +202,16 @@ void main() {
   });
 
   group('kept', () {
-    Future<void> list(WidgetTester tester, [Channel? channel]) => show(
+    late int deleted;
+    setUp(() => deleted = 0);
+
+    Future<void> list(WidgetTester tester, [Channel? channel]) async => show(
       tester,
       KeptBoards(
         session: session,
         channel: channel ?? workshop(),
+        boards: await api.boards('workshop'),
+        onDeleted: () async => deleted++,
         onOpened: opened.add,
         saver: _Saver(),
       ),
@@ -268,11 +277,12 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(api.boardList, isNotEmpty);
+      expect(deleted, 0);
       await ask();
       await tester.tap(find.text('Delete it'));
       await tester.pumpAndSettle();
       expect(api.boardList, isEmpty);
-      expect(find.text('Raid plan'), findsNothing);
+      expect(deleted, 1);
     });
 
     check('boards of others can only be saved', (tester) async {

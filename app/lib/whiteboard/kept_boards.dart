@@ -19,12 +19,16 @@ class KeptBoards extends StatelessWidget {
     super.key,
     required this.session,
     required this.channel,
+    required this.boards,
+    required this.onDeleted,
     required this.onOpened,
     this.saver = const SystemFileSaver(),
   });
 
   final Session session;
   final Channel channel;
+  final List<BoardDetails> boards;
+  final AsyncCallback onDeleted;
 
   /// One of them is open again.
   final ValueChanged<BoardDetails> onOpened;
@@ -33,38 +37,29 @@ class KeptBoards extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
-    builder: (context, _) => Loaded<List<BoardDetails>>(
-      load: () async => [
-        for (final board in await session.api.boards(channel.id))
-          if (board.isKept && !board.isOpen) board,
-      ],
-      // One may have been kept when another closed.
-      version: (channel.id, session.boardOf(channel.id)?.id),
-      builder: (context, boards, reload) => boards.isEmpty
-          ? const Muted('Nobody kept a whiteboard here.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
-              children: [
-                for (final board in boards)
-                  _Kept(
-                    key: ValueKey(board.id),
-                    session: session,
-                    channel: channel,
-                    board: board,
-                    saver: saver,
-                    onOpened: onOpened,
-                    onDeleted: reload,
-                  ),
-              ],
+    builder: (context, _) => ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final board in boards)
+          Padding(
+            key: ValueKey(board.id),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _Kept(
+              session: session,
+              channel: channel,
+              board: board,
+              saver: saver,
+              onOpened: onOpened,
+              onDeleted: onDeleted,
             ),
+          ),
+      ],
     ),
   );
 }
 
 class _Kept extends StatefulWidget {
   const _Kept({
-    super.key,
     required this.session,
     required this.channel,
     required this.board,

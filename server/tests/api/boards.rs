@@ -149,6 +149,8 @@ impl Scene {
         let (id, _) = ann.create_server().await;
         let voice = ann.voice_channel(&id).await;
         let bob = server.join(&ann, &id, "bob").await;
+        // This is how an app knows that it can offer them.
+        assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["has_boards"], true);
         Self { server, ann, bob, id, voice }
     }
 

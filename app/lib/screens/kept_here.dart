@@ -4,13 +4,18 @@ import '../api/models.dart';
 import '../decisions/decisions_view.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
+import '../whiteboard/kept_board_list.dart';
+import '../whiteboard/kept_boards.dart';
 import 'pins_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
   pins('Pins'),
   decisions('Decisions'),
-  tasks('Tasks');
+  tasks('Tasks'),
+
+  /// Only in voice channels.
+  boards('Boards');
 
   const KeptTab(this.label);
   final String label;
@@ -29,6 +34,8 @@ class KeptHere extends StatefulWidget {
     this.decision,
     this.taskId,
     required this.onTask,
+    required this.boards,
+    required this.onBoard,
   });
 
   final Session session;
@@ -48,6 +55,12 @@ class KeptHere extends StatefulWidget {
   /// The task that is open, or null for the list.
   final String? taskId;
   final ValueChanged<String?> onTask;
+
+  /// The whiteboards that were kept here.
+  final KeptBoardList boards;
+
+  /// Shows the one that is open again.
+  final VoidCallback onBoard;
 
   @override
   State<KeptHere> createState() => _KeptHereState();
@@ -125,6 +138,13 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             taskId: widget.taskId,
             onTask: widget.onTask,
             onOpenMessage: widget.onOpen,
+          ),
+          KeptTab.boards => KeptBoards(
+            session: widget.session,
+            channel: widget.channel,
+            boards: widget.boards.of(widget.channel.id),
+            onDeleted: widget.boards.load,
+            onOpened: (_) => widget.onBoard(),
           ),
         },
       ),

@@ -7,6 +7,7 @@ import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
 import '../theme/palette.dart';
+import '../whiteboard/board_in_call.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -38,6 +39,26 @@ CallActivity? _tableOf(Session session) =>
         start: (context) => CallPlaces.of(context).openTable(),
       );
 
+/// Opens a whiteboard, or shows the one that is open. Null if the server of the call has none.
+CallActivity? whiteboardOf(Session session) {
+  final channel = session.callChannel;
+  if (channel == null ||
+      !_hasActivities(session) ||
+      !(session.callServer?.hasBoards ?? false) ||
+      session.connectBoard == null) {
+    return null;
+  }
+  final isOpen = session.boardOf(channel.id) != null;
+  return (
+    icon: boardIcon,
+    text: 'Whiteboard',
+    whyNot: isOpen || channel.may('send_messages')
+        ? null
+        : 'Opening one takes the permission to write here',
+    start: (context) => openWhiteboard(context, session),
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
@@ -45,6 +66,7 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     : [
         for (final ActivityGroup group in [
           (title: 'Play', activities: [?_tableOf(session)]),
+          (title: 'Together', activities: [?whiteboardOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
       ];

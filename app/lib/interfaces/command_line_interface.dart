@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../call_activities/call_activities.dart';
 import '../call_check/check_window.dart';
 import '../api/models.dart';
 import '../forms/channel_form.dart';
@@ -154,6 +155,13 @@ class _CommandLineViewState extends State<CommandLineView> {
           _ => null,
         },
         soundboard: _host.toggleSoundboard,
+        whiteboard: switch (whiteboardOf(_host.session)) {
+          final board? => (
+            whyNot: board.whyNot,
+            open: () => board.start(context),
+          ),
+          null => null,
+        },
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
             : null,

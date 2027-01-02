@@ -1,0 +1,348 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cameras.dart';
+import 'package:null9/cameras/camera_room.dart';
+import 'package:null9/screens/voice_view.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/whiteboard/board.dart';
+import 'package:null9/whiteboard/board_in_call.dart';
+import 'package:null9/whiteboard/board_surface.dart';
+import 'package:null9/whiteboard/board_view.dart';
+import 'package:null9/whiteboard/open_board.dart';
+
+import '../permissions/open_app.dart';
+import '../voice_input/fake_watcher.dart';
+import '../stream_windows/fake_windows.dart';
+
+const _share = CallShare(
+  id: 'share-tess',
+  name: 'Tess',
+  isMine: false,
+  isEncrypted: true,
+);
+
+void main() {
+  late OpenApp it;
+  setUp(() {
+    it = OpenApp();
+    it.api.serverList = [
+      serverWith(cameraLimits: const CameraLimits(maxCameras: 4)),
+    ];
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true
+      ..triesLater = true;
+  });
+
+  final large = find.byType(BoardView);
+  final tile = find.byType(BoardTile);
+
+  Future<void> presence(WidgetTester tester, {bool hasBoard = true}) async {
+    it.live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', 'tess'],
+      'calls': {
+        'room': {'ann': <String, Object>{}, 'tess': <String, Object>{}},
+      },
+      if (hasBoard)
+        'boards': {
+          'room': {'id': 'b1', 'name': 'Raid plan'},
+        },
+    });
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> join(
+    WidgetTester tester, {
+    Size size = desktop,
+    bool hasBoard = true,
+  }) async {
+    if (size != phone) it.watcher = FakeWatcher();
+    await it.open(tester, size: size);
+    await it.session.joinCall(it.session.channelHere('room')!);
+    it.session.selectChannel('room');
+    await presence(tester, hasBoard: hasBoard);
+    if (hasBoard && it.boards.sockets.isNotEmpty) {
+      it.boards
+        ..push({
+          'type': 'reset',
+          'board': {
+            'id': 'b1',
+            'channel_id': 'room',
+            'name': 'Raid plan',
+            'opened_by': 'tess',
+            'grid': false,
+            'kept': false,
+            'is_open': true,
+            'background': null,
+            'created_at': '2026-12-12T18:00:00Z',
+          },
+        })
+        ..push({'type': 'ready'});
+      await tester.pumpAndSettle();
+    }
+  }
+
+  Future<void> share(WidgetTester tester, List<CallShare> shares) async {
+    it.calls.state.value = CallState(
+      phase: CallPhase.inCall,
+      people: it.calls.state.value.people,
+      shares: shares,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> start(WidgetTester tester) async {
+    await tapOn(tester, button('Activities'));
+    await tapOn(tester, find.text('Whiteboard'));
+  }
+
+  testDesktop('"Whiteboard" in "Activities" opens a new one', (tester) async {
+    await join(tester, hasBoard: false);
+    await start(tester);
+    expect(find.byType(OpenBoardWindow), findsOneWidget);
+    await tapOn(tester, button('Open'));
+    expect(it.api.log, contains(startsWith('make board room')));
+    await presence(tester);
+    expect(large, findsOneWidget);
+    expect(find.byType(VoiceView), findsOneWidget);
+  });
+
+  testDesktop('is not there without the switch for later', (tester) async {
+    it.settings.triesLater = false;
+    await join(tester);
+    expect(large, findsNothing);
+    expect(tile, findsNothing);
+    expect(it.boards.sockets, isEmpty);
+  });
+
+  testDesktop('whoever may not write can only open what is there', (
+    tester,
+  ) async {
+    it.api.serverList = [
+      serverWith(
+        ownerId: 'zed',
+        held: all.difference({'administrator', 'send_messages'}),
+      ),
+    ];
+    await join(tester, hasBoard: false);
+    await tapOn(tester, button('Activities'));
+    bool mayStart() => tester
+        .widget<MenuItemButton>(
+          find.widgetWithText(MenuItemButton, 'Whiteboard'),
+        )
+        .enabled;
+    expect(mayStart(), isFalse);
+    await presence(tester);
+    expect(mayStart(), isTrue);
+  });
+
+  testDesktop('is the large thing while nothing else is', (tester) async {
+    await join(tester);
+    expect(large, findsOneWidget);
+    expect(
+      find.text('Whoever runs this server can read this board'),
+      findsOneWidget,
+    );
+    await presence(tester, hasBoard: false);
+    expect(large, findsNothing);
+    expect(it.boards.socket.isClosed, isTrue);
+  });
+
+  testDesktop('takes no place from a shared screen, and they change places', (
+    tester,
+  ) async {
+    await join(tester, hasBoard: false);
+    await share(tester, [_share]);
+    await presence(tester);
+    expect(large, findsNothing);
+    expect(tile, findsOneWidget);
+    await tapOn(tester, tile);
+    expect(large, findsOneWidget);
+    await tapOn(tester, find.text("Tess's screen"));
+    expect(large, findsNothing);
+    await start(tester);
+    expect(large, findsOneWidget);
+  });
+
+  testDesktop(
+    'stays large when someone starts to share, and with what is being '
+    'written',
+    (tester) async {
+      await join(tester);
+      await tapOn(tester, find.byTooltip('Text (T)'));
+      await tester.tap(find.byType(BoardSurface));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: large, matching: find.byType(TextField)),
+        'Nest',
+      );
+      await share(tester, [_share]);
+      expect(large, findsOneWidget);
+      expect(find.text('Nest'), findsOneWidget);
+      it.calls.cameras.all = [
+        const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
+      ];
+      await tester.pumpAndSettle();
+      expect(find.byType(CameraRoom), findsOneWidget);
+      expect(find.text('Nest'), findsOneWidget);
+    },
+  );
+
+  testDesktop('remembers the color and the width on this device', (
+    tester,
+  ) async {
+    await join(tester);
+    await tapOn(tester, find.byTooltip('Color and width: White, medium'));
+    await tapOn(tester, find.byTooltip(BoardColour.red.title));
+    await tapOn(tester, find.text(BoardWidth.thick.title));
+    await presence(tester, hasBoard: false);
+    await presence(tester);
+    expect(find.byTooltip('Color and width: Red, thick'), findsOneWidget);
+  });
+
+  testDesktop('goes into a window of its own, and comes back', (tester) async {
+    final windows = FakeWindows(tester);
+    it.streamWindows = StreamWindows(windows);
+    await join(tester);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    expect(windows.log, ['open Raid plan']);
+    expect(large, findsOneWidget);
+    await tapOn(tester, button('Show it here'));
+    expect(windows.log, ['open Raid plan', 'close']);
+    expect(large, findsOneWidget);
+    await tapOn(tester, find.byTooltip('Full screen'));
+    expect(windows.log.last, 'open Raid plan in full screen');
+    windows.askToClose(windows.opened.keys.single);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Full screen'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    await presence(tester, hasBoard: false);
+    expect(windows.opened, isEmpty);
+  });
+
+  testDesktop('says when the system opens no window', (tester) async {
+    final windows = FakeWindows(tester)
+      ..failure = PlatformException(code: 'no');
+    it.streamWindows = StreamWindows(windows);
+    await join(tester);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    expect(find.text("The window couldn't be opened"), findsOneWidget);
+    expect(large, findsOneWidget);
+  });
+
+  testDesktop('the command line opens it with /board', (tester) async {
+    it.settings.interface = 'command_line';
+    await join(tester);
+    it.session.selectChannel('netcode');
+    await tester.pumpAndSettle();
+    expect(large, findsNothing);
+    await tester.enterText(find.byType(TextField).last, '/board');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(large, findsOneWidget);
+  });
+
+  group('kept here', () {
+    BoardDetails kept({bool isOpen = false}) => BoardDetails(
+      id: 'k1',
+      channelId: 'room',
+      name: 'Base layout',
+      openedBy: 'ann',
+      hasGrid: false,
+      isKept: true,
+      isOpen: isOpen,
+      background: null,
+      createdAt: DateTime(2026, 12, 12, 18),
+    );
+
+    testDesktop('has a button only once a board was kept', (tester) async {
+      await join(tester, hasBoard: false);
+      expect(find.byTooltip('Kept here'), findsNothing);
+      await presence(tester);
+      it.api.boardList['k1'] = (kept(), const []);
+      await presence(tester, hasBoard: false);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      expect(find.text('Base layout'), findsOneWidget);
+    });
+
+    testDesktop('opens one again in the call', (tester) async {
+      it.api.boardList['k1'] = (kept(), const []);
+      await join(tester, hasBoard: false);
+      await share(tester, [_share]);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      await tapOn(tester, button('Open'));
+      expect(it.api.log, contains('open board k1'));
+      it.api.boardList['k1'] = (kept(isOpen: true), const []);
+      await presence(tester);
+      expect(large, findsOneWidget);
+      expect(find.byTooltip('Kept here'), findsNothing);
+    });
+
+    testDesktop('the side closes with the last one', (tester) async {
+      it.api.boardList['k1'] = (kept(), const []);
+      await join(tester, hasBoard: false);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      await tapOn(tester, find.byTooltip('More about Base layout'));
+      await tapOn(tester, find.text('Delete…'));
+      await tapOn(tester, find.text('Delete it'));
+      expect(find.text('Base layout'), findsNothing);
+      expect(find.byTooltip('Kept here'), findsNothing);
+    });
+  });
+
+  group('on a phone', () {
+    testWidgets('has a page of its own, with the call below', (tester) async {
+      await join(tester, size: phone);
+      await tapOn(tester, find.text('In Staff room'));
+      expect(large, findsNothing);
+      await tapOn(tester, tile);
+      expect(large, findsOneWidget);
+      expect(find.text('Leave'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(large, findsNothing);
+      expect(find.byType(VoiceView), findsOneWidget);
+      expect(tile, findsOneWidget);
+    });
+
+    testWidgets('fills the screen, with the buttons of the call', (
+      tester,
+    ) async {
+      await join(tester, size: phone);
+      await tapOn(tester, find.text('In Staff room'));
+      await tapOn(tester, tile);
+      await tapOn(tester, find.byTooltip('Turn and fill the screen'));
+      tester.view.physicalSize = phone.flipped;
+      await tester.pumpAndSettle();
+      const who = 'Whoever runs this server can read this board';
+      expect(find.text(who), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Hide the tools'));
+      expect(find.byTooltip('Pen (P)'), findsNothing);
+      expect(find.text(who), findsOneWidget);
+      await tapOn(tester, find.text('Deafen'));
+      expect(find.text('Undeafen'), findsOneWidget);
+      await tapOn(tester, find.text('Leave'));
+      expect(large, findsNothing);
+      expect(it.session.callChannel, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('"Activities" leads to it, and it closes with the board', (
+      tester,
+    ) async {
+      await join(tester, size: phone);
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Activities'));
+      await tapOn(tester, find.text('Whiteboard'));
+      expect(large, findsOneWidget);
+      it.boards.push({'type': 'closed'});
+      await tester.pumpAndSettle();
+      expect(large, findsNothing);
+      expect(find.byType(VoiceView), findsOneWidget);
+    });
+  });
+}
