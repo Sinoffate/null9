@@ -34,8 +34,8 @@ env:
   COMPILED: |
     call-keys/target
     app/packages/*/rust/target
-    app/share_part/target
     app/words_part/target
+  COMPILED_SHARE: app/share_part/target
 
 defaults:
   run:
@@ -183,28 +183,41 @@ jobs:
       # take what main compiled from the very same files. Test versions and releases never do:
       # their event is "push", and they compile everything themselves.
       # docs/decisions/0032 says why, and scripts/check_caches.py holds every workflow to it.
+      # The share part is kept by itself, because it changes more often. This file isn't in the
+      # names: Cargo sees other flags, features and compilers by itself, and compiles again.
+      # Raise the 1 in both after a change here that it can't see, such as another library of
+      # the system.
       - name: Name the compiled Rust after everything it is made of
         if: matrix.name != 'Android'
         id: compiled
         env:
-          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
-        run: echo "key=$KEY" | tee -a "$GITHUB_OUTPUT"
+          KEY: compiled-1-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/pubspec.lock') }}
+          SHARE: compiled-share-1-${{ matrix.os }}-${{ hashFiles('app/share_part/**', 'app/native/av1_frames/**', 'app/native/hdr_share/**', 'app/native/hw_share/**', 'app/native/share_sound/**') }}
+        run: printf 'key=%s\nshare=%s\n' "$KEY" "$SHARE" | tee -a "$GITHUB_OUTPUT"
       - name: Take the Rust that main compiled
         if: matrix.name != 'Android' && github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.compiled.outputs.key }}
           path: ${{ env.COMPILED }}
+      - name: Take the share part that main compiled
+        if: matrix.name != 'Android' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
       - name: Get the foreign parts of the share part
         if: matrix.name != 'Android'
         working-directory: app/share_part
         run: python3 -I prepare_kit.py
       # Cargo compiles again what is newer than its last build, and a fresh checkout is. The key
-      # says that the files are the same.
+      # says that the files are the same. So only folders that a key above covers belong here:
+      # a source that was forgotten there keeps its new date and gets compiled.
       - name: Date the Rust sources before what main compiled
         if: matrix.name != 'Android'
         run: |
-          find call-keys app/packages/*/rust app/packages/*/native app/native app/share_part app/words_part \
+          find call-keys app/packages/*/rust app/packages/*/native app/words_part \
+            app/share_part app/native/{av1_frames,hdr_share,hw_share,share_sound} \
             -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
         if: matrix.name == 'Linux'
@@ -491,6 +504,20 @@ jobs:
         with:
           key: ${{ steps.compiled.outputs.key }}
           path: ${{ env.COMPILED }}
+      - name: See if the share part that main compiled is there already
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: kept-share
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
+          lookup-only: true
+      - name: Keep the compiled share part for pull requests
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept-share.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
 
   # For updates from the app, which docs/decisions/0012 describes. "Server package" packs every
   # change of the server the same way, so pull requests need this only for the signing script.
