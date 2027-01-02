@@ -47,6 +47,9 @@ import '../free_times/ask_window.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_window.dart';
 import '../players/ask_players.dart';
+import '../game_votes/game_vote.dart';
+import '../game_votes/vote_view.dart';
+import '../game_votes/vote_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
 import '../tasks/tasks_view.dart';
@@ -165,6 +168,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.hasLinkPreviews,
       _session.showsFreeTimes,
       _session.showsPlayers,
+      server?.timedOutUntil,
       _session.showsForms,
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
@@ -395,6 +399,15 @@ class _TimelineViewState extends State<TimelineView>
     if (isSent && mounted) _toNewest();
   }
 
+  Future<void> _planGameNight() async {
+    final sent = await planGameNight(
+      context,
+      _session,
+      channelId: widget.channel.id,
+    );
+    if (sent != null && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     _writeAgain(message);
@@ -537,6 +550,7 @@ class _TimelineViewState extends State<TimelineView>
               message.poll == null &&
               message.freeTimes == null &&
               message.players == null &&
+              message.gameVote == null &&
               message.form == null &&
               message.roll == null
           ? () => _edit(message)
@@ -554,6 +568,12 @@ class _TimelineViewState extends State<TimelineView>
           : null,
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
+          : null,
+      onEndGameVote:
+          isMine &&
+              _session.showsGameVotes &&
+              message.gameVote?.state == VoteState.open
+          ? () => unawaited(endGameVote(context, _session, message.id))
           : null,
       onTakeMineOut:
           _session.triesLater &&
@@ -608,6 +628,7 @@ class _TimelineViewState extends State<TimelineView>
                 message.poll == null &&
                 message.freeTimes == null &&
                 message.players == null &&
+                message.gameVote == null &&
                 message.form == null =>
           () => unawaited(
             editShortCommand(
@@ -1005,6 +1026,10 @@ class _TimelineViewState extends State<TimelineView>
                                   onFindTime: _session.hasFreeTimes
                                       ? () => unawaited(_findTime())
                                       : null,
+                                  onPlanGameNight:
+                                      !_isThread && _session.canPlanGameNights
+                                      ? () => unawaited(_planGameNight())
+                                      : null,
                                   onAddTask: _session.hasTasks(widget.channel)
                                       ? () => unawaited(
                                           makeTaskIn(
@@ -1344,6 +1369,7 @@ class Composer extends StatelessWidget {
     required this.onSendGif,
     this.onAskPlayers,
     required this.onFindTime,
+    required this.onPlanGameNight,
     required this.onAddTask,
     required this.onSend,
     required this.onTyped,
@@ -1388,6 +1414,9 @@ class Composer extends StatelessWidget {
 
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
+
+  /// The same for starting a vote on a game night.
+  final VoidCallback? onPlanGameNight;
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
@@ -1538,6 +1567,7 @@ class Composer extends StatelessWidget {
                               onMakePoll == null &&
                               onAskPlayers == null &&
                               onFindTime == null &&
+                              onPlanGameNight == null &&
                               onAddTask == null &&
                               !session.triesLater
                           ? null
@@ -1547,6 +1577,7 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onAskPlayers: onAskPlayers,
                               onFindTime: onFindTime,
+                              onPlanGameNight: onPlanGameNight,
                               onAddTask: onAddTask,
                               takesScreenshots: channelId != null,
                               onAddTime: session.triesLater

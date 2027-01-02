@@ -13,6 +13,7 @@ import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
 import '../players/ask_players.dart';
+import '../game_votes/vote_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
@@ -364,6 +365,8 @@ class _CommandLineState extends State<CommandLine> {
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayAskPlayers = mayWrite && mayAskForPlayers(_session, channel);
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final mayPlanNights =
+        mayWrite && timeline?.root == null && _session.canPlanGameNights;
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
@@ -461,6 +464,7 @@ class _CommandLineState extends State<CommandLine> {
                         mayMakePolls ||
                         mayAskPlayers ||
                         mayFindTimes ||
+                        mayPlanNights ||
                         hasTasks ||
                         mayAddTime))
                   AttachButton(
@@ -477,6 +481,15 @@ class _CommandLineState extends State<CommandLine> {
                     onFindTime: mayFindTimes
                         ? () => unawaited(
                             askForFreeTimes(context, _session, timeline),
+                          )
+                        : null,
+                    onPlanGameNight: mayPlanNights
+                        ? () => unawaited(
+                            planGameNight(
+                              context,
+                              _session,
+                              channelId: channel.id,
+                            ),
                           )
                         : null,
                     onAddTask: hasTasks

@@ -164,7 +164,8 @@ For [#552](https://github.com/Sinoffate/null9/issues/552).
   Search, pins and notifications then can't give it to someone who may not see the event. So nobody
   can answer it, react to it or pin it. It makes the channel unread, and goes when the event is
   over. Whoever may manage messages there can take it out of the channel.
-- "Start a vote" comes with [#553](https://github.com/Sinoffate/null9/issues/553).
+- "Start a vote" on the empty page opens the window of a [game night vote](#game-night-vote). Once
+  something is planned, "A game night…" in the menu "Plan" does the same.
 - "Copy a link" is not there, because Null9 opens no links to its own pages yet.
 - The end has its own day, so that something can last a whole weekend, up to 7 days.
 - An event is only for voice channels that stay. A temporary one could be gone before it.
@@ -215,6 +216,18 @@ because it ends in one.
 - **If nobody decides** before the earliest of the times in the tie, there is no event, and the
   card says so. The same happens if that person is gone.
 - **No votes** for games or for times: no event.
+
+**As built:**
+
+- "Plan a game night" is in the plus beside the message box. From the page of events the window also
+  asks in which text channel, and then shows the vote there.
+- A vote can end at the next quarter of an hour that is offered, a full hour, 18:00 on each day, or an
+  hour before the first time. It starts with 18:00 tomorrow, if that is early enough.
+- If games and times both have a tie, "Plan it" sends both choices together. With one tie, a press on
+  the game or the time is enough.
+- The card says until when the person has to decide.
+- During a timeout, the games and times are off, and the card says until when.
+- What someone filled in stays when they close the window, until they start the vote or the app ends.
 
 ![Games and times, the end, voting and the result on Android](android-vote.png)
 

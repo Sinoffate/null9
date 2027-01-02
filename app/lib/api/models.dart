@@ -9,6 +9,7 @@ import '../call/voice_sound.dart';
 import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../players/player_ask.dart';
+import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news.dart';
 import '../permissions/models.dart';
@@ -240,6 +241,7 @@ class ServerDetails extends ServerSummary {
     this.hasFreeTimes = false,
     this.hasPlayers = false,
     this.hasSpots = false,
+    this.hasGameVotes = false,
     this.hasForms = false,
     this.hasInnerGroups = false,
     this.cameraLimits,
@@ -297,6 +299,7 @@ class ServerDetails extends ServerSummary {
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
       hasPlayers = json['has_players'] as bool? ?? false,
       hasSpots = json['has_spots'] as bool? ?? false,
+      hasGameVotes = json['has_game_votes'] as bool? ?? false,
       hasForms = json['has_forms'] as bool? ?? false,
       hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
@@ -415,6 +418,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether those who play can have spots there, in events too.
   final bool hasSpots;
+
+  /// Whether people can vote on a game night.
+  final bool hasGameVotes;
 
   /// Whether the server is new enough for forms.
   final bool hasForms;
@@ -561,6 +567,7 @@ class ServerDetails extends ServerSummary {
     hasFreeTimes: hasFreeTimes,
     hasPlayers: hasPlayers,
     hasSpots: hasSpots,
+    hasGameVotes: hasGameVotes,
     hasForms: hasForms,
     hasInnerGroups: hasInnerGroups,
     cameraLimits: cameraLimits,
@@ -1486,6 +1493,7 @@ class Message {
     this.poll,
     this.freeTimes,
     this.players,
+    this.gameVote,
     this.form,
     this.emoji = const {},
     this.roll,
@@ -1560,6 +1568,10 @@ class Message {
         final Json ask => PlayerAsk.fromJson(ask),
         _ => null,
       },
+      gameVote = switch (json['game_vote']) {
+        final Json vote => GameVote.fromJson(vote),
+        _ => null,
+      },
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
         _ => null,
@@ -1631,6 +1643,9 @@ class Message {
   /// Who is up for a game, if it asks for that. [body] is only a text then too.
   final PlayerAsk? players;
 
+  /// What to play and when, if it is a vote on that. [body] is only a text then too.
+  final GameVote? gameVote;
+
   /// If there is one, [body] says the same as text, for apps that know no forms.
   final FilledForm? form;
 
@@ -1644,7 +1659,11 @@ class Message {
       poll?.question ??
       freeTimes?.title ??
       players?.game ??
-      body;
+      switch (gameVote) {
+        final vote? =>
+          'Game night vote: ${vote.games.map((game) => game.name).join(', ')}',
+        null => body,
+      };
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1704,6 +1723,7 @@ class Message {
       poll: poll,
       freeTimes: freeTimes,
       players: players,
+      gameVote: gameVote,
       form: form,
       emoji: emoji,
       roll: roll,

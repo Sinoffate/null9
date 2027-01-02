@@ -12,6 +12,7 @@ import '../guests/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
+import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../players/player_ask.dart';
 import '../predictions/prediction.dart';
@@ -309,6 +310,10 @@ sealed class LiveUpdate {
       null => null,
     },
     'spot_notice' => LiveGameNotice(SpotNotice.fromJson(json)),
+    'game_vote_notice' => switch (VoteNotice.read(json)) {
+      final notice? => LiveVoteNotice(notice),
+      null => null,
+    },
     'event_reminder_changed' => LiveEventReminderChanged(
       json['event_id'] as String,
     ),
@@ -758,6 +763,12 @@ class LiveEventNotice extends LiveUpdate {
 class LiveGameNotice extends LiveUpdate {
   const LiveGameNotice(this.notice);
   final GameNotice notice;
+}
+
+/// What came out of a vote on a game night, or a tie that the person decides.
+class LiveVoteNotice extends LiveUpdate {
+  const LiveVoteNotice(this.notice);
+  final VoteNotice notice;
 }
 
 /// Another device of this person changed whether it reminds them of an event.

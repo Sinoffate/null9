@@ -39,6 +39,9 @@ import '../free_times/own_times.dart';
 import '../players/player_ask.dart';
 import '../players/players_api.dart';
 import '../game_news/news_lists.dart';
+import '../game_votes/game_vote.dart';
+import '../game_votes/vote_draft.dart';
+import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
@@ -849,6 +852,7 @@ class Session extends ChangeNotifier {
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _gameNotices = StreamController<GameNotice>.broadcast();
+  final _voteNotices = StreamController<VoteNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
@@ -1004,6 +1008,9 @@ class Session extends ChangeNotifier {
 
   /// News about games that this person is in, and spots that they stand by for.
   Stream<GameNotice> get gameNotices => _gameNotices.stream;
+
+  /// What the server tells this person about votes on a game night.
+  Stream<VoteNotice> get voteNotices => _voteNotices.stream;
 
   /// What the server warns about, if this person runs it. Tells its listeners each time that
   /// the server says it.
@@ -1963,6 +1970,10 @@ class Session extends ChangeNotifier {
         if (triesLater && _cursors.containsKey(notice.serverId)) {
           _gameNotices.add(notice);
         }
+      case LiveVoteNotice(:final notice):
+        if (showsGameVotes && _cursors.containsKey(notice.serverId)) {
+          _voteNotices.add(notice);
+        }
       case LiveEventReminderChanged(:final eventId):
         events.reminderChanged(eventId);
       case LiveHandLowered(:final channelId, :final by):
@@ -2809,6 +2820,63 @@ class Session extends ChangeNotifier {
   /// Ends the poll of a message before its time. Throws an [ApiException].
   Future<void> endPoll(String messageId) async {
     final changed = await api.endPoll(messageId);
+    if (!_isDisposed) _onMessage(changed);
+  }
+
+  /// Whether the person sees votes on a game night as such. Apps show a text about them
+  /// otherwise.
+  bool get showsGameVotes => triesLater;
+
+  /// Whether the person can start one on this server. It ends in an event.
+  bool get canPlanGameNights =>
+      showsGameVotes && (server?.hasGameVotes ?? false) && canPlanEvents;
+
+  /// What the person started to write for one, by server.
+  final _gameVoteDrafts = <String, VoteDraft>{};
+
+  /// The vote that the person started to make on the server on screen.
+  VoteDraft get gameVoteDraft => _gameVoteDrafts[_serverId!] ??= VoteDraft();
+
+  void dropGameVoteDraft(String serverId) => _gameVoteDrafts.remove(serverId);
+
+  /// Sends [draft] and answers the message with the vote. Throws an [ApiException] if that
+  /// fails, and then keeps the draft.
+  Future<Message> startGameVote(
+    String serverId,
+    VoteDraft draft,
+    DateTime now,
+  ) async {
+    final sent = await api.send(
+      draft.askedIn!,
+      body: '',
+      nonce: draft.nonce,
+      gameVote: draft.voteAt(now),
+    );
+    if (_gameVoteDrafts[serverId] == draft) dropGameVoteDraft(serverId);
+    if (!_isDisposed) _onMessage(sent);
+    return sent;
+  }
+
+  /// Chooses these games and times in the vote of a message, and nothing else. Throws an
+  /// [ApiException], as the two below.
+  Future<void> voteOnGames(String messageId, VoteChoice choice) async {
+    final changed = await api.voteOnGames(messageId, choice);
+    if (!_isDisposed) _onMessage(changed);
+  }
+
+  /// Ends the vote of a message before its time.
+  Future<void> endGameVote(String messageId) async {
+    final changed = await api.endGameVote(messageId);
+    if (!_isDisposed) _onMessage(changed);
+  }
+
+  /// Decides the tie in the vote of a message, by the places of a game and a time.
+  Future<void> decideGameVote(
+    String messageId, {
+    required int? game,
+    required int? time,
+  }) async {
+    final changed = await api.decideGameVote(messageId, game: game, time: time);
     if (!_isDisposed) _onMessage(changed);
   }
 
@@ -4373,6 +4441,7 @@ class Session extends ChangeNotifier {
       _readyMatches,
       _eventNotices,
       _gameNotices,
+      _voteNotices,
       _reads,
       _taskNews,
       _deletions,

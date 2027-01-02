@@ -15,6 +15,7 @@ import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../players/player_ask.dart';
 import '../players/players_api.dart';
+import '../game_votes/game_vote.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
@@ -510,6 +511,7 @@ abstract interface class Null9Api implements FileSource {
     FilledIn? form,
     List<AskedDay>? freeTimes,
     NewAsk? players,
+    NewGameVote? gameVote,
   });
 
   /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
@@ -550,6 +552,22 @@ abstract interface class Null9Api implements FileSource {
 
   /// Ends a poll before its time. Only for whoever made it.
   Future<Message> endPoll(String messageId);
+
+  /// Chooses these games and times in a vote on a game night, and nothing else.
+  Future<Message> voteOnGames(String messageId, VoteChoice choice);
+
+  /// A vote on a game night with everyone who voted.
+  Future<GameVote> gameVote(String messageId);
+
+  /// Ends a vote on a game night before its time. Only for whoever made it, as [decideGameVote].
+  Future<Message> endGameVote(String messageId);
+
+  /// Decides a tie, by the places of the game and the time. Null for what has no tie.
+  Future<Message> decideGameVote(
+    String messageId, {
+    required int? game,
+    required int? time,
+  });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
 

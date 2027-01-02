@@ -8,6 +8,7 @@ import '../api/server_address.dart';
 import '../call/call_service.dart';
 import '../events/planned_event.dart';
 import '../players/player_ask.dart';
+import '../game_votes/vote_notice.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import 'phone.dart';
@@ -33,6 +34,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._onNotices,
     required this._onEvents,
     required this._onGames,
+    required this._onVotes,
     required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
@@ -53,6 +55,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   final void Function(Notices notices, Map<String, int> known) _onNotices;
   final void Function(List<EventNotice> notices) _onEvents;
   final void Function(List<GameNotice> notices) _onGames;
+  final void Function(List<VoteNotice> notices) _onVotes;
   final void Function() _onTurnedOff;
 
   Session? _session;
@@ -168,6 +171,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         onNotices: (notices) => _onNotices(notices, known),
         onEvents: _onEvents,
         onGames: _onGames,
+        onVotes: _onVotes,
         onWarnings: (warnings) => session.healthWarnings.value = warnings,
         onSignedOut: session.askWhyEnded,
         onAccountDeleted: session.onAccountDeleted,

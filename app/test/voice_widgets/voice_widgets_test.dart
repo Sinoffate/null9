@@ -74,6 +74,7 @@ class _World {
       onNotices: (_, _) {},
       onGames: (_) {},
       onEvents: (_) {},
+      onVotes: (_) {},
       onTurnedOff: () {},
     );
     app.addListener(() {

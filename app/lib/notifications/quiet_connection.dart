@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../players/player_ask.dart';
+import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
 import '../game_news/game_news.dart';
@@ -33,6 +34,7 @@ class QuietConnection {
     required this._onNotices,
     required this._onEvents,
     this._onGames,
+    required this._onVotes,
     required this._onWarnings,
     required this._onSignedOut,
     required this._onAccountDeleted,
@@ -58,6 +60,9 @@ class QuietConnection {
 
   /// The same about games that the person is in, and spots that are open for them.
   final void Function(List<GameNotice> notices)? _onGames;
+
+  /// The same for votes on a game night.
+  final void Function(List<VoteNotice> notices) _onVotes;
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
@@ -144,6 +149,7 @@ class QuietConnection {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
             _onGames?.call(readGameNotices(json));
+            _onVotes(readVoteNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
           if (json['calls'] case final Json calls) _onCalls?.call(calls);
@@ -221,6 +227,12 @@ List<GameNotice> readGameNotices(Json json) => [
     ?PlayersNotice.read(notice),
   for (final notice in (json['spots'] as List? ?? const []).cast<Json>())
     SpotNotice.fromJson(notice),
+];
+
+/// The same for votes on a game night.
+List<VoteNotice> readVoteNotices(Json json) => [
+  for (final notice in (json['game_votes'] as List? ?? const []).cast<Json>())
+    ?VoteNotice.read(notice),
 ];
 
 DirectNotice _directNotice(Json json) => DirectNotice(

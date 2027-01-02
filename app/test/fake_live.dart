@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/ai/models.dart';
+import 'package:null9/game_votes/game_vote.dart';
 
 /// The server's end of live updates.
 class FakeLive {
@@ -76,6 +77,15 @@ class FakeSocket implements LiveSocket {
 List<Json> _playersJson(List<({String id, String name})> people) => [
   for (final (:id, :name) in people) {'user_id': id, 'name': name},
 ];
+
+Json _option(VoteOption option) => {
+  'votes': option.votes,
+  'mine': option.mine,
+  'people': [
+    for (final person in option.people)
+      {'user_id': person.id, 'name': person.name},
+  ],
+};
 
 /// As the server writes it.
 Json messageJson(Message message, {DateTime? createdAt}) => {
@@ -207,6 +217,35 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
       'mine': ask.isMine,
       'may_join': ask.mayJoin,
       'channel_id': ask.channelId,
+    },
+  if (message.gameVote case final vote?)
+    'game_vote': {
+      'games': [
+        for (final game in vote.games) {'name': game.name, ..._option(game)},
+      ],
+      'times': [
+        for (final time in vote.times)
+          {
+            'starts_at': time.startsAt.toUtc().toIso8601String(),
+            ..._option(time),
+          },
+      ],
+      'ends_at': vote.endsAt.toUtc().toIso8601String(),
+      'state': vote.state.name,
+      'reason': vote.reason?.name,
+      'voters': vote.voters,
+      'tie': switch (vote.tie) {
+        final tie? => {
+          'games': tie.games,
+          'times': tie.times,
+          'until': tie.until.toUtc().toIso8601String(),
+        },
+        null => null,
+      },
+      'game': vote.game,
+      'time': vote.time,
+      'channel_id': vote.channelId,
+      'event_id': vote.eventId,
     },
   if (message.decision case final mark?)
     'decision': {

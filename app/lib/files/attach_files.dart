@@ -40,6 +40,7 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onAskPlayers,
     this.onFindTime,
+    this.onPlanGameNight,
     this.onAddTask,
     this.takesScreenshots = true,
     this.onAddTime,
@@ -59,6 +60,9 @@ class AttachButton extends StatefulWidget {
 
   /// Asks when people are free. Null when nobody can do that here.
   final VoidCallback? onFindTime;
+
+  /// Starts a vote on what to play, and when. Null when nobody can do that here.
+  final VoidCallback? onPlanGameNight;
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
@@ -126,6 +130,8 @@ class _AttachButtonState extends State<AttachButton> {
           MenuAction(playersIcon, 'Ask for players', ask),
         if (widget.onFindTime case final find?)
           MenuAction(Icons.event_available_outlined, 'Find a time', find),
+        if (widget.onPlanGameNight case final plan?)
+          MenuAction(Icons.sports_esports_outlined, 'Plan a game night', plan),
       ],
       [
         if (widget.onAddTask case final add?)
@@ -152,6 +158,7 @@ class _AttachButtonState extends State<AttachButton> {
             widget.onAddTask != null ||
                 widget.onAskPlayers != null ||
                 widget.onFindTime != null ||
+                widget.onPlanGameNight != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null
             ? 'Add something'
