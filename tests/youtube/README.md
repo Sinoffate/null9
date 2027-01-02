@@ -52,10 +52,23 @@ inside the page, unless the program asks for `--autoplay-policy=no-user-gesture-
 trial didn't ask, and now it does. Every trial checks this first, also with `fake.js`. The app needs it
 too, because there the press is beside the player, or someone else's.
 
-Starting, pausing and skipping with YouTube still has to be measured there.
+With that, every step passed there on the next run, and the person saw and heard the video well:
+
+| What | Result |
+| --- | --- |
+| Ready | 0.3 s |
+| Starts at 60 s | After 0.5 s, at 60.01 s |
+| Plays for 8 s | At most 0.04 s off |
+| Pauses | At once, and stays paused |
+| Skips while paused | Exactly, and stays paused |
+| Goes on | After 0.3 s |
+| Skips while playing | 0.2 s behind, 3 s later |
+| Waits at 90 s without playing | Ready after 0.1 s, and starts 0.3 s after the order |
+
+So an app that is told where everyone is stays well within the second that the design allows.
 
 ## Not tried yet
 
-- The player inside a Flutter window.
+- The program on Android, and on a Linux computer at home.
 - Full screen, and several screens with different scales.
 - Long videos, live videos, and those that YouTube allows only for people who have signed in.

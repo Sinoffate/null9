@@ -17,6 +17,7 @@ import 'call/microphone_access.dart';
 import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
+import 'call/placed_tracks.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
@@ -100,6 +101,13 @@ Future<void> main(List<String> arguments) async {
       ], await rootBundle.loadString('fonts/$file.txt'));
     }
   });
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks([
+        'WebView2',
+      ], await rootBundle.loadString('youtube/WebView2-LICENSE.txt'));
+    });
+  }
   SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
@@ -123,6 +131,7 @@ Future<void> main(List<String> arguments) async {
     isGamingMode: isSteamGamingMode(),
   );
   CardDecoding.here?.follow(settings);
+  await PlacedTracks.follow(settings);
   CardPictures.here?.follow(debugLog);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -242,6 +251,7 @@ Future<void> main(List<String> arguments) async {
     connectLive: connectLive,
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
+    sectionDrafts: SystemSecret.sectionDrafts(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,

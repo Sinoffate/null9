@@ -111,6 +111,20 @@ field takes a recovery code. Someone with a [security key](#security-keys) or a
 
 ![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
 
+### Message of the day
+
+It is only in the app for people who try what comes after 0.5.0.
+
+- **It stands above the messages** until "Got it", and covers nothing. On a phone it stands above the
+  channels. It shows three lines of its text. "Read all of it" opens the rest in its place.
+- **Once for each message.** "Got it" counts on all devices, also when the server hears of it later.
+- **In a call** it waits until the call is over.
+- **To read it again,** open the menu of the server: a right click on its name at the top, or the arrow
+  beside it on a phone. "New" stands there while the person has not seen it.
+- **Writing one** is under "Welcome" in the server's settings, for people with that permission. It can have a
+  last day. Another heading or text shows it to everyone again.
+- **On an older server** none of this is there.
+
 ## Channel list
 
 ![Android channel list with the people inside each channel](android-channels.png)

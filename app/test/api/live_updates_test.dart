@@ -168,6 +168,9 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'lines': {
+        'c': {'text': 'Last round', 'user_id': 'ben'},
+      },
       'timers': {
         'c': {
           'by': 'ben',
@@ -184,6 +187,9 @@ void main() {
     expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
+    });
+    expect((updates.last as LivePresence).lines, {
+      'c': (text: 'Last round', userId: 'ben'),
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);

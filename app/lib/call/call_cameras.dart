@@ -63,8 +63,10 @@ class CallCameras extends ChangeNotifier
   @override
   final bool hasBackgrounds;
 
-  /// Whether the camera goes off when the app leaves the screen, as on a phone.
+  /// Whether the camera goes off when the app leaves the screen, as on a phone. Those of
+  /// the others then rest.
   final bool _stopsOffScreen;
+  bool _isOffScreen = false;
 
   final _clock = Stopwatch()..start();
   CameraCall? _call;
@@ -106,6 +108,7 @@ class CallCameras extends ChangeNotifier
             isConnected: call.isConnected,
             mayLoad: () => _mayLoad,
             areHidden: () => _areHidden,
+            isOffScreen: () => _isOffScreen,
           );
     _change();
     return own?.stop() ?? Future.value();
@@ -302,11 +305,10 @@ class CallCameras extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The system's own questions only make it inactive.
-    if (state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused) {
-      return;
-    }
+    final wasOffScreen = _isOffScreen;
+    _isOffScreen = isOffScreen(state);
+    if (_isOffScreen != wasOffScreen) _change();
+    if (!_isOffScreen) return;
     _end(CameraEnd.leftScreen);
     for (final preview in _previews.toList()) {
       unawaited(preview.close());
@@ -831,6 +833,11 @@ class _PictureState extends State<_Picture> {
     },
   );
 }
+
+/// Whether nobody can see the app in [state]. The system's own questions, and a small
+/// picture over other apps, only make it inactive.
+bool isOffScreen(AppLifecycleState? state) =>
+    state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
 
 /// The cameras of this computer or phone.
 CallCameras camerasHere() => CallCameras(

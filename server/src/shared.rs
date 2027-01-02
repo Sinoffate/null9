@@ -18,6 +18,25 @@ use crate::{
     text,
 };
 
+/// Leaves the message `m` out if it is in a talk of a game club that is closed for the person `$n`.
+/// Nobody is kept from their own.
+macro_rules! not_closed {
+    ($n:literal) => {
+        concat!(
+            " (m.author_id = $",
+            $n,
+            " OR NOT EXISTS (SELECT FROM club_parts p
+                WHERE p.root_id = coalesce(m.thread_root_id, m.id)
+                AND NOT EXISTS (SELECT FROM club_marks c WHERE c.part_id = p.id AND c.user_id = $",
+            $n,
+            ")
+                AND NOT EXISTS (SELECT FROM club_opens c WHERE c.part_id = p.id AND c.user_id = $",
+            $n,
+            "))) "
+        )
+    };
+}
+
 type State = axum::extract::State<App>;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
@@ -93,12 +112,14 @@ pub async fn list(
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
     let limit = messages::page_size(filter.limit);
     // Each half stops by itself after one page. The title of a stream is only text.
-    let mut found: Vec<Found> = sqlx::query_as(
+    let mut found: Vec<Found> = sqlx::query_as(concat!(
         "WITH shared AS (
              (SELECT f.message_id AS id, array_agg(f.id ORDER BY f.position) AS file_ids,
                   false AS links
-              FROM files f
-              WHERE f.channel_id = $1 AND f.message_id < $2
+              FROM files f JOIN messages m ON m.id = f.message_id
+              WHERE f.channel_id = $1 AND f.message_id < $2 AND ",
+        not_closed!(7),
+        "
                   AND ($3::uuid IS NULL OR f.uploader_id = $3)
                   AND ($4::text IS NULL OR strpos(lower(f.name), lower($4)) > 0)
                   AND CASE $5::text
@@ -112,7 +133,9 @@ pub async fn list(
               GROUP BY f.message_id ORDER BY f.message_id DESC LIMIT $6)
              UNION ALL
              (SELECT m.id, '{}', true FROM messages m
-              WHERE m.channel_id = $1 AND m.id < $2 AND m.body ~* 'https?://'
+              WHERE m.channel_id = $1 AND m.id < $2 AND m.body ~* 'https?://' AND ",
+        not_closed!(7),
+        "
                   AND ($3::uuid IS NULL OR m.author_id = $3)
                   AND ($4::text IS NULL OR strpos(lower(m.body), lower($4)) > 0)
                   AND ($5::text IS NULL OR $5 = 'links')
@@ -120,14 +143,15 @@ pub async fn list(
               ORDER BY m.id DESC LIMIT $6))
          SELECT id, coalesce(max(file_ids) FILTER (WHERE NOT links), '{}') AS file_ids,
              bool_or(links) AS links
-         FROM shared GROUP BY id ORDER BY id DESC LIMIT $6",
-    )
+         FROM shared GROUP BY id ORDER BY id DESC LIMIT $6"
+    ))
     .bind(channel_id)
     .bind(filter.before.unwrap_or(Uuid::max()))
     .bind(filter.author_id)
     .bind(name)
     .bind(filter.kind.map(Kind::name))
     .bind(limit + 1)
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     let has_more = found.len() as i64 > limit;
@@ -173,16 +197,22 @@ pub async fn people(
     app.limits.search(caller.user_id)?;
     let mut db = app.db.acquire().await?;
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    let people = sqlx::query_as(
+    let people = sqlx::query_as(concat!(
         "SELECT u.id AS user_id, u.username, u.display_name AS name FROM users u
          WHERE u.id IN (
-             SELECT uploader_id FROM files WHERE channel_id = $1 AND message_id IS NOT NULL
+             SELECT f.uploader_id FROM files f JOIN messages m ON m.id = f.message_id
+             WHERE f.channel_id = $1 AND ",
+        not_closed!(2),
+        "
              UNION
              SELECT author_id FROM messages m WHERE m.channel_id = $1 AND m.body ~* 'https?://'
-                 AND NOT EXISTS (SELECT FROM streams s WHERE s.message_id = m.id))
-         ORDER BY lower(u.display_name), u.id",
-    )
+                 AND ",
+        not_closed!(2),
+        " AND NOT EXISTS (SELECT FROM streams s WHERE s.message_id = m.id))
+         ORDER BY lower(u.display_name), u.id"
+    ))
     .bind(channel_id)
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(People { people }))

@@ -12,15 +12,17 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
-    incidents,
+    game_votes, incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    players,
     protection::{self, Act},
     quotes,
     role_limits::Limit,
     stand_ins::{self, Going},
+    stats,
     statuses::Status,
     tasks, text,
 };
@@ -328,6 +330,9 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // While they are still among those who are in.
+    players::forget_member(db, server_id, user_id).await?;
+    game_votes::forget_member(db, server_id, user_id).await?;
     // Before the days go, because the messages about them have to change.
     celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
@@ -354,6 +359,7 @@ pub async fn remove_member(
     quotes::forget_member(db, server_id, user_id).await?;
     incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
+    stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))
 }

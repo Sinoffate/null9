@@ -491,6 +491,40 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testReceiver('plays a share again after H.265 went off in it', (
+      tester,
+    ) async {
+      addTearDown(() => ShareFormat.h265Played.value = false);
+      ShareFormat.h265Played.value = true;
+      encryption.readCodec = (track) async => 'video/H265';
+      watchAnn();
+      Future<_Publication> share() =>
+          start(tester, 'ann', isPicture: true, name: 'watch:g');
+      final first = await share();
+      await library.report('ok');
+      await encryption.checkCodecsAgain([first]);
+      expect(encryption.isWorkingOn(first), isTrue);
+
+      // The share asks again at once, which takes its keys away.
+      ShareFormat.h265Played.value = false;
+      encryption.stopReceiving('watch:g');
+      // Another track arrives.
+      await encryption.checkCodecsAgain([first]);
+      expect(encryption.isWorkingOn(first), isFalse);
+      expect(first.isWanted, isFalse);
+
+      encryption.readCodec = (_) async => 'video/H264';
+      watchAnn();
+      final next = await share();
+      // The receiver has to be seen working with the new keys first.
+      receiver.decoded += 1;
+      await library.report('ok');
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 1;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(next), isTrue);
+    });
+
     testReceiver('takes AV1 for a share, and never for a camera', (
       tester,
     ) async {

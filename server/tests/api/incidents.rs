@@ -801,6 +801,15 @@ const REFUSED: &[&str] = &[
     "PUT /messages/{message}/vote",
     "POST /messages/{message}/poll/end",
     "PUT /messages/{message}/free-times",
+    "PUT /messages/{message}/players",
+    "POST /messages/{message}/players/start",
+    "PUT /messages/{message}/game-vote",
+    "POST /messages/{message}/game-vote/end",
+    "POST /messages/{message}/game-vote/decide",
+    "POST /channels/{channel}/clubs",
+    "PUT /clubs/{club}",
+    "PUT /clubs/{club}/me",
+    "PUT /club-parts/{part}/finished",
     "POST /incidents/{incident}/entries",
     "PUT /incidents/{incident}/in-charge",
 ];
@@ -810,6 +819,9 @@ const STILL_WORKS: &[&str] = &[
     // Deleting.
     "DELETE /messages/{message}",
     "POST /channels/{channel}/messages/delete",
+    "POST /messages/{message}/players/take-back",
+    "DELETE /clubs/{club}",
+    "DELETE /clubs/{club}/me",
     "DELETE /messages/{message}/previews/{preview}",
     "DELETE /messages/{message}/celebration",
     "DELETE /game-news/{game}",
@@ -845,6 +857,7 @@ const STILL_WORKS: &[&str] = &[
     "PUT /channels/{channel}/notifications",
     "PUT /channels/{channel}/notifications/mute",
     "PUT /messages/{message}/follow",
+    "PUT /messages/{message}/talk",
     "PUT /messages/{message}/read",
     "PUT /tasks/{task}/seen",
     "PUT /incidents/{incident}/seen",
@@ -1042,6 +1055,7 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     let answer = json!({ "field_id": form["fields"][0]["id"], "value": "x" });
     let report = json!({ "nonce": Uuid::new_v4(), "form": {
         "id": form["id"], "version": form["version"], "answers": [answer] } });
+    let voice = ann.voice_channel(&s.id).await;
     // Something of each kind to change, for the owner and an administrator.
     let mut sets = Vec::new();
     for who in [ann, &gus] {
@@ -1066,7 +1080,24 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         let vote = json!({ "answers": [0] });
         who.put(&format!("/messages/{poll}/vote"), vote).await.ok(200);
         let times = free_times::ask(who, channel).await;
-        sets.push((who, message, pinned, task, counter, cup, file, entry, poll, times));
+        let other = if who.id == ann.id { &gus } else { ann };
+        let asks = json!({ "body": "x", "players": { "places": 3, "channel_id": voice } });
+        let theirs = text(&other.post_message(channel, asks.clone()).await.ok(201)["id"]);
+        let asks = text(&who.post_message(channel, asks).await.ok(201)["id"]);
+        let ends_at = OffsetDateTime::now_utc() + time::Duration::hours(1);
+        let starts_at = OffsetDateTime::now_utc() + time::Duration::hours(2);
+        let night = json!({ "games": ["a", "b"], "times": [starts_at.format(&Rfc3339).unwrap()],
+            "channel_id": voice, "ends_at": ends_at.format(&Rfc3339).unwrap() });
+        let night = who.post_message(channel, json!({ "game_vote": night })).await.ok(201);
+        let club = json!({ "title": "x", "parts": [{ "name": "x" }] });
+        let clubs = format!("/channels/{channel}/clubs");
+        // One that they are not in yet.
+        let new = text(&other.post(&clubs, club.clone()).await.ok(201)["id"]);
+        let club = who.post(&clubs, club).await.ok(201);
+        let nights = [asks, theirs, text(&night["id"]), new];
+        sets.push((
+            who, message, pinned, task, counter, cup, file, entry, poll, times, nights, club,
+        ));
     }
     let game = Uuid::new_v4();
     sqlx::query(
@@ -1082,7 +1113,9 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     live.next_of("ready").await;
     it.end(ann, json!({})).await.ok(200);
 
-    for (who, message, pinned, task, counter, cup, file, _, poll, times) in &sets {
+    for (who, message, pinned, task, counter, cup, file, _, poll, times, nights, club) in &sets {
+        let [asks, theirs, night, new] = nights;
+        let (club, part) = (text(&club["id"]), text(&club["parts"][0]["id"]));
         let shown = s.channel(who, channel).await.unwrap();
         let gone = ["send_messages", "attach_files", "add_reactions", "pin_messages"];
         assert!(gone.iter().all(|name| !names(&shown).contains(*name)), "{shown}");
@@ -1149,6 +1182,47 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 "PUT /messages/{message}/free-times",
                 format!("/messages/{times}/free-times"),
                 json!({ "days": ["2222", "0000"], "instead_of": null }),
+            ),
+            (
+                "PUT /messages/{message}/players",
+                format!("/messages/{theirs}/players"),
+                json!({ "in": true }),
+            ),
+            (
+                "POST /messages/{message}/players/start",
+                format!("/messages/{asks}/players/start"),
+                json!({}),
+            ),
+            (
+                "PUT /messages/{message}/game-vote",
+                format!("/messages/{night}/game-vote"),
+                json!({ "games": [0], "times": [] }),
+            ),
+            (
+                "POST /messages/{message}/game-vote/end",
+                format!("/messages/{night}/game-vote/end"),
+                Value::Null,
+            ),
+            (
+                "POST /messages/{message}/game-vote/decide",
+                format!("/messages/{night}/game-vote/decide"),
+                json!({ "game": 0 }),
+            ),
+            (
+                "POST /channels/{channel}/clubs",
+                format!("/channels/{channel}/clubs"),
+                json!({ "title": "y", "parts": [{ "name": "y" }] }),
+            ),
+            (
+                "PUT /clubs/{club}",
+                format!("/clubs/{club}"),
+                json!({ "version": 1, "title": "y", "parts": [{ "name": "y" }] }),
+            ),
+            ("PUT /clubs/{club}/me", format!("/clubs/{new}/me"), json!({ "shares": false })),
+            (
+                "PUT /club-parts/{part}/finished",
+                format!("/club-parts/{part}/finished"),
+                json!({ "finished": true }),
             ),
             ("PATCH /messages/{message}", format!("/messages/{message}"), json!({ "body": "y" })),
             (
@@ -1250,7 +1324,7 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     typing.say(json!({ "type": "typing", "channel_id": channel })).await;
 
     // Deleting still works.
-    for (who, message, pinned, task, counter, cup, file, entry, poll, _) in &sets {
+    for (who, message, pinned, task, counter, cup, file, entry, poll, ..) in &sets {
         who.put(&format!("/messages/{pinned}/wall"), json!({ "up": false })).await.ok(200);
         let no_vote = json!({ "answers": [] });
         who.put(&format!("/messages/{poll}/vote"), no_vote).await.ok(200);

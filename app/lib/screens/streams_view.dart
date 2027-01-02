@@ -250,18 +250,23 @@ class _StreamsViewState extends State<StreamsView> {
     final watching = session.calls.watching;
     final channel = session.loadedChannel(stream.channelId);
     final isMine = stream.authorId == session.account.id;
-    final isWatched = watching.state.value.watched.any(
-      (one) => one.streamId == stream.id && one.phase != WatchPhase.ended,
-    );
+    final isWatched = stream.isVideo
+        ? session.videos.watchedId == stream.id
+        : watching.state.value.watched.any(
+            (one) => one.streamId == stream.id && one.phase != WatchPhase.ended,
+          );
     final mayWatch =
-        !isMine &&
         channel != null &&
         session.mayWatchIn(channel) &&
-        watching.canWatchStream(stream.channelId, stream.id);
+        (stream.isVideo
+            ? session.hasVideos(stream.channelId)
+            : !isMine && watching.canWatchStream(stream.channelId, stream.id));
     final isInVoice = session
         .callers(stream.channelId)
         .containsKey(stream.authorId);
-    final hasWindows = StreamWindows.maybeOf(context)?.isSupported ?? false;
+    final hasWindows =
+        !stream.isVideo &&
+        (StreamWindows.maybeOf(context)?.isSupported ?? false);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -308,7 +313,11 @@ class _StreamsViewState extends State<StreamsView> {
             ],
           ),
           Text(
-            '${isInVoice ? 'In voice too' : 'Not in voice'}. '
+            '${stream.isVideo
+                ? 'A video to watch together'
+                : isInVoice
+                ? 'In voice too'
+                : 'Not in voice'}. '
             'Started ${_ago(stream.createdAt)}.',
             style: TextStyle(fontSize: 15, color: palette.muted),
           ),
@@ -316,7 +325,7 @@ class _StreamsViewState extends State<StreamsView> {
             spacing: 10,
             runSpacing: 10,
             children: [
-              if (isMine)
+              if (isMine && !stream.isVideo)
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: palette.leave,
@@ -346,6 +355,13 @@ class _StreamsViewState extends State<StreamsView> {
                     ),
                   ),
               ],
+              if (isMine && stream.isVideo)
+                OutlinedButton(
+                  onPressed: _isBusy
+                      ? null
+                      : () => _attempt(() => session.streams.stop(stream)),
+                  child: const Text('End the video'),
+                ),
               OutlinedButton.icon(
                 onPressed: () => widget.onOpen(stream),
                 icon: const Icon(Icons.chat_bubble_outline, size: 18),
@@ -432,6 +448,7 @@ class _StreamsViewState extends State<StreamsView> {
     listenable: Listenable.merge([
       _session,
       _session.events,
+      _session.videos,
       _session.calls.watching.state,
       _session.calls.streaming.state,
     ]),

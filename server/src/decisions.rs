@@ -155,6 +155,10 @@ pub async fn set(
     if kind != Kind::Text {
         return Err(Error::Conflict("Only messages in text channels can be decisions."));
     }
+    // Everyone sees a decision, and the talk is closed for some of them.
+    if message.talk.is_some() {
+        return Err(Error::Conflict("Messages in the talks of a game club can't be decisions."));
+    }
     if message.kind.is_some() {
         return Err(Error::Conflict("Only messages that a person wrote can be decisions."));
     }
