@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../api/models.dart';
+import '../call_signs/knocks.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
@@ -15,6 +16,7 @@ import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
 import '../times/moment.dart';
+import '../timer/call_timer.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -187,6 +189,7 @@ class CommandPlaces {
     required this.share,
     required this.stopSharing,
     required this.check,
+    this.terminal,
     required this.leave,
     required this.inviteGuest,
     required this.openCall,
@@ -200,6 +203,7 @@ class CommandPlaces {
     required this.soundboard,
     required this.sleepTimer,
     required this.whiteboard,
+    required this.teams,
     required this.settings,
     required this.normal,
     this.fillIn,
@@ -228,6 +232,7 @@ class CommandPlaces {
 
   /// Finds out why a call sounds bad.
   final void Function() check;
+  final Future<void> Function()? terminal;
   final Future<void> Function() leave;
 
   /// Makes a guest pass, for [channel] at first.
@@ -251,6 +256,9 @@ class CommandPlaces {
 
   /// Opens the whiteboard of the call, or says why it can't. Null where there is none.
   final ({String? whyNot, void Function() open})? whiteboard;
+
+  /// Opens the window that splits the call into teams, or says why not.
+  final ({String? whyNot, void Function() open})? teams;
   final void Function() settings;
 
   /// Goes back to the normal view.
@@ -542,6 +550,74 @@ List<Command> commandsFor(
     };
   }
 
+  final timers = session.timer;
+  Future<Said> startTimer(int minutes) async {
+    if (timers.isRunning) {
+      return _cannot(
+        timers.isMine
+            ? 'Your timer is still running.'
+            : "${timers.starter}'s timer is still running.",
+      );
+    }
+    final plan = TimerPlan(round: Duration(minutes: minutes));
+    final problem = await timers.start(plan);
+    return problem == null
+        ? _did('You started a timer, ${minutesText(minutes)}.')
+        : _cannot(problem);
+  }
+
+  List<Suggestion> timerLengths(String typed) {
+    final digits = typed.trim();
+    final number = int.tryParse(digits);
+    if (digits.isNotEmpty && number == null) return const [];
+    final least = TimerPlan.shortestRound.inMinutes;
+    final most = TimerPlan.longestRound.inMinutes;
+    if (number != null && (number < least || number > most)) {
+      return [
+        Suggestion(
+          '/timer $digits',
+          'It can take $least to $most minutes',
+          null,
+        ),
+      ];
+    }
+    return [
+      for (final minutes in number == null ? const [15, 5, 25, 45] : [number])
+        Suggestion(
+          '/timer $minutes',
+          '${minutesText(minutes)}, for everyone in the call',
+          () => startTimer(minutes),
+        ),
+    ];
+  }
+
+  /// Its page then says how it goes on, and has the button to join.
+  Future<Said> knock(Channel channel) async {
+    final knocks = session.knocks;
+    final problem = session.callers(channel.id).isEmpty
+        ? 'Nobody is in there. You can knock when someone is.'
+        : switch (knocks.ownAt(channel.id)?.phase) {
+            KnockPhase.waiting => 'You knocked there already.',
+            KnockPhase.letIn => 'Someone let you in already.',
+            KnockPhase.unanswered =>
+              'Nobody could let you in just now. Try again later.',
+            _ => null,
+          };
+    if (problem == null) await knocks.knock(channel, '');
+    to.open(channel);
+    return switch (problem ?? knocks.problemAt(channel.id)) {
+      final problem? => _cannot(problem),
+      null => _did(
+        'You knocked on ${channel.name}. The people inside can let you in for '
+        'the next 2 minutes.',
+      ),
+    };
+  }
+
+  final doors = [
+    for (final channel in channels)
+      if (session.knocks.reasonAt(channel) != null) channel,
+  ];
   final isSharing = to.stopSharing != null;
   final forms = switch (session.channel) {
     final channel? => session.formsOf(channel),
@@ -566,6 +642,13 @@ List<Command> commandsFor(
             : _did('You stay where you are.'),
       ),
     ),
+    if (doors.isNotEmpty)
+      Command.about(
+        'knock',
+        'channel',
+        "Ask to be let in where you can't just join",
+        (typed) => toChannel('knock', typed, doors, who, knock),
+      ),
     Command.about(
       'open',
       'channel',
@@ -696,6 +779,19 @@ List<Command> commandsFor(
       await share();
       return _did('');
     }, isOffered: to.share != null),
+    Command(
+      'terminal',
+      'Open a terminal that you can show to the call',
+      () async {
+        final open = to.terminal;
+        if (open == null) {
+          return _cannot('You have a terminal open, or are not in a call.');
+        }
+        await open();
+        return _did('Only you see it until you show it.');
+      },
+      isOffered: to.terminal != null,
+    ),
     Command('stop', 'Stop sharing your screen', () async {
       final stop = to.stopSharing;
       if (stop == null) return _cannot('You are not sharing a screen.');
@@ -743,6 +839,13 @@ List<Command> commandsFor(
           '',
         ),
       ),
+    if (timers.isOffered)
+      Command.about(
+        'timer',
+        'minutes',
+        'Start a timer that everyone in the call sees',
+        timerLengths,
+      ),
     if (to.soundboard case final soundboard?)
       Command(
         'soundboard',
@@ -766,6 +869,13 @@ List<Command> commandsFor(
                 : roll(typed.trim()),
           ),
         ],
+      ),
+    if (to.teams case (:final whyNot, :final open)?)
+      Command(
+        'teams',
+        'Split the call into teams',
+        () => whyNot == null ? go(open, '') : _cannot('$whyNot.'),
+        isOffered: whyNot == null,
       ),
     if (session.showsStatuses) ...[
       status(

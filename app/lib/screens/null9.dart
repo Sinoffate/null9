@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/big_screen.dart';
+import '../big_screen/big_shell.dart';
+import '../big_screen/pads.dart';
+import '../big_screen/tv_sign_in.dart';
 import '../files/file_settings.dart';
 import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
@@ -19,6 +23,7 @@ import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -46,7 +51,8 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
-    this.isTv = false,
+    this.pads,
+    this.asksForBigScreen = false,
     this.voiceWidgets,
     this.frame,
     this.words,
@@ -63,8 +69,11 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
-  /// Whether people use it with the remote of a TV.
-  final bool isTv;
+  /// The gamepads of this computer. Null where there is no way to read them.
+  final Pads? pads;
+
+  /// Whether to ask if this device should start in big screen mode.
+  final bool asksForBigScreen;
 
   /// The channels on the home screen of a phone. Null on a computer.
   final VoiceWidgets? voiceWidgets;
@@ -80,17 +89,31 @@ class Null9 extends StatefulWidget {
 }
 
 class _Null9State extends State<Null9> {
+  late final _bigScreen = BigScreen(widget.settings, pads: widget.pads)
+    ..asksToStart = widget.asksForBigScreen;
   late final _dayChanger = DayChanger(widget.settings);
 
   @override
   void initState() {
     super.initState();
     _dayChanger.start();
+    _session = widget.app.session;
+    widget.app.addListener(_onApp);
+  }
+
+  Session? _session;
+
+  void _onApp() {
+    if (_session == widget.app.session) return;
+    _session = widget.app.session;
+    _bigScreen.forget();
   }
 
   @override
   void dispose() {
+    widget.app.removeListener(_onApp);
     _dayChanger.dispose();
+    _bigScreen.dispose();
     super.dispose();
   }
 
@@ -136,6 +159,7 @@ class _Null9State extends State<Null9> {
       theme: SceneTheme.themeOf(palette),
       // Colors follow the sliders in the settings at once.
       themeAnimationStyle: AnimationStyle.noAnimation,
+      navigatorObservers: [_bigScreen.observer],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
@@ -154,14 +178,21 @@ class _Null9State extends State<Null9> {
                     final frame? => FramedWindow(
                       frame: frame,
                       interface: interface,
-                      child: child!,
+                      child: BigShell(screen: _bigScreen, child: child!),
                     ),
-                    null => child!,
+                    null => BigShell(screen: _bigScreen, child: child!),
                   }),
                   builder: (_, child) => ProfileScope(
                     session: app.session,
                     motion: settings.pictureMotion,
-                    child: widget.isTv ? RemoteKeys(child: child!) : child!,
+                    showsLooks: settings.triesLater && settings.showsLooks,
+                    showsBanners: settings.triesLater && settings.showsBanners,
+                    child: settings.isTv
+                        ? RemoteKeys(
+                            isQuiet: () => _bigScreen.isShown,
+                            child: child!,
+                          )
+                        : child!,
                   ),
                 ),
               ),
@@ -179,7 +210,11 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: guests(WelcomeScreen(app: app, links: links)),
+              child: guests(
+                settings.isTv && (interface?.isBigScreen ?? false)
+                    ? TvSignIn(app: app, settings: settings)
+                    : WelcomeScreen(app: app, links: links),
+              ),
             );
           }
           final home = SoundPackScope(

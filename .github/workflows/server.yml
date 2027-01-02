@@ -18,14 +18,17 @@ defaults:
 
 # A new push to a pull request ends the jobs of the run before it. That is set for each job,
 # because the last one always runs: the new run would otherwise wait until it has.
+# On main nothing is ended, but a job that still waits makes way for the same one of a newer
+# commit. So the newest commit always gets every check.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
     concurrency:
-      group: server-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-changes-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones. docs/team.md says more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
@@ -52,7 +55,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-test-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -99,7 +102,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-dependencies-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-dependencies-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -131,9 +134,10 @@ jobs:
   # and said there was nothing to do.
   server:
     name: Server checks
-    if: always()
+    # Replaced on main is not a failure. In a pull request it has to count as one.
+    if: always() && (github.event_name == 'pull_request' || !contains(needs.*.result, 'cancelled'))
     needs: [changes, test, dependencies]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - name: Check the results of the other jobs

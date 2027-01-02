@@ -90,6 +90,33 @@ void main() {
     live.stop();
   });
 
+  testWidgets('hears all counters of a channel at once', (tester) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({
+      'type': 'counters',
+      'server_id': 's1',
+      'channel_id': 'c',
+      'counters': [
+        {
+          'id': 'd',
+          'name': 'Deaths',
+          'number': 5,
+          'changed_by': null,
+          'changed_by_name': null,
+          'can_undo': false,
+        },
+      ],
+    });
+    await tester.pump();
+    final news = updates.last as LiveCounters;
+    expect(news.serverId, 's1');
+    expect(news.channelId, 'c');
+    expect(news.counters, const [Counter(id: 'd', name: 'Deaths', number: 5)]);
+    live.stop();
+  });
+
   testWidgets('passes call messages both ways', (tester) async {
     live.start();
     await tester.pump();
@@ -134,6 +161,7 @@ void main() {
           'ann': {
             'sharing_screen': true,
             'watch_groups': ['g', 'h'],
+            'terminals': ['t'],
           },
           'ben': <String, Object?>{},
         },
@@ -146,8 +174,20 @@ void main() {
       'boards': {
         'c': {'id': 'b1', 'name': 'Raid plan'},
       },
+      'timers': {
+        'c': {
+          'by': 'ben',
+          'started_at': 1767000000000,
+          'round_seconds': 900,
+          'break_seconds': 0,
+          'rounds': 1,
+        },
+      },
     });
     await tester.pump();
+    final timer = (updates.last as LivePresence).timers['c']!;
+    expect((timer.by, timer.plan.round), ('ben', const Duration(minutes: 15)));
+    expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
     });
@@ -156,7 +196,9 @@ void main() {
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ann']!.terminals, ['t']);
     expect(calls['ben']!.watchGroups, isEmpty);
+    expect(calls['ben']!.terminals, isEmpty);
     // So that the app notices another share by the same person.
     expect(calls['ann'], isNot(const Caller(isSharing: true)));
     live.stop();

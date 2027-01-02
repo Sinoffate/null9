@@ -24,6 +24,8 @@ services:
       NULL9_CALL_SIGNING_KEY_FILE: /run/secrets/call-signing-key
       NULL9_SETUP_CODE_FILE: /run/secrets/setup-code
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
+      # Empty, unless the host's own AI needs a key. Its other settings are in settings.env.
+      NULL9_AI_KEY_FILE: /run/secrets/ai-key
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       # Where a login service sends people back to, if settings.env names one.
@@ -56,6 +58,7 @@ services:
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/setup-code, target: /run/secrets/setup-code, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/two-factor-key, target: /run/secrets/two-factor-key, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/ai-key, target: /run/secrets/ai-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/login-client-secret, target: /run/secrets/login-client-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/login-ca.pem, target: /run/secrets/login-ca.pem, read_only: true, bind: *existing}
     depends_on:

@@ -129,6 +129,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         },
         stopSharing: call.stopSharing,
         check: () => unawaited(showSoundCheck(context, _host.session)),
+        terminal: call.terminal,
         leave: call.leave,
         inviteGuest: (channel) => unawaited(
           showInviteDialog(context, _host.session, guestIn: channel),
@@ -165,6 +166,13 @@ class _CommandLineViewState extends State<CommandLineView> {
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
             : null,
+        teams: switch (splittingOf(_host.session)) {
+          final activity? => (
+            whyNot: activity.whyNot,
+            open: () => activity.start(context),
+          ),
+          null => null,
+        },
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
         fillIn: switch (_host.session.channel) {

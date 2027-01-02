@@ -530,6 +530,7 @@ class _Places extends StatelessWidget {
       watch: places.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,
+      watchTerminal: places.watchTerminal,
       openSummary: places.openSummary,
       sheet: places.sheet,
       openEvent: places.openEvent,

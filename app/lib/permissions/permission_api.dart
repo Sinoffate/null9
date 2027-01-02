@@ -176,6 +176,13 @@ abstract interface class PermissionApi {
     String userId, {
     required bool isOff,
   });
+
+  /// The same for the banner in someone's profile.
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  });
   Future<List<Ban>> bans(String serverId);
 
   /// For good without [minutes].

@@ -34,6 +34,7 @@ class VoiceInput extends ChangeNotifier {
       setOpen: (open) => unawaited(_setOpen(open)),
       level: calls.voiceLevel,
       talkKeyWatcher: watcher,
+      isForSoftVoice: () => calls.nightVoice.isOn,
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
     calls.state.addListener(_onUse);

@@ -269,6 +269,19 @@ class Settings extends ChangeNotifier {
     motion == PictureMotion.pointedAt ? null : motion.name,
   );
 
+  static const _looks = 'look.name_effects';
+
+  /// Whether names and pictures have the effects and frames that people chose for
+  /// themselves.
+  bool get showsLooks => choice<bool>(_looks) ?? true;
+  set showsLooks(bool shows) => setChoice(_looks, shows ? null : false);
+
+  static const _banners = 'look.banners';
+
+  /// Whether profiles have the banners that people chose.
+  bool get showsBanners => choice<bool>(_banners) ?? true;
+  set showsBanners(bool shows) => setChoice(_banners, shows ? null : false);
+
   static const _channelLooks = 'look.channel_looks';
 
   /// Whether channels have the emoji and colour that someone chose for them.
@@ -286,6 +299,9 @@ class Settings extends ChangeNotifier {
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
+
+  /// Whether this is a TV, or a box for one. Set at the start.
+  bool isTv = false;
 
   static const _next = 'next.tried';
 

@@ -7,12 +7,14 @@ import '../tasks/tasks_view.dart';
 import '../whiteboard/kept_board_list.dart';
 import '../whiteboard/kept_boards.dart';
 import 'pins_view.dart';
+import 'shared_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
   pins('Pins'),
   decisions('Decisions'),
   tasks('Tasks'),
+  files('Files'),
 
   /// Only in voice channels.
   boards('Boards');
@@ -145,6 +147,11 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             boards: widget.boards.of(widget.channel.id),
             onDeleted: widget.boards.load,
             onOpened: (_) => widget.onBoard(),
+          ),
+          KeptTab.files => SharedView(
+            session: widget.session,
+            channel: widget.channel,
+            onOpen: widget.onOpen,
           ),
         },
       ),

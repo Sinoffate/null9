@@ -56,10 +56,10 @@ index 6cfd468..d3b7363 100644
      "../media:rtc_internal_video_codecs",
 diff --git a/include/rtc_video_decoder.h b/include/rtc_video_decoder.h
 new file mode 100644
-index 0000000..5a1820b
+index 0000000..6e5b373
 --- /dev/null
 +++ b/include/rtc_video_decoder.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,80 @@
 +#ifndef LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
 +#define LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
 +
@@ -71,10 +71,11 @@ index 0000000..5a1820b
 +namespace libwebrtc {
 +
 +/**
-+ * @brief A decoder of the app's own for received H.264 or H.265 video.
++ * @brief A decoder of the app's own for received H.264, H.265 or AV1 video.
 + *
-+ * For H.264, WebRTC's decoder on the processor takes over when this one can't
-+ * go on. There is none for H.265, so there the stream stays without pictures.
++ * For H.264 and AV1, WebRTC's decoder on the processor takes over when this one
++ * can't go on. There is none for H.265, so there the stream stays without
++ * pictures.
 + * All functions are called one after another, but not always on the same thread.
 + */
 +class RTCVideoDecoder {
@@ -99,8 +100,9 @@ index 0000000..5a1820b
 +  };
 +
 +  /**
-+   * @brief Decodes one frame, which has the parts of one picture in the form of
-+   * Annex B of its standard. The frame is decrypted already.
++   * @brief Decodes one frame, which has the parts of one picture: for H.264 and
++   * H.265 in the form of Annex B of the standard, for AV1 as units that say how
++   * long they are. The frame is decrypted already.
 +   *
 +   * With kDone, `picture` holds the picture of this very frame.
 +   */
@@ -132,15 +134,18 @@ index 0000000..5a1820b
 + */
 +LIB_WEBRTC_API void SetH265DecoderMaker(RTCVideoDecoderMaker maker);
 +
++/** @brief The same as SetH264DecoderMaker() for AV1. */
++LIB_WEBRTC_API void SetAv1DecoderMaker(RTCVideoDecoderMaker maker);
++
 +}  // namespace libwebrtc
 +
 +#endif  // LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
 diff --git a/src/internal/app_video_decoder.cc b/src/internal/app_video_decoder.cc
 new file mode 100644
-index 0000000..a318d57
+index 0000000..9154297
 --- /dev/null
 +++ b/src/internal/app_video_decoder.cc
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,213 @@
 +#include "src/internal/app_video_decoder.h"
 +
 +#include <atomic>
@@ -170,6 +175,7 @@ index 0000000..a318d57
 +using MakerSlot = std::atomic<RTCVideoDecoderMaker>;
 +MakerSlot h264_decoder_maker{nullptr};
 +MakerSlot h265_decoder_maker{nullptr};
++MakerSlot av1_decoder_maker{nullptr};
 +
 +// Larger than anything the app's decoder may give.
 +constexpr int kLargestSide = 16384;
@@ -283,14 +289,15 @@ index 0000000..a318d57
 +                                               h265_decoder_maker);
 +    }
 +    std::unique_ptr<webrtc::VideoDecoder> own = own_->Create(env, format);
-+    if (own == nullptr || !absl::EqualsIgnoreCase(format.name, "H264") ||
-+        h264_decoder_maker.load() == nullptr) {
-+      return own;
++    if (absl::EqualsIgnoreCase(format.name, "H264")) {
++      return InFrontOf(std::move(own), env, webrtc::kVideoCodecH264,
++                       h264_decoder_maker);
 +    }
-+    return webrtc::CreateVideoDecoderSoftwareFallbackWrapper(
-+        env, std::move(own),
-+        std::make_unique<AppVideoDecoder>(webrtc::kVideoCodecH264,
-+                                          h264_decoder_maker));
++    if (absl::EqualsIgnoreCase(format.name, "AV1")) {
++      return InFrontOf(std::move(own), env, webrtc::kVideoCodecAV1,
++                       av1_decoder_maker);
++    }
++    return own;
 +  }
 +
 +  std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override {
@@ -312,6 +319,18 @@ index 0000000..a318d57
 +  }
 +
 + private:
++  // The app's decoder if it has set one, and WebRTC's own for when it can't go on.
++  static std::unique_ptr<webrtc::VideoDecoder> InFrontOf(
++      std::unique_ptr<webrtc::VideoDecoder> own,
++      const webrtc::Environment& env,
++      webrtc::VideoCodecType codec,
++      const MakerSlot& maker) {
++    if (own == nullptr || maker.load() == nullptr)
++      return own;
++    return webrtc::CreateVideoDecoderSoftwareFallbackWrapper(
++        env, std::move(own), std::make_unique<AppVideoDecoder>(codec, maker));
++  }
++
 +  static bool H265IsSupported(const webrtc::SdpVideoFormat& format) {
 +    return h265_decoder_maker.load() != nullptr &&
 +           format.IsSameCodec(H265Format());
@@ -331,6 +350,10 @@ index 0000000..a318d57
 +  h265_decoder_maker = maker;
 +}
 +
++void SetAv1DecoderMaker(RTCVideoDecoderMaker maker) {
++  av1_decoder_maker = maker;
++}
++
 +std::unique_ptr<webrtc::VideoDecoderFactory> CreateAppVideoDecoderFactory() {
 +  return std::make_unique<AppVideoDecoderFactory>();
 +}
@@ -338,7 +361,7 @@ index 0000000..a318d57
 +}  // namespace libwebrtc
 diff --git a/src/internal/app_video_decoder.h b/src/internal/app_video_decoder.h
 new file mode 100644
-index 0000000..26c4091
+index 0000000..61dc3f1
 --- /dev/null
 +++ b/src/internal/app_video_decoder.h
 @@ -0,0 +1,17 @@
@@ -351,9 +374,9 @@ index 0000000..26c4091
 +
 +namespace libwebrtc {
 +
-+// WebRTC's own decoders, and for H.264 the app's decoder in front of them if it
-+// has set one with SetH264DecoderMaker(). H.265 is only there if the app has set
-+// a decoder for it with SetH265DecoderMaker().
++// WebRTC's own decoders, and for H.264 and AV1 the app's decoder in front of them
++// if it has set one with SetH264DecoderMaker() or SetAv1DecoderMaker(). H.265 is
++// only there if the app has set a decoder for it with SetH265DecoderMaker().
 +std::unique_ptr<webrtc::VideoDecoderFactory> CreateAppVideoDecoderFactory();
 +
 +}  // namespace libwebrtc

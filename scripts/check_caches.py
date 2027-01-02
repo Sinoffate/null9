@@ -29,6 +29,9 @@ def errors_in(text):
     for start, end in zip(starts, starts[1:]):
         step = text[start:end]
         uses = USES.search(step)
+        # Actions that set up a language can keep what it compiled, too.
+        if uses and re.search(r"^ *cache[\w-]*: *(?!false\b|[\"']?false\b)\S", step, re.MULTILINE):
+            errors.append(f"{uses[1]} may not keep a cache of its own")
         if not uses or not re.search("cache", uses[1], re.IGNORECASE):
             continue
         key = re.search(r"^ *key: *(.*)$", step, re.MULTILINE)

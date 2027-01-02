@@ -533,6 +533,32 @@ async fn shows_the_app_what_a_graphics_card_encodes() {
     friend.sees_more().await;
 }
 
+/// The app draws the words of a pause card into a picture. The person sees what viewers see.
+#[tokio::test(flavor = "multi_thread")]
+async fn covers_the_share_with_a_picture_of_the_app() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    // As large as it can be. It fills the made-up screen, which has the same shape.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (1920, 1080));
+    // What was sent before can still be on its way.
+    app.wait(1).await;
+    let (right, wrong) = (friend.right(), friend.wrong.load(Relaxed));
+    let previews = app.look(320, 180).await;
+    assert!(previews.len() >= 20, "{} in a second", previews.len());
+    for preview in previews {
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    assert_eq!(friend.right(), right);
+    assert!(friend.wrong.load(Relaxed) > wrong + 20);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
+}
+
 /// Previews are more than fits in the pipe, and the others in the call must not wait for them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_app_does_not_hold_up_the_share() {

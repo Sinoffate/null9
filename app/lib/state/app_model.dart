@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:speech/speech.dart';
 
 import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
@@ -14,6 +15,7 @@ import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../stream_log/stream_log.dart';
+import '../sounds/tones.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -21,6 +23,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../counters/kept_counters.dart';
 import '../games_in_common/my_games.dart';
 import '../games_in_common/steam.dart';
 import '../games_in_common/steam_link.dart';
@@ -37,6 +40,7 @@ import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
 import '../start/start_choice.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_socket.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -68,14 +72,18 @@ class AppModel extends ChangeNotifier {
     this.makingWay,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.speechMaker,
     this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
     CopyPlaces? copyPlaces,
     this.playRecordingSound,
     this.idleTime,
     this.askStillThere,
+    this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playTimerSound,
+    this.sayKnock,
     this.games,
     this.screenCamera,
     this._steamKey,
@@ -140,6 +148,9 @@ class AppModel extends ChangeNotifier {
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
 
+  /// Turns typed lines into speech for a call. Null where Null9 can't.
+  final SpeechMaker? speechMaker;
+
   /// What plays voice messages. Null for this system's own.
   final VoiceOutput? voiceOutput;
 
@@ -159,11 +170,20 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
+  /// Says by ear whether a hotkey changed a counter.
+  final void Function({required bool worked})? counted;
+
   /// The time of the day, for the sleep timer and for guest passes.
   final DateTime Function() now;
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
+
+  /// Plays a sound of a timer to this person alone.
+  final void Function(Tone tone)? playTimerSound;
+
+  /// Plays the sound for someone who knocks on the call.
+  final void Function()? sayKnock;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
@@ -247,6 +267,9 @@ class AppModel extends ChangeNotifier {
   Session? session;
   SettingsSync? _settingsSync;
 
+  /// The counters with a hotkey or a file on this device. Null while nobody is signed in.
+  KeptCounters? keptCounters;
+
   /// Something to tell the person, such as why they were signed out.
   String? notice;
 
@@ -291,6 +314,8 @@ class AppModel extends ChangeNotifier {
   late final _visitTools = VisitTools(
     makeApi: makeApi,
     connect: connectGuest,
+    connectTerminal: (address, token, groupId) =>
+        connectTerminal(address, token, groupId, isGuest: true),
     voice: voice,
     store: guestStore,
     makeRoom: _makeRoom,
@@ -530,6 +555,8 @@ class AppModel extends ChangeNotifier {
         final connect? => (boardId) => connect(address, api.token!, boardId),
         null => null,
       },
+      connectTerminal: (groupId) =>
+          connectTerminal(address, api.token!, groupId),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
@@ -573,6 +600,13 @@ class AppModel extends ChangeNotifier {
         null => null,
       },
     );
+    // First, because the session can end while it starts.
+    keptCounters = KeptCounters(
+      settings,
+      accountId: account.id,
+      counters: opened.counters,
+    );
+    hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);
     opened.start();
     streamLog.open(
@@ -607,6 +641,7 @@ class AppModel extends ChangeNotifier {
         SteamLink.forget(settings, session.account.id);
         settings
           ..saveWhispers(session.account.id, const [])
+          ..forgetCounters(session.account.id)
           ..setStartPlace(session.signedInId, null);
         _forgetForms(session);
       }
@@ -678,6 +713,9 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    final counters = keptCounters;
+    keptCounters = null;
+    hotkeys?.isSignedIn = false;
     _settingsSync?.dispose();
     starter.use(null);
     notice = reason;
@@ -691,6 +729,7 @@ class AppModel extends ChangeNotifier {
     }
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {
+      counters?.dispose();
       closing.steam?.cancel();
       closing.dispose();
       // Another account can't see what stays, but their own can once they are back.
@@ -792,6 +831,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    keptCounters?.dispose();
     _isDisposed = true;
     newVisit?.dispose();
     visit?.dispose();

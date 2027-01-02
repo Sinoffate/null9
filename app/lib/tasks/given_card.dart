@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'task_news.dart';
@@ -80,9 +81,11 @@ class GivenCard extends StatelessWidget {
                           spacing: 10,
                           runSpacing: 8,
                           children: [
-                            OutlinedButton(
-                              onPressed: news.later,
-                              child: const Text('Later'),
+                            Careful(
+                              child: OutlinedButton(
+                                onPressed: news.later,
+                                child: const Text('Later'),
+                              ),
                             ),
                             FilledButton(
                               onPressed: () {

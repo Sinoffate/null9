@@ -9,6 +9,7 @@
 
 #include "card.h"
 #include "rtc_video_decoder.h"
+#include "shared.h"
 
 namespace {
 
@@ -63,10 +64,17 @@ libwebrtc::RTCVideoDecoder* MakeDecoder() {
   return stream ? new CardDecoder(std::move(stream)) : nullptr;
 }
 
+// Where the card can't, WebRTC goes on with its own decoder, as it does for H.264.
+libwebrtc::RTCVideoDecoder* MakeAv1Decoder() {
+  auto stream = hw_watch::OpenOnCard(ProgramPath(), hw_watch::kAv1);
+  return stream ? new CardDecoder(std::move(stream)) : nullptr;
+}
+
 }  // namespace
 
 // lib/call/card_decoding.dart calls this at the start and when somebody uses the switch.
 extern "C" __declspec(dllexport) void null9_decode_on_card(int32_t is_allowed) {
   hw_watch::AllowCard(is_allowed != 0);
   libwebrtc::SetH264DecoderMaker(is_allowed ? MakeDecoder : nullptr);
+  libwebrtc::SetAv1DecoderMaker(is_allowed ? MakeAv1Decoder : nullptr);
 }

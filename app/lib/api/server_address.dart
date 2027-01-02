@@ -55,6 +55,9 @@ class ServerAddress {
   Uri get live => _socket('/live');
   Uri board(String id) => _socket('/boards/$id/live');
   Uri get liveGuest => _socket('/guest/live');
+  Uri guestTerminal(String groupId) =>
+      _socket('/guest/terminals/$groupId/live');
+  Uri terminal(String groupId) => _socket('/terminals/$groupId/live');
   Uri liveNotifications({required bool withStreams}) =>
       _socket('/me/notifications/live')
           .replace(query: withStreams ? 'streams=true' : null);

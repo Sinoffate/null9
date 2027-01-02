@@ -2,7 +2,8 @@
 
 Six features that the project owner picked from a list on 1 January 2027, after the ones in
 [the third plan](third-calls-and-streams.md).
-**The owner agreed to this plan on 1 January 2027. Nothing of it is built yet.** The sizes and the
+**The owner agreed to this plan on 1 January 2027. Of it, only
+[night voice](../voice-settings.md#night-voice) is built, for Windows and Linux.** The sizes and the
 [rules for all of them](calls-and-streams.md#rules-for-all-of-them) are the same as there.
 
 | Joins the group | Feature | Size | Needs first |

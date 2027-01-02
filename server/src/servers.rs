@@ -7,9 +7,11 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{Access, require_changes},
+    ai,
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    celebrations,
     challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
@@ -19,7 +21,7 @@ use crate::{
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
-    reports,
+    quotes, reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -163,6 +165,10 @@ pub struct Details {
     has_boards: bool,
     /// The same for counters.
     has_counters: bool,
+    /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
+    has_game_news: bool,
+    /// The same for days that people want celebrated.
+    has_celebrations: bool,
     /// The same for predictions.
     has_predictions: bool,
     /// The same for who picks next.
@@ -171,6 +177,12 @@ pub struct Details {
     has_stand_ins: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
+    /// Missing on servers without a quote book.
+    quotes: quotes::Summary,
+    /// So that an app can tell that it lists what was shared in a channel.
+    has_shared_list: bool,
+    /// The host's own AI, or null without a model.
+    ai: Option<ai::Seen>,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -200,6 +212,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    celebrations_channel_id: Option<Option<Uuid>>,
     /// The same.
     #[serde(default, deserialize_with = "present")]
     temporary_role_id: Option<Option<Uuid>>,
@@ -309,6 +324,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let quotes = quotes::summary(&mut db, &access, &visible).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -329,6 +345,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         deletes_many: true,
         has_pins: true,
+        has_shared_list: true,
         has_shelf: true,
         has_polls: true,
         has_inner_groups: true,
@@ -341,10 +358,14 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_dice: true,
         has_boards: true,
         has_counters: true,
+        has_game_news: true,
+        has_celebrations: true,
         has_predictions: true,
         has_picks: true,
         has_stand_ins: true,
         owner_change,
+        quotes,
+        ai: ai::seen(app),
         away,
         lockdown,
     })
@@ -409,6 +430,8 @@ pub async fn update(
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        // Also when it stays the same: the answer would tell about a channel that is hidden.
+        || body.celebrations_channel_id.is_some()
         || body.link_previews.is_some_and(|is_on| is_on != old_previews)
         || new_temporary_role.is_some()
     {
@@ -505,6 +528,9 @@ pub async fn update(
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {
         away::change(&mut tx, &access, away).await?;
+    }
+    if let Some(channel) = body.celebrations_channel_id {
+        celebrations::set_channel(&mut tx, &access, channel).await?;
     }
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;
