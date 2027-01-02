@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:voice_cleaner/voice_cleaner.dart';
+
 import 'gated_tracks.dart';
 import 'microphone_use.dart';
 
@@ -12,6 +14,7 @@ class MicrophoneLevel {
     required this.microphone,
     required this.isMuted,
     this.isReopening = _never,
+    this._lift = _liftNow,
     MicrophoneUse? use,
   }) : _use = use ?? MicrophoneUse.shared;
 
@@ -22,6 +25,11 @@ class MicrophoneLevel {
   /// Whether the microphone goes away for a moment. Nothing listens to it meanwhile.
   final bool Function() isReopening;
   static bool _never() => false;
+
+  /// How much louder night voice makes the microphone. It does not count here, or the room
+  /// alone could keep the microphone open.
+  final double Function() _lift;
+  static double _liftNow() => VoiceLift.now;
   final MicrophoneUse _use;
 
   Stream<double> get shown => _shown.stream;
@@ -51,7 +59,8 @@ class MicrophoneLevel {
       if (_stop == null || now != _measured) {
         unawaited(_stop?.call());
         _measured = now;
-        _stop = now?.listenToLevel((level) {
+        _stop = now?.listenToLevel((heard) {
+          final level = heard / _lift();
           _shown.add(level);
           _forVoice.add(level);
         });

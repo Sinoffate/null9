@@ -50,6 +50,10 @@ class Soundboard extends ChangeNotifier {
   /// How much of [playing] the others have got.
   Duration get position => _calls.soundPosition ?? Duration.zero;
 
+  /// Whether [playing] can't begin before the typed line that is read now has ended.
+  bool get isHeld => _isHeld;
+  bool _isHeld = false;
+
   /// The sound that plays to this person alone.
   BoardSound? get trying => _trying;
   BoardSound? _trying;
@@ -162,7 +166,7 @@ class Soundboard extends ChangeNotifier {
   // Playing them
 
   /// Plays a sound into the call, or stops it if it plays already. Any other one stops.
-  /// Throws a [CallException] if it can't.
+  /// A typed line that is read now ends first. Throws a [CallException] if it can't.
   Future<void> press(BoardSound sound) async {
     final isOn = _playing?.id == sound.id;
     await stop();
@@ -172,10 +176,10 @@ class Soundboard extends ChangeNotifier {
     notifyListeners();
     try {
       final samples = await _load(sound);
-      if (press != _press) return;
+      if (press != _press || !await _afterLine(press)) return;
       await _calls.playSound(samples, volume: sound.volume);
       if (press != _press) return;
-      if (_calls.soundPosition == null) return _end();
+      if (!_isSent) return _end();
       if (!_calls.state.value.isDeafened) _play(samples, sound.volume);
       _looks = Timer.periodic(
         const Duration(milliseconds: 200),
@@ -186,6 +190,22 @@ class Soundboard extends ChangeNotifier {
       if (press == _press) _end();
       rethrow;
     }
+  }
+
+  /// Waits until no typed line is read. Answers whether the sound may still begin.
+  Future<bool> _afterLine(int press) async {
+    if (_calls.sentSound != SentSound.line) return true;
+    _isHeld = true;
+    notifyListeners();
+    while (_calls.sentSound == SentSound.line) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (press != _press) return false;
+    }
+    _isHeld = false;
+    final state = _calls.state.value;
+    if (state.phase == CallPhase.inCall && state.maySpeak) return true;
+    _end();
+    return false;
   }
 
   /// Plays a sound to this person alone, or stops that.
@@ -225,11 +245,12 @@ class Soundboard extends ChangeNotifier {
   Future<void> stop() async {
     final wasPlaying = _playing != null;
     _end();
-    if (wasPlaying) await _calls.stopSound();
+    if (wasPlaying && _isSent) await _calls.stopSound();
   }
 
   void _end() {
     _press++;
+    _isHeld = false;
     _looks?.cancel();
     _looks = null;
     _heard?.stop();
@@ -239,8 +260,11 @@ class Soundboard extends ChangeNotifier {
     if (!_isDisposed) notifyListeners();
   }
 
+  /// A typed line may have taken its place.
+  bool get _isSent => _calls.sentSound == SentSound.board;
+
   void _look() {
-    if (_calls.soundPosition != null) return notifyListeners();
+    if (_isSent) return notifyListeners();
     // The person hears the last bit of it a moment later than it is sent.
     _heard = null;
     _end();
@@ -249,7 +273,7 @@ class Soundboard extends ChangeNotifier {
   void _onCall() {
     final state = _calls.state.value;
     // A moderator or the server may have stopped it, or the call has ended.
-    if (_looks != null && _calls.soundPosition == null) {
+    if (_looks != null && !_isSent) {
       if (state.phase != CallPhase.inCall || !state.maySpeak) _end();
     }
   }

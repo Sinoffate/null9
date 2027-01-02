@@ -188,6 +188,9 @@ void main() {
   }, variant: onWindows);
 
   testWidgets('has the look of every interface', (tester) async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
     await open(tester);
     for (final one in interfaces) {
       settings.interface = one.id;

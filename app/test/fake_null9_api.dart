@@ -26,6 +26,7 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/teams/team_models.dart';
 import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
@@ -731,6 +732,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return _changeMe(picture: account.picture, joinSound: () => null);
   }
 
+  /// The files behind the ids of banners.
+  final Map<String, Uint8List> banners = {};
+
+  @override
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  }) async {
+    _check('set look $nameEffect, $frame');
+    return _changeMe(picture: account.picture, look: () => (nameEffect, frame));
+  }
+
+  @override
+  Future<Account> setBanner(Uint8List banner) async {
+    _check('set banner');
+    final id = 'banner-${banners.length}';
+    banners[id] = banner;
+    return _changeMe(picture: account.picture, banner: () => id);
+  }
+
+  @override
+  Future<Account> removeBanner() async {
+    _check('remove banner');
+    return _changeMe(picture: account.picture, banner: () => null);
+  }
+
+  @override
+  Future<Uint8List> readBanner(String bannerId) async {
+    _check('banner $bannerId');
+    return banners[bannerId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
   @override
   Future<Uint8List> readJoinSound(String soundId) async {
     _check('join sound $soundId');
@@ -744,6 +778,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? picture,
     String? Function()? joinSound,
     PersonStatus? status,
+    (String?, String?) Function()? look,
+    String? Function()? banner,
     bool? sharesGames,
   }) => account = Account(
     id: account.id,
@@ -756,6 +792,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
+    nameEffect: look == null ? account.nameEffect : look().$1,
+    frame: look == null ? account.frame : look().$2,
+    banner: banner == null ? account.banner : banner(),
+    hasLooks: account.hasLooks,
     sharesGames: sharesGames ?? account.sharesGames,
   );
 
@@ -1402,6 +1442,61 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
+
+  /// By channel.
+  final counterLists = <String, List<Counter>>{};
+
+  /// Holds the answer to the next questions for counters back.
+  Completer<void>? countersWait;
+
+  @override
+  Future<List<Counter>> counters(String channelId) async {
+    _check('counters $channelId');
+    final answer = counterLists[channelId] ?? const [];
+    await countersWait?.future;
+    return answer;
+  }
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) async {
+    _check('add counter $name $number in $channelId');
+    return Counter(id: 'counter-$name', name: name, number: number);
+  }
+
+  @override
+  Future<void> count(String counterId, CounterStep step) async =>
+      _check('count $counterId ${step.name}');
+
+  @override
+  Future<void> changeCounter(
+    String counterId, {
+    String? name,
+    int? number,
+  }) async => _check('change counter $counterId $name $number');
+
+  @override
+  Future<void> removeCounter(String counterId) async =>
+      _check('remove counter $counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) async {
+    _check('show $counterId on $streamId ${corner.name}');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
+  @override
+  Future<Message> hideCounter(String streamId) async {
+    _check('hide the counter on $streamId');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
 
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
@@ -2362,6 +2457,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return grant;
   }
 
+  /// What comes of moving people into teams or back. Whoever is not in it was moved.
+  Map<String, MoveResult> moveResults = {};
+
+  @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) async {
+    _check('split $channelId ${teams.join('; ')}');
+    return {
+      for (final team in teams)
+        for (final id in team.people) id: moveResults[id] ?? MoveResult.moved,
+    };
+  }
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) async {
+    _check('end teams $channelId');
+    return moveResults;
+  }
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) async =>
+      _check('answer teams $channelId $go');
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) async =>
+      _check('show teams $channelId ${teams.join('; ')}');
+
+  @override
+  Future<void> hideTeams(String channelId) async =>
+      _check('hide teams $channelId');
+
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
@@ -2472,6 +2600,42 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> stopTimer(String channelId) async =>
       _check('stop timer $channelId');
+
+  /// What the next answer about knocking is instead of success.
+  ApiException? knockFailure;
+
+  /// Where the own knock stands. Null once it is over.
+  OwnKnockNews? ownKnockNow;
+  List<Knock> knocking = [];
+
+  void _checkKnock(String what) {
+    _check(what);
+    if (knockFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> knock(String channelId, {String message = ''}) async =>
+      _checkKnock('knock $channelId $message');
+
+  @override
+  Future<void> takeKnockBack(String channelId) async =>
+      _checkKnock('take knock back $channelId');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    _check('own knock $channelId');
+    return ownKnockNow;
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) async {
+    _check('knocks $channelId');
+    return knocking;
+  }
+
+  @override
+  Future<void> letIn(String channelId, String userId) async =>
+      _checkKnock('let in $channelId $userId');
 
   @override
   Future<void> poke(

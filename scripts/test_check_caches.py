@@ -57,6 +57,11 @@ class Caches(unittest.TestCase):
         self.wrong(step("mozilla-actions/sccache-action", PULL))
         self.wrong(step("actions/cache/restore", PULL, more="          restore-keys: compiled-"))
 
+    def test_refuses_caches_of_other_actions(self):
+        self.wrong(step("actions/setup-go", more="          cache: true"))
+        self.wrong(step("actions/setup-node", more="          cache: npm"))
+        self.right(step("actions/setup-go", more="          cache: false"))
+
 
 if __name__ == "__main__":
     unittest.main()

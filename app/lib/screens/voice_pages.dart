@@ -101,29 +101,43 @@ class _SoundPageState extends State<SoundPage> {
   /// Kept, because every new one would start listening again.
   Stream<double>? _level;
   bool _isForMusic = false;
+  bool _hasNightVoice = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final calls = VoiceScope.of(context).calls;
     if (calls == _calls) return;
-    _calls?.state.removeListener(_onCall);
-    _calls = calls..state.addListener(_onCall);
+    _forget();
+    _calls = calls
+      ..state.addListener(_onCall)
+      ..nightVoice.state.addListener(_onCall);
     _onCall();
   }
 
   @override
   void dispose() {
-    _calls?.state.removeListener(_onCall);
+    _forget();
     super.dispose();
+  }
+
+  void _forget() {
+    _calls?.state.removeListener(_onCall);
+    _calls?.nightVoice.state.removeListener(_onCall);
   }
 
   void _onCall() {
     final state = _calls!.state.value;
     final isInCall = state.phase != CallPhase.idle;
-    if (isInCall == (_level != null) && state.isForMusic == _isForMusic) return;
+    final hasNightVoice = _calls!.nightVoice.isOn;
+    if (isInCall == (_level != null) &&
+        state.isForMusic == _isForMusic &&
+        hasNightVoice == _hasNightVoice) {
+      return;
+    }
     setState(() {
       _isForMusic = state.isForMusic;
+      _hasNightVoice = hasNightVoice;
       _level = isInCall ? _level ?? _calls!.microphoneLevel : null;
     });
   }
@@ -151,6 +165,7 @@ class _SoundPageState extends State<SoundPage> {
               test: voice.test,
               callLevel: _level,
               isForMusic: _isForMusic,
+              hasNightVoice: _hasNightVoice,
               check: switch (widget.session) {
                 final session? when CallPlaces.maybeOf(context) != null => (
                   session.server?.name ?? 'the server',

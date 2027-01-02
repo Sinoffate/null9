@@ -568,9 +568,10 @@ fn explain(error: Error) -> String {
         | Error::SecurityKeyWrong
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
-        Error::TooManyRequests | Error::SlowMode(_) | Error::DeletionLimit(_) => {
-            "Too many requests.".into()
-        }
+        Error::TooManyRequests
+        | Error::SlowMode(_)
+        | Error::AskedTooMuch(_)
+        | Error::DeletionLimit(_) => "Too many requests.".into(),
         Error::FormWrong(_) => "A form is not filled in right.".into(),
     }
 }

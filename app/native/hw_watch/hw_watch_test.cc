@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "../av1_frames/av1_frames.h"
 #include "card.h"
 #include "encoder.h"
 #include "failure.h"
@@ -260,6 +261,105 @@ Picture Draw(int width, int height, int frame) {
   return picture;
 }
 
+// A game beside a page of text: a landscape of leaves and rocks that turns and comes closer, so
+// that no part of it is ever just moved, and small letters that scroll.
+class BusyScene {
+ public:
+  BusyScene(int width, int height) : width_(width), height_(height), ground_(kSide * kSide) {
+    std::mt19937 random(7);
+    std::vector<float> sum(ground_.size());
+    float part = 1;
+    for (int cells = 8; cells <= kSide / 2; cells *= 2) {
+      std::vector<float> corners(static_cast<size_t>(cells) * cells);
+      for (float& corner : corners) corner = static_cast<float>(random() % 1024) / 1023 - 0.5f;
+      const auto at = [&](int x, int y) {
+        return corners[static_cast<size_t>(y % cells) * cells + x % cells];
+      };
+      const int spacing = kSide / cells;
+      for (int y = 0; y < kSide; ++y) {
+        const float down = static_cast<float>(y % spacing) / static_cast<float>(spacing);
+        for (int x = 0; x < kSide; ++x) {
+          const float right = static_cast<float>(x % spacing) / static_cast<float>(spacing);
+          const int column = x / spacing;
+          const int row = y / spacing;
+          const float above = at(column, row) * (1 - right) + at(column + 1, row) * right;
+          const float below = at(column, row + 1) * (1 - right) + at(column + 1, row + 1) * right;
+          sum[static_cast<size_t>(y) * kSide + x] += part * (above * (1 - down) + below * down);
+        }
+      }
+      part *= 0.85f;
+    }
+    for (size_t i = 0; i < sum.size(); ++i) {
+      ground_[i] = std::clamp(126 + sum[i] * 90, 16.0f, 235.0f);
+    }
+  }
+
+  Picture Draw(int frame) const {
+    Picture picture = {width_, height_, {}};
+    picture.data.resize(static_cast<size_t>(width_) * height_ * 3 / 2);
+    // The same part of the landscape in every size.
+    const float closer = 1080.0f / static_cast<float>(height_) *
+                         (1.2f - 0.006f * static_cast<float>(frame));
+    const float turn = 0.006f * static_cast<float>(frame);
+    const float across = std::cos(turn) * closer;
+    const float down = std::sin(turn) * closer;
+    const auto ground = [&](int x, int y) {
+      const float right = static_cast<float>(x - width_ * 3 / 4);
+      const float below = static_cast<float>(y - height_ / 2);
+      const float i = right * across - below * down + 4000;
+      const float j = right * down + below * across + 4000;
+      const auto passed = static_cast<float>(frame);
+      // Leaves that go by in front of it.
+      const float leaf = Ground(i * 1.3f - 9.1f * passed, j * 1.3f + 6.4f * passed);
+      return leaf > 150 ? leaf : Ground(i + 5.3f * passed, j + 2.7f * passed);
+    };
+    uint8_t* at = picture.data.data();
+    for (int y = 0; y < height_; ++y) {
+      const auto line = static_cast<uint32_t>(y + frame * 3) / 3;
+      for (int x = 0; x < width_; ++x) {
+        if (x < width_ / 2) {
+          const bool is_ink = line / 7 % 2 == 0 && Mix(static_cast<uint32_t>(x) / 2, line) % 9 < 4;
+          *at++ = is_ink ? 38 : 224;
+        } else {
+          *at++ = static_cast<uint8_t>(ground(x, y));
+        }
+      }
+    }
+    for (int y = 0; y < height_; y += 2) {
+      for (int x = 0; x < width_; x += 2) {
+        const float color = x < width_ / 2 ? 0 : (ground(x, y) - 126) / 4;
+        *at++ = static_cast<uint8_t>(128 - color);
+        *at++ = static_cast<uint8_t>(128 + color / 2);
+      }
+    }
+    return picture;
+  }
+
+ private:
+  static constexpr int kSide = 2048;
+
+  static uint32_t Mix(uint32_t x, uint32_t y) {
+    uint32_t mixed = x * 374761393u + y * 668265263u;
+    mixed = (mixed ^ mixed >> 13) * 1274126177u;
+    return mixed ^ mixed >> 16;
+  }
+
+  // Between four points. Both have to be above 0.
+  float Ground(float x, float y) const {
+    const auto column = static_cast<size_t>(x);
+    const auto row = static_cast<size_t>(y);
+    const float right = x - static_cast<float>(column);
+    const float below = y - static_cast<float>(row);
+    const auto at = [&](size_t i, size_t j) { return ground_[j % kSide * kSide + i % kSide]; };
+    return (at(column, row) * (1 - right) + at(column + 1, row) * right) * (1 - below) +
+           (at(column, row + 1) * (1 - right) + at(column + 1, row + 1) * right) * below;
+  }
+
+  const int width_;
+  const int height_;
+  std::vector<float> ground_;
+};
+
 struct Test {
   Wanted wanted;
   std::vector<Frame> frames;
@@ -315,8 +415,36 @@ struct Maker {
   Open open;
 };
 
-Test Encode(const Maker& maker, const Wanted& wanted, int count) {
-  const char* const format = wanted.format == hw_share::Format::kH265 ? "H.265" : "H.264";
+// Shares pass on only these parts of a frame. See rebuild.rs in app/share_part/.
+std::vector<uint8_t> AsShared(const std::vector<uint8_t>& frame) {
+  std::vector<uint8_t> rest;
+  for (const hw_share::Av1Part& part : hw_share::Av1Parts(frame)) {
+    if (part.kind != null9::av1::kSequenceHeader && part.kind != null9::av1::kFrameHeader &&
+        part.kind != null9::av1::kTileGroup && part.kind != null9::av1::kFrame) {
+      continue;
+    }
+    rest.insert(rest.end(), frame.begin() + static_cast<std::ptrdiff_t>(part.start),
+                frame.begin() + static_cast<std::ptrdiff_t>(part.end));
+  }
+  return rest;
+}
+
+// The app that shares gives up AV1 that the gate of viewers refuses, and goes on with H.264. So
+// the card never gets any, and its filter needs not take it.
+bool IsShared(const Test& test) {
+  null9::Gate gate;
+  for (const Frame& frame : test.frames) {
+    if (gate.Pass({frame.data.data(), frame.data.size()})) continue;
+    std::printf("  not tried: no share uses this AV1, because viewers refuse it\n");
+    return false;
+  }
+  return true;
+}
+
+// Without `pictures`, it draws them itself.
+Test Encode(const Maker& maker, const Wanted& wanted, int count,
+            const std::vector<Picture>* pictures = nullptr) {
+  const char* const format = NameOf(wanted.format);
   Step("opening the %s encoder for %dx%d", format, wanted.width, wanted.height);
   const auto device = MakeDevice(maker.adapter.Get());
   Upload upload(device.Get(), wanted.width, wanted.height);
@@ -332,9 +460,11 @@ Test Encode(const Maker& maker, const Wanted& wanted, int count) {
       if (!target) Sleep(2);
     }
     if (!target) throw Failure{E_FAIL, "the encoder stopped taking pictures"};
-    upload.Put(Draw(wanted.width, wanted.height, i), target);
+    upload.Put(pictures ? (*pictures)[static_cast<size_t>(i)]
+                        : Draw(wanted.width, wanted.height, i),
+               target);
     // As when somebody new begins to watch in the middle.
-    encoder->Send(1'000'000LL * i / wanted.frame_rate, i == 0 || i == count / 2);
+    encoder->Send(1'000'000LL * i / wanted.frame_rate, i == 0 || (i == count / 2 && !pictures));
   }
   const auto until = Clock::now() + std::chrono::seconds(5);
   while (test.frames.size() < static_cast<size_t>(count) && Clock::now() < until) {
@@ -342,6 +472,9 @@ Test Encode(const Maker& maker, const Wanted& wanted, int count) {
   }
   if (test.frames.size() != static_cast<size_t>(count)) {
     throw Failure{E_FAIL, "the encoder left out frames"};
+  }
+  if (wanted.format == hw_share::Format::kAv1) {
+    for (Frame& made : test.frames) made.data = AsShared(made.data);
   }
   Step("closing the %s encoder for %dx%d", format, wanted.width, wanted.height);
   return test;
@@ -480,6 +613,16 @@ void CheckSwitch(const Test& test) {
   Expect(!hw_watch::OpenOnCard(decode_path, mode), "off has to stop new streams");
   hw_watch::AllowCard(true);
   Expect(decode(stream.get()) == Answer::kUnfit, "a stream must not go back to the card");
+
+  // The test itself ends at the first frame of this, as a program does when its driver breaks.
+  for (int i = 0; i < 3; ++i) {
+    const auto bad = hw_watch::OpenOnCard(own_path, hw_watch::kAv1);
+    Expect(bad && decode(bad.get()) == Answer::kFailed, "the bad program has to fail for AV1");
+  }
+  Expect(!hw_watch::OpenOnCard(own_path, hw_watch::kAv1),
+         "a card that fails at AV1 has to be left alone with it");
+  Expect(hw_watch::OpenOnCard(decode_path, mode) != nullptr,
+         "a card that fails at AV1 has to stay for the other formats");
 
   for (int i = 0; i < 3; ++i) {
     const auto bad = hw_watch::OpenOnCard(own_path, L"crash");
@@ -725,7 +868,7 @@ void Measure(const Test& test, const std::wstring& how) {
     std::printf(", video part of the card not used\n");
   }
   std::fflush(stdout);
-  if (how != hw_watch::kH264 && how != hw_watch::kH265) return;
+  if (how == L"processor") return;
   Expect(busy > 0, "Windows has to see the card's video part at work");
   Expect(static_cast<double>(took.size()) / seconds > rate * 0.95,
          "the card has to keep up");
@@ -812,29 +955,126 @@ void CheckH264(const Maker& maker) {
   }
 }
 
-// Needs a graphics card, as Windows has no other decoder for it.
-void CheckH265(const Maker& maker) {
+// Needs a graphics card, as Windows has no other decoder for these formats.
+void CheckNewer(const Maker& maker, hw_share::Format format) {
+  const wchar_t* const on_card =
+      format == hw_share::Format::kAv1 ? hw_watch::kAv1 : hw_watch::kH265;
   std::string failure;
-  if (!StartStream(decode_path, &failure, hw_watch::kH265)) {
+  if (!StartStream(decode_path, &failure, on_card)) {
     std::printf("  No graphics card here can decode it: %s\n", failure.c_str());
     return;
   }
-  mode = hw_watch::kH265;
-  const auto wanted = [](int width, int height, int kbps) {
+  mode = on_card;
+  const auto wanted = [format](int width, int height, int kbps) {
     Wanted made = {width, height, 60, kbps};
-    made.format = hw_share::Format::kH265;
+    made.format = format;
     return made;
   };
   const Wanted full = wanted(1920, 1080, 12000);
   if (!IsThere(maker, full)) return;
   const Test first = Encode(maker, full, 30);
-  hw_share::PrintParts(first.frames, hw_share::Format::kH265);
-  CheckOrder(first, EncodeUneven(maker, hw_share::Format::kH265));
+  hw_share::PrintParts(first.frames, format);
+  if (format == hw_share::Format::kAv1 && !IsShared(first)) return;
+  CheckOrder(first, EncodeUneven(maker, format));
   CheckDamage(first);
   for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
     const Test test = Encode(maker, large, 30);
     if (const auto stream = MustStart()) CheckPictures(stream.get(), test);
-    Measure(test, hw_watch::kH265);
+    Measure(test, on_card);
+  }
+}
+
+// How alike the brightness of two pictures is on the left half or the right one, in decibels.
+double HalfLikeness(const Picture& a, const View& b, bool is_right) {
+  const int half = a.width / 2;
+  double sum = 0;
+  for (int y = 0; y < a.height; ++y) {
+    const uint8_t* const row =
+        a.data.data() + static_cast<size_t>(y) * a.width + (is_right ? half : 0);
+    const uint8_t* const other = b.y + static_cast<size_t>(y) * b.stride + (is_right ? half : 0);
+    int64_t here = 0;
+    for (int x = 0; x < half; ++x) {
+      const int difference = row[x] - other[x];
+      here += difference * difference;
+    }
+    sum += static_cast<double>(here);
+  }
+  if (sum == 0) return 99;
+  return 10 * std::log10(255.0 * 255.0 * half * a.height / sum);
+}
+
+// How few bits AV1 needs to look as good as H.264 does with all that a share may take. It only
+// measures, so no answer is wrong.
+void CompareBitrates(const Maker& maker) {
+  std::string failure;
+  if (!StartStream(decode_path, &failure, hw_watch::kAv1)) {
+    std::printf("  No graphics card here can decode it: %s\n", failure.c_str());
+    return;
+  }
+  Wanted newer = kFull;
+  newer.format = hw_share::Format::kAv1;
+  if (!IsThere(maker, kFull) || !IsThere(maker, newer)) return;
+  if (!IsShared(Encode(maker, newer, 2))) return;
+  constexpr int kPictures = 30;
+  // Before this one, the first key frame still shows.
+  constexpr int kSettled = 12;
+  struct Looks {
+    double text;
+    double landscape;
+  };
+  const auto look = [&](const Wanted& wanted, const std::vector<Picture>& pictures) {
+    const Test test = Encode(maker, wanted, kPictures, &pictures);
+    const bool is_av1 = wanted.format == hw_share::Format::kAv1;
+    const auto stream = MustStart(decode_path, is_av1 ? hw_watch::kAv1 : hw_watch::kH264);
+    if (!stream) throw Failure{E_FAIL, "starting the decoder"};
+    Looks looks = {};
+    size_t bytes = 0;
+    for (int i = 0; i < kPictures; ++i) {
+      Step("comparing picture %d of %dx%d", i, wanted.width, wanted.height);
+      const Frame& frame = test.frames[static_cast<size_t>(i)];
+      View view;
+      if (stream->Decode(frame.data.data(), frame.data.size(), &view) != Answer::kDone ||
+          view.width != wanted.width || view.height != wanted.height) {
+        throw Failure{E_FAIL, "decoding for the comparison"};
+      }
+      if (i < kSettled) continue;
+      const Picture& picture = pictures[static_cast<size_t>(i)];
+      looks.text += HalfLikeness(picture, view, false) / (kPictures - kSettled);
+      looks.landscape += HalfLikeness(picture, view, true) / (kPictures - kSettled);
+      bytes += frame.data.size();
+    }
+    std::printf("  %-5s %dx%d at %d kbps: text %.1f dB, landscape %.1f dB, used %.0f kbps\n",
+                NameOf(wanted.format), wanted.width, wanted.height, wanted.kbps, looks.text,
+                looks.landscape,
+                static_cast<double>(bytes) * 8 * wanted.frame_rate / (kPictures - kSettled) / 1000);
+    std::fflush(stdout);
+    return looks;
+  };
+  // As shareBitrate in app/lib/call/share_support.dart has it.
+  for (const Wanted& full : {Wanted{1920, 1080, 60, 16000}, Wanted{2560, 1440, 60, 28444},
+                             Wanted{3840, 2160, 60, 40000}}) {
+    Step("drawing for %dx%d", full.width, full.height);
+    const BusyScene scene(full.width, full.height);
+    std::vector<Picture> pictures;
+    for (int i = 0; i < kPictures; ++i) {
+      Step("drawing picture %d of %dx%d", i, full.width, full.height);
+      pictures.push_back(scene.Draw(i));
+    }
+    const Looks before = look(full, pictures);
+    int least = 0;
+    for (const int percent : {100, 80, 70, 60, 50}) {
+      Wanted wanted = full;
+      wanted.format = hw_share::Format::kAv1;
+      wanted.kbps = full.kbps / 100 * percent;
+      const Looks looks = look(wanted, pictures);
+      if (looks.text >= before.text && looks.landscape >= before.landscape) least = percent;
+    }
+    if (least) {
+      std::printf("  %dx%d: AV1 is at least as good with %d%% of the bits\n", full.width,
+                  full.height, least);
+    } else {
+      std::printf("  %dx%d: AV1 is not as good in everything\n", full.width, full.height);
+    }
   }
 }
 
@@ -877,10 +1117,18 @@ std::vector<Part> ListParts(const std::vector<Maker>& makers) {
   std::vector<Part> parts;
   for (const Maker& maker : makers) {
     if (!maker.adapter) continue;
-    parts.push_back({"H.265: " + maker.name, [&maker] { CheckH265(maker); }});
+    for (const hw_share::Format format : {hw_share::Format::kH265, hw_share::Format::kAv1}) {
+      parts.push_back({std::string(NameOf(format)) + ": " + maker.name,
+                       [&maker, format] { CheckNewer(maker, format); }});
+    }
   }
   for (const Maker& maker : makers) {
     parts.push_back({"H.264: " + maker.name, [&maker] { CheckH264(maker); }});
+  }
+  for (const Maker& maker : makers) {
+    if (!maker.adapter) continue;
+    parts.push_back({"How few bits AV1 needs: " + maker.name,
+                     [&maker] { CompareBitrates(maker); }});
   }
   parts.push_back({"What it takes to watch",
                    [&makers] { CheckLoad(FirstThatWorks(makers)); }});

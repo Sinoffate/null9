@@ -11,6 +11,10 @@ import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'big_screen/big_start.dart';
+import 'big_screen/pads.dart';
+import 'call/microphone_access.dart';
+import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
@@ -23,6 +27,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
@@ -111,6 +116,11 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  settings.isTv = await isTv();
+  final asksForBigScreen = startBigScreen(
+    settings,
+    isGamingMode: isSteamGamingMode(),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -133,16 +143,43 @@ Future<void> main(List<String> arguments) async {
                 .firstOrNull
                 ?.name ??
             sound.title,
+      final CounterHotkey counter => switch (settings.nameOfCounter(
+        counter.counterId,
+      )) {
+        final name? => CounterHotkey(
+          counter.counterId,
+          counter.step,
+          name: name,
+        ).title,
+        null => counter.title,
+      },
       final use => use?.title ?? id,
     },
   );
-  final calls = LiveKitCallService(sharePart: SharePart.installed());
+  bool onlyListens() => chosenInterface(settings)?.isBigScreen ?? false;
+  // Everything that opens a microphone asks this one.
+  final tvMicrophone = settings.isTv
+      ? TvMicrophoneAccess(onlyListens: onlyListens)
+      : null;
+  final calls = LiveKitCallService(
+    sharePart: SharePart.installed(),
+    microphoneAccess: tvMicrophone,
+  );
+  if (settings.isTv) {
+    var didOnlyListen = onlyListens();
+    settings.addListener(() {
+      if (onlyListens() == didOnlyListen) return;
+      didOnlyListen = !didOnlyListen;
+      // Someone may talk in a call now.
+      calls.lookAtMicrophone();
+    });
+  }
   CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,
-    test: LoopbackMicrophoneTest(),
-    recorder: MicrophoneRecorder(calls),
+    test: LoopbackMicrophoneTest(access: tvMicrophone),
+    recorder: MicrophoneRecorder(calls, access: tvMicrophone),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
@@ -173,6 +210,7 @@ Future<void> main(List<String> arguments) async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final pads = Pads.forThisSystem();
   final hotkeys = keys == null
       ? null
       : Hotkeys(
@@ -207,6 +245,7 @@ Future<void> main(List<String> arguments) async {
     makeDirect: messages.open,
     eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
+    speechMaker: SpeechMaker.forThisSystem(),
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
         ? playToEndOnPhone(recordingSound())
@@ -218,9 +257,10 @@ Future<void> main(List<String> arguments) async {
               )
               .done,
     idleTime: phone == null
-        ? KeySystem.current.idleTime
+        ? Pads.withThem(KeySystem.current.idleTime, pads)
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    counted: sounds.counted,
     makingWay: switch (PhoneSystem.forThisSystem()) {
       null => null,
       final system => MakingWay(
@@ -241,6 +281,7 @@ Future<void> main(List<String> arguments) async {
     },
     sayHandUp: sounds.sayHandUp,
     playTimerSound: sounds.timer,
+    sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
@@ -278,7 +319,6 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
-  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -296,7 +336,8 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
-      isTv: onTv,
+      pads: pads,
+      asksForBigScreen: asksForBigScreen,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {

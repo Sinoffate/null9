@@ -16,6 +16,7 @@ import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../teams/team_models.dart';
 import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -170,6 +171,16 @@ sealed class LiveUpdate {
           userId: GameActivity.fromJson(activity as Json),
       },
       idle: {for (final id in json['idle'] as List? ?? const []) id as String},
+      splits: {
+        for (final MapEntry(key: channelId, value: split)
+            in (json['splits'] as Json? ?? const {}).entries)
+          channelId: SplitNow.fromJson(split as Json),
+      },
+      shownTeams: {
+        for (final MapEntry(key: channelId, value: shown)
+            in (json['shown_teams'] as Json? ?? const {}).entries)
+          channelId: ShownTeams.fromJson(shown as Json),
+      },
       guests: {
         for (final MapEntry(key: channelId, value: guests)
             in (json['guests'] as Json? ?? const {}).entries)
@@ -199,6 +210,11 @@ sealed class LiveUpdate {
             userId: ConnectionNews.read(numbers as Json),
         },
     }),
+    'counters' => LiveCounters(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      counters: listOf(json['counters'], Counter.fromJson),
+    ),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -273,6 +289,17 @@ sealed class LiveUpdate {
       json['channel_id'] as String,
       by: json['by'] as String,
     ),
+    'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
+    'knock_ended' => LiveKnockEnded(
+      json['channel_id'] as String,
+      userId: json['user_id'] as String,
+      by: json['by'] as String?,
+    ),
+    'knock_let_in' => LiveLetIn(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+      secondsLeft: json['seconds_left'] as int,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -321,6 +348,8 @@ class LivePresence extends LiveUpdate {
     this.streams = const {},
     this.activities = const {},
     this.idle = const {},
+    this.splits = const {},
+    this.shownTeams = const {},
     this.guests = const {},
     this.timers = const {},
   });
@@ -337,6 +366,12 @@ class LivePresence extends LiveUpdate {
 
   /// Those who use none of their devices, and want others to know.
   final Set<String> idle;
+
+  /// The channels that are split into teams.
+  final Map<String, SplitNow> splits;
+
+  /// Teams that someone shows, by channel. Only for the people in that call.
+  final Map<String, ShownTeams> shownTeams;
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;
@@ -508,6 +543,19 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// All counters that a channel has now. The newest one always comes last.
+class LiveCounters extends LiveUpdate {
+  const LiveCounters({
+    required this.serverId,
+    required this.channelId,
+    required this.counters,
+  });
+
+  final String serverId;
+  final String channelId;
+  final List<Counter> counters;
+}
+
 /// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
 class LiveTyping extends LiveUpdate {
   const LiveTyping({
@@ -646,6 +694,40 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone knocks on the call that this device is in.
+class LiveKnock extends LiveUpdate {
+  const LiveKnock(this.channelId, this.knock);
+
+  final String channelId;
+  final Knock knock;
+}
+
+/// A knock is over before its time. It can be one that this app never heard of.
+class LiveKnockEnded extends LiveUpdate {
+  const LiveKnockEnded(this.channelId, {required this.userId, this.by});
+
+  final String channelId;
+  final String userId;
+
+  /// Who let them in. Null if they took it back, or got in without help.
+  final String? by;
+}
+
+/// Someone let this person in after they had knocked.
+class LiveLetIn extends LiveUpdate {
+  const LiveLetIn(
+    this.channelId, {
+    required this.by,
+    required this.secondsLeft,
+  });
+
+  final String channelId;
+  final String by;
+
+  /// How long they have to join.
+  final int secondsLeft;
 }
 
 /// Another device changed a notification setting.

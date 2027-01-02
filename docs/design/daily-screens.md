@@ -61,15 +61,22 @@ For [#605](https://github.com/Sinoffate/null9/issues/605).
 - **The channel of the call** opens at the first press, because nothing changes.
 - **A channel that the person may not join** has only "Open without joining", with the reason.
 - **A stream** opens for watching. That turns on no microphone.
+- **A person** opens the private messages with them, or their profile if they can't be written to: the
+  person blocked them, they take no messages from the person, or this device has no private messages yet. The row
+  says which of the two it opens.
+- **Private groups** are found by their name, and so is someone who is on none of the servers any more but has
+  written with the person. Requests are not, because the name of someone new could be anything.
 - **"Visited last"** has up to 5 places and leaves out the one that is open. "Unread" has up to 10, newest first. Muted
-  channels are only there if they mention the person.
+  channels are only there if they mention the person. Private messages are there too, with the number of unread ones,
+  but not muted conversations or requests. Channels whose messages came before the app started are last, because
+  the server does not say when that was.
 - A screen reader hears "netcode, text channel, nullHybrid, 1 of 5", and the number of results when typing stops.
 
 ![The channel list, the switcher just opened, results, and a voice channel on Android](android-switcher.png)
 
 | From | What |
 | --- | --- |
-| The app | The channels, streams and people of every server it is signed in to, from memory |
+| The app | The channels, streams and people of every server it is signed in to, and the private conversations on this device, from memory |
 | | The places visited last, kept on this device only |
 | The server | Nothing new |
 

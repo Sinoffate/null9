@@ -204,6 +204,7 @@ keys_before=$(cat secrets/livekit-keys.yaml)
 signing_key=$(cat secrets/call-signing-key)
 setup_code=$(cat secrets/setup-code)
 two_factor_key=$(cat secrets/two-factor-key)
+ai_key=$(cat secrets/ai-key)
 if ./setup.sh localhost | grep -q "$setup_code" || [ "$setup_code" != "$(cat secrets/setup-code)" ] ||
     [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ] ||
     [ "$two_factor_key" != "$(cat secrets/two-factor-key)" ]; then
@@ -246,6 +247,17 @@ if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
+
+# The host may write the key of their own AI there. Most have none, so it starts empty.
+printf 'made-up' > secrets/ai-key
+./setup.sh localhost > /dev/null
+if [ "$ai_key" != "" ] || [ "$(cat secrets/ai-key)" != made-up ] ||
+    [ "$(stat -c '%a %u' secrets/ai-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not keep the private file for the key of the host's own AI" >&2
+    exit 1
+fi
+: > secrets/ai-key
+echo "ok: setup makes a file for the key of the host's own AI, and keeps what is in it"
 if [ ! -e secrets/login-client-secret ] || [ -s secrets/login-client-secret ] || [ -s secrets/login-ca.pem ]; then
     echo "FAIL: setup.sh should make empty files for a login service" >&2
     exit 1

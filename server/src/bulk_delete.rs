@@ -2,7 +2,8 @@
 //! request deletes only some of them, so that others can write in between, and the app sends it
 //! again until nothing is left. What reports keep is a copy, which nothing here touches.
 //!
-//! It leaves the lines that tell of a saved copy, like every other way to delete.
+//! It leaves the lines that tell of a saved copy or where the AI is allowed, like every other way
+//! to delete.
 //!
 //! Nobody can tell a stolen moderator's account from its owner. So this follows rank, limits
 //! how much one account can delete in a day, and notes in the log which messages they were.
@@ -160,6 +161,16 @@ pub async fn written(
     .bind(since)
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "DELETE FROM refused_quotes q USING messages m
+         WHERE m.id = q.message_id AND m.author_id = $1 AND m.channel_id = ANY($2)
+             AND m.created_at >= $3 AND m.deleted_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(&channels)
+    .bind(since)
+    .execute(&mut *tx)
+    .await?;
     let kept = sqlx::query_scalar(
         "SELECT count(*) FROM messages WHERE author_id = $1 AND channel_id = ANY($2)
              AND deleted_at IS NULL AND created_at >= $3",
@@ -171,6 +182,7 @@ pub async fn written(
     .await?;
     tx.commit().await?;
     app.wake_file_removal();
+    app.ai.line.forget(|question| ids.contains(&question.id));
     let kept = (!has_more).then_some(kept);
     Ok(Json(Done { has_more, kept, ..deletion.done() }))
 }
@@ -193,7 +205,9 @@ pub async fn selection(
         "SELECT m.id, m.author_id FROM messages m LEFT JOIN streams s
              ON s.message_id = m.id AND s.ended_at IS NULL
          WHERE m.id = ANY($1) AND m.channel_id = $2 AND s.message_id IS NULL
-             AND NOT m.saved_copy",
+             AND NOT m.saved_copy
+             -- Nobody can delete what says where the AI is allowed.
+             AND m.kind IN ('message', 'ai_answer', 'game_news', 'celebration')",
     )
     .bind(&body.message_ids)
     .bind(channel_id)
@@ -221,13 +235,16 @@ pub async fn selection(
     }
     deletion.erase(&mut tx, &access, &ids).await?;
     // Those that a report hid are deleted already. Now nobody can show them again.
-    sqlx::query("DELETE FROM hidden_messages WHERE message_id = ANY($1)")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
+    for query in [
+        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
+        "DELETE FROM refused_quotes WHERE message_id = ANY($1)",
+    ] {
+        sqlx::query(query).bind(&ids).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     app.wake_file_removal();
     let deleted: HashSet<Uuid> = ids.into_iter().collect();
+    app.ai.line.forget(|question| deleted.contains(&question.id));
     let kept = body.message_ids.into_iter().filter(|id| !deleted.contains(id)).collect();
     Ok(Json(Done { kept_ids: Some(kept), ..deletion.done() }))
 }

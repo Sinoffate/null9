@@ -87,6 +87,33 @@ void main() {
     live.stop();
   });
 
+  testWidgets('hears all counters of a channel at once', (tester) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({
+      'type': 'counters',
+      'server_id': 's1',
+      'channel_id': 'c',
+      'counters': [
+        {
+          'id': 'd',
+          'name': 'Deaths',
+          'number': 5,
+          'changed_by': null,
+          'changed_by_name': null,
+          'can_undo': false,
+        },
+      ],
+    });
+    await tester.pump();
+    final news = updates.last as LiveCounters;
+    expect(news.serverId, 's1');
+    expect(news.channelId, 'c');
+    expect(news.counters, const [Counter(id: 'd', name: 'Deaths', number: 5)]);
+    live.stop();
+  });
+
   testWidgets('passes call messages both ways', (tester) async {
     live.start();
     await tester.pump();

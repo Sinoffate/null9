@@ -47,10 +47,16 @@ void main() {
   test('closing falls and opening rises', () {
     for (final (tone, style) in all) {
       // Nothing closes or opens with these.
-      if (tone == Tone.stillThere || tone == Tone.hand) continue;
+      if (const {Tone.stillThere, Tone.hand, Tone.knock}.contains(tone)) {
+        continue;
+      }
       if (ToneSettings.joining.single.contains(tone)) continue;
       if (ToneSettings.timer.single.contains(tone)) continue;
-      final rises = tone == Tone.unmute || tone == Tone.undeafen;
+      final rises = const {
+        Tone.unmute,
+        Tone.undeafen,
+        Tone.counted,
+      }.contains(tone);
       final samples = tone.samples(style);
       final first = pitch(samples.sublist(0, toneRate ~/ 20));
       final last = pitch(samples.sublist(samples.length * 2 ~/ 3));
