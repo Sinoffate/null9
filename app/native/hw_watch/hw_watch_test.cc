@@ -275,13 +275,13 @@ class BusyScene {
       const auto at = [&](int x, int y) {
         return corners[static_cast<size_t>(y % cells) * cells + x % cells];
       };
-      const int step = kSide / cells;
+      const int spacing = kSide / cells;
       for (int y = 0; y < kSide; ++y) {
-        const float down = static_cast<float>(y % step) / static_cast<float>(step);
+        const float down = static_cast<float>(y % spacing) / static_cast<float>(spacing);
         for (int x = 0; x < kSide; ++x) {
-          const float right = static_cast<float>(x % step) / static_cast<float>(step);
-          const int column = x / step;
-          const int row = y / step;
+          const float right = static_cast<float>(x % spacing) / static_cast<float>(spacing);
+          const int column = x / spacing;
+          const int row = y / spacing;
           const float above = at(column, row) * (1 - right) + at(column + 1, row) * right;
           const float below = at(column, row + 1) * (1 - right) + at(column + 1, row + 1) * right;
           sum[static_cast<size_t>(y) * kSide + x] += part * (above * (1 - down) + below * down);
