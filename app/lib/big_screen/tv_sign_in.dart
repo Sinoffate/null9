@@ -205,6 +205,7 @@ class _TvSignInState extends State<TvSignIn> {
         controller: controller,
         focusNode: node,
         isSecret: isSecret,
+        isExact: true,
         isFirst: isFirst,
         isEnabled: !_isBusy,
         keyboardType: keyboardType,

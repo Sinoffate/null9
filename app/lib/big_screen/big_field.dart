@@ -17,6 +17,7 @@ class BigField extends StatefulWidget {
     this.focusNode,
     this.isFirst = false,
     this.isSecret = false,
+    this.isExact = false,
     this.isEnabled = true,
     this.writesAtOnce = false,
     this.keyboardType,
@@ -36,6 +37,9 @@ class BigField extends StatefulWidget {
 
   /// Afterwards it shows neither what was typed nor how long it is.
   final bool isSecret;
+
+  /// Whether the keyboard neither corrects nor learns what is typed.
+  final bool isExact;
   final bool isEnabled;
 
   /// Whether the keyboard opens without a press.
@@ -174,8 +178,9 @@ class BigFieldState extends State<BigField> with WidgetsBindingObserver {
                           controller: widget.controller,
                           focusNode: _text,
                           obscureText: widget.isSecret,
-                          autocorrect: !widget.isSecret,
-                          enableSuggestions: !widget.isSecret,
+                          autocorrect: !widget.isExact,
+                          enableSuggestions: !widget.isExact,
+                          enableIMEPersonalizedLearning: !widget.isExact,
                           keyboardType: widget.keyboardType,
                           autofillHints: widget.autofillHints,
                           textInputAction: TextInputAction.done,

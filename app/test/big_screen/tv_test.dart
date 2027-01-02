@@ -6,12 +6,15 @@ import 'package:null9/big_screen/big_start.dart';
 import 'package:null9/big_screen/pads.dart';
 import 'package:null9/big_screen/big_screen.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/message_recorder.dart';
 import 'package:null9/call/microphone_access.dart';
+import 'package:null9/call/microphone_test.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/permissions/navigation.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/ui/tv.dart';
 
+import '../fake_call_service.dart';
 import '../fake_null9_api.dart';
 import '../fake_settings_store.dart';
 import 'couch.dart';
@@ -395,6 +398,30 @@ void main() {
       expect(tv.it.app.session, isNotNull);
     });
 
+    _testTv('the keyboard learns and corrects nothing', (tester, tv) async {
+      tv.it
+        ..isSignedIn = false
+        ..api.twoFactorOn = true;
+      await tv.start();
+      Future<void> look({required bool isCovered}) async {
+        await tv.key(PadButton.select);
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(field.autocorrect, isFalse);
+        expect(field.enableSuggestions, isFalse);
+        expect(field.enableIMEPersonalizedLearning, isFalse);
+        expect(field.obscureText, isCovered);
+        tester.testTextInput.enterText('voice.example.org');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+
+      await look(isCovered: false);
+      await look(isCovered: false);
+      await look(isCovered: true);
+      await tv.key(PadButton.select);
+      await look(isCovered: false);
+    });
+
     _testTv('says what went wrong', (tester, tv) async {
       tv.it
         ..isSignedIn = false
@@ -422,6 +449,31 @@ void main() {
   });
 
   group('the microphone of a TV', () {
+    test('a voice message and the test of a microphone keep to it', () async {
+      final usual = _Asked();
+      final access = TvMicrophoneAccess(onlyListens: () => true, usual: usual);
+      var opened = 0;
+      final recorder = MicrophoneRecorder(
+        FakeCallService(),
+        access: access,
+        open: (_, {required builtInNoiseRemoval, deviceId}) async {
+          opened++;
+          throw StateError('opened');
+        },
+      );
+      final says = throwsA(
+        isA<CallException>().having(
+          (error) => error.message,
+          'message',
+          MicrophoneProblem.listens.message,
+        ),
+      );
+      await expectLater(recorder.start(onSound: (_) {}, onEnded: () {}), says);
+      await expectLater(LoopbackMicrophoneTest(access: access).start(), says);
+      expect(opened, 0);
+      expect(usual.questions, 0);
+    });
+
     test('nobody is asked while the big screen is chosen', () async {
       final usual = _Asked();
       var isBig = true;

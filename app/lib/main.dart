@@ -156,20 +156,30 @@ Future<void> main(List<String> arguments) async {
       final use => use?.title ?? id,
     },
   );
+  bool onlyListens() => chosenInterface(settings)?.isBigScreen ?? false;
+  // Everything that opens a microphone asks this one.
+  final tvMicrophone = settings.isTv
+      ? TvMicrophoneAccess(onlyListens: onlyListens)
+      : null;
   final calls = LiveKitCallService(
     sharePart: SharePart.installed(),
-    microphoneAccess: settings.isTv
-        ? TvMicrophoneAccess(
-            onlyListens: () => chosenInterface(settings)?.isBigScreen ?? false,
-          )
-        : null,
+    microphoneAccess: tvMicrophone,
   );
+  if (settings.isTv) {
+    var didOnlyListen = onlyListens();
+    settings.addListener(() {
+      if (onlyListens() == didOnlyListen) return;
+      didOnlyListen = !didOnlyListen;
+      // Someone may talk in a call now.
+      calls.lookAtMicrophone();
+    });
+  }
   CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,
-    test: LoopbackMicrophoneTest(),
-    recorder: MicrophoneRecorder(calls),
+    test: LoopbackMicrophoneTest(access: tvMicrophone),
+    recorder: MicrophoneRecorder(calls, access: tvMicrophone),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
