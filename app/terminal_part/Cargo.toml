@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 # Without serde, which it only needs to save its settings.
 alacritty_terminal = { version = "0.26.0", default-features = false }
-null9-terminal-picture = { path = "picture" }
+null9-terminal-picture = { version = "0.1.0", path = "picture" }
 libc = "0.2.189"
 # The library waits with it, and we wait for the same things.
 polling = "3.11.0"
