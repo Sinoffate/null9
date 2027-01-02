@@ -10,6 +10,7 @@ import '../tabletop/table_parts.dart' show diceIcon;
 import '../teams/split_window.dart';
 import '../theme/palette.dart';
 import '../timer/start_timer.dart';
+import '../whiteboard/board_in_call.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -40,6 +41,26 @@ CallActivity? _tableOf(Session session) =>
         whyNot: null,
         start: (context) => CallPlaces.of(context).openTable(),
       );
+
+/// Opens a whiteboard, or shows the one that is open. Null if the server of the call has none.
+CallActivity? whiteboardOf(Session session) {
+  final channel = session.callChannel;
+  if (channel == null ||
+      !_hasActivities(session) ||
+      !(session.callServer?.hasBoards ?? false) ||
+      session.connectBoard == null) {
+    return null;
+  }
+  final isOpen = session.boardOf(channel.id) != null;
+  return (
+    icon: boardIcon,
+    text: 'Whiteboard',
+    whyNot: isOpen || channel.may('send_messages')
+        ? null
+        : 'Opening one takes the permission to write here',
+    start: (context) => openWhiteboard(context, session),
+  );
+}
 
 /// Null if the server of the call has no timers.
 CallActivity? _timingOf(Session session) {
@@ -101,7 +122,6 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     ? const []
     : [
         for (final ActivityGroup group in [
-          (title: 'Play', activities: [?_tableOf(session)]),
           (
             title: 'For the evening',
             activities: [
@@ -110,6 +130,8 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
               ?_timingOf(session),
             ],
           ),
+          (title: 'Play', activities: [?_tableOf(session)]),
+          (title: 'Together', activities: [?whiteboardOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
       ];

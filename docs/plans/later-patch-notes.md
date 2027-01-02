@@ -207,6 +207,12 @@ without the switch "Try what comes after 0.5.0", which
   tells you when it is yours, also on other pages.
 - **A game master.** One person can keep the turns and roll dice that only they see. Everyone reads who it is.
 - **Dice in text channels.** `/roll 2d6+3` sends what fell as a message.
+- **A whiteboard in a call.** "Activities" has "Whiteboard". Everyone in the call draws on it at once, with lines,
+  shapes, words and a pointer that fades. Start empty, or on a picture such as a map. On a computer it can have
+  a window of its own or the whole screen. On a phone, turn the phone and fill the screen.
+- Press "Keep", and the board stays in the voice channel under "Kept here", where you can open it again. Any other
+  board is deleted 10 minutes after the last person left the call.
+- Whoever runs the server can read a whiteboard, unlike your voices. The app says so beside its name the whole time.
 
 ## New people
 

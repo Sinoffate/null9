@@ -1058,6 +1058,57 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<List<BoardDetails>> boards(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/boards'),
+    BoardDetails.fromJson,
+  );
+
+  @override
+  Future<(BoardDetails, List<Json>)> board(String boardId) => readAnswer(
+    _ask('GET', '/boards/$boardId'),
+    (json) => (
+      BoardDetails.fromJson(json['board'] as Json),
+      [for (final shape in json['shapes'] as List) shape as Json],
+    ),
+  );
+
+  @override
+  Future<BoardDetails> makeBoard(String channelId, String name) => readAnswer(
+    _ask('POST', '/channels/$channelId/boards', body: {'name': name}),
+    BoardDetails.fromJson,
+  );
+
+  @override
+  Future<void> changeBoard(String boardId, {String? name, bool? hasGrid}) =>
+      _ask(
+        'PATCH',
+        '/boards/$boardId',
+        body: {'name': ?name, 'grid': ?hasGrid},
+      );
+
+  @override
+  Future<void> keepBoard(String boardId) =>
+      _ask('PATCH', '/boards/$boardId', body: {'kept': true});
+
+  @override
+  Future<void> setBoardBackground(String boardId, String? fileId) =>
+      fileId == null
+      ? _ask('DELETE', '/boards/$boardId/background')
+      : _ask('PUT', '/boards/$boardId/background', body: {'file_id': fileId});
+
+  @override
+  Future<BoardDetails> openBoard(String boardId) =>
+      readAnswer(_ask('POST', '/boards/$boardId/open'), BoardDetails.fromJson);
+
+  @override
+  Future<void> closeBoard(String boardId) =>
+      _ask('POST', '/boards/$boardId/close');
+
+  @override
+  Future<void> deleteBoard(String boardId) =>
+      _ask('DELETE', '/boards/$boardId');
+
+  @override
   Future<Message> message(String messageId) =>
       readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 

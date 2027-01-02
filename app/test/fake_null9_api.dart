@@ -3015,6 +3015,111 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     notifications = notifications.withChannel(channelId, level);
   }
 
+  /// What each whiteboard shows, by its id.
+  final Map<String, (BoardDetails, List<Json>)> boardList = {};
+
+  BoardDetails _setBoard(
+    String boardId, {
+    String? name,
+    bool? hasGrid,
+    bool? isKept,
+    bool? isOpen,
+    (String?,)? background,
+  }) {
+    final (old, shapes) = boardList[boardId]!;
+    final board = BoardDetails(
+      id: old.id,
+      channelId: old.channelId,
+      name: name ?? old.name,
+      openedBy: old.openedBy,
+      hasGrid: hasGrid ?? old.hasGrid,
+      isKept: isKept ?? old.isKept,
+      isOpen: isOpen ?? old.isOpen,
+      background: background == null ? old.background : background.$1,
+      createdAt: old.createdAt,
+    );
+    boardList[boardId] = (board, shapes);
+    return board;
+  }
+
+  @override
+  Future<List<BoardDetails>> boards(String channelId) async {
+    _check('boards $channelId');
+    return [
+      for (final (board, _) in boardList.values)
+        if (board.channelId == channelId) board,
+    ];
+  }
+
+  @override
+  Future<(BoardDetails, List<Json>)> board(String boardId) async {
+    _check('board $boardId');
+    return boardList[boardId]!;
+  }
+
+  /// A new whiteboard is open already, but the answer waits for this.
+  Completer<void>? holdBoard;
+
+  @override
+  Future<BoardDetails> makeBoard(String channelId, String name) async {
+    _check('make board $channelId $name');
+    final board = BoardDetails(
+      id: 'b${boardList.length + 1}',
+      channelId: channelId,
+      name: name,
+      openedBy: account.id,
+      hasGrid: false,
+      isKept: false,
+      isOpen: true,
+      background: null,
+      createdAt: DateTime(2026, 12, 12, 18),
+    );
+    boardList[board.id] = (board, const []);
+    await holdBoard?.future;
+    return board;
+  }
+
+  @override
+  Future<void> changeBoard(
+    String boardId, {
+    String? name,
+    bool? hasGrid,
+  }) async {
+    _check('change board $boardId ${name ?? hasGrid}');
+    _setBoard(boardId, name: name, hasGrid: hasGrid);
+  }
+
+  @override
+  Future<void> keepBoard(String boardId) async {
+    _check('keep board $boardId');
+    _setBoard(boardId, isKept: true);
+  }
+
+  @override
+  Future<void> setBoardBackground(String boardId, String? fileId) async {
+    _check('board background $boardId $fileId');
+    _setBoard(boardId, background: (fileId,));
+  }
+
+  @override
+  Future<BoardDetails> openBoard(String boardId) async {
+    _check('open board $boardId');
+    return _setBoard(boardId, isOpen: true);
+  }
+
+  @override
+  Future<void> closeBoard(String boardId) async {
+    _check('close board $boardId');
+    if (_setBoard(boardId, isOpen: false).isKept) return;
+    boardList.remove(boardId);
+  }
+
+  @override
+  Future<void> deleteBoard(String boardId) async {
+    _check('delete board $boardId');
+    boardList.remove(boardId);
+  }
+
   @override
   Future<void> muteServer(String serverId, bool on) async {
     _check('mute $serverId $on');

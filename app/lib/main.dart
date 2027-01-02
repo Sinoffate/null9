@@ -240,6 +240,7 @@ Future<void> main(List<String> arguments) async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectBoard: connectBoard,
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
     loginBrowser: systemBrowser(links),

@@ -251,6 +251,7 @@ class ServerDetails extends ServerSummary {
     this.knowsSeerr = false,
     this.hasCounters = false,
     this.hasDice = false,
+    this.hasBoards = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
@@ -304,6 +305,7 @@ class ServerDetails extends ServerSummary {
       knowsSeerr = json.containsKey('seerr_address'),
       hasCounters = json['has_counters'] as bool? ?? false,
       hasDice = json['has_dice'] as bool? ?? false,
+      hasBoards = json['has_boards'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
@@ -454,6 +456,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to roll dice and keep a list of turns.
   final bool hasDice;
 
+  /// Whether its voice channels can have whiteboards.
+  final bool hasBoards;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -539,6 +544,7 @@ class ServerDetails extends ServerSummary {
     hasGameNews: hasGameNews,
     limits: limits,
     hasDice: hasDice,
+    hasBoards: hasBoards,
   );
 }
 
@@ -2202,4 +2208,45 @@ class WhisperGrant {
 
   final String url;
   final String token;
+}
+
+/// What the server says about a board, apart from what is drawn on it.
+@immutable
+class BoardDetails {
+  const BoardDetails({
+    required this.id,
+    required this.channelId,
+    required this.name,
+    required this.openedBy,
+    required this.hasGrid,
+    required this.isKept,
+    required this.isOpen,
+    required this.background,
+    required this.createdAt,
+  });
+
+  BoardDetails.fromJson(Json json)
+    : id = json['id'] as String,
+      channelId = json['channel_id'] as String,
+      name = json['name'] as String,
+      openedBy = json['opened_by'] as String?,
+      hasGrid = json['grid'] as bool,
+      isKept = json['kept'] as bool,
+      isOpen = json['is_open'] as bool,
+      background = json['background'] as String?,
+      createdAt = DateTime.parse(json['created_at'] as String).toLocal();
+
+  final String id;
+  final String channelId;
+  final String name;
+
+  /// Null once that person has deleted their account.
+  final String? openedBy;
+  final bool hasGrid;
+  final bool isKept;
+  final bool isOpen;
+
+  /// The file that lies under it.
+  final String? background;
+  final DateTime createdAt;
 }

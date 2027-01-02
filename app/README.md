@@ -274,8 +274,10 @@ first.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
-  person did at once, and ends up with the order that the server gives. No screen opens it yet:
-  the server has no boards so far.
+  person did at once, and ends up with the order that the server gives. `CallBoard` has the one
+  that is open in the call, with a single connection for every place that shows it, and
+  `KeptBoardList` those that were kept in a voice channel. The server can read a board, so
+  nothing here may call it encrypted.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with

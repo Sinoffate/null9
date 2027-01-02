@@ -65,6 +65,7 @@ class AppModel extends ChangeNotifier {
     required this.voice,
     required this.makeApi,
     required this.connectLive,
+    this.connectBoard,
     required this.settings,
     this.hotkeys,
     this.headset,
@@ -215,6 +216,14 @@ class AppModel extends ChangeNotifier {
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
+
+  /// The same for one whiteboard.
+  final Future<LiveSocket> Function(
+    ServerAddress address,
+    String token,
+    String boardId,
+  )?
+  connectBoard;
 
   /// The same for the live connection of a guest.
   final Future<LiveSocket> Function(ServerAddress address, String token)
@@ -542,6 +551,10 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectBoard: switch (connectBoard) {
+        final connect? => (boardId) => connect(address, api.token!, boardId),
+        null => null,
+      },
       connectTerminal: (groupId) =>
           connectTerminal(address, api.token!, groupId),
       voice: voice,

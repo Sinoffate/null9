@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
 
 import '../fake_live.dart';
 
@@ -168,6 +171,9 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'boards': {
+        'c': {'id': 'b1', 'name': 'Raid plan'},
+      },
       'timers': {
         'c': {
           'by': 'ben',
@@ -184,6 +190,9 @@ void main() {
     expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
+    });
+    expect((updates.last as LivePresence).boards, {
+      'c': (id: 'b1', name: 'Raid plan'),
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
@@ -251,5 +260,51 @@ void main() {
     expect(server.attempts, 1);
     expect(server.socket.isClosed, isTrue);
     expect(updates, isEmpty);
+  });
+
+  group('over the network', () {
+    late HttpServer network;
+    late ServerAddress address;
+
+    setUp(() async {
+      HttpOverrides.global = null;
+      network = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      address = ServerAddress.parse('http://127.0.0.1:${network.port}');
+    });
+
+    tearDown(() => network.close(force: true));
+
+    test('sending on a connection that is closing does no harm', () async {
+      network.transform(WebSocketTransformer()).listen((socket) {
+        socket.listen((_) {});
+      });
+      final socket = await connectBoard(address, 'token', 'b');
+      socket
+        ..close()
+        ..send('too late');
+    });
+
+    test(
+      'knows a whiteboard that is closed from a server that is away',
+      () async {
+        var status = HttpStatus.notFound;
+        network.listen((request) {
+          expect(request.uri.path, '/api/v1/boards/b/live');
+          request.response.statusCode = status;
+          request.response.close();
+        });
+        Future<void> fails(ApiProblem problem) => expectLater(
+          connectBoard(address, 'token', 'b'),
+          throwsA(isA<ApiException>().having((e) => e.problem, '', problem)),
+        );
+        await fails(ApiProblem.notFound);
+        status = HttpStatus.conflict;
+        await fails(ApiProblem.notFound);
+        status = HttpStatus.unauthorized;
+        await fails(ApiProblem.signedOut);
+        status = HttpStatus.badGateway;
+        await fails(ApiProblem.offline);
+      },
+    );
   });
 }

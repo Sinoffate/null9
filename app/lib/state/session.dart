@@ -159,6 +159,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this.connectBoard,
     this._connectTerminal,
     required this.voice,
     required this._onEnded,
@@ -411,6 +412,9 @@ class Session extends ChangeNotifier {
   bool get triesNext => _triesNext();
 
   final bool Function() _triesLater;
+
+  /// Connects to the whiteboard with this id.
+  final Future<LiveSocket> Function(String boardId)? connectBoard;
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
@@ -1657,6 +1661,7 @@ class Session extends ChangeNotifier {
         :final online,
         :final calls,
         :final streams,
+        :final boards,
         :final activities,
         :final idle,
         :final splits,
@@ -1671,6 +1676,8 @@ class Session extends ChangeNotifier {
         _calls[serverId] = calls;
         final before = _liveStreams[serverId];
         _liveStreams[serverId] = streams;
+        final wereOpen = _boards[serverId];
+        _boards[serverId] = boards;
         final played = _activities[serverId];
         _activities[serverId] = activities;
         final wasIdle = _idle[serverId];
@@ -1690,6 +1697,7 @@ class Session extends ChangeNotifier {
             old != null &&
             areGuestsSame &&
             setEquals(wasIdle, idle) &&
+            mapEquals(wereOpen, boards) &&
             mapEquals(played, activities) &&
             mapEquals(timed, timers) &&
             setEquals(wasOnline, online) &&
@@ -1967,6 +1975,18 @@ class Session extends ChangeNotifier {
   /// By server, then channel, then stream.
   final Map<String, Map<String, Map<String, LiveStream>>> _liveStreams = {};
 
+  /// The open whiteboards, by server, then channel.
+  final Map<String, Map<String, OpenBoard>> _boards = {};
+
+  /// Null without an open whiteboard in this channel.
+  OpenBoard? boardOf(String channelId) =>
+      _boards[_serverOf(channelId)]?[channelId];
+
+  /// Whether the server of this channel has said what is open, since the connection is there.
+  /// Until then, no answer of [boardOf] means anything.
+  bool knowsBoardsOf(String channelId) =>
+      _boards.containsKey(_serverOf(channelId));
+
   final Map<String, Set<String>> _online = {};
 
   /// By server, then person.
@@ -2226,6 +2246,7 @@ class Session extends ChangeNotifier {
     _calls.clear();
     _hasFreshCalls = !_isPaused;
     _liveStreams.clear();
+    _boards.clear();
     _online.clear();
     _activities.clear();
     _idle.clear();
@@ -2559,6 +2580,7 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
+    _boards.remove(serverId);
     _online.remove(serverId);
     _activities.remove(serverId);
     _idle.remove(serverId);
@@ -3057,6 +3079,11 @@ class Session extends ChangeNotifier {
   /// The cameras in the call, as long as anything about them shows.
   List<CallCamera> get camerasOfCall =>
       callCameraLimits == null ? const [] : calls.cameras.all;
+
+  /// Those that this person wants to see something of.
+  Iterable<CallCamera> get shownCamerasOfCall => camerasOfCall.where(
+    (camera) => camera.isMine || !calls.cameras.areHidden,
+  );
 
   bool get isCameraOn => callCameraLimits != null && calls.cameras.isOn;
 

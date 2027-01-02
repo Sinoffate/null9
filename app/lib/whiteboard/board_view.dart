@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../files/file_saver.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'board.dart';
 import 'board_controller.dart';
@@ -22,7 +23,17 @@ class BoardView extends StatefulWidget {
     required this.channel,
     required this.nameOf,
     this.background,
+    this.hasGrid = false,
+    this.isKept = false,
     this.onPickBackground,
+    this.onRemoveBackground,
+    this.onKeep,
+    this.onRename,
+    this.onShowGrid,
+    this.onClose,
+    this.notes = const [],
+    this.buttons = const [],
+    this.hasTools = true,
     this.saver = const SystemFileSaver(),
   });
 
@@ -38,8 +49,29 @@ class BoardView extends StatefulWidget {
   /// A picture behind everything, such as a map.
   final ui.Image? background;
 
-  /// Without it, the menu has no line for a picture.
+  /// Whether squares show behind what is drawn.
+  final bool hasGrid;
+
+  /// Whether it can be opened again once it was closed.
+  final bool isKept;
+
+  /// Without one of these, there is no button or line for it. All but [onKeep] are only for
+  /// people who may clear the board.
   final VoidCallback? onPickBackground;
+  final VoidCallback? onRemoveBackground;
+  final VoidCallback? onKeep;
+  final ValueChanged<String>? onRename;
+  final ValueChanged<bool>? onShowGrid;
+  final VoidCallback? onClose;
+
+  /// What to tell the person, below the board.
+  final List<Widget> notes;
+
+  /// Stand before the menu, such as the one for the full screen.
+  final List<Widget> buttons;
+
+  /// Whether the tools show. Hidden, they leave their room to the board, and it still draws.
+  final bool hasTools;
   final FileSaver saver;
 
   @override
@@ -75,6 +107,9 @@ class _BoardViewState extends State<BoardView> {
   bool _isSaving = false;
   String? _problem;
 
+  /// Stands on the board instead of in a window, so that a person can still mute themselves.
+  Widget? _question;
+
   BoardController get _controller => widget.controller;
 
   @override
@@ -82,6 +117,12 @@ class _BoardViewState extends State<BoardView> {
     _focus.dispose();
     super.dispose();
   }
+
+  bool _isShown(_Slot slot) => switch (slot) {
+    _ when _controller.mayDraw => true,
+    _Slot.eraser || _Slot.move => _controller.mayErase,
+    _ => false,
+  };
 
   BoardTool _toolOf(_Slot slot) => _chosen[slot] ?? slot.tools.first;
 
@@ -120,39 +161,71 @@ class _BoardViewState extends State<BoardView> {
       return KeyEventResult.handled;
     }
     final slot = _Slot.values.where((slot) => slot.key == key).firstOrNull;
-    if (slot == null || !_controller.canDraw) return KeyEventResult.ignored;
+    if (slot == null || !_isShown(slot) || !_controller.isConnected) {
+      return KeyEventResult.ignored;
+    }
     _choose(slot);
     return KeyEventResult.handled;
   }
 
-  Future<void> _clear() async {
+  void _askToClear() {
     final people = {for (final shape in _controller.shapes) shape.author}
         .length;
-    final isSure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear the board?'),
-        content: Text(
-          'Everything that ${people == 1 ? 'one person' : '$people people'} drew goes '
-          "away, for everyone. The picture behind it stays. This can't be undone.",
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: context.palette.leave,
-              foregroundColor: context.palette.onLeave,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear it'),
-          ),
-        ],
+    _ask(
+      _Question(
+        title: 'Clear the board?',
+        text:
+            'Everything that ${people == 1 ? 'one person' : '$people people'} drew '
+            "goes away, for everyone. The picture behind it stays. This can't be "
+            'undone.',
+        action: 'Clear it',
+        onCancel: _dropQuestion,
+        onAction: () {
+          _dropQuestion();
+          _controller.clear();
+        },
       ),
     );
-    if (isSure == true && mounted) _controller.clear();
+  }
+
+  /// Nobody loses anything when a board closes that was kept.
+  void _askToClose() {
+    if (widget.isKept) return widget.onClose!();
+    _ask(
+      _Question(
+        title: 'Close the board?',
+        text:
+            'Nobody kept it, so everything on it is deleted, for everyone. Press "Keep" '
+            'first to open it again later.',
+        action: 'Close it',
+        onCancel: _dropQuestion,
+        onAction: () {
+          _dropQuestion();
+          widget.onClose!();
+        },
+      ),
+    );
+  }
+
+  void _askForName() => _ask(
+    _NameQuestion(
+      // Nothing to change would show what is hidden.
+      name: StreamerScope.safeText(context, widget.name) == widget.name
+          ? widget.name
+          : '',
+      onCancel: _dropQuestion,
+      onName: (name) {
+        _dropQuestion();
+        if (name != widget.name) widget.onRename!(name);
+      },
+    ),
+  );
+
+  void _ask(Widget question) => setState(() => _question = question);
+
+  void _dropQuestion() {
+    setState(() => _question = null);
+    _focus.requestFocus();
   }
 
   Future<void> _save() async {
@@ -164,6 +237,7 @@ class _BoardViewState extends State<BoardView> {
       final picture = await pictureOfBoard(
         _controller.shapes.toList(),
         background: widget.background,
+        hasGrid: widget.hasGrid,
       );
       await widget.saver.save(
         'whiteboard.png',
@@ -199,7 +273,8 @@ class _BoardViewState extends State<BoardView> {
               Expanded(child: _board(context, isBeside: isBeside)),
               if (_problem case final problem?)
                 Note(text: problem, isError: true),
-              if (_controller.mayDraw && !isBeside)
+              ...widget.notes,
+              if (widget.hasTools && _controller.mayErase && !isBeside)
                 hasOneRow ? _oneRow(context) : _twoRows(context),
             ],
           );
@@ -213,7 +288,7 @@ class _BoardViewState extends State<BoardView> {
     final name = Semantics(
       header: true,
       child: Text(
-        widget.name,
+        StreamerScope.safeText(context, widget.name),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -247,8 +322,39 @@ class _BoardViewState extends State<BoardView> {
                   children: [name, whoReads],
                 ),
         ),
+        if (widget.isKept)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(Icons.bookmark, size: 16, color: palette.muted),
+              const Muted('Kept'),
+            ],
+          )
+        else if (_controller.mayDraw && widget.onKeep != null && isWide)
+          OutlinedButton.icon(
+            onPressed: widget.onKeep,
+            icon: const Icon(Icons.bookmark_border, size: 18),
+            label: const Text('Keep'),
+          ),
+        ...widget.buttons,
         MenuAnchor(
           menuChildren: [
+            if (_controller.mayDraw &&
+                widget.onKeep != null &&
+                !widget.isKept &&
+                !isWide)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.bookmark_border),
+                onPressed: widget.onKeep,
+                child: const Text('Keep'),
+              ),
+            if (_controller.mayClear && widget.onRename != null)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.edit_outlined),
+                onPressed: _askForName,
+                child: const Text('Change the name…'),
+              ),
             if (_controller.mayClear && widget.onPickBackground != null)
               MenuItemButton(
                 leadingIcon: const Icon(Icons.image_outlined),
@@ -256,6 +362,20 @@ class _BoardViewState extends State<BoardView> {
                     ? widget.onPickBackground
                     : null,
                 child: const Text('Change the picture behind it…'),
+              ),
+            if (_controller.mayClear && widget.onRemoveBackground != null)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.hide_image_outlined),
+                onPressed: widget.onRemoveBackground,
+                child: const Text('Take the picture away'),
+              ),
+            if (_controller.mayClear && widget.onShowGrid != null)
+              MenuItemButton(
+                leadingIcon: Icon(
+                  widget.hasGrid ? Icons.grid_off : Icons.grid_on,
+                ),
+                onPressed: () => widget.onShowGrid!(!widget.hasGrid),
+                child: Text(widget.hasGrid ? 'Hide the grid' : 'Show a grid'),
               ),
             MenuItemButton(
               leadingIcon: const Icon(Icons.save_alt),
@@ -268,8 +388,16 @@ class _BoardViewState extends State<BoardView> {
                 onPressed:
                     _controller.shapes.isEmpty || !_controller.isConnected
                     ? null
-                    : () => unawaited(_clear()),
+                    : _askToClear,
                 child: const Text('Clear the board…'),
+              ),
+            if (_controller.mayClear && widget.onClose != null)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.close),
+                onPressed: _askToClose,
+                child: Text(
+                  'Close the board for everyone${widget.isKept ? '' : '…'}',
+                ),
               ),
           ],
           builder: (context, menu, _) => IconButton(
@@ -299,10 +427,12 @@ class _BoardViewState extends State<BoardView> {
             BoardSurface(
               controller: _controller,
               nameOf: widget.nameOf,
-              label: 'Whiteboard ${widget.name}',
+              label:
+                  'Whiteboard ${StreamerScope.safeText(context, widget.name)}',
               movesView: _holdsSpace,
               onPress: _focus.requestFocus,
               background: widget.background,
+              hasGrid: widget.hasGrid,
             ),
             if (isEmpty && notice == null)
               IgnorePointer(
@@ -330,7 +460,7 @@ class _BoardViewState extends State<BoardView> {
                   ),
                 ),
               ),
-            if (_controller.mayDraw && isBeside)
+            if (widget.hasTools && _controller.mayErase && isBeside)
               Positioned(
                 left: 10,
                 top: 10,
@@ -347,7 +477,8 @@ class _BoardViewState extends State<BoardView> {
                             width: 30,
                             child: Divider(height: 9, color: palette.line),
                           ),
-                          _pen(isWide: false, opensBeside: true),
+                          if (_controller.mayDraw)
+                            _pen(isWide: false, opensBeside: true),
                           ..._steps(),
                         ],
                       ),
@@ -355,8 +486,8 @@ class _BoardViewState extends State<BoardView> {
                   ),
                 ),
               ),
-            if (notice != null)
-              Align(alignment: Alignment.bottomCenter, child: notice),
+            if (_question ?? notice case final shown?)
+              Align(alignment: Alignment.bottomCenter, child: shown),
           ],
         ),
       ),
@@ -367,7 +498,9 @@ class _BoardViewState extends State<BoardView> {
   Widget? _notice(BuildContext context) => !_controller.mayDraw
       ? _Notice(
           icon: Icons.visibility_off_outlined,
-          title: 'You can look, but not draw',
+          title: _controller.mayErase
+              ? 'You can erase, but not draw'
+              : 'You can look, but not draw',
           text: 'Drawing takes the permission to write in ${widget.channel}.',
         )
       : !_controller.isConnected
@@ -399,7 +532,8 @@ class _BoardViewState extends State<BoardView> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         spacing: 8,
         children: [
-          Flexible(child: _Panel(child: _pen(isWide: true))),
+          if (_controller.mayDraw)
+            Flexible(child: _Panel(child: _pen(isWide: true))),
           _Panel(child: Row(children: _steps(size: 44))),
         ],
       ),
@@ -414,7 +548,7 @@ class _BoardViewState extends State<BoardView> {
         child: Row(
           children: [
             ..._tools(size: 44),
-            _pen(isWide: false),
+            if (_controller.mayDraw) _pen(isWide: false),
             ..._steps(size: 44),
           ],
         ),
@@ -423,7 +557,7 @@ class _BoardViewState extends State<BoardView> {
   );
 
   List<Widget> _tools({double size = 38}) => [
-    for (final slot in _Slot.values)
+    for (final slot in _Slot.values.where(_isShown))
       _ToolButton(
         title: slot.title,
         letter: slot.key.keyLabel,
@@ -431,7 +565,7 @@ class _BoardViewState extends State<BoardView> {
         hasTwo: slot.tools.length > 1,
         isChosen: _controller.tool == _toolOf(slot),
         size: size,
-        onPressed: _controller.canDraw ? () => _choose(slot) : null,
+        onPressed: _controller.isConnected ? () => _choose(slot) : null,
       ),
   ];
 
@@ -519,6 +653,148 @@ class _Notice extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Question extends StatelessWidget {
+  const _Question({
+    required this.title,
+    required this.text,
+    required this.action,
+    required this.onCancel,
+    required this.onAction,
+  });
+
+  final String title;
+  final String text;
+  final String action;
+  final VoidCallback onCancel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) => _QuestionPanel(
+    title: title,
+    onCancel: onCancel,
+    content: Muted(text),
+    isCancelFirst: true,
+    action: FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: context.palette.leave,
+        foregroundColor: context.palette.onLeave,
+      ),
+      onPressed: onAction,
+      child: Text(action),
+    ),
+  );
+}
+
+class _NameQuestion extends StatefulWidget {
+  const _NameQuestion({
+    required this.name,
+    required this.onCancel,
+    required this.onName,
+  });
+
+  final String name;
+  final VoidCallback onCancel;
+  final ValueChanged<String> onName;
+
+  @override
+  State<_NameQuestion> createState() => _NameQuestionState();
+}
+
+class _NameQuestionState extends State<_NameQuestion> {
+  late final _name = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) widget.onName(name);
+  }
+
+  @override
+  Widget build(BuildContext context) => _QuestionPanel(
+    title: 'Name of the board',
+    onCancel: widget.onCancel,
+    content: TextField(
+      controller: _name,
+      autofocus: true,
+      maxLength: maxBoardName,
+      decoration: const InputDecoration(labelText: 'Name'),
+      onSubmitted: (_) => _save(),
+    ),
+    action: FilledButton(onPressed: _save, child: const Text('Save')),
+  );
+}
+
+class _QuestionPanel extends StatelessWidget {
+  const _QuestionPanel({
+    required this.title,
+    required this.content,
+    required this.action,
+    required this.onCancel,
+    this.isCancelFirst = false,
+  });
+
+  final String title;
+  final Widget content;
+  final Widget action;
+  final VoidCallback onCancel;
+
+  /// Whether "Enter" does nothing at first, for what can't be undone.
+  final bool isCancelFirst;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(10),
+    child: CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onCancel},
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: _Panel(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  content,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton(
+                        autofocus: isCancelFirst,
+                        onPressed: onCancel,
+                        child: const Text('Cancel'),
+                      ),
+                      action,
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

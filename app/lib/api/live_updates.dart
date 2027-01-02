@@ -50,7 +50,26 @@ Future<LiveSocket> connectQuiet(
   required bool withStreams,
 }) => _connect(address.liveNotifications(withStreams: withStreams), token);
 
-Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
+/// The same for one whiteboard. Fails with [ApiProblem.notFound] when it is closed, or this
+/// person can't see it.
+Future<LiveSocket> connectBoard(
+  ServerAddress address,
+  String token,
+  String boardId,
+) => _connect(
+  address.board(boardId),
+  token,
+  pingEvery: const Duration(seconds: 25),
+  gone: const {HttpStatus.notFound, HttpStatus.conflict},
+);
+
+/// Answers in [gone] mean that trying again is of no use.
+Future<LiveSocket> _connect(
+  Uri at,
+  String token, {
+  Duration? pingEvery,
+  Set<int> gone = const {},
+}) async {
   try {
     final socket = await WebSocket.connect(
       '$at',
@@ -67,6 +86,9 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
         ApiProblem.signedOut,
         'You have been signed out. Sign in again.',
       );
+    }
+    if (gone.contains(error.httpStatusCode)) {
+      throw const ApiException(ApiProblem.notFound, 'That is not there.');
     }
     throw ApiException.offline;
   } on HandshakeException catch (error) {
@@ -101,7 +123,13 @@ class _NetworkSocket implements LiveSocket {
   int? get closeCode => _socket.closeCode;
 
   @override
-  void send(String message) => _socket.add(message);
+  void send(String message) {
+    try {
+      _socket.add(message);
+    } on StateError {
+      // It is closing, and nobody would hear it. The reader learns that soon.
+    }
+  }
 
   @override
   void close() => unawaited(_socket.close());
@@ -164,6 +192,14 @@ sealed class LiveUpdate {
                 watchGroup: stream['watch_group'] as String,
               ),
           },
+      },
+      boards: {
+        for (final MapEntry(key: channelId, value: board)
+            in (json['boards'] as Json? ?? const {}).entries)
+          channelId: (
+            id: (board as Json)['id'] as String,
+            name: board['name'] as String,
+          ),
       },
       activities: {
         for (final MapEntry(key: userId, value: activity)
@@ -339,6 +375,8 @@ class LiveSignInRests extends LiveUpdate {
 /// A stream that others can ask to watch, in the call or not.
 typedef LiveStream = ({String userId, String watchGroup});
 
+typedef OpenBoard = ({String id, String name});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
@@ -346,6 +384,7 @@ class LivePresence extends LiveUpdate {
     required this.online,
     required this.calls,
     this.streams = const {},
+    this.boards = const {},
     this.activities = const {},
     this.idle = const {},
     this.splits = const {},
@@ -360,6 +399,9 @@ class LivePresence extends LiveUpdate {
 
   /// By channel, and then by the id of the stream.
   final Map<String, Map<String, LiveStream>> streams;
+
+  /// The open whiteboard of each channel that has one.
+  final Map<String, OpenBoard> boards;
 
   /// Which game people play, of those who want others to know.
   final Map<String, GameActivity> activities;

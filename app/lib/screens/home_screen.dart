@@ -97,6 +97,10 @@ import '../state/timeline.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../stream_windows/stream_windows.dart';
 import '../tabletop/call_table.dart';
+import '../whiteboard/board_page.dart';
+import '../whiteboard/call_board.dart';
+import '../whiteboard/kept_board_list.dart';
+import '../whiteboard/turned_board.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/table_panel.dart';
 import '../tabletop/table_parts.dart';
@@ -188,6 +192,7 @@ enum _Pane {
   terminal,
   direct,
   friends,
+  board,
 }
 
 /// Servers, channels and what is open in them.
@@ -316,6 +321,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<String> _fromCopies;
   late final Beside _beside;
   late final CallTable _table;
+
+  late final CallBoard _callBoard;
+  late final KeptBoardList _keptBoards;
 
   /// Whether the dice and turns are open. They show with the call only.
   bool _isTableOpen = false;
@@ -548,6 +556,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           unawaited(widget.notifications.myTurn(isIt: false));
         }
       });
+    _callBoard = CallBoard(_session, widget.settings)..addListener(_onBoard);
+    _keptBoards = KeptBoardList(_session, widget.settings);
     _fromDice = _table.fell.listen(_onDice);
     _fromTurns = _table.myTurns.listen((_) => _onMyTurn());
     _sleepTimer = SleepTimer(
@@ -923,6 +933,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _isTableOpen = true);
   }
 
+  /// Shows the whiteboard of the call: on the call's page, or on a phone on its own.
+  void _openBoard() {
+    _callBoard.enlarge();
+    _openCall();
+    if (MediaQuery.sizeOf(context).width < phoneWidth) _show(_Pane.board);
+  }
+
+  void _onBoard() {
+    if (_pane == _Pane.board && _callBoard.room == null) {
+      _closePane();
+    }
+  }
+
   void _closeTable() => setState(() => _isTableOpen = false);
 
   Widget _tableView({required bool isPhone}) => Column(
@@ -1062,6 +1085,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _tour.dispose();
     _beside.dispose();
     _table.dispose();
+    _callBoard.dispose();
+    _keptBoards.dispose();
     _visited.dispose();
     // Nobody who signed out may still look through it. The navigator can't change right now.
     if (_switcher case final switcher?) {
@@ -1449,26 +1474,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasPins =>
       widget.settings.triesNext && (_session.server?.hasPins ?? false);
 
-  bool _keeps(Channel channel) =>
-      channel.kind == ChannelKind.text && _tabsOf(channel).isNotEmpty;
+  bool _keeps(Channel channel) => _tabsOf(channel).isNotEmpty;
 
   bool get _hasFiles =>
       widget.settings.triesLater && (_session.server?.hasSharedList ?? false);
 
   /// The tabs of what is kept in [channel], as far as this person can see it.
-  List<KeptTab> _tabsOf(Channel channel) => [
-    if (_hasPins) KeptTab.pins,
-    // It stays while it is open, although the last one was taken off.
-    if (_session.showsDecisions &&
-        (!(_hasPins || _hasFiles) ||
-            _keptTabs[channel.id] == KeptTab.decisions ||
-            _hasDecisions(channel)))
-      KeptTab.decisions,
-    if (_session.hasTasks(channel) &&
-        (_keptTabs[channel.id] == KeptTab.tasks || _hasTasks(channel)))
-      KeptTab.tasks,
-    if (_hasFiles) KeptTab.files,
-  ];
+  List<KeptTab> _tabsOf(Channel channel) => channel.kind == ChannelKind.voice
+      ? [if (_keptBoards.of(channel.id).isNotEmpty) KeptTab.boards]
+      : [
+          if (_hasPins) KeptTab.pins,
+          // It stays while it is open, although the last one was taken off.
+          if (_session.showsDecisions &&
+              (!(_hasPins || _hasFiles) ||
+                  _keptTabs[channel.id] == KeptTab.decisions ||
+                  _hasDecisions(channel)))
+            KeptTab.decisions,
+          if (_session.hasTasks(channel) &&
+              (_keptTabs[channel.id] == KeptTab.tasks || _hasTasks(channel)))
+            KeptTab.tasks,
+          if (_hasFiles) KeptTab.files,
+        ];
 
   /// As far as the app knows.
   bool _hasDecisions(Channel channel) =>
@@ -1512,6 +1538,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (isGone) {
       _keptTabs.remove(channel.id);
     }
+    if (channel.kind == ChannelKind.voice) unawaited(_keptBoards.load());
     _task = null;
     _isTableOpen = false;
     _pins = (channelId: channel.id, covers: _session.thread);
@@ -2133,6 +2160,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       openVerified: () => open(_openVerified),
       openSound: () => open(_openSound),
       openTable: () => _normally(() => open(_openTable)),
+      openBoard: () => _normally(() => open(_openBoard)),
       openEvent: (id) => _normally(() => open(() => _showEvents(id))),
       openSummary: (summary) =>
           _normally(() => open(() => _openSummary(summary))),
@@ -2692,6 +2720,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onShowCameras: _cameraChoices.show,
                     table: _table,
                     onTable: _openTable,
+                    board: _callBoard,
+                    onBoard: _openBoard,
                     isPhone: isPhone,
                   ),
                 )
@@ -2800,6 +2830,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     decision: _decision,
                     taskId: _task,
                     onTask: _showTask,
+                    boards: _keptBoards,
+                    onBoard: _openBoard,
                   );
                 },
               ),
@@ -2864,6 +2896,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         },
         onShowAll: _openWatched,
         onBack: isPhone ? _back : null,
+      );
+    }
+    if (_callBoard.room case final room? when _pane == _Pane.board) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: 'Whiteboard',
+            detail: 'in ${room.channel?.name ?? ''}',
+            onBack: isPhone ? _back : null,
+            onClose: isPhone ? null : _closePane,
+            closeTooltip: 'Back to the call',
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: BoardPage(
+                room: room,
+                buttons: [
+                  if (isPhone)
+                    IconButton(
+                      tooltip: 'Turn and fill the screen',
+                      icon: const Icon(Icons.fullscreen),
+                      onPressed: () => unawaited(
+                        turnBoard(_inside.currentContext!, _callBoard),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
     if (_shownShare case final share?) {
@@ -3834,6 +3898,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _session.tournaments,
               widget.settings,
               _table,
+              _keptBoards,
             ]),
             builder: (context, _) => ServerNavigation(
               open: _openServer,

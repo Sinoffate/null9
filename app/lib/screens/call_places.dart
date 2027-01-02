@@ -37,6 +37,7 @@ class CallPlaces extends InheritedWidget {
     required this.watchTerminal,
     required this.table,
     required this.openTable,
+    required this.openBoard,
     required this.openEvent,
     required this.openSummary,
     required this.sheet,
@@ -93,6 +94,9 @@ class CallPlaces extends InheritedWidget {
   /// Shows them.
   final VoidCallback openTable;
 
+  /// Shows the whiteboard of the call.
+  final VoidCallback openBoard;
+
   /// The call that this person is in as a guest somewhere else, for the bottom of a phone.
   final CallLine? guestCall;
 
@@ -120,6 +124,7 @@ class CallPlaces extends InheritedWidget {
     guestCall: guestCall,
     openCall: () => leave(openCall),
     openTable: () => leave(openTable),
+    openBoard: () => leave(openBoard),
     openSound: () => leave(openSound),
     openVerified: () => leave(openVerified),
     watch: (channelId, userId) => leave(() => watch(channelId, userId)),

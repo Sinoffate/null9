@@ -202,6 +202,7 @@ class CommandPlaces {
     required this.decisions,
     required this.soundboard,
     required this.sleepTimer,
+    required this.whiteboard,
     required this.teams,
     required this.settings,
     required this.normal,
@@ -252,6 +253,9 @@ class CommandPlaces {
 
   /// Null without the switch for what comes after 0.5.0.
   final SleepTimer? sleepTimer;
+
+  /// Opens the whiteboard of the call, or says why it can't. Null where there is none.
+  final ({String? whyNot, void Function() open})? whiteboard;
 
   /// Opens the window that splits the call into teams, or says why not.
   final ({String? whyNot, void Function() open})? teams;
@@ -801,6 +805,15 @@ List<Command> commandsFor(
         'minutes',
         'Leave the call after so many minutes',
         (typed) => sleep(timer, typed),
+      ),
+    if (to.whiteboard case final board?)
+      Command(
+        'board',
+        'Draw on a whiteboard with everyone in the call',
+        () => switch (board.whyNot) {
+          final reason? => _cannot('$reason.'),
+          null => go(board.open, ''),
+        },
       ),
     Command('leave', 'Leave the call', () async {
       // Also while it is still on its way.
