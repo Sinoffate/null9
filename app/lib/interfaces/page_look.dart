@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../seasons/season.dart';
 import '../state/settings.dart';
 import '../theme/lettering.dart';
 import '../theme/look.dart';
@@ -49,7 +50,7 @@ class PageLook {
 /// whole app is drawn again. The sizes of its buttons depend on the platform, which changes
 /// between tests.
 class _Kept {
-  ((Look, bool, bool, TargetPlatform, String?), Palette)? _last;
+  ((Look, bool, bool, bool, TargetPlatform, String?), Palette)? _last;
 
   Palette of(
     Settings settings,
@@ -58,11 +59,13 @@ class _Kept {
     Color? listAccent,
     double sceneStrength = 1,
   }) {
-    final Settings(:showsRoleColours, :showsChannelLooks) = settings;
+    final Settings(:showsRoleColours, :showsChannelLooks, :hasAnySeason) =
+        settings;
     final from = (
       look,
       showsRoleColours,
       showsChannelLooks,
+      hasAnySeason,
       defaultTargetPlatform,
       SceneFont.standIn,
     );
@@ -76,6 +79,7 @@ class _Kept {
       lettering: lettering,
       listAccent: listAccent,
       sceneStrength: sceneStrength,
+      hasSeasons: hasAnySeason,
     );
     _last = (from, palette);
     return palette;

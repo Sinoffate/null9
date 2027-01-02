@@ -52,6 +52,7 @@ import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../seasons/season_watch.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
@@ -245,6 +246,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final PrioritySpeakers _priority;
   late final Recordings _recordings;
   late final Beside _beside;
+  late final SeasonWatch _seasons;
 
   /// Null on a phone, which has no keys to hold.
   Whispers? _whispers;
@@ -396,6 +398,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _seasons = SeasonWatch(
+      widget.settings,
+      _session.calls,
+      games: widget.app.games,
+      switcher: widget.app.gameSwitcher,
+      powerSaving: widget.app.powerSaving,
+      clock: widget.app.now,
+    );
     _sleepTimer = SleepTimer(
       _session,
       widget.settings,
@@ -697,6 +707,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _voicePlayer.dispose();
     _tour.dispose();
     _beside.dispose();
+    _seasons.dispose();
     super.dispose();
   }
 
@@ -2309,7 +2320,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 Expanded(
                                   // The other pages have the look of the app's theme already.
                                   child: phone == null || _pane != _Pane.channel
-                                      ? Backdrop(child: page)
+                                      ? Backdrop(
+                                          child: SeasonScope(
+                                            watch: _seasons,
+                                            child: page,
+                                          ),
+                                        )
                                       : page,
                                 ),
                               ],
@@ -2656,33 +2672,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _notices(),
           Expanded(
             child: Backdrop(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child:
-                        pane ??
-                        (hasSide && !isSideBeside
-                            ? _sideView(isPhone: false)
-                            : _channelView(
-                                isPhone: false,
-                                hasRoomBeside: hasRoomBeside,
-                              )),
-                  ),
-                  if (beside != null)
+              child: SeasonScope(
+                watch: _seasons,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: palette.line)),
-                        ),
-                        child: _channelPart(
-                          _session.server!,
-                          beside,
-                          onClose: _beside.close,
+                      child:
+                          pane ??
+                          (hasSide && !isSideBeside
+                              ? _sideView(isPhone: false)
+                              : _channelView(
+                                  isPhone: false,
+                                  hasRoomBeside: hasRoomBeside,
+                                )),
+                    ),
+                    if (beside != null)
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: palette.line),
+                            ),
+                          ),
+                          child: _channelPart(
+                            _session.server!,
+                            beside,
+                            onClose: _beside.close,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

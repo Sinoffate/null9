@@ -12,6 +12,8 @@ import '../interfaces/app_interface.dart';
 import '../interfaces/interface_picker.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_theme.dart';
+import '../seasons/season.dart';
+import '../seasons/season_choices.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
@@ -481,7 +483,25 @@ class _LookPageState extends State<LookPage> {
   Widget? _easierReading() =>
       _settings.triesLater ? EasierReading(settings: _settings) : null;
 
-  List<Widget> _editor() => [
+  /// What the person tries in the preview.
+  Season? _tried;
+  Timer? _trying;
+
+  void _try(Season season) {
+    _trying?.cancel();
+    _trying = Timer(const Duration(seconds: 10), () {
+      setState(() => _tried = null);
+    });
+    setState(() => _tried = season);
+  }
+
+  @override
+  void dispose() {
+    _trying?.cancel();
+    super.dispose();
+  }
+
+  List<Widget> _editor({required bool hasPreviewBeside}) => [
     if (offeredInterfaces.isNotEmpty) ...[
       _heading('Interface'),
       InterfacePicker(settings: _settings),
@@ -503,6 +523,10 @@ class _LookPageState extends State<LookPage> {
     _colours(),
     _heading('Backdrop'),
     _backdrop(),
+    if (_settings.triesLater) ...[
+      _heading('Seasons'),
+      SeasonChooser(settings: _settings, onTry: hasPreviewBeside ? _try : null),
+    ],
     _heading('Layout'),
     _layout(),
     const SizedBox(height: 28),
@@ -536,7 +560,7 @@ class _LookPageState extends State<LookPage> {
         final inset = context.palette.page();
         final preview = SceneTheme(
           palette: ownPalette(_settings),
-          child: const LookPreview(),
+          child: LookPreview(season: _tried),
         );
         if (box.maxWidth < 860) {
           return ListView(
@@ -545,7 +569,7 @@ class _LookPageState extends State<LookPage> {
               ?_easierReading(),
               SizedBox(height: 260, child: preview),
               const SizedBox(height: 20),
-              ..._editor(),
+              ..._editor(hasPreviewBeside: false),
             ],
           );
         }
@@ -556,7 +580,10 @@ class _LookPageState extends State<LookPage> {
               width: 470,
               child: ListView(
                 padding: inset,
-                children: [?_easierReading(), ..._editor()],
+                children: [
+                  ?_easierReading(),
+                  ..._editor(hasPreviewBeside: true),
+                ],
               ),
             ),
             Expanded(

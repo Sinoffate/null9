@@ -173,6 +173,10 @@ without the switch "Try what comes after 0.5.0", which
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
   A notification, a link or an update joins nothing.
+- **Seasons.** A little snow, autumn leaves, petals or fireworks behind the messages, on the days that you
+  choose. All are off at first, under "Seasons" on the page "Look". In a wide window "Try it" shows one there.
+  They are yours alone, and come back each year. They rest while Null9 is not in front, while you share a screen, and
+  while a phone saves power, and are off if your system asks for less motion or more contrast.
 
 ## For hosts
 
