@@ -948,7 +948,7 @@ on a whole screen that they share, viewers see the pause card.
 - **It is a help, and no promise.** It doesn't see a page in a browser, a notification, the taskbar, or an app that another program shows, and it knows
   an app only by the name of its file. It doesn't stop the sound of one that has no window open. The app says so beside the list, always.
 - **The list stays in the settings of this device.** It tells which bank or password manager someone uses, so it isn't synced, logged or sent, and viewers
-  and the server see only a card like any other. Other programs of the same person can read the file, like all settings.
+  and the server see only a card like any other. Streamer mode hides its names in Null9's own windows until a press. Other programs of the same person can read the file, like all settings.
 - **Adding an app looks at the open windows** and the names of their programs, only while that window of Null9 is open. It reads no title, and keeps
   nothing but what the person chooses.
 - **Where it can't work, Null9 says so:** under Wayland and for a stream from OBS.

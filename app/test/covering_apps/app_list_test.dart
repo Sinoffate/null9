@@ -69,4 +69,15 @@ void main() {
     expect(name, endsWith('…'));
     expect(CoveringApp.shorten(' Mail\n2 '), 'Mail 2');
   });
+
+  test('the share part takes every name, however it is written', () {
+    // It counts as Windows does, where an emoji is two.
+    final emoji = CoveringApp.shorten('📬' * 60);
+    expect(emoji, '${'📬' * 29}…');
+    expect(CoveringApp.shorten('📬' * 30), '📬' * 30);
+    // Half an emoji is no text, and can't be sent.
+    final half = '📬'.substring(0, 1);
+    expect(CoveringApp.shorten('Mail$half 2'), 'Mail\uFFFD 2');
+    expect(CoveringApp.isFile('mail$half.exe'), isFalse);
+  });
 }

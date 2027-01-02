@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import 'app_finder.dart';
 import 'app_list.dart';
 import 'covering_settings.dart';
@@ -26,6 +27,7 @@ class CoveringLine extends StatelessWidget {
 
   /// "Passwords, Mail or Notes", and no more than three names.
   static String _namesOf(List<CoveringApp> apps) {
+    if (apps.isEmpty) return '';
     final names = [for (final app in apps.take(3)) app.name];
     final more = apps.length - names.length;
     if (more > 0) names.add(more == 1 ? 'one other app' : '$more other apps');
@@ -59,6 +61,9 @@ class CoveringLine extends StatelessWidget {
     builder: (context, _) {
       final canLook = calls.shareSupport.checksApps && !isFromObs;
       final apps = AppList.of(settings);
+      final who = StreamerScope.hidesDetails(context)
+          ? 'an app on your list'
+          : _namesOf(apps);
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
@@ -75,8 +80,8 @@ class CoveringLine extends StatelessWidget {
                           'open. Share a single window to keep the rest out.'
                     : apps.isEmpty
                     ? 'Some apps can cover your screen while they are open.'
-                    : 'Viewers see the pause card while ${_namesOf(apps)} is '
-                          "open. It can't hide everything.",
+                    : 'Viewers see the pause card while $who is open. '
+                          "It can't hide everything.",
               ),
             ),
             if (canLook)

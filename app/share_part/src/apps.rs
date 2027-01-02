@@ -22,8 +22,8 @@ const LONGEST_NAME: usize = 255;
 /// all the time.
 const NEVER: [&str; 2] = ["explorer.exe", "applicationframehost.exe"];
 
-/// The longest name of an app that fits on the sign.
-const LONGEST_WORDS: usize = 100;
+/// The longest name of an app, in UTF-16 units. The app shortens it to this, in covering_app.dart.
+const LONGEST_WORDS: usize = 60;
 
 /// An app that covers the screen.
 #[derive(Clone, Debug, PartialEq, Deserialize)]

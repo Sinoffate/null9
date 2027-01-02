@@ -24,7 +24,8 @@ class CoveringApp {
   /// How many there can be, as in the share part's apps.rs.
   static const most = 50;
 
-  /// Longer than any name of an app, and short enough for the sign on the screen.
+  /// Longer than any name of an app, and short enough for the sign on the screen. Counted in
+  /// UTF-16 units, as in the share part's apps.rs.
   static const _longest = 60;
 
   /// Programs of Windows that have windows for everything.
@@ -35,14 +36,26 @@ class CoveringApp {
       file.isNotEmpty &&
       file.length <= 255 &&
       !file.contains(RegExp(r'[\\/:\x00]')) &&
+      !file.runes.any(_isHalf) &&
       !_never.contains(file.toLowerCase());
 
   static String shorten(String name) {
-    final clean = name.replaceAll(RegExp(r'[\x00-\x1f]+'), ' ').trim();
-    return clean.runes.length <= _longest
-        ? clean
-        : '${String.fromCharCodes(clean.runes.take(_longest - 1))}…';
+    final text = String.fromCharCodes([
+      for (final rune in name.runes) _isHalf(rune) ? 0xfffd : rune,
+    ]);
+    final clean = text.replaceAll(RegExp(r'[\x00-\x1f]+'), ' ').trim();
+    if (clean.length <= _longest) return clean;
+    final short = StringBuffer();
+    for (final rune in clean.runes) {
+      final letter = String.fromCharCode(rune);
+      if (short.length + letter.length >= _longest) break;
+      short.write(letter);
+    }
+    return '$short…';
   }
+
+  /// Half of a letter that takes two units. Windows allows it in names, and JSON doesn't.
+  static bool _isHalf(int rune) => rune >= 0xd800 && rune <= 0xdfff;
 
   /// Whether a program with this [file] is the same app. Windows makes no difference between
   /// large and small letters.

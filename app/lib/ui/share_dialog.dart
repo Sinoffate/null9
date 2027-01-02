@@ -473,11 +473,20 @@ class _ShareDialogState extends State<ShareDialog> {
     _rate = _Pick.recommended;
   }
 
+  /// Whether Null9 looks whose window it is. Another press would share a second time.
+  var _isAsking = false;
+
   Future<void> _askAndShare(ShareSource source) async {
     final settings = widget.coveringIn;
-    final may =
-        settings == null ||
-        await mayShareWindow(context, source, settings, widget.finder);
+    if (settings == null) return _share(source);
+    if (_isAsking) return;
+    _isAsking = true;
+    final bool may;
+    try {
+      may = await mayShareWindow(context, source, settings, widget.finder);
+    } finally {
+      _isAsking = false;
+    }
     if (may && mounted) _share(source);
   }
 

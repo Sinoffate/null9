@@ -120,7 +120,7 @@ LRESULT CALLBACK Answer(HWND window, UINT message, WPARAM one, LPARAM other) {
 struct Shared {
   std::mutex mutex;
   bool has_ended = false;
-  // 0 until the window is there.
+  // 0 until the window is there, and after it.
   DWORD thread = 0;
 
   // Runs on a thread of its own, because a window needs one that always answers.
@@ -157,6 +157,11 @@ struct Shared {
       SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
       while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+    }
+    {
+      // Windows can give the number to another thread after this one.
+      const std::lock_guard lock(mutex);
+      thread = 0;
     }
     DestroyWindow(window);
   }

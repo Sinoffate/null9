@@ -5,6 +5,7 @@ import 'package:null9/call/share_support.dart';
 import 'package:null9/covering_apps/app_list.dart';
 import 'package:null9/covering_apps/covering_settings.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/ui/share_dialog.dart';
@@ -16,10 +17,12 @@ import 'fake_app_finder.dart';
 void main() {
   late Settings settings;
   late FakeAppFinder finder;
+  StreamerMode? mode;
 
   setUp(() {
     settings = Settings(FakeSettingsStore());
     finder = FakeAppFinder();
+    mode = null;
   });
 
   Future<void> press(WidgetTester tester, Finder what) async {
@@ -100,6 +103,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: Palette.of(Look.standard).theme,
+          builder: (_, child) => switch (mode) {
+            final mode? => StreamerScope(mode: mode, child: child!),
+            null => child!,
+          },
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () async => choice = await showDialog<ShareChoice>(
@@ -123,6 +130,23 @@ void main() {
     }
 
     Finder tile(IconData icon) => find.widgetWithIcon(ListTile, icon).first;
+
+    testWidgets('names no app in streamer mode until a press', (tester) async {
+      AppList.add(settings, mail);
+      StreamerMode.setUse(settings, StreamerModeUse.always);
+      mode = StreamerMode(settings, FakeCallService(), addressOf: () => null);
+      addTearDown(mode!.dispose);
+      await open(tester);
+      await press(tester, tile(Icons.monitor));
+      expect(
+        find.textContaining('while an app on your list is open'),
+        findsOneWidget,
+      );
+      await press(tester, find.text('Change'));
+      expect(find.textContaining('Mail'), findsNothing);
+      await press(tester, find.text('Show anyway'));
+      expect(find.text('Mail'), findsOneWidget);
+    });
 
     testWidgets('names the apps for a whole screen, and not for a window', (
       tester,
@@ -181,6 +205,23 @@ void main() {
       await press(tester, find.byType(FilledButton));
       await press(tester, find.text('Share it'));
       expect(choice?.source.kind, ShareKind.window);
+    });
+
+    testWidgets('two quick presses share once, and close nothing else', (
+      tester,
+    ) async {
+      AppList.add(settings, bank);
+      finder.takes = const Duration(milliseconds: 100);
+      await open(tester);
+      await press(tester, tile(Icons.web_asset));
+      final share = find.byType(FilledButton);
+      await tester.ensureVisible(share);
+      await tester.tap(share);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(share);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(choice?.source.kind, ShareKind.window);
+      expect(find.text('Open'), findsOneWidget);
     });
   });
 }

@@ -20,6 +20,12 @@ class FakeAppFinder implements AppFinder {
   Future<CoveringApp?> pick() async =>
       picked ?? (throw const FormatException());
 
+  /// How long Windows takes to name the program of a window.
+  Duration takes = Duration.zero;
+
   @override
-  Future<String?> fileOf(String id) async => files[id];
+  Future<String?> fileOf(String id) async {
+    if (takes > Duration.zero) await Future<void>.delayed(takes);
+    return files[id];
+  }
 }

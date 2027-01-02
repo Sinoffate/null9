@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/covering_app.dart';
 import '../state/settings.dart';
+import '../streamer_mode/covered.dart';
 import '../theme/palette.dart';
 import 'add_app.dart';
 import 'app_cover.dart';
@@ -59,24 +60,28 @@ class CoveringSettings extends StatelessWidget {
             style: muted,
           ),
           if (apps.isNotEmpty)
-            Column(
-              children: [
-                for (final app in apps)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: AppLetter(app),
-                    title: Text(
-                      app.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            // It tells which bank or password manager someone uses.
+            Covered(
+              what: 'Your list',
+              child: Column(
+                children: [
+                  for (final app in apps)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: AppLetter(app),
+                      title: Text(
+                        app.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Take ${app.name} off the list',
+                        onPressed: () => AppList.remove(settings, app),
+                        icon: const Icon(Icons.close),
+                      ),
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Take ${app.name} off the list',
-                      onPressed: () => AppList.remove(settings, app),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           OutlinedButton.icon(
             onPressed: () =>

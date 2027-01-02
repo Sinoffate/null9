@@ -337,6 +337,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/control/program_door_test.dart
+      - name: Test the look for open apps on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/covering_apps/windows_apps_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'
