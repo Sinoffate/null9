@@ -144,15 +144,15 @@ there, in words for people who use the app.
 You make those keys once. This needs `gh`, `minisign` and `keytool`, but not your drives:
 
 ```sh
-python3 -I release/make_test_keys.py
+python3 -I release/make_test_keys.py versions
 ```
 
 It opens a place for them in GitHub that only `main` can use, puts the private halves there,
 and leaves no copy on your computer. Then it prints one public line. Hand that over. It goes
 in `app/release-keys/test.pub` through a pull request. Until then, nothing is published.
 
-To replace the keys, do the same again. Everyone with a test version then has to install one
-by hand once.
+The script never replaces keys that GitHub has already, unless you add `--replace`.
+Everyone with a test version then has to install one by hand once.
 
 ### The F-Droid list
 
@@ -169,7 +169,8 @@ date. You turn it on once:
 3. Hand over the line that it prints last. It is the public fingerprint, and goes in
    `release/fdroid-test.sha256` and the install guide through a pull request.
 
-Run the script only once. A new key means that everyone has to remove the list and add it again.
+The script stops if GitHub has a key for the list already. `--replace` makes a new one. Then everyone
+has to remove the list and add it again.
 
 ## Replace a key
 

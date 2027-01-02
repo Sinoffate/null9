@@ -388,6 +388,9 @@ if args[0] == "api":
         else:
             state["api"][path] = sent
         (home / "state.json").write_text(json.dumps(state))
+    elif path == "environments/test-builds/secrets?per_page=100":
+        names = [file.name for file in (home / "secrets").glob("*")]
+        print(json.dumps({"secrets": [{"name": name} for name in names]}))
     else:
         print(json.dumps(state["api"][path]))
 elif args[:2] == ["secret", "set"]:
@@ -447,7 +450,7 @@ class WithTestKeys(unittest.TestCase):
         return [call for call in map(json.loads, lines) if call[:len(start)] == list(start)]
 
     def make_keys(self):
-        done = self.run_script("make_test_keys.py")
+        done = self.run_script("make_test_keys.py", "versions")
         self.assertEqual(done.returncode, 0, done.stderr)
         public = done.stdout.splitlines()[-1]
         (self.home / "repo/app/release-keys/test.pub").write_text(
@@ -496,7 +499,7 @@ sys.exit(done)
 
     def test_stores_nothing_when_the_app_could_not_use_the_key(self):
         self.pretend_minisign("1.0", "SL")
-        done = self.run_script("make_test_keys.py")
+        done = self.run_script("make_test_keys.py", "versions")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("Nothing was stored", done.stderr)
         self.assertEqual(self.calls("secret"), [])
@@ -584,9 +587,33 @@ sys.exit(done)
     def test_makes_no_key_while_another_branch_could_use_it(self):
         for rule in ({"name": "*", "type": "branch"}, {"name": "main", "type": "tag"}):
             self.set_state({self.rules: {"branch_policies": [rule]}})
-            done = self.run_script("make_test_keys.py")
+            done = self.run_script("make_test_keys.py", "versions")
             self.assertIn("open to more than main", done.stderr)
         self.assertEqual(self.calls("secret"), [])
+
+    def test_replaces_no_keys_by_mistake(self):
+        for arguments in ([], ["f-droid"], ["versions", "fdroid"], ["--replace"], ["fdroid", "-replace"]):
+            done = self.run_script("make_test_keys.py", *arguments)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("make_test_keys.py versions", done.stderr)
+        self.assertFalse((self.home / "calls").exists(), "it asked GitHub for something")
+        secret = self.make_keys()
+        kept = self.home / "secrets"
+        for kind, name in (("versions", "TEST_ANDROID_KEY"), ("fdroid", "TEST_FDROID_KEY")):
+            if kind == "fdroid":
+                # The other kind of key doesn't stand in its way.
+                self.assertEqual(self.run_script("make_test_keys.py", kind).returncode, 0)
+            before = {file.name: file.read_text() for file in kept.iterdir()}
+            done = self.run_script("make_test_keys.py", kind)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("No key was changed. GitHub already has", done.stderr)
+            self.assertIn(name, done.stderr)
+            self.assertEqual({file.name: file.read_text() for file in kept.iterdir()}, before)
+        done = self.run_script("make_test_keys.py", "fdroid", "--replace")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        after = {file.name: file.read_text() for file in kept.iterdir()}
+        self.assertNotEqual(after["TEST_FDROID_KEY"], before["TEST_FDROID_KEY"])
+        self.assertEqual({name: after[name] for name in secret}, secret)
 
     def test_goes_on_saying_when_the_server_changed(self):
         def notes(number, file, before):

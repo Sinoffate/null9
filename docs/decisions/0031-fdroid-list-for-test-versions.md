@@ -56,8 +56,8 @@ update itself again.
 
 ## If the F-Droid key is lost or stolen
 
-- **Lost:** we make a new one with `python3 -I release/make_test_keys.py fdroid`. F-Droid refuses a list with another
-  key at the same address, so people remove the list and add it again. Null9 stays installed with all its settings,
+- **Lost:** we make a new one with `python3 -I release/make_test_keys.py fdroid --replace`. F-Droid refuses a list with
+  another key at the same address, so people remove the list and add it again. Null9 stays installed with all its settings,
   because its own key is the same.
 - **Stolen:** the same. The thief also needs our GitHub account to change the website. The app can't be replaced with
   this key alone, because Android checks the app's own key. The list could offer other apps, and F-Droid asks before it
