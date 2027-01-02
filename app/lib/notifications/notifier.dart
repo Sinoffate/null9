@@ -48,9 +48,11 @@ class Notifier {
     required this._settings,
     required this._isOnScreen,
     required this._open,
+    this._openBadge = _nothing,
     this._openDirect,
     required this._textOf,
     this._openHealth,
+    this._openCopy,
     this._openTask = _ignore,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
@@ -68,9 +70,15 @@ class Notifier {
   final ValueListenable<NotificationSettings> _settings;
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
+  final void Function() _openBadge;
+
+  static void _nothing() {}
 
   /// For a warning about the machine.
   final void Function()? _openHealth;
+
+  /// For a copy of a channel that ended.
+  final void Function()? _openCopy;
 
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
@@ -515,6 +523,23 @@ class Notifier {
     _others[id]?.call(action);
   }
 
+  static const _turnId = -9;
+
+  /// Says that it is this person's turn at the table of their call.
+  Future<void> yourTurn() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _turnId,
+        title: 'It is your turn',
+        body: 'Open Null9 to see the table.',
+        // There is nothing about anyone in it.
+        isPrivate: false,
+      ),
+    ),
+  );
+
+  Future<void> clearYourTurn() => _inOrder(() => _system.clear(_turnId));
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.
@@ -531,6 +556,22 @@ class Notifier {
   );
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
+
+  static const _badgeId = -12;
+
+  /// Says that this person was given a badge, with who gave it and where in [title]. Which
+  /// one is for their eyes only.
+  Future<void> badgeOffered(String title) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _badgeId,
+        title: noticeText(title),
+        body: 'Open Null9 to answer.',
+      ),
+    ),
+  );
+
+  Future<void> clearBadge() => _inOrder(() => _system.clear(_badgeId));
 
   // -9 is for turns.
   static const _reportId = -10;
@@ -604,6 +645,21 @@ class Notifier {
     );
   }
 
+  static const _copyId = -20;
+
+  /// Says how saving a copy of a channel ended, while its window was closed.
+  Future<void> copyEnded(String title, String channel) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _copyId,
+        title: title,
+        body: _settings.value.hideText
+            ? 'Open Null9 to see it.'
+            : noticeText(channel),
+      ),
+    ),
+  );
+
   Future<void> clearWarning(HealthPart about) =>
       _inOrder(() => _system.clear(_healthId(about)));
 
@@ -673,6 +729,8 @@ class Notifier {
     if (_takeKnock(id) case final notice?) {
       return _onKnock?.call(notice, KnockAnswer.open);
     }
+    if (id == _badgeId) return _openBadge();
+    if (id == _copyId) return _openCopy?.call();
     if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();

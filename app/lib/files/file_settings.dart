@@ -21,8 +21,13 @@ class FileSettings extends InheritedNotifier<Settings> {
       context.dependOnInheritedWidgetOfExactType<FileSettings>()?.notifier;
 
   /// Whether pictures in the chat load by themselves.
-  static bool loadsPictures(BuildContext context) =>
-      of(context)?.choice<bool>(_loadsPictures) ?? true;
+  static bool loadsPictures(BuildContext context) => switch (of(context)) {
+    final settings? => loadsPicturesIn(settings),
+    null => true,
+  };
+
+  static bool loadsPicturesIn(Settings settings) =>
+      settings.choice<bool>(_loadsPictures) ?? true;
 
   /// Whether this device reads the words in pictures before they are sent.
   static bool readsWords(BuildContext context) {
@@ -95,7 +100,9 @@ class FilesPage extends StatelessWidget {
                 about:
                     'When this is off, each picture shows its name and size '
                     'until you ask for it. So does each theme'
-                    '${settings.triesLater ? ' and text file' : ''}.',
+                    '${settings.triesLater ? ' and text file' : ''}.'
+                    '${settings.triesNext ? ' Previews of links that you send '
+                              'have no picture then.' : ''}',
               ),
               _choice(
                 context,

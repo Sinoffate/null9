@@ -116,6 +116,7 @@ impl Scene {
             two_factor_key: None,
             own_login: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             machine: Machine::real(None, None, None, None),

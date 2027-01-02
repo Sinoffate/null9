@@ -19,6 +19,7 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
+#include <mutex>
 #include <string>
 
 #include "rtc_audio_device.h"
@@ -27,6 +28,20 @@ namespace null9 {
 
 // Whether the person chose a speaker. From then on, the app looks after it.
 inline bool has_chosen_speaker = false;
+
+inline std::mutex current_speaker_mutex;
+inline std::string current_speaker;
+
+// The ID of the speaker that the call plays on. Empty before the first one. On any thread.
+inline std::string CurrentSpeaker() {
+  std::lock_guard<std::mutex> lock(current_speaker_mutex);
+  return current_speaker;
+}
+
+inline void SetCurrentSpeaker(const std::string& id) {
+  std::lock_guard<std::mutex> lock(current_speaker_mutex);
+  current_speaker = id;
+}
 
 // The ID of the speaker that Windows uses for calls. Empty if there is none.
 inline std::string UsualSpeaker() {
@@ -67,6 +82,7 @@ inline void PickUsualSpeaker(libwebrtc::RTCAudioDevice* devices) {
     // Setting it interrupts what plays.
     if (usual != last_id || i != last_place)
       devices->SetPlayoutDevice(static_cast<uint16_t>(i));
+    SetCurrentSpeaker(usual);
     last_id = usual;
     last_place = i;
     return;

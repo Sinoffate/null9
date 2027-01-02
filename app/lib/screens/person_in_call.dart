@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
 import '../call_signs/call_signs.dart';
 import '../call_signs/sign_parts.dart';
 import '../permissions/call_moderation.dart';
@@ -82,6 +84,12 @@ class PersonInCall {
   String get name =>
       person.isMe ? '${person.name} (you)' : checks.nameOf(person);
 
+  /// What stands beside [name] for a guest. Null for everyone else.
+  late final GuestSign? guest = session.guestSignOf(person.userId);
+
+  /// [name] with whose guest they are, where no [GuestMark] stands beside it.
+  String get nameInWords => guest == null ? name : '$name, ${guest!.inText}';
+
   /// Everything about them that has no line of its own in [words]. Can be empty.
   late final String about = _about();
 
@@ -89,6 +97,7 @@ class PersonInCall {
   /// problem, a recording, a screen to watch or a sign of trust. An interface with only
   /// pictures shows [words] for them.
   late final bool needsWords =
+      guest != null ||
       isRecording ||
       isBlocked ||
       hasTrustSign ||
@@ -174,26 +183,37 @@ class PersonInCall {
         ? MainAxisAlignment.center
         : MainAxisAlignment.start;
     final align = isCentered ? TextAlign.center : TextAlign.start;
-    return [
-      Row(
-        mainAxisAlignment: along,
-        spacing: 6,
-        children: [
-          Flexible(
-            child: Text(
-              name,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: palette.roleOnMain(
-                  session.colourRoleOf(person.userId)?.color,
-                ),
-              ),
-            ),
-          ),
-          ...signs(context),
-        ],
+    final title = Text(
+      name,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.bold,
+        color: palette.roleOnMain(session.colourRoleOf(person.userId)?.color),
       ),
+    );
+    final until = switch (guest?.until) {
+      final time? => 'Until ${clockText(context, time)}',
+      null => null,
+    };
+    return [
+      if (guest case final guest?) ...[
+        Wrap(
+          alignment: isCentered ? WrapAlignment.center : WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
+          children: [title, GuestMark(guest), ...signs(context)],
+        ),
+        const SizedBox(height: 2),
+      ] else
+        Row(
+          mainAxisAlignment: along,
+          spacing: 6,
+          children: [
+            Flexible(child: title),
+            ...signs(context),
+          ],
+        ),
       if (isRecording)
         Row(
           mainAxisAlignment: along,
@@ -219,11 +239,14 @@ class PersonInCall {
         ),
       if (about.isNotEmpty || !isBlocked)
         Text(
-          about.isNotEmpty
-              ? about
-              : person.isMe && state.isMicrophoneOpen
-              ? 'Mic on'
-              : 'Listening',
+          [
+            about.isNotEmpty
+                ? about
+                : person.isMe && state.isMicrophoneOpen
+                ? 'Mic on'
+                : 'Listening',
+            ?until,
+          ].join('. '),
           textAlign: align,
           style: TextStyle(fontSize: 14, color: palette.muted),
         ),

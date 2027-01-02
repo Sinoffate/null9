@@ -36,6 +36,7 @@ void main() {
     bool isMuted = false,
     MicrophoneProblem? microphone,
     bool isSharing = false,
+    FormatInUse? format,
     String? shareNotice,
   }) => CallState(
     phase: phase,
@@ -63,8 +64,28 @@ void main() {
         ),
     ],
     shareEncoder: isSharing ? ShareEncoder.nvenc : null,
+    shareFormat: format,
     shareNotice: shareNotice,
   );
+
+  test('a share leaves when its format changes', () {
+    calls.state.value = inCall();
+    lines.clear();
+    for (final now in [ShareFormat.av1, ShareFormat.h264]) {
+      calls.state.value = inCall(
+        isSharing: true,
+        format: (
+          now: now,
+          wish: ShareFormat.av1,
+          isForViewers: now == ShareFormat.h264,
+        ),
+      );
+    }
+    expect(lines, [
+      'share on=yes encoder=nvenc format=av1 wanted=av1 sound=no',
+      'share on=yes encoder=nvenc format=h264 wanted=av1 for_viewers=yes sound=no',
+    ]);
+  });
 
   test('a call leaves how it went, and nothing about who or what', () {
     calls.state.value = const CallState(phase: CallPhase.joining);

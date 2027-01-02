@@ -16,6 +16,7 @@ http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+libc = "0.2"
 null9-call-keys = { path = "../call-keys", version = "0.1.0" }
 openidconnect = { version = "4.1.1", default-features = false }
 openmls = "0.10.0"

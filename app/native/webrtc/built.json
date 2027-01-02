@@ -1,9 +1,9 @@
 {
-  "release": "webrtc-m150.7871.10-4",
-  "run": 53134495868,
+  "release": "webrtc-m150.7871.10-5",
+  "run": 53225321406,
   "sha256": {
-    "win": "673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845",
-    "linux": "be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127"
+    "win": "82fe078e42af81b6e4d3cec629c2ae2fb98c22f8c768a271309c41e53f42f4ae",
+    "linux": "b0d742a2922e85bb6e10f9f79d4dc15fa5389224f505fa11445896624d483554"
   },
   "file": {
     "win": "libwebrtc-win-x64-release.zip",

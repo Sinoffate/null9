@@ -107,7 +107,7 @@ class WasLetIn extends KnockNews {
 class Knocks extends ChangeNotifier {
   Knocks(this._session) {
     _session.addListener(_update);
-    _session.calls.state.addListener(_update);
+    _session.callState.addListener(_update);
   }
 
   final Session _session;
@@ -307,7 +307,7 @@ class Knocks extends ChangeNotifier {
       _session.callChannel?.allowsVisitors != null &&
       !_session.isVisiting &&
       _session.callersInCall[_session.account.id]?.letInBy == null &&
-      switch (_session.calls.state.value.phase) {
+      switch (_session.callState.value.phase) {
         CallPhase.inCall || CallPhase.reconnecting => true,
         CallPhase.idle || CallPhase.joining => false,
       };
@@ -475,7 +475,7 @@ class Knocks extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _session.removeListener(_update);
-    _session.calls.state.removeListener(_update);
+    _session.callState.removeListener(_update);
     _noteEnd?.cancel();
     _own?.left?.dispose();
     for (final one in _heard) {

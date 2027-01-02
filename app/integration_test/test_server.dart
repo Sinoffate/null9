@@ -84,7 +84,11 @@ class TestCall {
 
   static int _names = 0;
   final String _ann;
+
+  /// The token of the person who owns the server, and may do everything there.
+  String get ownerToken => _ann;
   final String _server;
+  String get server => _server;
   final String channel;
 
   /// Someone in [at], or in [channel].
@@ -175,6 +179,8 @@ class TestPerson implements KeyChannel {
   final devices = CallDevices();
   @override
   String nameOf(String userId) => 'someone';
+  @override
+  Stream<void> get nameChanges => const Stream.empty();
   final _disconnections = StreamController<void>.broadcast(sync: true);
   @override
   Stream<void> get disconnections => _disconnections.stream;
