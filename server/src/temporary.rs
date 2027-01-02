@@ -51,7 +51,7 @@ pub struct Temporary {
     pub split_from: Option<Uuid>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Create {
     max_people: Option<i32>,
 }
@@ -419,6 +419,8 @@ pub mod tests {
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
             time_zone: "UTC".into(),
+            ai: None,
+            steam: None,
         };
         App::new(db, config)
     }

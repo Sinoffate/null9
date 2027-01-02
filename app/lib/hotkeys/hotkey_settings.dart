@@ -25,6 +25,7 @@ class HotkeySettings extends StatefulWidget {
     this.showsLater = false,
     this.hasCameras = false,
     this.hasSigns = false,
+    this.hasTerminal = false,
   });
 
   final Hotkeys hotkeys;
@@ -55,9 +56,13 @@ class HotkeySettings extends StatefulWidget {
   /// Whether they see anything about raised hands and breaks.
   final bool hasSigns;
 
+  /// The same for a terminal of their own.
+  final bool hasTerminal;
+
   bool _shows(HotkeyAction action) => switch (action) {
     HotkeyAction.camera => hasCameras,
     HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    HotkeyAction.terminal => hasTerminal,
     _ => true,
   };
 
@@ -359,7 +364,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call &&
+                    if ((action.reach == HotkeyReach.call ||
+                            action.reach == HotkeyReach.streaming) &&
                         (widget.showsLater || !action.isLater) &&
                         widget._shows(action))
                       _row(action),
@@ -565,7 +571,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The window hears about keys only, and so do Wayland's desktops.
   bool _takesButtons(HotkeyUse action) =>
-      action.reach == HotkeyReach.call && !_onWayland;
+      action.reach != HotkeyReach.app && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);

@@ -32,8 +32,10 @@ pub mod about;
 mod access;
 pub mod accounts;
 mod activity;
+pub mod ai;
 pub mod auth;
 mod away;
+mod backgrounds;
 mod badges;
 mod batches;
 mod bingo;
@@ -46,9 +48,12 @@ mod call_signs;
 mod calls;
 mod cameras;
 mod catch_up;
+pub mod celebrations;
 mod certificates;
 mod challenges;
 mod channels;
+pub mod clock;
+mod clubs;
 mod color;
 pub mod config;
 mod copies;
@@ -66,7 +71,9 @@ mod forms;
 mod four;
 mod free_times;
 mod friends;
+pub mod game_news;
 pub mod game_servers;
+mod game_votes;
 mod gif;
 mod gifs;
 mod guests;
@@ -91,6 +98,7 @@ mod move_in;
 mod names;
 mod notifications;
 mod order;
+mod outside;
 mod overrides;
 pub mod own_login;
 mod permissions;
@@ -103,6 +111,7 @@ mod pins;
 mod place_roles;
 mod places;
 mod planned;
+mod players;
 mod png;
 mod pokes;
 mod polls;
@@ -114,6 +123,7 @@ mod profiles;
 mod protection;
 mod quality;
 mod quiz;
+mod quotes;
 mod reactions;
 pub mod reports;
 mod role_givers;
@@ -126,6 +136,7 @@ mod seerr;
 mod servers;
 mod settings;
 pub mod setup;
+mod shared;
 mod shared_games;
 mod shelf;
 mod slow_mode;
@@ -135,6 +146,7 @@ mod sound_packs;
 mod spacers;
 pub mod spare;
 pub mod stand_ins;
+mod stats;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -160,6 +172,7 @@ mod videos;
 mod voice;
 mod voice_state;
 mod wall;
+mod welcome;
 mod wheel;
 mod whispers;
 
@@ -239,6 +252,7 @@ pub struct Shared {
     own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
+    ai: ai::Ai,
     started: Instant,
 }
 
@@ -282,6 +296,7 @@ impl App {
             certificates: certificates::Certificates::new(config.domain.as_deref()),
             own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
+            ai: ai::Ai::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -343,6 +358,8 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    // Before anyone can ask or read that it is allowed.
+    ai::settle(&app).await.map_err(|error| std::io::Error::other(format!("{error:?}")))?;
     // They end with this, also when it is dropped.
     let mut background = JoinSet::new();
     background.spawn(events::listen(app.db.clone(), app.wakes.clone()));
@@ -356,16 +373,22 @@ pub async fn serve(
     background.spawn(videos::watch(app.clone()));
     background.spawn(videos::tell(app.clone()));
     background.spawn(direct::watch(app.clone()));
+    background.spawn(stats::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
     background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
+    background.spawn(players::watch(app.clone()));
+    background.spawn(game_votes::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
     background.spawn(stand_ins::watch(app.clone()));
+    background.spawn(celebrations::watch(app.clone()));
+    background.spawn(ai::watch(app.clone()));
+    background.spawn(game_news::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -420,6 +443,8 @@ fn router(app: App) -> Router {
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
         .route("/health/history", get(health::history))
+        .route("/ai", get(ai::page))
+        .route("/ai/test", post(ai::test))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -553,6 +578,13 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/welcome", get(welcome::show).put(welcome::set))
+        .route("/servers/{server}/welcome/done", put(welcome::done))
+        .route(
+            "/servers/{server}/daily-message",
+            put(welcome::set_message).delete(welcome::remove_message),
+        )
+        .route("/servers/{server}/daily-message/seen", put(welcome::see_message))
         .route(
             "/servers/{server}/members/{user}/banner/off",
             put(looks::turn_off).delete(looks::allow),
@@ -573,6 +605,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/game-servers", get(game_servers::show))
         .route(
+            "/servers/{server}/game-servers/{game}/restart",
+            post(game_servers::restart::restart),
+        )
+        .route(
             "/servers/{server}/game-servers/choices",
             get(game_servers::choices).put(game_servers::choose),
         )
@@ -588,6 +624,11 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route(
+            "/channels/{channel}/background",
+            put(backgrounds::set_scene).delete(backgrounds::remove),
+        )
+        .route("/channel-backgrounds/{background}", get(backgrounds::picture))
         .route("/channels/{channel}/pet", put(pets::set).delete(pets::remove))
         .route("/servers/{server}/place-roles", get(place_roles::list))
         .route(
@@ -698,7 +739,10 @@ fn router(app: App) -> Router {
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
         .route("/channels/{channel}/call/line", put(call_lines::write).delete(call_lines::remove))
-        .route("/channels/{channel}/call/knock", put(knocks::knock).delete(knocks::take_back))
+        .route(
+            "/channels/{channel}/call/knock",
+            put(knocks::knock).get(knocks::mine).delete(knocks::take_back),
+        )
         .route("/channels/{channel}/call/knocks", get(knocks::list))
         .route("/channels/{channel}/call/knocks/{user}/let-in", post(knocks::let_in))
         .route("/channels/{channel}/call/members/{user}/hand", delete(call_signs::lower_hand_of))
@@ -745,12 +789,20 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
+        .route("/channels/{channel}/shared", post(shared::list))
+        .route("/channels/{channel}/shared/people", get(shared::people))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/previews/{preview}", delete(link_previews::remove))
         .route("/link-previews/{preview}", get(link_previews::picture))
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/players", put(players::answer))
+        .route("/messages/{message}/players/start", post(players::start))
+        .route("/messages/{message}/players/take-back", post(players::take_back))
+        .route("/messages/{message}/game-vote", put(game_votes::choose).get(game_votes::votes))
+        .route("/messages/{message}/game-vote/end", post(game_votes::end))
+        .route("/messages/{message}/game-vote/decide", post(game_votes::decide))
         .route("/channels/{channel}/copy", get(copies::size).post(copies::announce))
         .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
         .route("/channels/{channel}/decisions", get(decisions::list))
@@ -761,6 +813,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/messages/{message}/quote", put(quotes::save))
+        .route("/servers/{server}/quotes", get(quotes::list).post(quotes::create))
+        .route("/servers/{server}/quotes/random", get(quotes::random))
+        .route("/servers/{server}/quotes/seen", put(quotes::mark_seen))
+        .route("/servers/{server}/quotes/about-me", put(quotes::set_about_me))
+        .route("/servers/{server}/quotes/questions", get(quotes::questions))
+        .route("/quotes/{quote}", delete(quotes::remove))
+        .route("/quotes/{quote}/answer", put(quotes::answer))
         .route("/servers/{server}/incidents", post(incidents::open))
         .route("/incidents/{incident}", get(incidents::show))
         .route("/incidents/{incident}/seen", put(incidents::mark_seen))
@@ -772,6 +832,13 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/stats", get(stats::show))
+        .route("/servers/{server}/stats/me", put(stats::join).delete(stats::leave))
+        .route("/servers/{server}/celebrations", get(celebrations::list))
+        .route("/servers/{server}/celebrations/days", post(celebrations::add))
+        .route("/servers/{server}/celebrations/days/{day}", delete(celebrations::remove))
+        .route("/servers/{server}/celebrations/years", put(celebrations::set_years))
+        .route("/messages/{message}/celebration", delete(celebrations::leave_message))
         .route("/servers/{server}/wall", get(wall::list))
         .route("/servers/{server}/wall/first", get(wall::first))
         .route("/servers/{server}/streams", get(streams::list))
@@ -782,6 +849,12 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/servers/{server}/clubs", get(clubs::list))
+        .route("/channels/{channel}/clubs", post(clubs::create))
+        .route("/clubs/{club}", get(clubs::show).put(clubs::update).delete(clubs::end))
+        .route("/clubs/{club}/me", put(clubs::join).delete(clubs::leave))
+        .route("/club-parts/{part}/finished", put(clubs::finish))
+        .route("/messages/{message}/talk", put(clubs::open))
         .route("/channels/{channel}/videos", post(videos::create))
         .route("/videos/{video}", get(videos::show))
         .route("/videos/{video}/playback", put(videos::set_playback))
@@ -802,6 +875,12 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/ai", get(ai::show).put(ai::switch))
+        .route("/channels/{channel}/ai/answers", post(ai::count_answers))
+        .route("/messages/{message}/ask", post(ai::ask_again).delete(ai::stop))
+        .route("/messages/{message}/given", get(ai::given))
+        .route("/servers/{server}/game-news", get(game_news::list).post(game_news::add))
+        .route("/game-news/{game}", patch(game_news::update).delete(game_news::remove))
         .route("/channels/{channel}/picks", get(picks::list))
         .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
         .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))
@@ -916,6 +995,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/channels/{channel}/background/picture", put(backgrounds::set_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(

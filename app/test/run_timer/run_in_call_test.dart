@@ -159,7 +159,8 @@ void main() {
     expect(find.byType(RunSign), findsOneWidget);
   });
 
-  for (final interface in interfaces) {
+  // The big screen has no activities.
+  for (final interface in interfaces.where((one) => !one.isBigScreen)) {
     testDesktop('${interface.name} has a way to the timer', (tester) async {
       if (interface.isEdgeBar) FakeEdge();
       it.settings.interface = interface.id;

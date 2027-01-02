@@ -298,13 +298,25 @@ extension Ranks on Session {
           : channelOf(place.id)?.permissions) ??
       const {};
 
+  /// Whether someone may say if people can ask the AI in [channel].
+  bool mayAllowAi(Channel channel) =>
+      triesLater &&
+      server?.ai != null &&
+      channel.kind == ChannelKind.text &&
+      channel.temporary == null &&
+      (server?.permissions.contains('manage_server') ?? false);
+
   /// Whether someone may change the channel itself, apart from its place and who can do what.
   bool mayEdit(Channel channel) =>
       channel.temporary == null &&
       (channel.may('manage_channels') ||
           maySlow(channel) ||
+          mayAllowAi(channel) ||
           channel.kind == ChannelKind.voice &&
-              channel.may('change_channel_sound'));
+              (channel.may('change_channel_sound') ||
+                  triesLater &&
+                      channel.allowsVisitors != null &&
+                      channel.may('change_channel_permissions')));
 
   /// Whether someone may set the slow mode of a channel. Managing it is not enough.
   bool maySlow(Channel channel) =>
@@ -333,7 +345,8 @@ extension Ranks on Session {
           (permission) => switch (permission.name) {
             'use_camera' => showsCameras,
             'invite_guests' => triesLater,
-            makeEvents => triesLater,
+            makeEvents || restartGameServers => triesLater,
+            editShelf => triesLater && (server?.hasShelf ?? false),
             'save_copies' => triesLater && (server?.hasCopies ?? false),
             // Without the screens for it, it would do nothing.
             handleReports => triesNext,

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'run_text.dart';
 import 'run_timer.dart';
 
-const runIcon = Icons.timer_outlined;
+const runIcon = Icons.sports_score;
 
 /// Builds again whenever [timer] shows another time, and rests while it stands still.
 class RunClock extends StatefulWidget {

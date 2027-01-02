@@ -37,6 +37,9 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
         ),
       );
 
+  @override
+  bool muted = false;
+
   int asked = 0;
   @override
   RemoteVideoTrack? track;
@@ -46,6 +49,13 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
   Future<void> subscribe() async => asked++;
   @override
   Future<void> unsubscribe() async => track = null;
+
+  /// Whether the media server was last told to send it.
+  bool? isComing;
+  @override
+  Future<void> enable() async => isComing = true;
+  @override
+  Future<void> disable() async => isComing = false;
 }
 
 class _Sharer extends Fake implements RemoteParticipant {
@@ -79,7 +89,12 @@ class _Encryption extends Fake implements CallEncryption {
   @override
   void Function(Track track)? onClosed;
   @override
-  void Function(TrackPublication publication, String? codec)? onUnreadable;
+  void Function(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  })?
+  onUnreadable;
 
   @override
   MediaKeys receiveWith(
@@ -130,6 +145,8 @@ class _Watch extends Fake implements Watch {
   bool get isHeardInCall => false;
   @override
   double get volume => 1;
+  @override
+  bool isResting = false;
 }
 
 void main() {
@@ -159,6 +176,23 @@ void main() {
     shares.update([watch]);
     shares.update([watch]);
     expect(share.asked, 1);
+  });
+
+  test('a share that nobody sees does not come in', () {
+    final share = arrive();
+    watch.isResting = true;
+    shares.update([watch]);
+    expect(share.isComing, isNull, reason: 'the kit knows no picture yet');
+    final picture = share.track = _Picture();
+    encryption.working.add(picture);
+    shares.update([watch]);
+    expect(share.isComing, isFalse);
+    // It stays ours, so that it is there again at once.
+    expect(shares.trackOf(watch), picture);
+    watch.isResting = false;
+    shares.update([watch]);
+    expect(share.isComing, isTrue);
+    expect((share.asked, watch.group.given), (1, 1));
   });
 
   test('a share comes back after the connection was rebuilt', () {
@@ -191,9 +225,11 @@ void main() {
   });
 
   group('the last seconds of a share', () {
+    _Publication? paused;
+
     /// A share that is shown.
     _Picture show() {
-      final share = arrive();
+      final share = paused = arrive();
       shares.update([watch]);
       final picture = share.track = _Picture();
       encryption.working.add(picture);
@@ -233,6 +269,13 @@ void main() {
         'it has the keys of something else',
         (_) {
           encryption.owner = 'ben:1';
+          shares.show();
+        },
+      ),
+      (
+        'the sharer pauses it',
+        (_) {
+          paused!.muted = true;
           shares.show();
         },
       ),

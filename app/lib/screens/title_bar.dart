@@ -59,10 +59,8 @@ class FramedWindow extends StatelessWidget {
           if (hasEdges) ...[
             Positioned.fill(
               child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: frameColour(context.palette)),
-                  ),
+                child: CustomPaint(
+                  painter: _Outline(frameColour(context.palette)),
                 ),
               ),
             ),
@@ -80,6 +78,31 @@ class FramedWindow extends StatelessWidget {
 /// The line around the window.
 Color frameColour(Palette palette) =>
     Color.lerp(palette.bar, palette.listText, 0.35)!;
+
+/// A line along each edge. A border would be one shape as large as the window, which without a
+/// fast graphics card doubles the work for every picture of the app.
+class _Outline extends CustomPainter {
+  const _Outline(this.colour);
+
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = colour;
+    final Size(:width, :height) = size;
+    for (final line in [
+      Rect.fromLTRB(0, 0, width, 1),
+      Rect.fromLTRB(0, height - 1, width, height),
+      Rect.fromLTRB(0, 1, 1, height - 1),
+      Rect.fromLTRB(width - 1, 1, width, height - 1),
+    ]) {
+      canvas.drawRect(line, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Outline old) => old.colour != colour;
+}
 
 /// Resizes the window, where the desktop leaves that to the app.
 class _Edge extends StatelessWidget {

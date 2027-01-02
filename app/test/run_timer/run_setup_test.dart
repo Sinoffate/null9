@@ -332,7 +332,10 @@ void main() {
     addTearDown(hotkeys!.dispose);
     await window(tester);
     expect(find.text('Start, then split'), findsOneWidget);
-    expect(find.text('They work only during a call.'), findsOneWidget);
+    expect(
+      find.text('They work without a call too, also while a game is in front.'),
+      findsOneWidget,
+    );
     await tester.tap(tip('Set a key for ${RunHotkey.split.title}'));
     await tester.pump();
     // Another one in the middle of it takes over.

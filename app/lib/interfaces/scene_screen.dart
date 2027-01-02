@@ -107,6 +107,7 @@ class WatchesHere extends StatelessWidget {
       watch: host.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,
+      watchTerminal: places.watchTerminal,
       openSummary: places.openSummary,
       openEvent: places.openEvent,
       openTable: places.openTable,
@@ -219,7 +220,7 @@ class _SceneScreenState extends State<SceneScreen> {
     final isChecked =
         share.hasPicture &&
         share.phase == WatchPhase.watching &&
-        !share.isPaused;
+        !share.isResting;
     return Semantics(
       button: true,
       label: '${screenOf(share)}. ${watchStatus(share)}. Open',

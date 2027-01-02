@@ -58,6 +58,8 @@ void main() {
         'join',
         'join-open',
         'sound',
+        'cover',
+        'uncover',
         'state',
       ],
     );

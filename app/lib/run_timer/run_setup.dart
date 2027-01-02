@@ -544,7 +544,9 @@ class _RunSetupState extends State<RunSetup> {
           RunHotkey.stop: 'Stop',
         },
       ),
-      const Muted('They work only during a call.'),
+      const Muted(
+        'They work without a call too, also while a game is in front.',
+      ),
     ],
   );
 }

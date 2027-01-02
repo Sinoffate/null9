@@ -101,6 +101,21 @@ void main() {
     expect(releases.checks, 2);
   });
 
+  test('looks for nothing at start where something else updates it', () async {
+    checks.chooseTests(true);
+    final managed = UpdateChecks(
+      settings,
+      source: releases,
+      now: () => now,
+      packageManager: 'winget',
+    );
+    await managed.answer(true);
+    expect(releases.checks, 0);
+    // A choice from before counts for nothing, because winget has no test versions.
+    expect(managed.getsTests(const AppVersion(0, 3, 0)), isFalse);
+    expect(managed.getsTests(const AppVersion(0, 3, 0, 5)), isTrue);
+  });
+
   test('says nothing when no newer version is out', () async {
     releases.versions = ['0.0.1'];
     await checks.answer(true);

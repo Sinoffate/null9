@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/friends/friends.dart';
+import 'package:null9/game_servers/game_server.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/call_bar.dart';
@@ -28,7 +29,11 @@ bool _isInSight(WidgetTester tester, String name) {
 }
 
 /// Two voice channels, 40 text channels, and a group below them with one voice channel.
-ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
+ServerDetails _long({
+  String? seerrAddress,
+  bool hasEvents = false,
+  bool hasShelf = false,
+}) {
   Channel channel(String name, ChannelKind kind, {String? group}) => Channel(
     id: name,
     name: name,
@@ -40,6 +45,7 @@ ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
     id: 's1',
     seerrAddress: seerrAddress,
     hasEvents: hasEvents,
+    hasShelf: hasShelf,
     name: 'nullHybrid',
     seq: 100,
     ownerId: 'ann',
@@ -81,10 +87,15 @@ void main() {
           ..look = Look.standard.copyWith(spacing: Spacing.compact);
         it.api
           ..friendLists = const FriendLists()
+          ..gameServerPanel = GameServerPanel(
+            now: DateTime.now(),
+            gameServers: const [GameServer(id: 'world', name: 'World')],
+          )
           ..serverList = [
             _long(
               seerrAddress: 'https://requests.example.org',
               hasEvents: true,
+              hasShelf: true,
             ),
           ];
       },
@@ -109,6 +120,7 @@ void main() {
       'Requests on Plex',
       'Threads',
       'Events',
+      'Games',
       'Friends',
       'Direct messages',
       'Tess',

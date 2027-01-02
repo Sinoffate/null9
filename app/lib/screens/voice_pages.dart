@@ -1,6 +1,7 @@
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../timer/timer_sign.dart';
 import '../call/call_service.dart';
 import '../files/file_settings.dart';
 import '../screenshots/screenshots.dart';
@@ -100,29 +101,43 @@ class _SoundPageState extends State<SoundPage> {
   /// Kept, because every new one would start listening again.
   Stream<double>? _level;
   bool _isForMusic = false;
+  bool _hasNightVoice = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final calls = VoiceScope.of(context).calls;
     if (calls == _calls) return;
-    _calls?.state.removeListener(_onCall);
-    _calls = calls..state.addListener(_onCall);
+    _forget();
+    _calls = calls
+      ..state.addListener(_onCall)
+      ..nightVoice.state.addListener(_onCall);
     _onCall();
   }
 
   @override
   void dispose() {
-    _calls?.state.removeListener(_onCall);
+    _forget();
     super.dispose();
+  }
+
+  void _forget() {
+    _calls?.state.removeListener(_onCall);
+    _calls?.nightVoice.state.removeListener(_onCall);
   }
 
   void _onCall() {
     final state = _calls!.state.value;
     final isInCall = state.phase != CallPhase.idle;
-    if (isInCall == (_level != null) && state.isForMusic == _isForMusic) return;
+    final hasNightVoice = _calls!.nightVoice.isOn;
+    if (isInCall == (_level != null) &&
+        state.isForMusic == _isForMusic &&
+        hasNightVoice == _hasNightVoice) {
+      return;
+    }
     setState(() {
       _isForMusic = state.isForMusic;
+      _hasNightVoice = hasNightVoice;
       _level = isInCall ? _level ?? _calls!.microphoneLevel : null;
     });
   }
@@ -138,30 +153,39 @@ class _SoundPageState extends State<SoundPage> {
         children: [
           if (VoiceScope.gameSwitcherOf(context) case final games?)
             _GameNote(games: games),
-          SoundSettings(
-            settings: voice.settings,
-            onChanged: voice.change,
-            microphones: voice.calls.microphones,
-            speakers: voice.calls.speakers,
-            canSplitSpeakers:
-                widget.settings.triesLater && voice.calls.canSplitSpeakers,
-            test: voice.test,
-            callLevel: _level,
-            isForMusic: _isForMusic,
-            check: switch (widget.session) {
-              final session? when CallPlaces.maybeOf(context) != null => (
-                session.server?.name ?? 'the server',
-                () => showSoundCheck(context, session),
-              ),
-              _ => null,
-            },
-            sounds: TonePlayer.forThisSystem(),
-            appSounds: switch (SoundPackScope.of(context)) {
-              final packs? when packs.player != null => AppSounds(packs),
-              _ => null,
-            },
-            usesButton: voice.usesButton,
-            hasSigns: widget.settings.triesLater,
+          ListenableBuilder(
+            listenable: widget.settings,
+            builder: (context, _) => SoundSettings(
+              settings: voice.settings,
+              onChanged: voice.change,
+              microphones: voice.calls.microphones,
+              speakers: voice.calls.speakers,
+              canSplitSpeakers:
+                  widget.settings.triesLater && voice.calls.canSplitSpeakers,
+              test: voice.test,
+              callLevel: _level,
+              isForMusic: _isForMusic,
+              hasNightVoice: _hasNightVoice,
+              check: switch (widget.session) {
+                final session? when CallPlaces.maybeOf(context) != null => (
+                  session.server?.name ?? 'the server',
+                  () => showSoundCheck(context, session),
+                ),
+                _ => null,
+              },
+              sounds: TonePlayer.forThisSystem(),
+              appSounds: switch (SoundPackScope.of(context)) {
+                final packs? when packs.player != null => AppSounds(packs),
+                _ => null,
+              },
+              usesButton: voice.usesButton,
+              hasSigns: widget.settings.triesLater,
+              timerSound: widget.settings.triesLater
+                  ? playsTimerSound(widget.settings)
+                  : null,
+              onTimerSound: (isOn) =>
+                  setTimerSound(widget.settings, isOn: isOn),
+            ),
           ),
           if (VoiceScope.makingWayOf(context) case final way?)
             MakingWaySettings(way: way),
@@ -226,6 +250,7 @@ class HotkeysPage extends StatelessWidget {
           hotkeys: VoiceScope.hotkeysOf(context)!,
           system: KeySystem.current,
           hasCameras: settings.triesNext,
+          hasTerminal: settings.triesLater,
           hasSigns: settings.triesLater,
           sounds: hotkeysOn(SoundboardScope.of(context)),
           whispers: WhisperScope.of(context)?.keys ?? const [],

@@ -1,12 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
+import '../api/models.dart';
+
 /// Where a hotkey works.
 enum HotkeyReach {
   /// During a call, also while another app is in front, where the system allows it.
   call,
 
-  /// The same, but without a call too.
+  /// The same, and also without a call while this person streams.
+  streaming,
+
+  /// The same as [call], and also without a call while someone is signed in.
+  signedIn,
+
+  /// The same, but without a call too, whoever is signed in.
   always,
 
   /// Only while Null9 is in front.
@@ -29,6 +37,7 @@ abstract interface class HotkeyUse {
       HotkeyAction.values.asNameMap()[id] ??
       SoundHotkey.fromId(id) ??
       WhisperHotkey.fromId(id) ??
+      CounterHotkey.fromId(id) ??
       RunHotkey.fromId(id);
 }
 
@@ -40,11 +49,14 @@ enum HotkeyAction implements HotkeyUse {
   deafen('Deafen or undeafen', HotkeyReach.call),
   leave('Leave the call', HotkeyReach.call),
   share('Share a screen or stop sharing', HotkeyReach.call),
+  cover('Put up or take away the pause card', HotkeyReach.streaming),
   camera('Turn your camera on or off', HotkeyReach.call),
+  terminal('Pause my terminal', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   hand('Raise or lower your hand', HotkeyReach.call),
   rest('Be right back, or back again', HotkeyReach.call),
   stopSound('Stop my sound', HotkeyReach.call),
+  typeToTalk('Type to talk', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),
   readAloud('Read messages to me, or stop', HotkeyReach.call),
   screenshot('Take a screenshot', HotkeyReach.always),
@@ -63,7 +75,11 @@ enum HotkeyAction implements HotkeyUse {
   String get id => name;
 
   /// Whether it is only for who tries what comes after 0.5.0.
-  bool get isLater => this == skipMessage || this == readAloud;
+  bool get isLater =>
+      this == cover ||
+      this == skipMessage ||
+      this == readAloud ||
+      this == typeToTalk;
   @override
   bool get isHeld => this == talk;
 }
@@ -129,6 +145,52 @@ class WhisperHotkey implements HotkeyUse {
   int get hashCode => whisperId.hashCode;
 }
 
+/// Changes a counter by one.
+@immutable
+class CounterHotkey implements HotkeyUse {
+  const CounterHotkey(this.counterId, this.step, {this._name = 'a counter'})
+    : assert(
+        step != CounterStep.undo,
+        'nobody takes back what they do not see',
+      );
+
+  /// Null for any other [HotkeyUse.id].
+  static CounterHotkey? fromId(String id) {
+    for (final step in const [CounterStep.more, CounterStep.less]) {
+      final prefix = _prefix(step);
+      if (id.length > prefix.length && id.startsWith(prefix)) {
+        return CounterHotkey(id.substring(prefix.length), step);
+      }
+    }
+    return null;
+  }
+
+  static String _prefix(CounterStep step) => 'counter.${step.name}.';
+
+  final String counterId;
+  final CounterStep step;
+
+  /// What the counter is called. Two of these are the same whatever this says.
+  final String _name;
+  @override
+  String get title =>
+      step == CounterStep.less ? 'One less for $_name' : 'One more for $_name';
+  @override
+  HotkeyReach get reach => HotkeyReach.signedIn;
+  @override
+  String get id => '${_prefix(step)}$counterId';
+  @override
+  bool get isHeld => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CounterHotkey &&
+      other.counterId == counterId &&
+      other.step == step;
+  @override
+  int get hashCode => Object.hash(counterId, step);
+}
+
 /// Runs the person's own run timer. The window that sets up a run asks for these keys, not
 /// the page with the others.
 enum RunHotkey implements HotkeyUse {
@@ -148,7 +210,7 @@ enum RunHotkey implements HotkeyUse {
   @override
   final String title;
   @override
-  HotkeyReach get reach => HotkeyReach.call;
+  HotkeyReach get reach => HotkeyReach.signedIn;
   @override
   String get id => '$_prefix$name';
   @override
@@ -244,6 +306,16 @@ class HotkeyChoices {
   Map<String, Hotkey> get duringCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
       if (action.reach != HotkeyReach.app && !action.isHeld) action.id: hotkey,
+  };
+
+  /// Those of [duringCall] that can also work without a call.
+  Map<String, Hotkey> get outsideCall => {
+    for (final MapEntry(key: action, value: hotkey) in _keys.entries)
+      if (action.reach
+          case HotkeyReach.streaming ||
+              HotkeyReach.signedIn ||
+              HotkeyReach.always)
+        action.id: hotkey,
   };
 
   /// The keys that the person holds during a call, other than to talk.

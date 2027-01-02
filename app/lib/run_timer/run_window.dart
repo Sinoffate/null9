@@ -9,7 +9,7 @@ import 'run_splits.dart';
 
 /// The run timer in a window of its own, for OBS. Its ground is one plain color, which OBS
 /// can leave out.
-class RunSource implements PlainSource {
+class RunSource implements WindowPage {
   const RunSource(this._open);
 
   static const ground = ValueKey('ground');
@@ -19,21 +19,18 @@ class RunSource implements PlainSource {
   @override
   Object get id => 'run timer';
   @override
-  String get name => title;
-  @override
   String get title => 'Null9 run timer';
   @override
   Listenable get changes => _open;
   @override
-  String? get waiting => null;
-  @override
   StreamEnd? get end => _open.timer == null ? const StreamEnd.now() : null;
   @override
-  List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
+  bool askToClose() => true;
   @override
-  Widget? side({required VoidCallback onClose}) => null;
-  @override
-  Widget picture() => _Picture(_open);
+  Widget page({
+    required bool isFullScreen,
+    required ValueChanged<bool> onFullScreen,
+  }) => _Picture(_open);
 }
 
 class _Picture extends StatelessWidget {

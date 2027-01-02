@@ -19,7 +19,7 @@ class CallLog {
   CallPhase _phase = CallPhase.idle;
   NotPrivate? _notPrivate = NotPrivate.agreeing;
   MicrophoneProblem? _microphone;
-  ({ShareEncoder? encoder, bool hasSound})? _share;
+  ({ShareEncoder? encoder, FormatInUse? format, bool hasSound})? _share;
   CallProblem? _problem;
 
   void _look() {
@@ -40,7 +40,11 @@ class CallLog {
       _log.add(MicrophoneEntry(_microphone));
     }
     final share = now.shares.any((share) => share.isMine)
-        ? (encoder: now.shareEncoder, hasSound: now.isSharingSound)
+        ? (
+            encoder: now.shareEncoder,
+            format: now.shareFormat,
+            hasSound: now.isSharingSound,
+          )
         : null;
     if (share != _share) {
       _share = share;
@@ -48,6 +52,7 @@ class CallLog {
         ShareEntry(
           isSharing: share != null,
           encoder: share?.encoder,
+          format: share?.format,
           hasSound: share?.hasSound ?? false,
           endedByItself: share == null && now.shareNotice != null,
         ),

@@ -1,9 +1,11 @@
 # Club nights and backgrounds
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. Of the
-[run timer](#shared-run-timer), the app has the runner's own, which only they see. **Nothing else is
-built.** The [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
+the same day. The server's part of the [game club](#game-club) is built. Of the
+[run timer](#shared-run-timer), the app has the runner's own, which only they see. Of
+[backgrounds](../server-api.md#backgrounds), the server's part is built, and nothing of it shows in
+the app yet. **Nothing else is built.** The [rules for more game
+nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
 | --- | --- | --- | --- |

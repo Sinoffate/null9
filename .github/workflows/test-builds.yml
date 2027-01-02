@@ -50,7 +50,7 @@ jobs:
       test_number: ${{ github.run_number }}
       test_notes: ${{ needs.notes.outputs.text }}
 
-  # Only this job can write and has the test keys, and it runs nothing from the app or its
+  # Only this job can change releases and has their test keys, and it runs nothing from the app or its
   # packages. GitHub gives the environment's secrets to main alone.
   publish:
     needs: [notes, build]
@@ -97,3 +97,71 @@ jobs:
         run: |
           mv built/app-release.apk built/null9-android.apk
           python3 -I release/test_builds.py publish "$NUMBER" built
+
+  # The list that F-Droid on a phone follows. docs/decisions/0031 describes it. It is made from
+  # what is published, so a fault here never holds up a test version. It runs nothing from the
+  # app or its packages either, and has only the key of the list.
+  fdroid:
+    name: F-Droid list
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: test-builds
+      deployment: false
+    permissions:
+      contents: read
+    outputs:
+      here: ${{ steps.key.outputs.here }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the key of the list
+        id: key
+        run: |
+          if [ -e release/fdroid-test.sha256 ]; then
+            echo "here=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::There is no F-Droid list until release/fdroid-test.sha256 is there."
+          fi
+      - name: Install the tools
+        if: steps.key.outputs.here
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign apksigner aapt
+      - name: Make, sign and check the list
+        if: steps.key.outputs.here
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_FDROID_KEY: ${{ secrets.TEST_FDROID_KEY }}
+          TEST_FDROID_PASSWORD: ${{ secrets.TEST_FDROID_PASSWORD }}
+        run: |
+          python3 -I release/fdroid_list.py site
+          tar -C site -cf artifact.tar .
+      # GitHub Pages takes an artifact with this name and this one file.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.key.outputs.here
+        with:
+          name: github-pages
+          path: artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # Apart from the job above, so that what writes the website never has a key.
+  website:
+    name: F-Droid website
+    needs: fdroid
+    if: needs.fdroid.outputs.here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

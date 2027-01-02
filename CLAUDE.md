@@ -27,6 +27,8 @@ what and how work is handed over.
 
 ```sh
 python3 -I scripts/check_docs.py
+# After a change in .github/workflows/.
+python3 -I scripts/check_caches.py
 npx --yes markdownlint-cli2@0.25.0
 # After a change in scripts/review-comments/.
 python3 -I scripts/test_review_comments.py
@@ -41,7 +43,7 @@ python3 -I deploy/test_move.py
 python3 -I deploy/test_invite.py
 # After a change in tests/media/. Set up first, as its README says.
 (cd tests/media && .venv/bin/python -m unittest)
-# After a change in release/. Needs minisign, apksigner, keytool and the files from an
+# After a change in release/. Needs minisign, apksigner, aapt, keytool and the files from an
 # App builds run.
 python3 -I release/test_release.py <folder with the files>
 # After a change in tests/noise/. Set up first, as its README says.
@@ -66,6 +68,8 @@ python3 -I tests/saved-pages/trial.py <browser>
 (cd tests/jam/homes && build/jam-homes-test && python3 try.py build/jam-homes)
 # After a change in tests/networks/. The whole test is in its README.
 (cd tests/networks && python3 -m unittest)
+# After a change in tests/battery/. The whole test is in its README.
+(cd tests/battery && python3 -m unittest)
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.
@@ -108,7 +112,8 @@ Also build and run `target/through` in `tests/blur/`, as its README says.
 For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
 no database.
 
-For changes in `app/terminal_part/`, run the same four there, after `cargo build --examples`. They need no database.
+For changes in `app/terminal_part/`, run the same four there for the whole workspace, as above, after
+`cargo build --examples`. They need no database. After a change in its `picture/`, also run those of `call-keys/`.
 
 For changes in `app/words_part/`, run the same four there, with `--release` for clippy and the
 tests. They need no database, but CMake and a C++ compiler, and download Tesseract.

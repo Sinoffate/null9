@@ -20,6 +20,8 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/phone_sheet.dart';
+import '../terminal/terminals.dart';
+import '../terminal/watched_terminal_view.dart';
 import 'guest_layer.dart';
 import 'guest_mark.dart';
 import 'guest_session.dart';
@@ -63,11 +65,13 @@ class _GuestRoomState extends State<GuestRoom> {
   void initState() {
     super.initState();
     _watching.state.addListener(_onWatching);
+    _watching.terminals.addListener(_onWatching);
   }
 
   @override
   void dispose() {
     _watching.state.removeListener(_onWatching);
+    _watching.terminals.removeListener(_onWatching);
     _sheet.dispose();
     super.dispose();
   }
@@ -75,7 +79,9 @@ class _GuestRoomState extends State<GuestRoom> {
   void _onWatching() {
     if (!mounted) return;
     setState(() {
-      if (_watching.state.value.watched.isEmpty) _isWatching = false;
+      if (_watching.state.value.watched.isEmpty && _terminal == null) {
+        _isWatching = false;
+      }
     });
   }
 
@@ -89,6 +95,7 @@ class _GuestRoomState extends State<GuestRoom> {
         )
         .firstOrNull;
     if (open == null) {
+      _terminalOf = null;
       _watching.watch(channelId, userId);
     } else {
       _enlarge(open);
@@ -96,8 +103,26 @@ class _GuestRoomState extends State<GuestRoom> {
     setState(() => _isWatching = true);
   }
 
+  /// Whose terminal is on screen in place of a share.
+  (String, String)? _terminalOf;
+
+  OpenTerminal? get _terminal => _watching.terminals.watched
+      .where((one) => (one.channelId, one.userId) == _terminalOf)
+      .firstOrNull;
+
+  void _watchTerminal(String channelId, String userId) {
+    _watching.terminals.watch(channelId, userId);
+    setState(() {
+      _terminalOf = (channelId, userId);
+      _isWatching = true;
+    });
+  }
+
   void _enlarge(WatchedShare? share) {
-    setState(() => _watchedId = share?.id);
+    setState(() {
+      _terminalOf = null;
+      _watchedId = share?.id;
+    });
     _watching.prefer(share);
   }
 
@@ -131,6 +156,7 @@ class _GuestRoomState extends State<GuestRoom> {
           table: _call.table,
           watch: _watch,
           openWatched: _openWatched,
+          watchTerminal: _watchTerminal,
           // All of these are for members.
           openStream: (_) {},
           openSummary: (_) {},
@@ -253,6 +279,14 @@ class _GuestRoomState extends State<GuestRoom> {
   /// The call, or what they watch of it.
   Widget _main() {
     final watched = _watching.state.value.watched;
+    if (_terminal case final terminal? when _isWatching) {
+      return WatchedTerminalView(
+        key: ObjectKey(terminal),
+        session: _session,
+        opened: terminal,
+        onBack: _openCall,
+      );
+    }
     if (_isWatching && watched.isNotEmpty) {
       final share =
           watched.where((one) => one.id == _watchedId).firstOrNull ??

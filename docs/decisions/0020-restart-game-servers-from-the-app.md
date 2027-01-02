@@ -1,7 +1,7 @@
 # 0020: Restart the group's game servers from the app
 
-**Status:** Proposed, 2026-12-30. The project owner picked the feature. `security-engineer` has to
-agree before the part that restarts is built.
+**Status:** Accepted, 2026-12-30. The project owner picked the feature, and `security-engineer` agreed to
+this design. The program that restarts gets a review of its own.
 
 ## Context
 
@@ -73,9 +73,11 @@ To ask for a restart, the Null9 server leaves an empty file `games/request/<id>`
   lists the folder, opens a file in it, or follows a link, so nothing that the Null9 server
   writes ends up in a command. It removes what it finds, also when it starts, so an old request counts for nothing.
 - It runs one command, `docker restart`, with the container's name from the list.
-- **Only a container that runs is restarted.** One that the host stopped stays stopped.
-- **The game gets time to save:** two minutes, or more if the container asks for more, before Docker
+- **Only a container that runs is restarted,** and only one with exactly the listed name. One that the host
+  stopped stays stopped. One of Null9's own counts as missing, also if it got that name later.
+- **The game gets time to save:** two minutes, or up to ten if the container asks for more, before Docker
   ends it.
+- At most four restart at the same time. The others wait.
 - **Each game server at most once in 10 minutes.** The program keeps those times where the
   Null9 server can't write, so they also hold after it restarts itself.
 - It reports for each id only `running`, `stopped`, `missing` or `restarting`, and when it was last

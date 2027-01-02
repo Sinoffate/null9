@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
 import '../notifications/notification_settings.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart' show namesInWords;
@@ -56,12 +58,16 @@ class QuickSwitcherRoute extends PopupRoute<SwitcherChoice> {
     required this.visited,
     required this.levels,
     required this.spots,
+    this.openChat,
   });
 
   final Session session;
   final VisitedPlaces visited;
   final NotificationSettings Function() levels;
   final CallSpots spots;
+
+  /// The private messages on screen, in place of a channel.
+  final DirectChat? openChat;
 
   /// Where the call is, which stays in reach.
   late final _free = ValueNotifier(spots.rects);
@@ -181,7 +187,11 @@ class _SwitcherState extends State<_Switcher> {
     _session.liveStatus,
     _session.calls.state,
     _session.voice,
+    ?_direct,
   ]);
+
+  /// Only once too. Asking for it again after the session is over would be too late.
+  late final DirectMessages? _direct = _session.direct;
 
   @override
   void initState() {
@@ -190,6 +200,7 @@ class _SwitcherState extends State<_Switcher> {
     _showsMark = defaultTargetPlatform != TargetPlatform.android;
     _field.addListener(_onText);
     _session.addListener(_onSession);
+    _direct?.addListener(_onSession);
     WidgetsBinding.instance.addPostFrameCallback(_measure);
   }
 
@@ -198,6 +209,7 @@ class _SwitcherState extends State<_Switcher> {
     _pause?.cancel();
     _still?.cancel();
     _session.removeListener(_onSession);
+    _direct?.removeListener(_onSession);
     _field.dispose();
     _focus.dispose();
     super.dispose();
@@ -346,51 +358,76 @@ class _SwitcherState extends State<_Switcher> {
     return KeyEventResult.handled;
   }
 
-  /// The place on screen now, which needs no way there.
-  String? get _here => switch ((_session.serverId, _session.channel)) {
-    (final serverId?, final channel?) => ChannelPlace.keyOf(
-      serverId,
-      channel.id,
-    ),
+  /// Whether [place] is on screen now, which needs no way there.
+  bool _isHere(Place place) {
+    if (widget.route.openChat case final open?) {
+      return switch (place) {
+        ChatPlace(:final chat) => chat == open,
+        PersonPlace(:final person) =>
+          !open.isGroup && open.others.firstOrNull?.id == person.id,
+        _ => false,
+      };
+    }
+    return place is ChannelPlace &&
+        place.serverId == _session.serverId &&
+        place.channel.id == _session.channel?.id;
+  }
+
+  static DirectChat? _chatOf(Place place) => switch (place) {
+    PersonPlace(:final chat) => chat,
+    ChatPlace(:final chat) => chat,
     _ => null,
   };
 
+  static int _unreadIn(Place place) => place is ChannelPlace
+      ? place.channel.unread
+      : _chatOf(place)?.unread ?? 0;
+
   List<Place> _visited(List<Place> all) {
     final byKey = {for (final place in all) place.key: place};
-    final here = _here;
     return [
       for (final key in widget.route.visited.keys)
-        if (key != here) ?byKey[key],
+        if (byKey[key] case final place? when !_isHere(place)) place,
     ].take(_mostVisited).toList();
   }
 
   List<Place> _unread(List<Place> all, List<Place> visited) {
-    final here = _here;
     final levels = widget.route.levels();
-    bool isMuted(ChannelPlace place) =>
-        levels.levelFor(
-          serverId: place.serverId,
-          channelId: place.channel.id,
-        ) ==
-        NotifyLevel.nothing;
+    bool isWanted(Place place) => switch (place) {
+      ChannelPlace(:final channel) =>
+        channel.mentions > 0 ||
+            levels.levelFor(serverId: place.serverId, channelId: channel.id) !=
+                NotifyLevel.nothing,
+      // Someone new waits on the page of requests.
+      _ => switch (_chatOf(place)) {
+        final chat? => chat.notifies && chat.state != DirectState.request,
+        null => false,
+      },
+    };
+    // Someone on two servers has a row for each, and one is enough here.
+    final chats = {for (final place in visited) ?_chatOf(place)};
     final unread = [
       for (final place in all)
-        if (place is ChannelPlace &&
-            place.channel.unread > 0 &&
-            place.key != here &&
+        if (_unreadIn(place) > 0 &&
+            !_isHere(place) &&
             !visited.contains(place) &&
-            (place.channel.mentions > 0 || !isMuted(place)))
-          place,
+            isWanted(place))
+          if (_chatOf(place) case final chat
+              when chat == null || chats.add(chat))
+            place,
     ];
-    final turns = {
-      for (final (n, id) in widget.route.visited.withNews.indexed) id: n,
+    final times = {
+      for (final place in unread)
+        place: place is ChannelPlace
+            ? widget.route.visited.newsAt(place.channel.id)
+            : _chatOf(place)?.lastAt,
     };
-    int turnOf(ChannelPlace place) => turns[place.channel.id] ?? turns.length;
-    // The others stay in the order of their lists.
+    // Those without a time stay last, in the order of their lists.
     final order = {for (final (n, place) in unread.indexed) place: n};
+    final never = DateTime.utc(1970);
     unread.sort((a, b) {
-      final byNews = turnOf(a).compareTo(turnOf(b));
-      return byNews != 0 ? byNews : order[a]!.compareTo(order[b]!);
+      final byTime = (times[b] ?? never).compareTo(times[a] ?? never);
+      return byTime != 0 ? byTime : order[a]!.compareTo(order[b]!);
     });
     return unread.take(_mostUnread).toList();
   }
@@ -412,8 +449,15 @@ class _SwitcherState extends State<_Switcher> {
         };
       case StreamPlace(:final channelName):
         return '$server. In $channelName';
-      case PersonPlace():
-        return 'Profile, $server';
+      case PersonPlace(:final person, :final chat):
+        return opensChat(_session, person.id, chat)
+            ? 'Private messages, $server'
+            : 'Profile, $server';
+      case ChatPlace(:final chat):
+        return [
+          if (chat.isGroup) 'Private group' else 'Private messages',
+          if (!_isOnline) ', not reachable',
+        ].join();
     }
   }
 
@@ -424,12 +468,12 @@ class _SwitcherState extends State<_Switcher> {
         channel.kind == ChannelKind.voice ? 'voice channel' : 'text channel',
       StreamPlace() => 'stream',
       PersonPlace() => 'person',
+      ChatPlace(:final chat) => chat.isGroup ? 'group' : 'person',
     },
     _detailOf(place),
-    if (place case ChannelPlace(:final channel)) ...[
-      if (channel.mentions > 0) '${channel.mentions} mentions',
-      if (channel.unread > 0) '${channel.unread} unread',
-    ],
+    if (place case ChannelPlace(:final channel) when channel.mentions > 0)
+      '${channel.mentions} mentions',
+    if (_unreadIn(place) case final unread when unread > 0) '$unread unread',
   ].join(', ');
 
   @override
@@ -582,9 +626,12 @@ class _SwitcherState extends State<_Switcher> {
             match: match,
             detail: _detailOf(place),
             isMarked: _showsMark && marked == at,
-            isBold: place is ChannelPlace && place.channel.unread > 0,
+            isBold: _unreadIn(place) > 0,
             words: stops[at].words,
-            mentions: place is ChannelPlace ? place.channel.mentions : 0,
+            // Whatever is written in private is for the person, as a mention is.
+            count: place is ChannelPlace
+                ? place.channel.mentions
+                : _unreadIn(place),
             showsEnter: match != null,
             onPressed: () => _press(place),
           ),
@@ -737,6 +784,7 @@ class _SwitcherState extends State<_Switcher> {
           takesFocus: false,
         ),
       ),
+      ChatPlace(:final chat) => ChatPicture(chat, size: 24),
     };
   }
 
@@ -866,7 +914,7 @@ class _Row extends StatelessWidget {
     required this.onPressed,
     this.match,
     this.isBold = false,
-    this.mentions = 0,
+    this.count = 0,
     this.showsEnter = false,
   });
 
@@ -881,7 +929,7 @@ class _Row extends StatelessWidget {
   final String words;
   final bool isMarked;
   final bool isBold;
-  final int mentions;
+  final int count;
   final bool showsEnter;
   final VoidCallback onPressed;
 
@@ -944,7 +992,7 @@ class _Row extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (mentions > 0) CountBadge(mentions),
+                if (count > 0) CountBadge(count),
                 if (isMarked && showsEnter && !_isTouch)
                   const KeySign(name: 'Enter'),
               ],

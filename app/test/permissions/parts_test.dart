@@ -64,12 +64,16 @@ const _onServer = {
   'manage_invites',
   'poke',
   'give_badges',
+  'edit_shelf',
   'invite_guests',
   'make_events',
+  'restart_game_servers',
   'pin_messages',
   'save_copies',
   'manage_emoji',
   'use_camera',
+  'turn_off_banners',
+  'edit_welcome',
 };
 
 void main() {
@@ -179,6 +183,7 @@ void main() {
           'start_streams',
           'share_sound',
           'turn_off_join_sounds',
+          'turn_off_banners',
           'take_out_members',
           'join_full_channels',
           'record_calls',
@@ -198,13 +203,16 @@ void main() {
           'manage_invites',
           'poke',
           'give_badges',
+          'edit_shelf',
           'invite_guests',
           'make_events',
+          'restart_game_servers',
           'pin_messages',
           'save_copies',
           'handle_reports',
           'manage_emoji',
           'use_camera',
+          'edit_welcome',
         }),
       );
       expect(
@@ -250,7 +258,7 @@ void main() {
       await tapOn(tester, find.text(_deleting));
       await tapOn(tester, box('Remove reactions'));
       expect(isTicked(tester, _deleting), isNull);
-      expect(find.textContaining('1 of 4 allowed'), findsOneWidget);
+      expect(find.textContaining('1 of 5 allowed'), findsOneWidget);
       // From some of them to all, and then to none.
       await tapOn(tester, box(_deleting));
       expect(isTicked(tester, _deleting), isTrue);

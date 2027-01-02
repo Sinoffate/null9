@@ -66,6 +66,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    backgrounds: Bucket<Uuid>,
     settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     shelf: Bucket<Uuid>,
@@ -77,6 +78,7 @@ pub struct Limits {
     incidents: Bucket<Uuid>,
     incident_changes: Bucket<Uuid>,
     counters: Bucket<Uuid>,
+    quotes: Bucket<Uuid>,
     typing: Bucket<Uuid>,
     board_changes: Bucket<Uuid>,
     /// Counts points.
@@ -84,6 +86,8 @@ pub struct Limits {
     stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
+    clubs: Bucket<Uuid>,
+    club_steps: Bucket<Uuid>,
     friends: Bucket<Uuid>,
     games_changes: Bucket<Uuid>,
     games_compared: Bucket<Uuid>,
@@ -164,6 +168,7 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            backgrounds: Bucket::new(10.0, 1.0 / 60.0),
             settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
@@ -176,6 +181,7 @@ impl Default for Limits {
             incidents: Bucket::new(3.0, 1.0 / 600.0),
             incident_changes: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
+            quotes: Bucket::new(10.0, 1.0 / 20.0),
             typing: Bucket::new(10.0, 1.0),
             // Someone who writes by hand makes three or four strokes in a second.
             board_changes: Bucket::new(100.0, 10.0),
@@ -184,6 +190,9 @@ impl Default for Limits {
             stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
+            clubs: Bucket::new(10.0, 1.0 / 20.0),
+            // Someone who joins late may mark 30 parts at once.
+            club_steps: Bucket::new(40.0, 1.0),
             friends: Bucket::new(30.0, 0.2),
             games_changes: Bucket::new(60.0, 0.5),
             // Slow, because each time says something about what others have.
@@ -349,6 +358,10 @@ impl Limits {
         self.themes.take(user)
     }
 
+    pub fn background(&self, user: Uuid) -> Result<()> {
+        self.backgrounds.take(user)
+    }
+
     /// All of the person's devices load their settings again.
     pub fn settings(&self, user: Uuid) -> Result<()> {
         self.settings.take(user)
@@ -396,6 +409,11 @@ impl Limits {
     /// Every app that can see the channel hears of each change.
     pub fn count(&self, user: Uuid) -> Result<()> {
         self.counters.take(user)
+    }
+
+    /// The person quoted is told each time.
+    pub fn quote(&self, user: Uuid) -> Result<()> {
+        self.quotes.take(user)
     }
 
     /// For a message of a shared terminal. Small ones count as `LEAST`, because each of them
@@ -466,6 +484,16 @@ impl Limits {
 
     pub fn plan_answer(&self, user: Uuid) -> Result<()> {
         self.plan_answers.take(user)
+    }
+
+    /// Starting, changing or ending a game club.
+    pub fn club(&self, user: Uuid) -> Result<()> {
+        self.clubs.take(user)
+    }
+
+    /// Joining one, finishing a part or opening a talk.
+    pub fn club_step(&self, user: Uuid) -> Result<()> {
+        self.club_steps.take(user)
     }
 
     /// Every app that shares a server with this person hears of it.

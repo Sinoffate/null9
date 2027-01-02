@@ -1,4 +1,5 @@
 import unittest
+import unittest.mock
 
 from callbench import load, server
 
@@ -80,14 +81,27 @@ class SetupTest(unittest.TestCase):
     def test_a_call_has_one_screen_share_unless_cameras_are_asked_for(self):
         command = load.people("lk", "192.0.2.7", 60)
         self.assertIn("--no-simulcast", command)
-        self.assertNotIn("--layout", command)
-        self.assertEqual(load.senders(0), load.TALKERS)
+        self.assertEqual(command[command.index("--layout") + 1], "5x5")
+        self.assertEqual(load.Call().senders, load.TALKERS)
 
     def test_cameras_go_out_in_several_sizes(self):
-        command = load.people("lk", "192.0.2.7", 60, cameras=10)
+        command = load.people("lk", "192.0.2.7", 60, load.Call(cameras=10))
         self.assertEqual(command[command.index("--video-publishers") + 1], "10")
         self.assertNotIn("--no-simulcast", command)
-        self.assertEqual((load.senders(3), load.senders(10)), (load.TALKERS, 10))
+        self.assertEqual(load.Call(cameras=3).senders, load.TALKERS)
+        self.assertEqual(load.Call(cameras=10).senders, 10)
+
+    def test_small_shares_come_on_top_of_the_full_ones(self):
+        call = load.Call(listeners=15, shares=1, small_shares=14)
+        command = load.people("lk", "192.0.2.7", 60, call)
+        self.assertEqual(command[command.index("--video-publishers") + 1], "18")
+        self.assertEqual(command[command.index("--subscribers") + 1], "15")
+        self.assertIn("--no-simulcast", command)
+
+    def test_the_other_machine_gets_the_same_call(self):
+        call = load.Call(listeners=15, cameras=0, shares=2, small_shares=3)
+        with unittest.mock.patch("sys.argv", ["load", *call.options]):
+            self.assertEqual(load.call_of(load.arguments()), call)
 
     def test_people_on_other_machines_can_reach_the_server(self):
         config = load.config(ConfigShipped, "192.0.2.7", "password")

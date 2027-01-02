@@ -17,7 +17,9 @@ pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
 pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const CLUB_CHANGED: &str = "club_changed";
 pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
@@ -150,12 +152,21 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events. The live connections take it from here,
-    /// and it never reaches an app: see `planned::tell_devices`.
+    /// There is something new to tell about events, votes on game nights, or games that the
+    /// person is in for. The live connections take it from here, and it never reaches an app: see
+    /// `planned::tell_devices`.
     EventNews,
     /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
     /// person may see it.
     EventNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a game that the person is in for.
+    PlayersNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a vote on a game night.
+    GameVoteNotice {
         notice_id: Uuid,
     },
     /// Something about a stand-in that concerns the person: see `stand_ins::show`.
@@ -170,6 +181,30 @@ pub enum Personal {
     },
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
+        server_id: Uuid,
+    },
+    /// The person joined or left a game club, finished a part, or opened or closed a talk.
+    ClubMarked {
+        channel_id: Uuid,
+        club_id: Uuid,
+    },
+    /// Someone else saved something that the person said.
+    Quoted {
+        server_id: Uuid,
+        quote_id: Uuid,
+    },
+    /// Someone typed what the person said, and asks whether it may go into the quote book.
+    QuoteQuestion {
+        server_id: Uuid,
+        question_id: Uuid,
+    },
+    /// The person saw the message of the day of this server, or is done with its welcome page.
+    WelcomeSeen {
+        server_id: Uuid,
+    },
+    /// The person has seen the new quotes about them, answered a question about one, or changed
+    /// whether others may quote them.
+    QuotesChanged {
         server_id: Uuid,
     },
     /// Something that they can see on the game shelf of this server.
@@ -189,6 +224,8 @@ pub enum Event {
     PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
+    /// The welcome page or the message of the day.
+    WelcomeChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
@@ -229,6 +266,11 @@ pub enum Event {
     PlansChanged {
         channel: Uuid,
     },
+    /// Made, changed or ended, or what people see of each other in it.
+    ClubChanged {
+        channel: Uuid,
+        club: Uuid,
+    },
 }
 
 impl Event {
@@ -239,6 +281,7 @@ impl Event {
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
+            Event::WelcomeChanged => ("welcome_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -257,7 +300,8 @@ impl Event {
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
-            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
+            Event::ClubChanged { channel, club } => (CLUB_CHANGED, Some(channel), Some(club)),
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }
@@ -468,11 +512,16 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        "DELETE FROM quote_questions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM quote_questions WHERE asked_at < now() - interval '30 days'
+             LIMIT 5000))",
         // Longer than `bulk_delete` counts, so that one that goes on keeps its numbers.
         "DELETE FROM deletions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM daily_messages WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM daily_messages WHERE ends_at < now() LIMIT 5000))",
         "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
         "DELETE FROM caught_up_polls WHERE ctid = ANY(ARRAY(

@@ -13,11 +13,15 @@ use std::thread;
 
 use livekit::track::TrackSource;
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 
 use common::{
     App, FIRST, NAME, SECOND, SOUND, SOUND_NAME, TONES, TRACK, Viewer, limits, room, share_token,
     share_with_sound, token_with_sound,
 };
+
+/// For tests that listen. Each hears what the whole computer plays, so there can be one at a time.
+static LISTENS: Mutex<()> = Mutex::const_new(());
 
 /// Another program that plays a tone on each side until it is dropped.
 struct Player(Child);
@@ -70,6 +74,7 @@ fn chosen() -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_what_the_computer_plays_but_not_the_call() {
+    let _alone = LISTENS.lock().await;
     let room = room();
     let hears = Viewer::join(&room, "hears", &[(0, SOUND)]).await;
     let sees = Viewer::join(&room, "sees", &[(0, FIRST)]).await;
@@ -99,6 +104,35 @@ async fn sends_what_the_computer_plays_but_not_the_call() {
     let heard = hears.tones();
     app.wait(2).await;
     assert_eq!(hears.tones(), heard);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn covers_the_sound_too_unless_the_person_keeps_it() {
+    let _alone = LISTENS.lock().await;
+    let room = room();
+    let hears = Viewer::join(&room, "hears", &[(0, SOUND)]).await;
+    let _other = Player::play(TONES);
+    // This stands in for Null9 itself, and is silent.
+    let call = Player::play([0.0; 2]);
+    let mut app = start(call.0.id(), |part| part);
+    app.expect(chosen());
+    share_with_sound(&mut app, token_with_sound(&room));
+    hears.hears_more(&mut app).await;
+
+    app.say(json!({ "cover": { "color": [0, 0, 0] } }));
+    app.expect(json!({ "is": "covered" }));
+    app.wait(1).await;
+    let (tones, noise) = (hears.tones(), hears.noise.load(Relaxed));
+    app.wait(2).await;
+    assert_eq!((hears.tones(), hears.noise.load(Relaxed)), (tones, noise));
+
+    app.say(json!({ "cover": { "color": [0, 0, 0], "keeps_sound": true } }));
+    app.expect(json!({ "is": "covered" }));
+    hears.hears_more(&mut app).await;
+    app.say(json!({ "cover": { "color": [0, 0, 0] } }));
+    app.expect(json!({ "is": "covered" }));
+    app.say(json!({ "cover": null }));
+    hears.hears_more(&mut app).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -11,8 +11,9 @@ use futures_util::{SinkExt, StreamExt};
 use null9_server::{
     App,
     about::About,
-    accounts, auth,
+    accounts, ai, auth,
     config::{CallConfig, Config, FileConfig},
+    game_news::Steam,
     health::{Counters, Look, Machine, Space},
     own_login::service::Settings,
     serve,
@@ -80,7 +81,10 @@ const EVENTS_ARE_NEEDED: &str = "
             ['channel_groups', 'INSERT OR DELETE'],
             ['servers', 'UPDATE OF owner_id']]
         LOOP
-            EXECUTE format('DROP TRIGGER IF EXISTS needs_event ON %I', change[1]);
+            -- After a restart they are there. Making them again could wait for a query of the server
+            -- before, which in turn waits for this.
+            CONTINUE WHEN EXISTS (SELECT FROM pg_trigger
+                WHERE tgname = 'needs_event' AND tgrelid = change[1]::regclass);
             EXECUTE format('CREATE CONSTRAINT TRIGGER needs_event AFTER %s ON %I
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION require_event()',
                 change[2], change[1]);
@@ -145,6 +149,8 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         machine,
         spare: None,
         time_zone: "UTC".into(),
+        ai: None,
+        steam: None,
     }
 }
 
@@ -177,6 +183,10 @@ impl TestServer {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
 
+    pub async fn start_with_ai(db: PgPool, ai: Option<ai::Setup>) -> Self {
+        Self::start_changed(db, |config| Config { ai, ..config }).await
+    }
+
     pub async fn start_without_calls(db: PgPool) -> Self {
         Self::start_changed(db, |config| Config { calls: None, ..config }).await
     }
@@ -184,6 +194,16 @@ impl TestServer {
     pub async fn start_with_login(db: PgPool, settings: Settings) -> Self {
         let own_login = Some(settings);
         Self::start_changed(db, |config| Config { own_login, ..config }).await
+    }
+
+    pub async fn start_with_steam(db: PgPool, steam: Steam) -> Self {
+        let steam = Some(steam);
+        Self::start_changed(db, |config| Config { steam, ..config }).await
+    }
+
+    pub async fn start_in_zone(db: PgPool, time_zone: &str) -> Self {
+        let time_zone = time_zone.into();
+        Self::start_changed(db, |config| Config { time_zone, ..config }).await
     }
 
     async fn start_with(
@@ -466,7 +486,7 @@ impl Client {
     }
 
     pub async fn open(&self, path: &str) -> Live {
-        Live(self.connect(path).await.unwrap())
+        Live(self.connect(path).await.unwrap(), Instant::now())
     }
 
     /// A WebSocket, or the status that the server answers instead.
@@ -485,7 +505,8 @@ impl Client {
 
 pub type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
-pub struct Live(Socket);
+/// With when it began.
+pub struct Live(Socket, Instant);
 
 impl Live {
     pub async fn say(&mut self, message: Value) {
@@ -566,6 +587,9 @@ impl Live {
         // Longer than the 10 seconds in which calls change nothing after a restart.
         let wait = std::time::Duration::from_secs(20);
         loop {
+            // Other messages and pings can go on forever while a test waits for one that never
+            // comes. No test takes nearly as long as this.
+            assert!(self.1.elapsed().as_secs() < 300, "waited in vain");
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {
                 Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),

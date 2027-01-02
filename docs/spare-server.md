@@ -118,6 +118,8 @@ The spare does these in this order. If one fails, the door stays shut and the ne
 6. It ends sign-ins if the copy is old.
 7. It starts every count of days for a [stand-in](stepping-in.md#counting-days) anew.
 
+**Game servers are off after a takeover,** planned or not. The list and its programs stay on the machine that had them, because the containers are there. They come back once the host copies `game-servers.conf` to the spare and runs `./game-servers.sh on` there.
+
 In a planned change nothing is lost, so only steps 1 to 3 and 7 are needed.
 
 **An app also remembers under which record it got its numbers.** If the record is another one now, it loads everything again, whatever the numbers say. That covers two spares that both gave out the same new numbers.
@@ -132,10 +134,12 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
 - taking a game or a section off the [game shelf](server-api.md#game-shelf), or choosing who sees it
+- no longer sharing [games](server-api.md#games-in-common), all of them or one
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
+- leaving the [stats of a group](security-model.md#stats-of-a-group), because otherwise the server counts that person again
 
 For all of them:
 
