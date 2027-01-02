@@ -88,8 +88,8 @@ It needs nothing from the server.
 - **If "Unmute me afterwards" is on,** the sign for an open microphone plays before it opens, and the panel says "Others hear you again", with "Mute" beside it.
 - **A person who was deafened before** the phone rang stays deafened.
 - **Others see** the usual signs for muted and deafened, and nothing about a phone.
-- **Until the [pause card](https://github.com/Sinoffate/null9/issues/632) is in the app,** viewers of a shared screen see a black picture. The panel says so,
-  instead of "Viewers see the pause card".
+- **Viewers of a shared screen see "Paused"** and no picture, because a phone captures its screen in the app itself. The
+  panel says so. The [pause card](../plans/calls-and-streams.md#pause-card) works the same way there.
 
 | From | What |
 | --- | --- |

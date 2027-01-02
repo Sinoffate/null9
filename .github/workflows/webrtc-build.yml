@@ -97,7 +97,6 @@ jobs:
       - name: Add our changes
         run: |
           grep -Eq '^Version: v1\.6\.1\s*$' chromium/third_party/opus/README.chromium
-          git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/no_h265.patch"
           git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/newest_opus.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/decoder.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/av1.patch"

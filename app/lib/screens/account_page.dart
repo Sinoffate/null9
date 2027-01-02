@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
+import '../own_login/signing_in.dart';
 import '../profiles/profile_editor.dart';
 import '../reports/sent_reports_page.dart';
 import '../sounds/join_sound_editor.dart';
@@ -90,9 +91,10 @@ class _AccountPageState extends State<AccountPage> {
             JoinSoundEditor(
               session: widget.session,
               volume: voice.settings.joinSounds,
-              speakerId: voice.settings.speakerId,
+              speakerId: voice.speakerForSounds,
             ),
             const SizedBox(height: 28),
+            SigningIn(session: widget.session, service: _host?.loginService),
             TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
@@ -131,6 +133,22 @@ class _AccountPageState extends State<AccountPage> {
                 ),
                 value: widget.settings.sharesTyping,
                 onChanged: (isOn) => widget.settings.sharesTyping = isOn,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListenableBuilder(
+              listenable: widget.settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Use the same settings on all your devices'),
+                subtitle: const Text(
+                  'Your look, your themes, closed channel groups and the like '
+                  'follow your account, and whoever runs the server could read '
+                  'them. Microphone, hotkeys and privacy choices stay on each '
+                  'device. Turn this off to leave this device out.',
+                ),
+                value: widget.settings.sharesSettings,
+                onChanged: (isOn) => widget.settings.sharesSettings = isOn,
               ),
             ),
             const SizedBox(height: 24),

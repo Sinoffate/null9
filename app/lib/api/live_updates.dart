@@ -7,12 +7,17 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../guests/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
+import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -31,6 +36,10 @@ abstract interface class LiveSocket {
 Future<LiveSocket> connectLive(ServerAddress address, String token) =>
     // Notices a connection that died without a word.
     _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for a guest, whose connection carries only what is about their call.
+Future<LiveSocket> connectGuest(ServerAddress address, String token) =>
+    _connect(address.liveGuest, token, pingEvery: const Duration(seconds: 25));
 
 /// The same for the connection that only carries notifications. It sends nothing by
 /// itself, because that would keep a phone awake. [withStreams] asks for those of people
@@ -162,6 +171,38 @@ sealed class LiveUpdate {
           userId: GameActivity.fromJson(activity as Json),
       },
       idle: {for (final id in json['idle'] as List? ?? const []) id as String},
+      splits: {
+        for (final MapEntry(key: channelId, value: split)
+            in (json['splits'] as Json? ?? const {}).entries)
+          channelId: SplitNow.fromJson(split as Json),
+      },
+      shownTeams: {
+        for (final MapEntry(key: channelId, value: shown)
+            in (json['shown_teams'] as Json? ?? const {}).entries)
+          channelId: ShownTeams.fromJson(shown as Json),
+      },
+      guests: {
+        for (final MapEntry(key: channelId, value: guests)
+            in (json['guests'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: guest)
+                in (guests as Json).entries)
+              id: Guest.fromJson(guest as Json),
+          },
+      },
+      lines: {
+        for (final MapEntry(key: channelId, value: line)
+            in (json['lines'] as Json? ?? const {}).entries)
+          channelId: (
+            text: (line as Json)['text'] as String,
+            userId: line['user_id'] as String,
+          ),
+      },
+      timers: {
+        for (final MapEntry(key: channelId, value: timer)
+            in (json['timers'] as Json? ?? const {}).entries)
+          channelId: CallTimer.fromJson(timer as Json),
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -177,6 +218,11 @@ sealed class LiveUpdate {
             userId: ConnectionNews.read(numbers as Json),
         },
     }),
+    'counters' => LiveCounters(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      counters: listOf(json['counters'], Counter.fromJson),
+    ),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -213,6 +259,16 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
+    'dice_rolled' => LiveDiceRolled(
+      json['channel_id'] as String,
+      DiceRoll.fromJson(json['roll'] as Json),
+    ),
+    'table_changed' => LiveTableChanged(
+      json['channel_id'] as String,
+      gameMaster: json['game_master'] as String?,
+      turns: TurnList.fromJson(json),
+    ),
     'reports_changed' => LiveReportsChanged(
       json['server_id'] as String,
       isNew: json['is_new'] as bool,
@@ -235,12 +291,25 @@ sealed class LiveUpdate {
     'event_reminder_changed' => LiveEventReminderChanged(
       json['event_id'] as String,
     ),
+    'sign_in_rests' => LiveSignInRests(DateTime.parse(json['at'] as String)),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'hand_lowered' => LiveHandLowered(
       json['channel_id'] as String,
       by: json['by'] as String,
     ),
+    'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
+    'knock_ended' => LiveKnockEnded(
+      json['channel_id'] as String,
+      userId: json['user_id'] as String,
+      by: json['by'] as String?,
+    ),
+    'knock_let_in' => LiveLetIn(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+      secondsLeft: json['seconds_left'] as int,
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
+    'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
     'task_given' => LiveTaskGiven(
@@ -267,8 +336,19 @@ sealed class LiveUpdate {
       );
 }
 
+/// The login service can't confirm the sign-in of this session, which the server pauses [at]
+/// some time if that stays so.
+class LiveSignInRests extends LiveUpdate {
+  const LiveSignInRests(this.at);
+
+  final DateTime at;
+}
+
 /// A stream that others can ask to watch, in the call or not.
 typedef LiveStream = ({String userId, String watchGroup});
+
+/// What is going on in a call, in the words of someone who was in it then.
+typedef CallLine = ({String text, String userId});
 
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
@@ -279,6 +359,11 @@ class LivePresence extends LiveUpdate {
     this.streams = const {},
     this.activities = const {},
     this.idle = const {},
+    this.splits = const {},
+    this.shownTeams = const {},
+    this.guests = const {},
+    this.lines = const {},
+    this.timers = const {},
   });
 
   final String serverId;
@@ -293,6 +378,21 @@ class LivePresence extends LiveUpdate {
 
   /// Those who use none of their devices, and want others to know.
   final Set<String> idle;
+
+  /// The channels that are split into teams.
+  final Map<String, SplitNow> splits;
+
+  /// Teams that someone shows, by channel. Only for the people in that call.
+  final Map<String, ShownTeams> shownTeams;
+
+  /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
+  final Map<String, Map<String, Guest>> guests;
+
+  /// By channel.
+  final Map<String, CallLine> lines;
+
+  /// The timer of the call that this person is in, by its channel.
+  final Map<String, CallTimer> timers;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -310,6 +410,30 @@ class LiveConnections extends LiveUpdate {
 
   final String serverId;
   final Map<String, Map<String, CallDetails>> channels;
+}
+
+/// About the table of the call that this device is in.
+sealed class LiveTable extends LiveUpdate {
+  const LiveTable(this.channelId);
+  final String channelId;
+}
+
+/// Someone rolled dice. A hidden roll reaches only whoever made it.
+class LiveDiceRolled extends LiveTable {
+  const LiveDiceRolled(super.channelId, this.roll);
+  final DiceRoll roll;
+}
+
+/// The game master or the list of turns changed.
+class LiveTableChanged extends LiveTable {
+  const LiveTableChanged(
+    super.channelId, {
+    required this.gameMaster,
+    required this.turns,
+  });
+
+  final String? gameMaster;
+  final TurnList turns;
 }
 
 enum CallModeration {
@@ -434,6 +558,19 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// All counters that a channel has now. The newest one always comes last.
+class LiveCounters extends LiveUpdate {
+  const LiveCounters({
+    required this.serverId,
+    required this.channelId,
+    required this.counters,
+  });
+
+  final String serverId;
+  final String channelId;
+  final List<Counter> counters;
+}
+
 /// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
 class LiveTyping extends LiveUpdate {
   const LiveTyping({
@@ -515,6 +652,17 @@ class LivePoke extends LiveUpdate {
   final String message;
 }
 
+/// This person was given a badge on a server, or another device answered one.
+class LiveBadgesChanged extends LiveUpdate {
+  const LiveBadgesChanged(this.serverId);
+  final String serverId;
+}
+
+/// A device changed something that all of the person's devices have in common.
+class LiveSettingsChanged extends LiveUpdate {
+  const LiveSettingsChanged();
+}
+
 /// Someone whom this person follows went live.
 class LiveStreamStarted extends LiveUpdate {
   const LiveStreamStarted({
@@ -561,6 +709,40 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone knocks on the call that this device is in.
+class LiveKnock extends LiveUpdate {
+  const LiveKnock(this.channelId, this.knock);
+
+  final String channelId;
+  final Knock knock;
+}
+
+/// A knock is over before its time. It can be one that this app never heard of.
+class LiveKnockEnded extends LiveUpdate {
+  const LiveKnockEnded(this.channelId, {required this.userId, this.by});
+
+  final String channelId;
+  final String userId;
+
+  /// Who let them in. Null if they took it back, or got in without help.
+  final String? by;
+}
+
+/// Someone let this person in after they had knocked.
+class LiveLetIn extends LiveUpdate {
+  const LiveLetIn(
+    this.channelId, {
+    required this.by,
+    required this.secondsLeft,
+  });
+
+  final String channelId;
+  final String by;
+
+  /// How long they have to join.
+  final int secondsLeft;
 }
 
 /// Another device changed a notification setting.
@@ -622,6 +804,8 @@ class LiveUpdates {
   /// The last event seen in each server.
   final Map<String, int> Function() cursors;
   final void Function(LiveUpdate update) onUpdate;
+
+  /// The server takes the session no more, and doesn't say here why.
   final void Function() onSignedOut;
 
   /// The account was deleted, here or on another device.
@@ -630,6 +814,9 @@ class LiveUpdates {
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
   static const sessionEnded = 4001;
+
+  /// The login service can't confirm the sign-in. See [ApiProblem.resting].
+  static const sessionRests = 4003;
   static const accountDeleted = 4002;
   static const _longestWait = 30;
 
@@ -683,7 +870,15 @@ class LiveUpdates {
       final socket = await connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
-      socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
+      socket.send(
+        jsonEncode({
+          'type': 'resume',
+          'cursors': cursors(),
+          // This app shows whose guest someone is. Whoever makes a pass is told of those that
+          // don't.
+          'knows_guests': true,
+        }),
+      );
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;
         if (isBroken) continue;
@@ -708,7 +903,7 @@ class LiveUpdates {
       }
       if (attempt != _attempt) return;
       code = socket.closeCode;
-      if (code == sessionEnded) {
+      if (code case sessionEnded || sessionRests) {
         lost();
         return _end();
       }
@@ -724,7 +919,7 @@ class LiveUpdates {
       if (attempt != _attempt) return;
     }
     _socket = null;
-    lost(_waitThenRetry());
+    lost(tryLater());
   }
 
   void _end() {
@@ -732,14 +927,15 @@ class LiveUpdates {
     onSignedOut();
   }
 
-  /// Answers how long it waits.
-  Duration _waitThenRetry() {
+  /// Connects again after a while, which grows with each failure. Answers how long it waits.
+  Duration tryLater() {
     final seconds = min(_longestWait, 1 << min(_failures++, 5));
     // Spread out, so that a restarted server is not asked by everyone at once.
     final wait = Duration(
       milliseconds: seconds * 1000 - _random.nextInt(seconds * 250),
     );
     status.value = LiveStatus(retryAt: DateTime.now().add(wait));
+    _retry?.cancel();
     _retry = Timer(wait, start);
     return wait;
   }

@@ -2,7 +2,8 @@
 
 Six features that the project owner picked from a list on 1 January 2027, after the ones in
 [the third plan](third-calls-and-streams.md).
-**The owner agreed to this plan on 1 January 2027. Nothing of it is built yet.** The sizes and the
+**The owner agreed to this plan on 1 January 2027. Of it, only
+[night voice](../voice-settings.md#night-voice) is built, for Windows and Linux.** The sizes and the
 [rules for all of them](calls-and-streams.md#rules-for-all-of-them) are the same as there.
 
 | Joins the group | Feature | Size | Needs first |
@@ -33,7 +34,7 @@ Six features that the project owner picked from a list on 1 January 2027, after 
 - **No picture goes to a service.** A small model finds the person in each picture. The first one to try is Google's for selfies:
   249 KB, [Apache 2.0](https://developers.google.cn/static/ml-kit/images/vision/selfie-segmentation/selfie-model-card.pdf), made for people
   [less than 2 meters](https://chuoling.github.io/mediapipe/solutions/selfie_segmentation) from the camera. Our noise removal already has a library that runs such models.
-- **The [trial](https://github.com/Sinoffate/null9/pull/994) says that it works** on Windows and Linux, with about 9 ms for each picture of 720 lines. Our build of the media library needs no change.
+- **The [trial](https://github.com/Sinoffate/null9/pull/994) says that it works** on Windows and Linux, with about 9 ms for each picture of 720 lines. Our build of the media library needs no change. How it behaves now is in [Cameras](../cameras.md#what-is-behind-a-person).
 - **Never a clear picture by mistake.** The camera sends nothing until the effect runs, and nothing while the effect is late, has failed or starts again, for example when the picture changes its
   size. The app says so.
 - **It is no promise of privacy.** In the trial, a small piece of the room showed clearly in 16 % of the pictures and a large one in 8 %, all of those in one of 12 rooms. What a person holds and

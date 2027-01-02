@@ -82,12 +82,62 @@ gboolean main_window_state_cb(GtkWidget* window, GdkEventWindowState* event,
   return FALSE;
 }
 
+// How long to go on asking for the mouse and the keyboard, in microseconds. A
+// key that is still held for another program can be in the way.
+constexpr gint64 kGrabTime = 2 * G_USEC_PER_SEC;
+
+struct Grab {
+  StreamWindows* self;
+  gint64 until;
+};
+
+// Runs with each picture, and no more once the window is gone.
+gboolean grab_cb(GtkWidget* window, GdkFrameClock* clock, gpointer data) {
+  auto* grab = static_cast<Grab*>(data);
+  GdkSeat* seat =
+      gdk_display_get_default_seat(gtk_widget_get_display(window));
+  if (gdk_seat_grab(seat, gtk_widget_get_window(window),
+                    GDK_SEAT_CAPABILITY_ALL, TRUE, nullptr, nullptr, nullptr,
+                    nullptr) == GDK_GRAB_SUCCESS) {
+    g_autoptr(FlValue) has_focus = fl_value_new_bool(TRUE);
+    tell(grab->self, "focus", window, has_focus);
+    return G_SOURCE_REMOVE;
+  }
+  if (g_get_monotonic_time() < grab->until) return G_SOURCE_CONTINUE;
+  // Nobody could close it: every press goes to the other program.
+  tell(grab->self, "noInput", window, nullptr);
+  return G_SOURCE_REMOVE;
+}
+
+// Lays |window| over all screens. Window managers differ in whether they let a
+// window do that, so this one goes past them. Then it gets no keys either,
+// unless it asks for them itself. It is only there under X11.
+void cover_all(GtkWidget* window) {
+  GdkDisplay* display = gtk_widget_get_display(window);
+  GdkRectangle all = {};
+  for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
+    GdkRectangle area;
+    gdk_monitor_get_geometry(gdk_display_get_monitor(display, i), &area);
+    if (i == 0) {
+      all = area;
+    } else {
+      gdk_rectangle_union(&all, &area, &all);
+    }
+  }
+  gtk_window_move(GTK_WINDOW(window), all.x, all.y);
+  gtk_window_set_default_size(GTK_WINDOW(window), all.width, all.height);
+}
+
 int64_t open_window(StreamWindows* self, GtkWindow* main_window,
-                    const char* title, bool is_full_screen) {
-  GtkWidget* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+                    const char* title, bool is_full_screen,
+                    bool is_over_all) {
+  GtkWidget* window =
+      gtk_window_new(is_over_all ? GTK_WINDOW_POPUP : GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(window), title);
   gtk_window_set_default_size(GTK_WINDOW(window), 960, 540);
-  if (is_full_screen) {
+  if (is_over_all) {
+    cover_all(window);
+  } else if (is_full_screen) {
     // On the same screen as the app.
     GdkWindow* main_surface = gtk_widget_get_window(GTK_WIDGET(main_window));
     GdkDisplay* display = gdk_window_get_display(main_surface);
@@ -113,6 +163,12 @@ int64_t open_window(StreamWindows* self, GtkWindow* main_window,
   with_free_context([view] { gtk_widget_realize(GTK_WIDGET(view)); });
   gtk_widget_show(window);
   gtk_widget_grab_focus(GTK_WIDGET(view));
+  if (is_over_all) {
+    gtk_widget_add_tick_callback(
+        window, grab_cb,
+        new Grab{self, g_get_monotonic_time() + kGrabTime},
+        [](gpointer data) { delete static_cast<Grab*>(data); });
+  }
   return id;
 }
 
@@ -128,7 +184,8 @@ void call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer data) {
     const int64_t view = open_window(
         self, main_window,
         fl_value_get_string(fl_value_lookup_string(about, "title")),
-        fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen")));
+        fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen")),
+        fl_value_get_bool(fl_value_lookup_string(about, "isOverAll")));
     g_autoptr(FlValue) result = fl_value_new_int(view);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
     fl_method_call_respond(call, response, nullptr);
@@ -141,7 +198,17 @@ void call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer data) {
     GtkWidget* window = found->second;
     if (strcmp(method, "close") == 0) {
       self->open.erase(found);
+      const bool was_over_all =
+          gtk_window_get_window_type(GTK_WINDOW(window)) == GTK_WINDOW_POPUP;
+      if (was_over_all) {
+        gdk_seat_ungrab(
+            gdk_display_get_default_seat(gtk_widget_get_display(window)));
+      }
       with_free_context([window] { gtk_widget_destroy(window); });
+      // It never lost the keyboard, as far as the system knows.
+      if (was_over_all && gtk_window_is_active(main_window)) {
+        main_focus_cb(GTK_WIDGET(main_window), nullptr, self);
+      }
     } else if (strcmp(method, "setFullScreen") == 0) {
       if (fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen"))) {
         gtk_window_fullscreen(GTK_WINDOW(window));

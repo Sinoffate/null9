@@ -38,18 +38,20 @@ class SoundSign extends StatelessWidget {
     super.key,
     required this.colour,
     this.fontSize = 14,
+    this.icon = Icons.play_arrow_outlined,
   });
 
   final String text;
   final Color colour;
   final double fontSize;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 4,
     children: [
-      Icon(Icons.play_arrow_outlined, size: fontSize + 4, color: colour),
+      Icon(icon, size: fontSize + 4, color: colour),
       Flexible(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 140),
