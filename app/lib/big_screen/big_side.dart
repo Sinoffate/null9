@@ -469,7 +469,6 @@ class _Caller extends StatelessWidget {
 }
 
 /// The time, which a program that fills the screen hides otherwise.
-/// The time, as the device writes it.
 class BigClock extends StatefulWidget {
   const BigClock({super.key});
 

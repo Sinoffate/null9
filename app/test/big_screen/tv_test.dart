@@ -262,6 +262,10 @@ void main() {
       tv.it.calls.watching.state.value = WatchState(watched: [screenOfMako()]);
       await tester.pumpAndSettle();
       expect(tv.screenOn, [true]);
+      // Also for whoever goes on watching in the normal view.
+      tv.it.settings.interface = null;
+      await tester.pumpAndSettle();
+      expect(tv.screenOn, [true]);
       tv.it.calls.watching.state.value = const WatchState();
       await tester.pumpAndSettle();
       expect(tv.screenOn, [true, false]);
