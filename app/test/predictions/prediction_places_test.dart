@@ -216,6 +216,42 @@ void main() {
       expect(find.descendant(of: bar, matching: sign), findsNothing);
     });
 
+    testDesktop('from another server it has the names of its own', (
+      tester,
+    ) async {
+      it.api.serverList = [
+        ...it.api.serverList,
+        const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+      ];
+      it.api.membersOn['s2'] = const [
+        Member(id: 'mako', username: 'mako', displayName: 'Captain'),
+      ];
+      await join(tester);
+      it.session.selectServer('s2');
+      await tester.pumpAndSettle();
+      await hear(
+        tester,
+        closedJson({
+          'own': {'answer': 1, 'points': 25, 'gets': 50},
+          'ended': {
+            'why': 'settled',
+            'right': 1,
+            'returned': false,
+            'best': [
+              {'user_id': 'tess', 'gained': 60},
+              {'user_id': 'ann', 'gained': 25},
+            ],
+          },
+        }),
+      );
+      await tapOn(tester, sign);
+      Finder inCard(String text) =>
+          find.descendant(of: card, matching: find.text(text));
+      expect(inCard('Mako asked'), findsOneWidget);
+      expect(inCard('Tess'), findsOneWidget);
+      expect(inCard('Ann (you)'), findsOneWidget);
+    });
+
     testDesktop('whoever asked is told that it closed', (tester) async {
       await join(tester);
       it.session.selectChannel('netcode');

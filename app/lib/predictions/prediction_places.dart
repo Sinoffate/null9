@@ -89,7 +89,7 @@ class SessionPrediction extends StatelessWidget {
       predictions: session.predictions,
       prediction: prediction,
       me: session.account.id,
-      nameOf: session.nameOf,
+      nameOf: (id) => session.nameIn(channelId, id),
       mayGuess: channel?.may('send_messages') ?? false,
       mayCallOff: channel?.may('move_members') ?? false,
       isConnected: session.liveStatus.value.isConnected,
