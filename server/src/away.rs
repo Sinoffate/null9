@@ -10,6 +10,7 @@ use crate::{
     access::Access,
     channels::Kind,
     error::{Result, invalid},
+    incidents,
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -76,6 +77,9 @@ pub async fn change(db: &mut PgConnection, access: &Access, new: Option<Set>) ->
         }
         if temporary::find(db, set.channel_id).await?.is_some() {
             return invalid("A temporary channel cannot be the away channel.");
+        }
+        if incidents::has_call_in(db, set.channel_id).await? {
+            return invalid("That channel goes away, so it cannot be the away channel.");
         }
     }
     let (old_channel, old_minutes) = stored(db, access.server_id).await?;

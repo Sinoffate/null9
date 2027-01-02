@@ -26,5 +26,6 @@ cargo fmt --all
 ```
 
 The generator, the Dart package and the Rust crate must all have the same version. The
-"Call key bridge" check makes these files again on every pull request that touches `app/` or
-`call-keys/`, and fails if anything differs.
+"Call key bridge" check makes these files again on every pull request that touches
+`call-keys/`, `app/lib/call/keys/` or the versions of the app's packages, and fails if anything
+differs.

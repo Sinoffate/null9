@@ -311,6 +311,7 @@ async fn lock(db: &mut PgConnection, id: Uuid, user_id: Uuid) -> Result<(Stored,
 async fn check_channel(db: &mut PgConnection, access: &Access, channel_id: Uuid) -> Result<()> {
     let found: Option<(Kind, bool)> = sqlx::query_as(
         "SELECT kind, EXISTS (SELECT FROM temporary_channels WHERE channel_id = id)
+             OR EXISTS (SELECT FROM incident_calls WHERE channel_id = id)
          FROM channels WHERE id = $1 AND server_id = $2",
     )
     .bind(channel_id)

@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../certificates/card_dialog.dart';
+import '../api/server_address.dart';
 import '../certificates/card_order.dart';
+import '../own_login/identity_field.dart';
+import '../own_login/models.dart';
 import '../screens/parts.dart';
 import '../security_keys/key_dialog.dart';
 import '../state/session.dart';
@@ -41,7 +44,11 @@ class TurnOnTwoFactor extends StatefulWidget {
 }
 
 class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied);
+
+  @override
+  void _heard(ApiException error) => _who.heard(error);
+
   final _proof = TextEditingController();
   final _code = TextEditingController();
   bool _signsOutOthers = false;
@@ -50,20 +57,18 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
 
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     _proof.dispose();
     _code.dispose();
     super.dispose();
   }
 
-  Future<void> _start() =>
-      prove(widget.session, widget.status, _proof.text, (proof) async {
-        _key = await widget.session.api.startTwoFactor(
-          _password.text,
-          proof: proof,
-        );
-        _password.clear();
-      });
+  Future<void> _start() => prove(widget.session, widget.status, _proof.text, (
+    proof,
+  ) async {
+    _key = await widget.session.api.startTwoFactor(_who.identity, proof: proof);
+    _who.expire();
+  });
 
   Future<void> _confirm() => ask(
     () async {
@@ -103,19 +108,20 @@ class _TurnOnTwoFactorState extends State<TurnOnTwoFactor> with _Asking {
         action: 'Continue',
         isBusy: isBusy,
         problem: problem,
+        who: _who,
         onAction: _start,
         children: [
-          const Text(
+          Text(
             'You need an authenticator app, on your phone or in a password '
-            'manager. First, enter your password for Null9.',
+            'manager.'
+            '${_who.isTied ? '' : ' First, enter your password for Null9.'}',
           ),
-          LabelledField(
-            label: 'Password',
-            controller: _password,
+          IdentityField(
+            session: widget.session,
+            controller: _who,
+            aim: LoginAim.changeSecondStep,
             isEnabled: !isBusy,
-            isSecret: true,
             autofocus: true,
-            autofillHints: const [AutofillHints.password],
             onSubmitted: widget.status.isOn ? null : _start,
           ),
           ..._proofFields(
@@ -206,9 +212,9 @@ class _NewRecoveryCodesState extends State<NewRecoveryCodes> {
       title: 'Make new recovery codes',
       text: 'The ones you have now stop working.',
       action: 'Make new codes',
-      onAction: (password, proof) async {
+      onAction: (who, proof) async {
         final codes = await widget.session.api.newRecoveryCodes(
-          password,
+          who,
           proof: proof,
         );
         if (mounted) setState(() => _codes = codes);
@@ -243,7 +249,11 @@ class AddDevice extends StatefulWidget {
 }
 
 class _AddDeviceState extends State<AddDevice> with _Asking {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied);
+
+  @override
+  void _heard(ApiException error) => _who.heard(error);
+
   final _proof = TextEditingController();
   late final _name = TextEditingController(
     text: switch (widget.device) {
@@ -258,7 +268,7 @@ class _AddDeviceState extends State<AddDevice> with _Asking {
 
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     _proof.dispose();
     _name.dispose();
     super.dispose();
@@ -300,10 +310,10 @@ class _AddDeviceState extends State<AddDevice> with _Asking {
       final api = widget.session.api;
       challenge = switch (widget.device) {
         ProofDevice.key => await api.startSecurityKey(
-          _password.text,
+          _who.identity,
           proof: proof,
         ),
-        ProofDevice.card => await api.startCard(_password.text, proof: proof),
+        ProofDevice.card => await api.startCard(_who.identity, proof: proof),
       };
     });
     final asked = challenge;
@@ -337,6 +347,7 @@ class _AddDeviceState extends State<AddDevice> with _Asking {
       action: 'Continue',
       isBusy: isBusy,
       problem: problem,
+      who: _who,
       onAction: _add,
       children: [
         Text(switch (widget.device) {
@@ -350,13 +361,12 @@ class _AddDeviceState extends State<AddDevice> with _Asking {
                 'certificate has ended or was revoked, so remove the card here if '
                 'you lose it.',
         }),
-        LabelledField(
-          label: 'Password',
-          controller: _password,
+        IdentityField(
+          session: widget.session,
+          controller: _who,
+          aim: LoginAim.changeSecondStep,
           isEnabled: !isBusy,
-          isSecret: true,
           autofocus: true,
-          autofillHints: const [AutofillHints.password],
         ),
         ..._proofFields(widget.status, _proof, isEnabled: !isBusy),
         LabelledField(
@@ -398,22 +408,18 @@ class RemoveDevice extends StatelessWidget {
     title: 'Remove a ${device.label}',
     text: status.hasApp || status.devices > 1
         ? '“${one.name}” will no longer let you sign in.'
-        : '“${one.name}” is your only second step. Without it, your '
-              'password alone will be enough to sign in, and your recovery '
+        : '“${one.name}” is your only second step. Without it, '
+              '${_alone(session)} will be enough to sign in, and your recovery '
               'codes stop working.',
     action: 'Remove',
-    onAction: (password, proof) async {
+    onAction: (who, proof) async {
       await switch (device) {
         ProofDevice.key => session.api.removeSecurityKey(
           one.id,
-          password,
+          who,
           proof: proof,
         ),
-        ProofDevice.card => session.api.removeCard(
-          one.id,
-          password,
-          proof: proof,
-        ),
+        ProofDevice.card => session.api.removeCard(one.id, who, proof: proof),
       };
       if (context.mounted) Navigator.pop(context);
     },
@@ -441,8 +447,8 @@ class RemoveAuthenticatorApp extends StatelessWidget {
         'If you lose all of them and the recovery codes, only the person who runs '
         'the server can let you back in.',
     action: 'Remove',
-    onAction: (password, proof) async {
-      await session.api.removeAuthenticatorApp(password, proof: proof);
+    onAction: (who, proof) async {
+      await session.api.removeAuthenticatorApp(who, proof: proof);
       if (context.mounted) Navigator.pop(context);
     },
   );
@@ -464,23 +470,31 @@ class TurnOffTwoFactor extends StatelessWidget {
     status: status,
     title: 'Turn off two-factor sign-in',
     text: status.devices == 0
-        ? 'Your password alone will be enough to sign in. Your recovery codes '
+        ? '${_alone(session, atStart: true)} will be enough to sign in. Your recovery codes '
               'stop working, and you can remove Null9 from your authenticator '
               'app.'
-        : 'Your password alone will be enough to sign in. Your security keys '
+        : '${_alone(session, atStart: true)} will be enough to sign in. Your security keys '
               'and smart cards are removed, and your recovery codes stop working.',
     action: 'Turn off',
-    onAction: (password, proof) async {
-      await session.api.turnOffTwoFactor(password, proof: proof);
+    onAction: (who, proof) async {
+      await session.api.turnOffTwoFactor(who, proof: proof);
       if (context.mounted) Navigator.pop(context);
     },
   );
 }
 
+/// What someone signs in with apart from the second step.
+String _alone(Session session, {bool atStart = false}) =>
+    '${atStart ? 'Your' : 'your'} '
+    '${session.isTied ? 'login service' : 'password'} alone';
+
 /// Asks the server something, and keeps what went wrong.
 mixin _Asking<T extends StatefulWidget> on State<T> {
   bool isBusy = false;
   String? problem;
+
+  /// Takes the [error] in before anyone explains it.
+  void _heard(ApiException error) {}
 
   Future<void> ask(
     Future<void> Function() action, {
@@ -494,6 +508,7 @@ mixin _Asking<T extends StatefulWidget> on State<T> {
     try {
       await action();
     } on ApiException catch (error) {
+      _heard(error);
       problem = explain(error);
     } on FormatException catch (error) {
       problem = error.message;
@@ -559,6 +574,7 @@ class PasswordAndProof extends StatefulWidget {
     required this.action,
     required this.onAction,
     this.purpose = CardPurpose.change,
+    this.aim = LoginAim.changeSecondStep,
   });
 
   final Session session;
@@ -569,19 +585,26 @@ class PasswordAndProof extends StatefulWidget {
 
   /// What the server takes the second step for.
   final CardPurpose purpose;
-  final Future<void> Function(String password, Proof? proof) onAction;
+
+  /// The same for a fresh sign-in, if the account is tied.
+  final LoginAim aim;
+  final Future<void> Function(Identity who, Proof? proof) onAction;
 
   @override
   State<PasswordAndProof> createState() => _PasswordAndProofState();
 }
 
 class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
-  final _password = TextEditingController();
+  late final _who = IdentityController(isTied: widget.session.isTied);
+
+  @override
+  void _heard(ApiException error) => _who.heard(error);
+
   final _code = TextEditingController();
 
   @override
   void dispose() {
-    _password.dispose();
+    _who.dispose();
     _code.dispose();
     super.dispose();
   }
@@ -590,7 +613,7 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
     widget.session,
     widget.status,
     _code.text,
-    (proof) => widget.onAction(_password.text, proof),
+    (proof) => widget.onAction(_who.identity, proof),
     purpose: widget.purpose,
   );
 
@@ -600,16 +623,16 @@ class _PasswordAndProofState extends State<PasswordAndProof> with _Asking {
     action: widget.action,
     isBusy: isBusy,
     problem: problem,
+    who: _who,
     onAction: _act,
     children: [
       Text(widget.text),
-      LabelledField(
-        label: 'Password',
-        controller: _password,
+      IdentityField(
+        session: widget.session,
+        controller: _who,
+        aim: widget.aim,
         isEnabled: !isBusy,
-        isSecret: true,
         autofocus: true,
-        autofillHints: const [AutofillHints.password],
         onSubmitted: widget.status.isOn ? null : _act,
       ),
       ..._proofFields(
@@ -630,6 +653,117 @@ List<ProofDevice> _kindsOf(TwoFactorStatus status) => [
 List<ProofDevice> _usable(TwoFactorStatus status) => [
   ..._kindsOf(status).where((one) => one.worksHere),
 ];
+
+/// Does [action], and once more with the second step if the server asks for it. Answers
+/// false if the person changed their mind.
+Future<bool> withSecondStep(
+  BuildContext context, {
+  required ServerAddress server,
+  required CardPurpose purpose,
+  required Future<void> Function(Proof? proof) action,
+}) async {
+  try {
+    await action(null);
+    return true;
+  } on ApiException catch (error) {
+    if (error.problem != ApiProblem.codeNeeded || !context.mounted) rethrow;
+    final isDone = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SecondStepDialog(
+        server: server,
+        purpose: purpose,
+        asked: error.secondStep,
+        action: action,
+      ),
+    );
+    return isDone ?? false;
+  }
+}
+
+class _SecondStepDialog extends StatefulWidget {
+  const _SecondStepDialog({
+    required this.server,
+    required this.purpose,
+    required this.asked,
+    required this.action,
+  });
+
+  final ServerAddress server;
+  final CardPurpose purpose;
+  final SecondStep? asked;
+  final Future<void> Function(Proof? proof) action;
+
+  @override
+  State<_SecondStepDialog> createState() => _SecondStepDialogState();
+}
+
+class _SecondStepDialogState extends State<_SecondStepDialog> with _Asking {
+  final _code = TextEditingController();
+
+  /// Good for one try.
+  late SecondStep? _unused = widget.asked;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<Proof?> _prove() async {
+    if (_code.text.trim().isNotEmpty || devicesFor(widget.asked).isEmpty) {
+      return CodeProof(_code.text);
+    }
+    var step = _unused;
+    _unused = null;
+    if (step == null) {
+      try {
+        await widget.action(null);
+        if (mounted) Navigator.pop(context, true);
+        return null;
+      } on ApiException catch (error) {
+        step = error.secondStep;
+        if (step == null) rethrow;
+      }
+    }
+    if (!mounted) return null;
+    return proveWithDevice(context, widget.server, step, widget.purpose);
+  }
+
+  Future<void> _goOn() => ask(() async {
+    final proof = await _prove();
+    if (proof == null) return;
+    await widget.action(proof);
+    if (mounted) Navigator.pop(context, true);
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = devicesFor(widget.asked);
+    return _Step(
+      title: devices.isEmpty ? 'Enter your code' : 'Confirm that it is you',
+      action: 'Go on',
+      isBusy: isBusy,
+      problem: problem,
+      onAction: _goOn,
+      children: [
+        if (devices.isNotEmpty)
+          Text(
+            'Null9 then asks for your '
+            '${devices.map((one) => one.label).join(' or ')}. '
+            "Don't have it with you? Type a code instead.",
+          ),
+        CodeField(
+          controller: _code,
+          isEnabled: !isBusy,
+          hasApp: widget.asked?.hasApp ?? true,
+          autofocus: devices.isEmpty,
+          onSubmitted: _goOn,
+        ),
+      ],
+    );
+  }
+}
 
 /// Such as "a security key or a smart card".
 String _devicesOf(TwoFactorStatus status, {bool many = false}) =>
@@ -705,8 +839,11 @@ class _Step extends StatelessWidget {
     required this.problem,
     required this.onAction,
     required this.children,
+    this.who,
   });
 
+  /// Until it is ready, the button does nothing.
+  final IdentityController? who;
   final String title;
   final String action;
   final bool isBusy;
@@ -734,9 +871,12 @@ class _Step extends StatelessWidget {
         onPressed: isBusy ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(
-        onPressed: isBusy ? null : onAction,
-        child: Text(isBusy ? 'One moment…' : action),
+      ListenableBuilder(
+        listenable: who ?? const AlwaysStoppedAnimation(null),
+        builder: (_, _) => FilledButton(
+          onPressed: isBusy || !(who?.isReady ?? true) ? null : onAction,
+          child: Text(isBusy ? 'One moment…' : action),
+        ),
       ),
     ],
   );

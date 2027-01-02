@@ -247,7 +247,7 @@ it take over, and remove this one: ./spare.sh add"
             echo "$near" | sed 's/^/  /'
         fi
     fi
-    for own in compose.override.yaml compose.override.yml; do
+    for own in compose.override.yaml compose.override.yml game-servers.conf; do
         [ ! -f "$own" ] || echo "Your own $own stays here. Copy it by hand if the new machine needs it."
     done
     echo "This packs $(megabytes $((files + database))). The server is away from now until the new machine opens it. Writing"
@@ -437,14 +437,16 @@ is left of your server"
     # By their labels, because Docker Compose needs settings that may be gone already.
     helpers=$(helper)
     # shellcheck disable=SC2046,SC2086 # One word for each.
-    docker rm -f -v $helpers $(docker ps -aq --filter "label=com.docker.compose.project=$project") > /dev/null 2>&1 || true
+    docker rm -f -v $helpers $(docker ps -aq --filter "label=com.docker.compose.project=$project") \
+        $(docker ps -aq --filter "label=com.docker.compose.project=$project-game-servers") > /dev/null 2>&1 || true
     COMPOSE_PROJECT_NAME=$project ./try-update.sh clear
     docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm > /dev/null
     docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm > /dev/null 2>&1 || true
+    docker network ls -q --filter "label=com.docker.compose.project=$project-game-servers" | xargs -r docker network rm > /dev/null 2>&1 || true
     [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ] ||
         fail "some containers or volumes are still there. Run this again"
     # The record goes last, when there is nothing left that it could keep off.
-    rm -rf files nightly backups update secrets settings.env settings.env.before-move .env spare
+    rm -rf files nightly backups update games game-servers.conf secrets settings.env settings.env.before-move .env spare
     rm -rf move move-request
     sync
     echo "The server is erased here. This could not reach:"
@@ -711,7 +713,7 @@ cancel() {
         mkdir -p files
         give files
         new_key two-factor-key
-        for key in login-client-secret login-ca.pem; do
+        for key in login-client-secret login-ca.pem ai-key; do
             : > "secrets/$key"
             give "secrets/$key"
         done

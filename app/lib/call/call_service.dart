@@ -102,6 +102,24 @@ abstract interface class CallService {
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 
+  /// Whether this device can play each voice from a side of its own.
+  bool get canPlacePeople;
+
+  /// Whether later calls get voices in a way that [setPlaces] works with. The media server
+  /// can see that, but only for everyone at once. Off at first.
+  set preparesPlaces(bool prepares);
+
+  /// Plays each person from where [places] puts them, for this device only and for this
+  /// call and later ones. By user id, in degrees from -90 on the left to 90 on the right.
+  /// Null plays everyone as they come. It needs [preparesPlaces].
+  Future<void> setPlaces(Map<String, double>? places);
+
+  /// Why nobody is placed although [setPlaces] says so.
+  ValueListenable<PlacingProblem?> get placingProblem;
+
+  /// Finds out about [placingProblem] now. During a call with places it happens by itself.
+  Future<void> lookAtPlaces();
+
   /// Sets who the priority speakers are, by user id, for this call and later ones. While
   /// this device hears one of them talk, it plays everyone else at [others] times their
   /// volume. 1 changes nothing. Whispers are left alone, and so is what [setVolume] set.
@@ -127,14 +145,22 @@ abstract interface class CallService {
 
   /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
   /// no microphone and changes nothing about it, so it also works while muted. [sound] is
-  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1. The others see what it is
+  /// from [use].
   ///
   /// Call this only when the person asked for it. Throws a [CallException] if it can't.
-  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  });
   Future<void> stopSound();
 
   /// How much of the person's own sound the others have got, or null when none plays.
   Duration? get soundPosition;
+
+  /// What the person plays to the others now, or is about to. Null if that is nothing.
+  SentSound? get sentSound;
 
   /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
   Future<void> setSoundboardVolume(double volume);
@@ -519,6 +545,14 @@ enum PhoneMicrophone {
   openAgain,
 }
 
+enum PlacingProblem {
+  /// The speaker plays the same in both ears, as many headsets do in a call over Bluetooth.
+  oneChannel,
+
+  /// The voices came without room for sides.
+  failed,
+}
+
 @immutable
 class OwnRecording {
   const OwnRecording({
@@ -559,6 +593,7 @@ class CallPerson {
     this.deviceKey,
     this.isTalking = false,
     this.isPlayingSound = false,
+    this.isReadingOut = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -578,6 +613,10 @@ class CallPerson {
   /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
   /// or the media server could leave that out.
   final bool isPlayingSound;
+
+  /// Whether that sound is a line that they typed, in a computer's voice. This too is only
+  /// what their app and the media server say. It can never be true of a microphone.
+  final bool isReadingOut;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.
@@ -645,6 +684,15 @@ class AudioDevice {
 
   @override
   int get hashCode => Object.hash(id, name);
+}
+
+/// What someone plays into a call.
+enum SentSound {
+  /// From the soundboard.
+  board,
+
+  /// A typed line, in a computer's voice.
+  line,
 }
 
 enum ShareKind { screen, window, stream }

@@ -29,7 +29,13 @@ enum Tone {
   hand('Raised hand', [880, 988], minVolume: 0),
 
   /// Asks whether someone is still there. It knocks twice first, unlike all others.
-  stillThere('Still there?', [523, 523, 659]);
+  stillThere('Still there?', [523, 523, 659]),
+
+  /// A hotkey changed a counter. Someone in a game sees no number.
+  counted('A hotkey counted', [659, 880], minVolume: 0),
+
+  /// It did not, for example without a connection.
+  notCounted('A hotkey did not count', [392, 330], minVolume: 0);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 
@@ -59,6 +65,13 @@ Int16List whisperSound() => _make(const [1235, 1649], ToneStyle.original);
 
 /// The person holds the key of a whisper, and nobody hears them.
 Int16List nobodyHearsSound() => _make(const [294, 294], ToneStyle.retro);
+
+/// Dice fall. Uneven notes, unlike the others.
+Int16List diceSound() =>
+    _make(const [1175, 988, 1319, 880, 1047], ToneStyle.mallet);
+
+/// It is this person's turn at the table.
+Int16List yourTurnSound() => _make(const [659, 988], ToneStyle.mallet);
 
 Int16List _make(List<double> notes, ToneStyle style) {
   final spacing = (style.spacing * toneRate).round();

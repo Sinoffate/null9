@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../emoji/emoji_page.dart';
-import '../gifs/gifs_page.dart';
+import '../badges/badge_parts.dart';
+import '../badges/badges_page.dart';
+import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
+import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
@@ -25,8 +27,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Server',
     [
       ('Server', Icons.dns_outlined, OverviewPlace()),
-      ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
-      ('GIFs', Icons.gif_box_outlined, GifsPlace()),
+      ('Emoji and GIFs', Icons.emoji_emotions_outlined, EmojiPlace()),
     ],
   ),
   (
@@ -36,6 +37,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
       ('Roles', Icons.shield_outlined, RolesPlace()),
       ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
       ('Invites', Icons.person_add_alt, InvitesPlace()),
+      ('Badges', badgeIcon, BadgesPlace()),
     ],
   ),
   (
@@ -48,6 +50,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
   (
     'This machine',
     [
+      ('Accounts', Icons.badge_outlined, AccountsPlace()),
       ('Health', Icons.monitor_heart_outlined, HealthPlace()),
       ('Updates', Icons.download_outlined, UpdatesPlace()),
     ],
@@ -191,15 +194,16 @@ class ServerSettingsView extends StatelessWidget {
                 heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
-              EmojiPlace() => EmojiPage(session: session),
-              GifsPlace() => GifsPage(session: session),
+              EmojiPlace() => EmojiAndGifsPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
+              BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,
                 showsWeek: showsWeek,
               ),
+              AccountsPlace() => AccountsPage(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),

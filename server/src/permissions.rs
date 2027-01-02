@@ -72,9 +72,12 @@ permissions! {
     MAKE_EVENTS = 51, "make_events";
     GIVE_BADGES = 52, "give_badges";
     TURN_OFF_BANNERS = 53, "turn_off_banners";
+    EDIT_SHELF = 54, "edit_shelf";
     EDIT_WELCOME = 55, "edit_welcome";
     INVITE_GUESTS = 56, "invite_guests";
     LOCK_DOWN = 57, "lock_down";
+    OPEN_INCIDENTS = 58, "open_incidents";
+    SAVE_COPIES = 59, "save_copies";
 }
 
 impl Permissions {
@@ -192,6 +195,7 @@ impl Permissions {
             | Self::CHANGE_CHANNEL_PERMISSIONS.0
             | Self::EXPLAIN_ACCESS.0
             | Self::INVITE_GUESTS.0
+            | Self::SAVE_COPIES.0
             | Self::ANY_OF_CHANNELS.0,
     );
 
@@ -202,6 +206,12 @@ impl Permissions {
             | Self::DELETE_CHANNELS.0
             | Self::ARRANGE_CHANNELS.0
             | Self::CHANGE_CHANNEL_SOUND.0,
+    );
+
+    /// What nobody has in a channel that is closed for writing, not even the owner. Taking
+    /// something away takes none of these.
+    pub const CHANGING: Self = Self(
+        Self::SEND_MESSAGES.0 | Self::ATTACH_FILES.0 | Self::ADD_REACTIONS.0 | Self::PIN_MESSAGES.0,
     );
 
     /// What a lockdown can leave to moderators.
@@ -292,7 +302,9 @@ impl Rules {
             | Permissions::GIVE_BADGES
             | Permissions::MAKE_EVENTS
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::OPEN_INCIDENTS
+            | Permissions::SAVE_COPIES;
         let unknown = !(Permissions((1 << 22) - 1) | later);
         let mut new = Self {
             allow: self.allow & !unknown | stored.allow & unknown,
@@ -368,7 +380,7 @@ mod tests {
 
     #[test]
     fn every_new_permission_has_one_origin() {
-        assert_eq!(Permissions::ALL.each().count(), 56);
+        assert_eq!(Permissions::ALL.each().count(), 59);
         // Cameras and pokes are new, and were never part of anything.
         let everyone = Permissions::RECORD_CALLS
             | Permissions::USE_JOIN_SOUND
@@ -379,8 +391,11 @@ mod tests {
         // Nobody but the owner and administrators has these until someone gives them.
         let nobody = Permissions::HANDLE_REPORTS
             | Permissions::GIVE_BADGES
+            | Permissions::EDIT_SHELF
             | Permissions::INVITE_GUESTS
-            | Permissions::LOCK_DOWN;
+            | Permissions::LOCK_DOWN
+            | Permissions::OPEN_INCIDENTS
+            | Permissions::SAVE_COPIES;
         for (permission, name) in
             Permissions::ALL.each().filter(|(p, _)| p.0 >= 1 << 22 && !nobody.contains(*p))
         {
@@ -400,6 +415,8 @@ mod tests {
         }
         assert!(Permissions::DEFAULT.contains(everyone));
         assert!(!Permissions::DEFAULT.contains(Permissions::MAKE_EVENTS));
+        let given = Permissions::DEFAULT | Permissions::MODERATOR;
+        assert!(!given.contains(Permissions::EDIT_SHELF));
     }
 
     #[test]
@@ -421,6 +438,10 @@ mod tests {
         let recording = Permissions::RECORD_CALLS;
         assert_eq!(save(recording, other), recording | other);
         assert_eq!(save(none, recording | other), other);
+        // It can't give or take what it does not know.
+        let shelf = Permissions::EDIT_SHELF;
+        assert_eq!(save(shelf, other), shelf | other);
+        assert_eq!(save(none, shelf | other), other);
         // Poking is no part of anything, so the names say what is meant.
         let poke = Permissions::POKE;
         assert_eq!(save(poke | recording, other), recording | other);

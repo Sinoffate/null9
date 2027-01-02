@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use blur::effect::{Effect, Instead, Picture, Turn};
 use blur::model::Kind;
+use blur::shared::{Background, Choice, Out};
 
 const SECONDS: u64 = 5;
 const ROUNDS: usize = 3;
@@ -110,6 +111,8 @@ struct Camera {
     lines: usize,
     a_second: u32,
     steps_back: bool,
+    /// With the guard of the app, which steps back by itself and leaves out pictures.
+    as_in_app: bool,
 }
 
 /// Changes pictures at the speed of a camera until `stops`, and gives how long each took.
@@ -118,7 +121,9 @@ fn film(camera: Camera, stops: &AtomicBool) -> Vec<Duration> {
         step_back();
     }
     let (width, height) = (camera.lines * 16 / 9 / 2 * 2, camera.lines);
-    let mut effect = Effect::load(Kind::Wide).expect("the model is part of the program");
+    let load = || Effect::load(Kind::Wide);
+    let mut effect = load().expect("the model is part of the program");
+    let app = camera.as_in_app.then(|| Background::new(Choice::Change(Instead::Blur), load));
     let dots: Vec<u8> = (0..Picture::length(width, height)).map(|at| (at * 31 / 7) as u8).collect();
     let picture = Picture::packed(width, height, &dots);
     let mut out = vec![0; dots.len()];
@@ -126,8 +131,13 @@ fn film(camera: Camera, stops: &AtomicBool) -> Vec<Duration> {
     let mut next = Instant::now();
     while !stops.load(Ordering::Acquire) {
         let start = Instant::now();
-        effect.run(&picture, Turn::None, Instead::Blur, &mut out).expect("it runs");
-        all.push(start.elapsed());
+        let is_shown = match &app {
+            Some(app) => app.picture(&picture, &mut out) == Out::Changed,
+            None => effect.run(&picture, Turn::None, Instead::Blur, &mut out).is_ok(),
+        };
+        if is_shown {
+            all.push(start.elapsed());
+        }
         next = (next + Duration::from_secs(1) / camera.a_second).max(Instant::now());
         thread::sleep(next.saturating_duration_since(Instant::now()));
     }
@@ -138,7 +148,7 @@ fn film(camera: Camera, stops: &AtomicBool) -> Vec<Duration> {
 /// Plays a camera for some minutes, as a call would, and says each minute how it goes. A phone
 /// that gets hot becomes slower.
 pub fn hold(lines: usize, a_second: u32, minutes: u32) {
-    let camera = Camera { lines, a_second, steps_back: false };
+    let camera = Camera { lines, a_second, steps_back: false, as_in_app: false };
     for minute in 1..=minutes {
         let stops = AtomicBool::new(false);
         let times = thread::scope(|scope| {
@@ -168,7 +178,7 @@ pub fn beside() {
         let mut numbers = said.split_whitespace().map(|number| number.parse().expect("a number"));
         (numbers.next().expect("one"), numbers.next().expect("another"))
     };
-    let usual = Camera { lines: 720, a_second: 30, steps_back: false };
+    let usual = Camera { lines: 720, a_second: 30, steps_back: false, as_in_app: false };
     let cameras = [
         None,
         Some(Camera { lines: 360, ..usual }),
@@ -176,6 +186,7 @@ pub fn beside() {
         Some(Camera { lines: 1080, ..usual }),
         Some(Camera { steps_back: true, ..usual }),
         Some(Camera { steps_back: true, a_second: 15, ..usual }),
+        Some(Camera { as_in_app: true, ..usual }),
     ];
     // The rounds take turns, so that a busy minute of the machine hits all of them.
     let mut results = vec![<[Vec<f64>; 5]>::default(); cameras.len()];
@@ -197,7 +208,8 @@ pub fn beside() {
                 if let Some(film) = film {
                     let times = film.join().expect("it runs");
                     made.push(times.len() as f64 / start.elapsed().as_secs_f64());
-                    took.push(times[times.len() * 95 / 100].as_secs_f64() * 1000.0);
+                    let slow = times.get(times.len() * 95 / 100).copied();
+                    took.push(slow.unwrap_or_default().as_secs_f64() * 1000.0);
                 }
             });
         }
@@ -213,7 +225,11 @@ pub fn beside() {
     let alone = middle(&mut results[0][2]);
     for (camera, [some, all, free, made, took]) in cameras.iter().zip(&mut results) {
         let name = camera.map_or("None".into(), |camera| {
-            let way = if camera.steps_back { ", steps back" } else { "" };
+            let way = match camera {
+                Camera { as_in_app: true, .. } => ", as in the app",
+                Camera { steps_back: true, .. } => ", steps back",
+                _ => "",
+            };
             format!("{} lines, {} a second{way}", camera.lines, camera.a_second)
         });
         println!(

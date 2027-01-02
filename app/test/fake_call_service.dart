@@ -510,6 +510,20 @@ class FakeCallService implements CallService {
     _change(isMuted: muted);
   }
 
+  @override
+  bool canPlacePeople = true;
+  @override
+  bool preparesPlaces = false;
+  Map<String, double>? places;
+  @override
+  Future<void> setPlaces(Map<String, double>? places) async =>
+      this.places = places;
+  @override
+  final ValueNotifier<PlacingProblem?> placingProblem = ValueNotifier(null);
+  int placeLooks = 0;
+  @override
+  Future<void> lookAtPlaces() async => placeLooks++;
+
   List<WhisperTarget> whisperTargets = const [];
 
   /// What the app asked for about whispers, in order.
@@ -547,9 +561,14 @@ class FakeCallService implements CallService {
   CallException? soundError;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     if (soundError case final error?) throw error;
     playedSound = sound;
+    _use = use;
     soundVolume = volume;
     soundPosition = Duration.zero;
     _change();
@@ -563,6 +582,10 @@ class FakeCallService implements CallService {
 
   @override
   Duration? soundPosition;
+
+  SentSound? _use;
+  @override
+  SentSound? get sentSound => soundPosition == null ? null : _use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async =>

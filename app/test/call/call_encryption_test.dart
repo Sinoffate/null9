@@ -12,6 +12,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/debug_log/debug_log.dart';
 
 import 'fake_library.dart';
 
@@ -25,13 +26,17 @@ class _Room extends Fake implements Room {
 
 class _Receiver extends Fake implements RTCRtpReceiverNative {
   num decoded = 0;
+  num arrived = 0;
   @override
   String get peerConnectionId => 'connection';
   @override
   String get receiverId => 'receiver';
   @override
   Future<List<StatsReport>> getStats() async => [
-    StatsReport('1', 'inbound-rtp', 0, {'jitterBufferEmittedCount': decoded}),
+    StatsReport('1', 'inbound-rtp', 0, {
+      'jitterBufferEmittedCount': decoded,
+      'packetsReceived': arrived,
+    }),
   ];
 }
 
@@ -118,6 +123,8 @@ class _Me extends Fake implements LocalParticipant {}
 class _Picture extends Fake implements RemoteVideoTrack {
   _Picture(this.receiver);
   @override
+  TrackType get kind => TrackType.VIDEO;
+  @override
   final RTCRtpReceiverNative receiver;
   @override
   final MediaStreamTrack mediaStreamTrack = _Sound();
@@ -137,6 +144,8 @@ class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
   @override
   final TrackSource source;
   bool isWanted = true;
+  @override
+  bool get muted => false;
   @override
   Future<void> unsubscribe() async => isWanted = false;
 }
@@ -446,6 +455,42 @@ void main() {
       expect(library.keys[('receiver', 3)], isNot(_key(7)));
     });
 
+    testReceiver('tells at once of everything that it closes', (tester) async {
+      final closed = <Track>[];
+      encryption.onClosed = closed.add;
+      Future<_Publication> share() async {
+        encryption.stopReceiving('watch:g');
+        watchAnn();
+        final share = await start(
+          tester,
+          'ann',
+          isPicture: true,
+          name: 'watch:g',
+        );
+        closed.clear();
+        return share;
+      }
+
+      // The app wants it no more, such as when its group is over.
+      var last = await share();
+      encryption.stopReceiving('watch:g');
+      expect(closed, contains(last.track));
+      // The media server takes it away.
+      last = await share();
+      await stop(tester, last, 'ann');
+      expect(closed, contains(last.track));
+      // Its receiver carries something else, before that gets its keys.
+      last = await share();
+      await start(tester, 'ben');
+      expect(closed, [last.track]);
+      // The connection ends.
+      last = await share();
+      encryption.stopAttaching();
+      expect(closed, [last.track]);
+      // Those that waited for their new keys give up.
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testReceiver('takes AV1 for a share, and never for a camera', (
       tester,
     ) async {
@@ -488,6 +533,47 @@ void main() {
       receiver.decoded += 1;
       await tester.pump(const Duration(seconds: 1));
       expect(encryption.isWorkingOn(other), isTrue);
+    }, hasSounds: true);
+
+    testReceiver('gives up a share only after a long stall', (tester) async {
+      watchAnn();
+      final share = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'watch:g',
+      );
+      await library.report('ok');
+      final told = <bool>[];
+      final noted = <String>[];
+      debugLog.onAdd = (entry) => noted.add(entry.write(DateTime(2027)));
+      addTearDown(() => debugLog.onAdd = null);
+      encryption.onUnreadable = (_, _, {required hasPlayed}) =>
+          told.add(hasPlayed);
+      Future<void> check({required bool isDecoded}) async {
+        receiver.arrived += 100;
+        if (isDecoded) receiver.decoded += 60;
+        await encryption.checkReadable([share]);
+      }
+
+      await check(isDecoded: true);
+      for (var i = 0; i < 3; i++) {
+        await check(isDecoded: false);
+      }
+      expect(encryption.isWorkingOn(share), isFalse);
+      await check(isDecoded: true);
+      expect(encryption.isWorkingOn(share), isTrue);
+      expect(told, isEmpty);
+      for (var i = 0; i < 6; i++) {
+        await check(isDecoded: false);
+      }
+      expect(told, [true]);
+      // The short one, and then the start and the end of the long one.
+      expect(noted, [
+        endsWith('given_up=no packetsReceived=200\n'),
+        endsWith('given_up=no packetsReceived=600\n'),
+        endsWith('given_up=yes packetsReceived=900\n'),
+      ]);
     }, hasSounds: true);
 
     testReceiver(

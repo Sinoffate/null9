@@ -880,6 +880,42 @@ async fn what_has_no_words_of_its_own_is_no_quote(db: PgPool) {
     }
     let question = json!({ "id": free_times::ask(&ann, &channel).await });
     ann.put(&on(&question), Value::Null).await.ok(409);
+    let copy = json!({ "nonce": Uuid::new_v4() });
+    ann.post(&format!("/channels/{channel}/copy"), copy).await.ok(201);
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    let copied = page["messages"].as_array().unwrap().iter().find(|m| m["saved_copy"] == true);
+    let copied = copied.unwrap();
+    assert_eq!(copied["quotable"], false, "{copied}");
+    ann.put(&on(copied), Value::Null).await.ok(409);
+}
+
+#[sqlx::test]
+async fn deleting_many_takes_their_quotes_and_what_was_refused(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    for selects in [true, false] {
+        let (liked, refused) = (bob.say(&channel, "Nice").await, bob.say(&channel, "Oops").await);
+        save(&ann, &liked).await;
+        bob.delete(&path(&save(&ann, &refused).await)).await.ok(204);
+        let delete = json!({ "id": Uuid::new_v4(), "message_ids": [liked["id"], refused["id"]] });
+        let (to, body) = if selects {
+            (format!("/channels/{channel}/messages/delete"), delete)
+        } else {
+            let body = json!({ "id": Uuid::new_v4(), "hours": 1 });
+            (format!("/servers/{id}/written/{}/delete", bob.id), body)
+        };
+        assert_eq!(ann.post(&to, body).await.ok(200)["messages"], 2);
+        assert_eq!(words(&bob, &id).await, Vec::<String>::new());
+        let left: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM quotes), (SELECT count(*) FROM refused_quotes)",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0), "{selects}");
+    }
 }
 
 #[sqlx::test]

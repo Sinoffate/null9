@@ -223,7 +223,8 @@ channel, and from "Channel permissions" in the server's settings.
 A press on a heading closes the channels below it, and another one opens them. "Voice" and
 "Text" work the same. Everyone can do this for themselves, without any permission.
 
-- **Remembered** on the device, for each server and group. Everything is open at first.
+- **Remembered** for each server and group, on [all of the person's
+  devices](../security-model.md#settings-on-all-devices). Everything is open at first.
 - **What stays** in a closed group: the channel on the screen, and the call that this person is in
   or joins, with everyone in it.
 - **What is new** stands on the closed heading: it is bold when something is unread, and it has
@@ -992,6 +993,13 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 own, give it `pages`, a `PageLook` for the pages that the app draws. The tests in
 `page_look_test.dart` check that their text is easy to read.
 
+One of them is for a TV and a gamepad: the
+[big screen mode](big-screen-and-control-pad.md#big-screen-mode). It differs from the others. It
+draws every message and warning itself, in a large form, and `BigShell` keeps the panel of the call
+beside every window. A new message goes into `_noticeList` of the main screen, and with it into
+`app/test/big_screen/big_notices_test.dart`, which checks that it can be read and closed with four
+directions, "select" and "back".
+
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
 read. Its fonts are read only once it is chosen (`app/lib/interfaces/scene_fonts.dart`). What
@@ -1355,7 +1363,7 @@ window, in every view, have a button "More below" while there is more to read.
 - The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
   about the call says the same in words.
 - Text channels are small monitors. Noise and a number mean something new, and those come first.
-- The light switch changes between day and night in the street, on this device only.
+- The light switch changes between day and night in the street, for this person only.
 - On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
   clicks through. It stays away with less motion, and while anyone records or has a warning.
 - That line and the one beside the light switch are only for the mood. They are about places,

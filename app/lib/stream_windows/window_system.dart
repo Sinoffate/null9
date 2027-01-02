@@ -7,7 +7,14 @@ import 'package:flutter/services.dart';
 /// it shows what the app already has, and nothing is sent to it.
 abstract interface class WindowSystem {
   /// Opens a window and returns the id of its view. Throws if the system can't.
-  Future<int> open({required String title, required bool isFullScreen});
+  /// [isOverAll] has it lie over everything on all screens, without a frame.
+  /// [isOutOfCaptures] keeps it out of shared screens and recordings, where the system can.
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+    bool isOutOfCaptures = false,
+  });
   Future<void> setFullScreen(int view, bool isFullScreen);
 
   /// Only once nothing is drawn in the view any more.
@@ -21,6 +28,10 @@ abstract interface class WindowSystem {
 
   /// A window gets the keyboard, or loses it.
   set onFocus(void Function(int view, bool hasFocus) report);
+
+  /// Another program keeps the mouse or the keyboard from a window over everything, so the
+  /// person can't close it.
+  set onNoInput(void Function(int view) report);
 }
 
 /// The other half is `stream_windows` in `linux/runner` and `windows/runner`.
@@ -32,6 +43,8 @@ class DesktopWindows implements WindowSystem {
       switch (call.method) {
         case 'closing':
           _onClosing?.call(view);
+        case 'noInput':
+          _onNoInput?.call(view);
         case 'focus':
           final hasFocus = about['hasFocus']! as bool;
           if (defaultTargetPlatform == TargetPlatform.linux) {
@@ -76,6 +89,7 @@ class DesktopWindows implements WindowSystem {
   static const _channel = MethodChannel('null9/stream_windows');
 
   void Function(int view)? _onClosing;
+  void Function(int view)? _onNoInput;
   void Function(int view, bool hasFocus)? _onFocus;
 
   @override
@@ -86,10 +100,20 @@ class DesktopWindows implements WindowSystem {
       _onFocus = report;
 
   @override
-  Future<int> open({required String title, required bool isFullScreen}) async {
+  set onNoInput(void Function(int view) report) => _onNoInput = report;
+
+  @override
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+    bool isOutOfCaptures = false,
+  }) async {
     final view = await _channel.invokeMethod<int>('open', {
       'title': title,
       'isFullScreen': isFullScreen,
+      'isOverAll': isOverAll,
+      'isOutOfCaptures': isOutOfCaptures,
       'engine': PlatformDispatcher.instance.engineId,
     });
     return view!;
