@@ -241,6 +241,25 @@ void main() {
     expect(lastPlan(it.settings).round, const Duration(minutes: 25));
   });
 
+  testDesktop('A timer over several days names the day that it ends on', (
+    tester,
+  ) async {
+    await join(tester);
+    await tell(tester, timer(minutes: 240, rounds: 20));
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    final day = RegExp(r'ends on \w+, \w+ \d+ at \d+:\d+ [AP]M\.');
+    expect(find.textContaining(day), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tell(tester, null);
+
+    it.settings
+      ..setChoice('timer.minutes', 240)
+      ..setChoice('timer.rounds', 20);
+    await openWindow(tester);
+    expect(find.textContaining(day), findsOneWidget);
+  });
+
   testDesktop('What went wrong stays in the window', (tester) async {
     await join(tester);
     await openWindow(tester);

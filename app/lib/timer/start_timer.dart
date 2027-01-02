@@ -4,12 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart' show Muted;
-import '../permissions/timeouts.dart' show minutesText, momentText;
+import '../permissions/timeouts.dart' show minutesText;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/settings.dart';
 import 'call_timer.dart';
 import 'call_timers.dart';
+import 'end_text.dart';
 
 const _minutes = 'timer.minutes';
 const _pause = 'timer.break';
@@ -177,7 +178,7 @@ class _StartTimerWindowState extends State<StartTimerWindow> {
     final plan = _plan;
     final ends = plan == null
         ? null
-        : momentText(context, DateTime.now().add(plan.length));
+        : endText(context, DateTime.now().add(plan.length));
     return CallWindow(
       title: 'Start a timer',
       close: 'Cancel',
@@ -248,7 +249,7 @@ class _StartTimerWindowState extends State<StartTimerWindow> {
           ),
         Muted(
           'Everyone in $channel sees it, and hears a sound when it ends. '
-          '${ends == null ? '' : 'It ends ${ends[0].toLowerCase()}${ends.substring(1).replaceFirst(' ', ' at ')}. '}'
+          '${ends == null ? '' : 'It ends $ends. '}'
           'The sound is not part of the call.',
         ),
         if (_problem case final problem?) Problem(problem),

@@ -3,13 +3,13 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../permissions/timeouts.dart' show momentText;
 import '../screens/call_places.dart';
 import '../screens/sign_row.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'call_timer.dart';
 import 'call_timers.dart';
+import 'end_text.dart';
 
 const _soundName = 'timer.sound';
 
@@ -189,15 +189,15 @@ class _TimerPanelState extends State<_TimerPanel> {
         return const Text('There is no timer any more.');
       }
       final palette = context.palette;
-      final ends = momentText(context, endsAt).replaceFirst('Today ', '');
+      final ends = endText(context, endsAt);
       final isOver = now.phase == TimerPhase.over;
       final about = timer.isStopped
           ? '${timers.starter} started it.'
           : isOver
           ? '${timer.plan.rounds == 1 ? 'Ended' : '${timer.plan.rounds} rounds, ended'} '
-                'at $ends.'
+                '$ends.'
           : '${timers.starter} started it. '
-                '${timer.plan.rounds == 1 ? 'It' : 'All of it'} ends at $ends.';
+                '${timer.plan.rounds == 1 ? 'It' : 'All of it'} ends $ends.';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
