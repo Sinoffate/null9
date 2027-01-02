@@ -102,6 +102,10 @@ The test makes streams with the encoders of [hw_share](../hw_share/README.md) an
 - what a locked-in program can reach,
 - the switch.
 
+On a card that makes and decodes AV1, it also compares bitrates: a game beside a page of text in H.264
+with all that a share may take, and in AV1 with 50 to 100% of that. It prints how good both halves
+look. Nothing there counts as wrong.
+
 Then it measures how much of the processor watching takes. Each part runs in a copy of the test of
 its own. So if a driver crashes or never answers, the test says where, and goes on with the next
 part.
