@@ -316,6 +316,7 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'welcome_seen' => LiveWelcomeSeen(json['server_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -782,6 +783,12 @@ class LiveWhispersChanged extends LiveUpdate {
 /// A friend or a request came or went.
 class LiveFriendsChanged extends LiveUpdate {
   const LiveFriendsChanged();
+}
+
+/// Another device of this person put away what a server tells people who open it.
+class LiveWelcomeSeen extends LiveUpdate {
+  const LiveWelcomeSeen(this.serverId);
+  final String serverId;
 }
 
 @immutable

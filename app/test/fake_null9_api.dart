@@ -35,6 +35,7 @@ import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
+import 'package:null9/welcome/models.dart';
 
 import 'package:null9/ai/models.dart';
 
@@ -44,6 +45,7 @@ import 'badges/fake_badge_api.dart';
 import 'celebrations/fake_celebration_api.dart';
 import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
+
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'game_news/fake_game_news_api.dart';
@@ -1091,6 +1093,46 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     _check('emoji picture $emojiId');
     return emojiFiles[emojiId] ??
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  /// Null for a server that is too old for this.
+  Welcome? welcomeNow = const Welcome();
+
+  @override
+  Future<Welcome?> welcome(String serverId) async {
+    _check('welcome of $serverId');
+    return welcomeNow;
+  }
+
+  @override
+  Future<void> setDailyMessage(
+    String serverId, {
+    required String heading,
+    required String text,
+    DateTime? endsAt,
+  }) async {
+    _check('write $heading, $text, $endsAt');
+    welcomeNow = Welcome(
+      message: DailyMessage(
+        id: 'd${log.length}',
+        heading: heading,
+        text: text,
+        authorName: account.displayName,
+        createdAt: DateTime.now(),
+        endsAt: endsAt,
+      ),
+    );
+  }
+
+  @override
+  Future<void> removeDailyMessage(String serverId) async {
+    _check('take the message down');
+    welcomeNow = const Welcome();
+  }
+
+  @override
+  Future<void> dailyMessageSeen(String serverId, String messageId) async {
+    _check('seen $messageId');
   }
 
   /// Null for a server that is too old to keep any.

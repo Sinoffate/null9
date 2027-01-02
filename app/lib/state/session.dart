@@ -65,6 +65,7 @@ import '../tasks/channel_tasks.dart';
 import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
+import '../welcome/welcomes.dart';
 import 'channel_people.dart';
 import 'closed.dart';
 import 'connection_news.dart';
@@ -629,6 +630,10 @@ class Session extends ChangeNotifier {
     // The switch for them may have changed.
     _onEvents();
   }
+
+  /// What each server tells people who open it.
+  late final welcomes = Welcomes(api, isOn: () => triesLater)
+    ..addListener(notifyListeners);
 
   /// Calls that are split into teams.
   late final teams = CallTeams(this);
@@ -1693,6 +1698,8 @@ class Session extends ChangeNotifier {
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
         _friends.changed();
+      case LiveWelcomeSeen(:final serverId):
+        welcomes.miss(serverId);
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -1700,6 +1707,7 @@ class Session extends ChangeNotifier {
         _members.remove(serverId);
         _missEmoji(serverId);
         _serverChanges.add(serverId);
+        welcomes.miss(serverId);
         streams.miss(serverId);
         events.miss(serverId);
         shelves.miss(serverId);
@@ -2337,6 +2345,7 @@ class Session extends ChangeNotifier {
           for (final channel in _details[server.id]?.channels ?? const [])
             channel.id,
         ]);
+        welcomes.miss(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
@@ -2413,6 +2422,8 @@ class Session extends ChangeNotifier {
         }
       case 'emoji_changed':
         _missEmoji(serverId);
+      case 'welcome_changed':
+        welcomes.miss(serverId);
       case _:
         if (event.kind == 'access_changed') {
           unawaited(_loadMembers(serverId));
@@ -2725,6 +2736,7 @@ class Session extends ChangeNotifier {
     _loadEmojiLater.remove(serverId)?.cancel();
     _emoji.remove(serverId);
     _placeRoles.remove(serverId);
+    welcomes.forget(serverId);
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
@@ -4110,6 +4122,7 @@ class Session extends ChangeNotifier {
     emojiPictures.dispose();
     shelfPictures.dispose();
     banners.dispose();
+    welcomes.dispose();
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();

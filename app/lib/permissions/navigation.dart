@@ -60,6 +60,10 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
+class WelcomePlace extends ServerPlace {
+  const WelcomePlace();
+}
+
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
@@ -203,6 +207,8 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+    WelcomePlace() =>
+      _mayAny(const {'edit_welcome'}) && welcomes.of(serverId) != null,
     InvitesPlace() =>
       _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
     BadgesPlace() => mayGiveBadges,
@@ -227,6 +233,7 @@ extension Openable on Session {
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji and GIFs',
+    WelcomePlace() => 'Welcome',
     InvitesPlace() => 'Invites',
     BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
@@ -252,6 +259,7 @@ extension Openable on Session {
       'Pictures for messages and reactions, and GIFs for everyone here to send. '
           'The limits are about space on the disk of the server, and whoever '
           'runs it can change them.',
+    WelcomePlace() => 'What people read when they open the server.',
     InvitesPlace() => 'Ways to join that still work.',
     BadgesPlace() =>
       'Badges that your group makes up. Give one from the menu of a person. '

@@ -15,6 +15,13 @@ import 'parts.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
+/// What comes after the next release.
+const _laterActions = {
+  'daily_message_set',
+  'daily_message_removed',
+  'welcome_updated',
+};
+
 /// Who changed what, the newest first.
 class LogView extends StatefulWidget {
   const LogView({super.key, required this.session});
@@ -287,6 +294,7 @@ class _LogViewState extends State<LogView> {
                           )) &&
                       (_session.triesLater ||
                           key != 'moved_in' &&
+                              !_laterActions.contains(key) &&
                               !key.startsWith('banner_') &&
                               !key.startsWith('badge_') &&
                               key != 'channel_copied' &&

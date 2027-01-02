@@ -75,6 +75,7 @@ const _labels = {
   'uses': 'Times used',
   'max_uses': 'Most uses',
   'expires_at': 'Would have ended on',
+  'ends_at': 'Ends on',
   'invite_id': 'Invite',
   'message_id': 'Message',
   'code': 'Report',
@@ -104,6 +105,7 @@ const _times = {
   'sent_at',
   'expires_at',
   'starts_at',
+  'ends_at',
 };
 const _ofRole = {'permissions', 'always', 'never', 'own_only'};
 const _permissionLists = {..._ofRole, 'allow', 'deny'};

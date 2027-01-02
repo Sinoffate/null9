@@ -673,6 +673,12 @@ const _groups = [
       detail: 'Add, rename and remove them',
       alsoFor: 'emoji gif custom pictures manage',
     ),
+    PermissionInfo._(
+      'edit_welcome',
+      _Reach.serverOnly,
+      'Message of the day and welcome page',
+      alsoFor: 'announcement news newcomers questions',
+    ),
   ]),
   PermissionGroup._(
     _server,

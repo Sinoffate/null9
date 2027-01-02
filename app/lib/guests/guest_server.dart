@@ -14,6 +14,7 @@ import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
 import '../tasks/task_api.dart';
 import '../tournaments/tournament_api.dart';
+import '../welcome/models.dart';
 import 'models.dart';
 
 /// Refuses everything that no guest may ask. Nothing of it ever reaches the server.
@@ -119,6 +120,10 @@ class GuestServer with _Closed implements Null9Api {
 
   @override
   Future<String> sessionId() async => pass.sessionId;
+
+  /// Not for guests. Without this, the app would ask again and again.
+  @override
+  Future<Welcome?> welcome(String serverId) async => null;
 
   @override
   Future<List<ServerSummary>> servers() async => [_server];
