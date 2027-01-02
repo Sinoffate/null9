@@ -5,7 +5,8 @@ This tries whether YouTube's own player works in a window of a program, for
 [#529](https://github.com/Sinoffate/null9/issues/529). Nothing here is part of the app.
 
 - `page.html` is the page around the player. It starts, pauses and skips a video, and writes down
-  how long each took and how far off the player was.
+  how long each took and how far off the player was. If the system blocks the start, it asks for a press in
+  the picture and goes on.
 - `windows.cpp` shows it with WebView2, which comes with Windows 11 and most of Windows 10.
 - `linux.cpp` shows it with WebKitGTK, which most Linux systems have or offer.
 - `android/` shows it with Android's own web view.
@@ -45,7 +46,13 @@ confirm you're not a bot". So YouTube distrusts GitHub's addresses, and the numb
 why a video won't play: the app must leave the player's own words in sight. It isn't error 153, which a
 missing app id gives.
 
-Starting, pausing and skipping with YouTube still has to be measured, on a computer at home.
+On a computer at home with Windows (WebView2 159.0.4402.78), YouTube doesn't ask that. The player was
+ready after 0.3 s, and then the browser blocked the start. WebView2 lets sound start only after a press
+inside the page, unless the program asks for `--autoplay-policy=no-user-gesture-required`. The first
+trial didn't ask, and now it does. Every trial checks this first, also with `fake.js`. The app needs it
+too, because there the press is beside the player, or someone else's.
+
+Starting, pausing and skipping with YouTube still has to be measured there.
 
 ## Not tried yet
 

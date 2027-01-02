@@ -11,6 +11,10 @@ window.YT = {
       this.events.onStateChange({ data: state });
     }
     loadVideoById({ startSeconds }) { setTimeout(() => this.set(1, startSeconds), 100); }
+    cueVideoById({ startSeconds }) { setTimeout(() => this.set(5, startSeconds), 100); }
+    getVideoData() { return { video_id: 'M7lc1UVf-VE' }; }
+    setVolume(volume) { this.volume = volume; }
+    getVolume() { return this.volume; }
     playVideo() { this.set(1); }
     pauseVideo() { this.set(2); }
     seekTo(at) { this.set(this.state, at); }

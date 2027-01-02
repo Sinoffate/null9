@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
 
 #include <atomic>
 #include <functional>
@@ -263,8 +264,12 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR arguments, int) {
   wchar_t temporary[MAX_PATH];
   GetTempPathW(MAX_PATH, temporary);
   const std::wstring folder = std::wstring(temporary) + L"null9-youtube-trial";
+  // Without this, a video starts only after a press inside the page. In the app, the press is
+  // beside it, or someone else's.
+  const auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+  options->put_AdditionalBrowserArguments(L"--autoplay-policy=no-user-gesture-required");
   Check(CreateCoreWebView2EnvironmentWithOptions(
-            nullptr, folder.c_str(), nullptr,
+            nullptr, folder.c_str(), options.Get(),
             new Calls<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
                 [](HRESULT result, ICoreWebView2Environment* made) {
                   if (Check(result, L"WebView2 is not on this computer")) OnEnvironment(made);
