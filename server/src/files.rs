@@ -36,7 +36,7 @@ use crate::{
     extract::{Json, Path},
     permissions::Permissions,
     role_limits::Limit,
-    slow_mode, text,
+    slow_mode, stickers, text,
 };
 
 type State = axum::extract::State<App>;
@@ -46,6 +46,7 @@ pub const FILES_PER_MESSAGE: usize = 10;
 pub const WAITING_PER_PERSON: i64 = 20;
 pub const TOO_MANY_WAITING: Error =
     Error::Conflict("Send or cancel the files you already added first.");
+const NO_LONGER_HERE: Error = Error::Gone("The server no longer has this file.");
 const UPLOADS_PER_PERSON: usize = 5;
 const LARGEST_BACKUP_PART: i64 = 50_000_000;
 const STALLED: Duration = Duration::from_secs(30);
@@ -60,6 +61,10 @@ pub struct File {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[sqlx(default)]
     pub has_words: bool,
+    /// Set if it is a sticker of the server, also when that is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub sticker_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -488,16 +493,18 @@ pub async fn download(
     request: Request,
 ) -> Result<Response> {
     let mut db = app.db.acquire().await?;
-    let (channel_id, conversation_id, name, sent, uploader_id, content): (
+    let (channel_id, conversation_id, name, sent, uploader_id, content, is_off): (
         Option<Uuid>,
         Option<Uuid>,
         String,
         bool,
         Uuid,
         Uuid,
+        bool,
     ) = sqlx::query_as(
         "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
-             uploader_id, coalesce(gif_id, id)
+             uploader_id, coalesce(gif_id, id),
+             EXISTS (SELECT FROM gifs g WHERE g.id = gif_id AND g.taken_off_at IS NOT NULL)
          FROM files WHERE id = $1 AND uploaded AND in_backup IS NULL",
     )
     .bind(id)
@@ -515,6 +522,10 @@ pub async fn download(
         return Err(Error::NotFound);
     }
     drop(db);
+    if is_off {
+        // Someone took this sticker off a moment ago, and it is about to be erased.
+        return Err(NO_LONGER_HERE);
+    }
     serve(&app, content, &name, request).await
 }
 
@@ -534,7 +545,7 @@ pub async fn serve(app: &App, id: Uuid, name: &str, request: Request) -> Result<
             // A GIF that was removed since, or a restored backup whose files and database do
             // not match.
             tracing::warn!(%id, "a shared file is missing from the disk");
-            Error::Gone("The server no longer has this file.")
+            NO_LONGER_HERE
         })?
         .into_response();
     let headers = response.headers_mut();
@@ -613,6 +624,9 @@ pub async fn attach(
 /// a report keeps are moved out of the way instead.
 pub async fn remove_deleted(db: PgPool, store: Arc<Store>) {
     loop {
+        if let Err(error) = stickers::erase_taken_off(&db).await {
+            tracing::warn!(?error, "could not erase stickers that were taken off");
+        }
         if let Err(error) = remove_deleted_once(&db, &store).await {
             tracing::warn!(?error, "could not remove deleted files");
         }

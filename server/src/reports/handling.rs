@@ -599,9 +599,12 @@ pub(super) async fn bring_back(
     .fetch_all(&mut *db)
     .await?;
     let all: Vec<Uuid> = files.iter().map(|(id, _)| *id).collect();
-    // Whoever added the GIF may have deleted their account, and it could tell about them.
+    // Whoever added the GIF or sticker may have deleted their account, and it could tell about
+    // them.
     sqlx::query(
-        "UPDATE files f SET name = 'GIF.gif' WHERE id = ANY($1) AND gif_id IS NOT NULL
+        "UPDATE files f
+         SET name = CASE WHEN is_sticker THEN 'Sticker.png' ELSE 'GIF.gif' END
+         WHERE id = ANY($1) AND gif_id IS NOT NULL
              AND NOT EXISTS (SELECT FROM gifs g WHERE g.id = f.gif_id)",
     )
     .bind(&all)

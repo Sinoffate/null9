@@ -112,6 +112,8 @@ pub enum Personal {
     CatchUpChanged,
     /// Someone put a picture of theirs on the wall, or they saw that on another device.
     WallNews,
+    /// Someone made a sticker from a picture of theirs, or they saw that on another device.
+    StickerNews,
     /// The person changed something in the app that is the same on all of their devices.
     SettingsChanged,
     /// Someone else gave the person a task.
@@ -170,6 +172,8 @@ pub enum Event {
     PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
+    /// The same for stickers.
+    StickersChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
@@ -215,6 +219,7 @@ impl Event {
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
+            Event::StickersChanged => ("stickers_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),

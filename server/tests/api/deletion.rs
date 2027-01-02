@@ -20,7 +20,7 @@ use crate::{
     planned::{make, plan},
     profiles::picture,
     security_keys::add_with_code,
-    sound_packs,
+    sound_packs, stickers,
     themes::{share, theme},
     two_factor::turn_on,
 };
@@ -111,6 +111,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("gifs.added_by", "goes with the row, and the picture with it"),
     ("gifs.name", "goes with the row"),
+    ("gifs.poster_id", "goes with the row, and the sticker that someone made from their picture"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -219,7 +220,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
-        gif_id in_backup
+        gif_id in_backup is_sticker sticker_refused
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -256,7 +257,7 @@ const OTHERS: &str = "
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
     emoji: id server_id name image created_at
-    gifs: id server_id size created_at
+    gifs: id server_id size created_at is_sticker made_from poster_saw taken_off_at
     pins: message_id channel_id seq pinned_at
     place_roles: server_id channel_id group_id role_id
     poll_answers: message_id position
@@ -508,6 +509,13 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let sent = person.post_message(channel, json!({ "file_ids": [picture] })).await.ok(201);
         let wall = format!("/messages/{}/wall", text(&sent["id"]));
         zan.put(&wall, json!({ "up": true })).await.ok(200);
+        // Two stickers, each with a name that could tell about them. They go into messages of
+        // someone else.
+        let (maker, name) =
+            if person.id == zan.id { (ann, "Zanzibar") } else { (zan, "I, Zanzibar") };
+        let sticker = stickers::add(maker, id, name, Some(&picture)).await;
+        let sent = text(&stickers::choose(ann, channel, &sticker).await.ok(201)["id"]);
+        ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     }
 
     zan.invite(id).await;

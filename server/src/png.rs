@@ -10,6 +10,9 @@ pub const MAX_FRAMES: u32 = 100;
 /// Each frame stays for at least this long, or a picture could keep a device busy.
 const MIN_MILLISECONDS: u32 = 40;
 
+/// A sticker has at most this many pixels on a side.
+pub const STICKER: u32 = 320;
+
 /// The picture in a theme has at most this many pixels on a side.
 pub const BACKDROP: u32 = 1600;
 
@@ -23,6 +26,14 @@ pub fn is_ours(file: &[u8]) -> bool {
 /// The same for an emoji, where a still one is as small as one that moves.
 pub fn is_emoji(file: &[u8]) -> bool {
     check(file, MOVING).is_some()
+}
+
+/// The same for a sticker, which has any shape, and the same limit when it moves.
+pub fn is_sticker(file: &[u8]) -> bool {
+    check_sizes(file, |width, height, _| {
+        [width, height].iter().all(|side| (1..=STICKER).contains(side))
+    })
+    .is_some()
 }
 
 /// The same for the picture in a theme. It has no opacity, and never moves.
@@ -68,17 +79,24 @@ fn short(data: &[u8], at: usize) -> Option<u32> {
 }
 
 fn check(file: &[u8], still: u32) -> Option<()> {
+    check_sizes(file, |width, height, moves| {
+        width == height && width == if moves { MOVING } else { still }
+    })
+}
+
+/// `fits` gets the width, the height, and whether it moves.
+fn check_sizes(file: &[u8], fits: impl Fn(u32, u32, bool) -> bool) -> Option<()> {
     let mut rest = file.strip_prefix(START)?;
     let header = part(&mut rest)?;
-    let side = number(header.data, 0)?;
+    let (width, height) = (number(header.data, 0)?, number(header.data, 4)?);
     // 8 bits each of red, green, blue and opacity, not interlaced.
     let is_plain = header.data.get(8..)? == [8, 6, 0, 0, 0];
-    if header.kind != b"IHDR" || number(header.data, 4)? != side || !is_plain {
+    if header.kind != b"IHDR" || !is_plain {
         return None;
     }
     let mut next = part(&mut rest)?;
     if next.kind != b"acTL" {
-        if side != still {
+        if !fits(width, height, false) {
             return None;
         }
         next = after_all(b"IDAT", next, &mut rest)?;
@@ -86,7 +104,7 @@ fn check(file: &[u8], still: u32) -> Option<()> {
     }
 
     let frames = number(next.data, 0)?;
-    if side != MOVING || next.data.len() != 8 || !(2..=MAX_FRAMES).contains(&frames) {
+    if !fits(width, height, true) || next.data.len() != 8 || !(2..=MAX_FRAMES).contains(&frames) {
         return None;
     }
     // Every part of a frame has the next number, apart from the picture data of the first.
@@ -99,7 +117,7 @@ fn check(file: &[u8], still: u32) -> Option<()> {
     next = part(&mut rest)?;
     for frame in 0..frames {
         numbered(&next)?;
-        check_frame(&next, side, frame == 0)?;
+        check_frame(&next, (width, height), frame == 0)?;
         next = part(&mut rest)?;
         if frame == 0 {
             next = after_all(b"IDAT", next, &mut rest)?;
@@ -133,21 +151,22 @@ fn ends(last: &Part, rest: &[u8]) -> Option<()> {
 }
 
 /// Checks where a frame goes and how long it stays.
-fn check_frame(frame: &Part, side: u32, is_first: bool) -> Option<()> {
+fn check_frame(frame: &Part, whole: (u32, u32), is_first: bool) -> Option<()> {
     let data = frame.data;
     if frame.kind != b"fcTL" || data.len() != 26 {
         return None;
     }
     let (width, height) = (number(data, 4)?, number(data, 8)?);
     let (left, top) = (number(data, 12)?, number(data, 16)?);
-    let fits =
-        |size: u32, from: u32| size > 0 && from.checked_add(size).is_some_and(|end| end <= side);
-    let is_whole = width == side && height == side;
+    let fits = |size: u32, from: u32, all: u32| {
+        size > 0 && from.checked_add(size).is_some_and(|end| end <= all)
+    };
+    let is_whole = (width, height) == whole;
     let (time, per_second) = (short(data, 20)?, short(data, 22)?);
     // Zero stands for a hundred.
     let per_second = if per_second == 0 { 100 } else { per_second };
-    let is_fine = fits(width, left)
-        && fits(height, top)
+    let is_fine = fits(width, left, whole.0)
+        && fits(height, top, whole.1)
         && (is_whole || !is_first)
         && time * 1000 >= MIN_MILLISECONDS * per_second
         && data[24] <= 2
@@ -238,6 +257,30 @@ pub mod tests {
         assert!(!is_emoji(&file(&still())));
         assert!(!is_emoji(&backdrop(MOVING, MOVING)));
         assert!(!is_emoji(&[small.as_slice(), b"x"].concat()));
+    }
+
+    #[test]
+    fn a_sticker_has_any_shape_up_to_a_size() {
+        let sized = |width, height| with(still(), 0, header(width, height));
+        for (width, height) in [(1, 1), (320, 200), (90, 320), (320, 320)] {
+            assert!(is_sticker(&sized(width, height)), "{width} x {height}");
+        }
+        for (width, height) in [(0, 9), (9, 0), (321, 9), (9, 321), (u32::MAX, u32::MAX)] {
+            assert!(!is_sticker(&sized(width, height)), "{width} x {height}");
+        }
+        let moves = |width, height, frame_height| {
+            let mut parts = moving();
+            parts[0] = header(width, height);
+            parts[2] = frame(0, [width, frame_height, 0, 0], [40, 1000]);
+            file(&parts)
+        };
+        assert!(is_sticker(&moves(320, 200, 200)));
+        assert!(!is_sticker(&moves(320, 200, 201)) && !is_sticker(&moves(321, 200, 200)));
+        // The second frame reaches down to 128.
+        assert!(!is_sticker(&moves(320, 127, 127)));
+        assert!(!is_sticker(&[sized(9, 9).as_slice(), b"x"].concat()));
+        assert!(!is_sticker(&with(still(), 1, part(b"tEXt", b"at home"))));
+        assert!(!is_sticker(&backdrop(9, 9)));
     }
 
     #[test]
