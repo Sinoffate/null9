@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'mod_dll.dart';
 import 'mod_list.dart';
 import 'version_numbers.dart';
@@ -14,10 +12,10 @@ ModList? readValheimMods(
   String folder, {
   ModLimits limits = const ModLimits(),
 }) {
-  if (!Directory(folder).existsSync()) return null;
-  final (:files, :isAll) = findModFiles(folder, '.dll');
+  final places = findModFiles(folder, '.dll');
+  if (places == null) return null;
   final found = readModFiles(
-    files,
+    places.files,
     limits: limits,
     modsIn: (file) => [
       for (final (:id, :name, :version) in pluginsIn(file))
@@ -33,7 +31,7 @@ ModList? readValheimMods(
   return ModList(
     mods: newest.values,
     unread: found.unread,
-    isComplete: found.isComplete && isAll,
+    isComplete: found.isComplete && places.isAll,
   );
 }
 

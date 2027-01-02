@@ -100,6 +100,33 @@ final _messages =
           ),
         ),
       ),
+      'someone shows teams': (
+        words: 'Teams from Vee',
+        first: 'Close',
+        show: (couch) => couch.it.live.push({
+          'type': 'presence',
+          'server_id': 's1',
+          'online': ['ann', 'vee'],
+          'calls': {
+            'workshop': {'ann': <String, Object>{}, 'vee': <String, Object>{}},
+          },
+          'shown_teams': {
+            'workshop': {
+              'by': 'vee',
+              'teams': [
+                {
+                  'name': 'Team 1',
+                  'people': ['ann'],
+                },
+                {
+                  'name': 'Team 2',
+                  'people': ['vee'],
+                },
+              ],
+            },
+          },
+        }),
+      ),
       'the encryption check of someone fails': (
         words: 'did not pass the encryption check',
         first: 'Close',
@@ -312,6 +339,110 @@ void main() {
     await couch.go(tester, PadButton.right, 'Open');
     await couch.press(tester, PadButton.select);
     expect(Couch.selected, 'Not now');
+  });
+
+  group('When a call is split into teams', () {
+    void serveTeam() {
+      final room = Couch.serverWithRooms();
+      couch.it.api.serverList = [
+        ServerDetails(
+          id: room.id,
+          name: room.name,
+          seq: room.seq,
+          ownerId: room.ownerId,
+          permissions: room.permissions,
+          roles: room.roles,
+          groups: room.groups,
+          cameraLimits: room.cameraLimits,
+          channels: [
+            ...room.channels,
+            const Channel(
+              id: 't1',
+              name: 'Team 1',
+              kind: ChannelKind.voice,
+              permissions: all,
+              temporary: Temporary(splitFrom: 'workshop'),
+            ),
+          ],
+        ),
+      ];
+    }
+
+    Future<void> draw(WidgetTester tester) async {
+      for (var n = 0; n < 12; n++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    testDesktop('no press opens the microphone by mistake', (tester) async {
+      serveTeam();
+      await start(tester);
+      couch.it.live.push({
+        'type': 'call_moved',
+        'channel_id': 'workshop',
+        'to_channel_id': 't1',
+        'by': 'mako',
+      });
+      await draw(tester);
+      couch.it.calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        isMuted: true,
+      );
+      await draw(tester);
+      final words = find.textContaining('split the call into teams');
+      expect(words.hitTestable(), findsOne);
+      expect(
+        find
+            .descendant(
+              of: find.byType(BigNotices),
+              matching: find.text('Unmute'),
+            )
+            .hitTestable(),
+        findsOne,
+      );
+      expect(Couch.selected, 'OK');
+      await couch.press(tester, PadButton.select);
+      expect(words.hitTestable(), findsOne);
+      await Couch.settle(tester);
+      await couch.press(tester, PadButton.select);
+      expect(words.hitTestable(), findsNothing);
+      expect(couch.it.calls.state.value.isMuted, isTrue);
+    });
+
+    testDesktop('no press moves someone who shares by mistake', (tester) async {
+      serveTeam();
+      await start(tester);
+      couch.it.api.log.clear();
+      couch.it.live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', 'mako'],
+        'calls': {
+          'workshop': {
+            'ann': {'sharing_screen': true},
+          },
+        },
+        'splits': {
+          'workshop': {
+            'teams': ['t1'],
+            'is_ending': false,
+            'question': {'to_channel_id': 't1', 'by': 'mako'},
+          },
+        },
+      });
+      await draw(tester);
+      final question = find.text('Stop sharing and move to Team 1?');
+      expect(question.hitTestable(), findsOne);
+      expect(Couch.selected, 'Stay here');
+      await couch.press(tester, PadButton.select);
+      expect(question.hitTestable(), findsOne);
+      await Couch.settle(tester);
+      await couch.press(tester, PadButton.select);
+      expect(question, findsNothing);
+      expect(couch.it.api.log.where((one) => one.startsWith('answer teams')), [
+        'answer teams workshop false',
+      ]);
+    });
   });
 
   testDesktop('someone can stay when the sleep timer ends', (tester) async {
