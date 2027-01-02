@@ -42,6 +42,9 @@ class HomeWays extends ChangeNotifier {
   final Map<String, _Way> _open = {};
   final Map<String, DateTime> _certificateEnds = {};
 
+  /// Those that still wait for an answer at the name, from before the way was open.
+  final Set<_Race> _toNames = {};
+
   bool get hasOpen => _open.isNotEmpty;
 
   /// Where to find the server of [url] in this network. Null while the way there is closed.
@@ -75,6 +78,10 @@ class HomeWays extends ChangeNotifier {
       onEnd,
       Timer.periodic(looksEvery, (_) => unawaited(_tryName(url))),
     );
+    // Without internet the system can take half a minute to find out that a name leads nowhere.
+    for (final race in [..._toNames]) {
+      if (_keyOf(race._url) == key) race.goHome(place);
+    }
     notifyListeners();
     return HomeAnswer.found;
   }
@@ -115,14 +122,12 @@ class HomeWays extends ChangeNotifier {
     }
     final place = placeOf(url);
     if (place == null) {
-      final usual = await SecureSocket.startConnect(url.host, _portOf(url));
-      return ConnectionTask.fromSocket(
-        usual.socket.then((socket) {
-          _keep(url, socket);
-          return socket;
-        }),
-        usual.cancel,
+      final race = _Race.toName(this, url);
+      _toNames.add(race);
+      final winner = race.winner.future.whenComplete(
+        () => _toNames.remove(race),
       );
+      return ConnectionTask.fromSocket(winner, race.cancel);
     }
     final race = _Race(this, url, place);
     return ConnectionTask.fromSocket(race.winner.future, race.cancel);
@@ -171,49 +176,71 @@ class _Way {
   final Timer timer;
 }
 
-/// Connects to the name, and a moment later at home too. The first one that proves to be the
-/// server wins.
+/// Connects to the name, and a moment later at home too if the way there is open. The first one
+/// that proves to be the server wins.
 class _Race {
-  _Race(this._ways, this._url, this._place) {
-    unawaited(_run(isHome: false));
+  _Race(this._ways, this._url, HomePlace place) : _place = place {
+    unawaited(
+      _run(() => _ways._secured(_url, _url.host, HomeWays._portOf(_url))),
+    );
     _later = Timer(_ways.headStart, _startHome);
+  }
+
+  /// While the way at home is closed. The name has all the time that the system gives it.
+  _Race.toName(this._ways, this._url) {
+    final usual = SecureSocket.startConnect(_url.host, HomeWays._portOf(_url));
+    _stop = () => usual.then((task) => task.cancel()).ignore();
+    unawaited(_run(() async => (await usual).socket));
   }
 
   final HomeWays _ways;
   final Uri _url;
-  final HomePlace _place;
+  HomePlace? _place;
   final winner = Completer<Socket>();
-  late final Timer _later;
+  Timer? _later;
+  void Function()? _stop;
   var _isHomeStarted = false;
   var _running = 0;
   Object? _problem;
 
-  void _startHome() {
-    if (_isHomeStarted || winner.isCompleted) return;
-    _isHomeStarted = true;
-    _later.cancel();
-    unawaited(_run(isHome: true));
+  /// The way at home opened meanwhile.
+  void goHome(HomePlace place) {
+    _place = place;
+    _startHome();
   }
 
-  Future<void> _run({required bool isHome}) async {
+  void _startHome() {
+    final place = _place;
+    if (place == null || _isHomeStarted || winner.isCompleted) return;
+    _isHomeStarted = true;
+    _later?.cancel();
+    unawaited(
+      _run(() => _ways._secured(_url, place.address, place.port), at: place),
+    );
+  }
+
+  /// Connects to the name, or [at] home.
+  Future<void> _run(
+    Future<SecureSocket> Function() connect, {
+    HomePlace? at,
+  }) async {
     _running++;
     try {
-      final socket = isHome
-          ? await _ways._secured(_url, _place.address, _place.port)
-          : await _ways._secured(_url, _url.host, HomeWays._portOf(_url));
+      final socket = await connect();
       _ways._keep(_url, socket);
-      if (!isHome) _ways._close(_url, HomeEnd.nameAnswers);
+      if (at == null) _ways._close(_url, HomeEnd.nameAnswers);
       if (winner.isCompleted) return socket.destroy();
       winner.complete(socket);
-    } on Exception catch (error) {
+      if (at != null) _stop?.call();
+    } on Object catch (error) {
       // What is wrong at home says more than that the name leads nowhere.
-      if (_problem == null || isHome) _problem = error;
-      if (isHome && error is TlsException) {
+      if (_problem == null || at != null) _problem = error;
+      if (at != null && error is TlsException) {
         // The device may be in another network by now.
-        _ways._close(_url, HomeEnd.other, _place);
+        _ways._close(_url, HomeEnd.other, at);
       }
       _running--;
-      if (!isHome) _startHome();
+      if (at == null) _startHome();
       if (_running == 0 && !winner.isCompleted) {
         winner.completeError(_problem!);
       }
@@ -221,7 +248,8 @@ class _Race {
   }
 
   void cancel() {
-    _later.cancel();
+    _later?.cancel();
+    _stop?.call();
     if (!winner.isCompleted) {
       winner.completeError(const SocketException('Connection was cancelled'));
     }

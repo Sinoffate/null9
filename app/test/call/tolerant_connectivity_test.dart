@@ -67,7 +67,7 @@ void main() {
     );
     await pumpEventQueue();
 
-    await ways.look(Uri(), HomePlace.parse('192.168.1.20')!, onEnd: (_) {});
+    await ways.look(Uri(), HomePlace.parse('192.168.1.20'), onEnd: (_) {});
     expect(await connectivity.checkConnectivity(), [ConnectivityResult.other]);
     inner.changes.add([ConnectivityResult.none]);
     await pumpEventQueue();

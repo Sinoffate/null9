@@ -137,6 +137,35 @@ void main() {
     expect(await ways.look(_url, place), HomeAnswer.nobody);
   });
 
+  test('what still waits for the name goes home after the press', () async {
+    final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final waiting = <Socket>[];
+    silent.listen(waiting.add);
+    addTearDown(() {
+      for (final socket in waiting) {
+        socket.destroy();
+      }
+      return silent.close();
+    });
+    final url = Uri.parse('https://localhost:${silent.port}/');
+    final machine = await start(await certificates.of('localhost'));
+
+    final task = await homeWays.connect(url, null, null);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(waiting, hasLength(1));
+    expect(machine.connections, 0);
+
+    expect(await homeWays.look(url, _at(machine)), HomeAnswer.found);
+    (await task.socket.timeout(const Duration(seconds: 2))).destroy();
+    expect(machine.connections, 2);
+    expect(homeWays.placeOf(url), isNotNull);
+    homeWays.close(url);
+
+    final cancelled = await homeWays.connect(url, null, null);
+    cancelled.cancel();
+    await expectLater(cancelled.socket, throwsA(isA<SocketException>()));
+  });
+
   test('the share part hears where the server is', () async {
     final program = FakeProgram();
     final part = SharePart(program);
