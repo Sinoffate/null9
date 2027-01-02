@@ -361,6 +361,9 @@ pub struct SealedFile {
     pub size: i64,
     pub media_type: String,
     pub key: Vec<u8>,
+    /// What the sender's device read in a picture, as plain text from a stranger. Nothing in
+    /// it is a link or a mention.
+    pub words: Option<String>,
 }
 
 impl SealedFile {
@@ -371,6 +374,7 @@ impl SealedFile {
             size: number(self.size)?,
             media_type: self.media_type,
             key: self.key,
+            words: self.words,
         })
     }
 }
@@ -383,6 +387,7 @@ impl From<library::File> for SealedFile {
             size: signed(file.size),
             media_type: file.media_type,
             key: file.key,
+            words: file.words,
         }
     }
 }
@@ -552,6 +557,8 @@ pub struct StoredPage {
 pub struct FoundMessage {
     pub conversation_id: String,
     pub message: StoredMessage,
+    /// The ids of its pictures in which the words are.
+    pub in_pictures: Vec<String>,
 }
 
 /// A text that waits in the outbox.
@@ -978,9 +985,10 @@ impl MessageStore {
     pub fn search(&self, words: String, most: u32) -> Answer<Vec<FoundMessage>> {
         let found = self.library()?.search(&words, most)?.into_iter();
         Ok(found
-            .map(|(conversation, message)| FoundMessage {
-                conversation_id: conversation.to_string(),
-                message: message.into(),
+            .map(|one| FoundMessage {
+                conversation_id: one.conversation.to_string(),
+                message: one.message.into(),
+                in_pictures: texts(one.in_pictures),
             })
             .collect())
     }

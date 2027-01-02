@@ -45,7 +45,14 @@ fn place() -> PathBuf {
 
 fn file(key: &[u8]) -> File {
     let media_type = "application/octet-stream".into();
-    File { id: Uuid::new_v4(), name: String::new(), size: 1, media_type, key: key.to_vec() }
+    File {
+        id: Uuid::new_v4(),
+        name: String::new(),
+        size: 1,
+        media_type,
+        key: key.to_vec(),
+        words: None,
+    }
 }
 
 /// Packs everything on `old`, and says so to `new`.

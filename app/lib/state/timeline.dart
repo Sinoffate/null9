@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../picture_words/outgoing_words.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
 import '../free_times/free_draft.dart';
@@ -440,7 +441,7 @@ class Timeline extends ChangeNotifier {
         );
         file.isUploaded = true;
         if (file.words case final words?) {
-          await _waitForWords(message);
+          await waitForWords(message.files);
           if (words.toSend.isNotEmpty) await _giveWords(id, words.toSend);
         }
       }
@@ -449,20 +450,8 @@ class Timeline extends ChangeNotifier {
     }
   }
 
+  /// How long the server may take to keep them.
   static const _wordsPatience = Duration(seconds: 3);
-
-  /// Waits until the device read the pictures of a message. It gives up on all of them
-  /// together, so that many pictures don't take longer than one.
-  Future<void> _waitForWords(PendingMessage message) async {
-    final all = [for (final file in message.files) ?file.words];
-    final patience = Timer(_wordsPatience, () {
-      for (final words in all) {
-        words.giveUp();
-      }
-    });
-    await Future.wait([for (final words in all) words.settled]);
-    patience.cancel();
-  }
 
   /// Gives the server the words in a picture, so that a search finds it. If that fails, the
   /// picture goes without them. A server from before this knows no words.

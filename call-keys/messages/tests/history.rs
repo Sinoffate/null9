@@ -6,7 +6,7 @@ mod common;
 use common::{ANN, App, BO, NOW, PAIR, Server, TESS, approve, person, talk};
 use null9_call_keys::direct::Kind;
 use null9_messages::{
-    Content, Entry, EntryKind, Error, File, Message, News, NewsKind, Next, Shown, Text,
+    Content, Entry, EntryKind, Error, File, Found, Message, News, NewsKind, Next, Shown, Text,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -50,7 +50,7 @@ fn kinds(app: &App, id: Uuid) -> Vec<NewsKind> {
 
 fn found(app: &App, words: &str) -> Vec<String> {
     let found = app.messages.search(words, 50).unwrap();
-    found.into_iter().map(|(_, message)| message.text.body.unwrap_or_default()).collect()
+    found.into_iter().map(|one| one.message.text.body.unwrap_or_default()).collect()
 }
 
 fn write(app: &mut App, server: &mut Server, id: Uuid, content: Content) -> Uuid {
@@ -476,7 +476,7 @@ fn the_files_of_a_conversation_come_newest_first_and_in_pages() {
     let with_file = |name: &str, voice: bool| {
         let media_type = "application/octet-stream".into();
         let (name, key) = (name.to_owned(), vec![7; 32]);
-        let files = vec![File { id: Uuid::new_v4(), name, size: 1, media_type, key }];
+        let files = vec![File { id: Uuid::new_v4(), name, size: 1, media_type, key, words: None }];
         Content::Text(Text { files, voice, ..Text::default() })
     };
     let names = |app: &App, before, most| -> Vec<String> {
@@ -532,6 +532,7 @@ fn files_are_known_until_their_message_is_deleted() {
             size: 1,
             media_type: "text/plain".into(),
             key: vec![7; 32],
+            words: None,
         };
         Content::Text(Text { files: vec![file], ..Text::default() })
     };
@@ -552,4 +553,130 @@ fn files_are_known_until_their_message_is_deleted() {
     for app in [&ann, &tess] {
         assert_eq!(known(app), [(id, Some(ann.identity), "later".into())]);
     }
+}
+
+fn picture(body: &str, words: &[&str]) -> Content {
+    let file = |words: &&str| File {
+        id: Uuid::new_v4(),
+        name: "a.png".into(),
+        size: 1,
+        media_type: "application/octet-stream".into(),
+        key: vec![7; 32],
+        words: Some((*words).into()),
+    };
+    let body = Some(body.to_owned()).filter(|body| !body.is_empty());
+    Content::Text(Text { body, files: words.iter().map(file).collect(), ..Text::default() })
+}
+
+/// The places of the pictures in which a search found the words, for each message.
+fn found_in(app: &App, words: &str) -> Vec<Vec<usize>> {
+    let place = |one: Found| {
+        let files = &one.message.text.files;
+        let find = |id: &Uuid| files.iter().position(|file| file.id == *id).unwrap();
+        one.in_pictures.iter().map(find).collect()
+    };
+    app.messages.search(words, 50).unwrap().into_iter().map(place).collect()
+}
+
+fn words_of(app: &App, id: Uuid) -> Vec<Option<String>> {
+    let all = messages(app, id).pop().unwrap().text.files.into_iter();
+    all.map(|file| file.words).collect()
+}
+
+#[test]
+fn search_finds_the_words_in_pictures_and_says_in_which() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let content = picture("Look at the boat", &["Route test\nRetry", "a boat, and a route"]);
+    write(&mut ann, &mut server, id, content);
+    ann.say(&mut server, id, "Which route?");
+    tess.run(&mut server, id);
+    for app in [&ann, &tess.restart()] {
+        assert_eq!(found_in(app, "retry"), [[0]]);
+        assert_eq!(found_in(app, "route"), [vec![], vec![0, 1]]);
+        assert_eq!(found_in(app, "boat"), [[1]]);
+        assert_eq!(found_in(app, "look"), [Vec::<usize>::new()]);
+        // The text and each picture are searched on their own.
+        assert!(found_in(app, "look retry").is_empty());
+        assert!(found_in(app, "retry boat").is_empty());
+    }
+}
+
+#[test]
+fn a_correction_keeps_the_words_in_pictures_and_a_deletion_takes_them() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let of = write(&mut ann, &mut server, id, picture("old", &["zanzibar"]));
+    write(&mut ann, &mut server, id, Content::Edit { of, body: "new".into() });
+    write(&mut ann, &mut server, id, picture("", &["timbuktu"]));
+    tess.run(&mut server, id);
+    assert_eq!(found_in(&tess, "zanzibar"), [[0]]);
+    assert!(file_holds(&tess, "zanzibar"));
+
+    write(&mut ann, &mut server, id, Content::Delete { of });
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert!(found_in(app, "zanzibar").is_empty());
+        assert!(!file_holds(app, "zanzibar"));
+        assert_eq!(found_in(app, "timbuktu"), [[0]]);
+    }
+    tess.messages.empty(id).unwrap();
+    ann.messages.forget(id).unwrap();
+    for app in [&ann, &tess] {
+        assert!(!file_holds(app, "timbuktu"));
+    }
+}
+
+#[test]
+fn words_that_do_not_fit_are_left_out_and_the_message_goes() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let (long, short) = ("wörd ".repeat(1_500), "small one");
+    write(&mut ann, &mut server, id, picture(&"\u{1F6A2}".repeat(8_000), &[&long, short, &long]));
+    tess.run(&mut server, id);
+    let words = words_of(&tess, id);
+    assert_eq!(words[1].as_deref(), Some(short));
+    for one in [&words[0], &words[2]] {
+        let one = one.as_deref().unwrap();
+        // Some of both, and only whole words.
+        assert!(one.len() > 1_000 && one.split(' ').all(|word| word == "wörd"), "{one}");
+    }
+
+    // If not even one fits, it goes without any.
+    write(&mut ann, &mut server, id, picture("text", &["\u{1}", &"x".repeat(8_000)]));
+    tess.run(&mut server, id);
+    let words = words_of(&tess, id);
+    assert_eq!((&words[0], words[1].as_ref().map(String::len)), (&None, Some(8_000)));
+}
+
+#[test]
+fn signs_that_nobody_can_see_are_not_in_the_words() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let hidden = "\u{202E}pass\u{200B}word\t1\u{0}\n2 ";
+    write(&mut ann, &mut server, id, picture("", &[hidden]));
+    // Nor if a changed app sends them.
+    let body = json!({ "files": [{
+        "id": Uuid::new_v4(), "name": "a.png", "size": 1, "type": "", "words": hidden,
+        "key": null9_messages::base64(&[7; 32]),
+    }] });
+    ann.messages.write_raw(id, "text", body, false, NOW).unwrap();
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert_eq!(found_in(&tess, "password"), [[0], [0]]);
+    for message in messages(&tess, id) {
+        assert_eq!(message.text.files[0].words.as_deref(), Some("password 1\n2"));
+    }
+}
+
+#[test]
+fn a_file_from_before_learns_the_words_that_it_has() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let of = write(&mut ann, &mut server, id, picture("boat", &["zanzibar"]));
+    write(&mut ann, &mut server, id, picture("boat", &["timbuktu"]));
+    tess.run(&mut server, id);
+    tess.messages.make_older();
+    let mut tess = tess.restart();
+    assert_eq!(found_in(&tess, "zanzibar"), [[0]]);
+    assert_eq!(found(&tess, "boat").len(), 2);
+    write(&mut ann, &mut server, id, Content::Delete { of });
+    tess.run(&mut server, id);
+    assert!(!file_holds(&tess, "zanzibar"));
+    assert_eq!(found_in(&tess.restart(), "timbuktu"), [[0]]);
 }

@@ -7307,9 +7307,11 @@ impl SseDecode for crate::messages::FoundMessage {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_conversationId = <String>::sse_decode(deserializer);
         let mut var_message = <crate::messages::StoredMessage>::sse_decode(deserializer);
+        let mut var_inPictures = <Vec<String>>::sse_decode(deserializer);
         return crate::messages::FoundMessage {
             conversation_id: var_conversationId,
             message: var_message,
+            in_pictures: var_inPictures,
         };
     }
 }
@@ -7931,12 +7933,14 @@ impl SseDecode for crate::messages::SealedFile {
         let mut var_size = <i64>::sse_decode(deserializer);
         let mut var_mediaType = <String>::sse_decode(deserializer);
         let mut var_key = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_words = <Option<String>>::sse_decode(deserializer);
         return crate::messages::SealedFile {
             id: var_id,
             name: var_name,
             size: var_size,
             media_type: var_mediaType,
             key: var_key,
+            words: var_words,
         };
     }
 }
@@ -8760,6 +8764,7 @@ impl flutter_rust_bridge::IntoDart for crate::messages::FoundMessage {
         [
             self.conversation_id.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
+            self.in_pictures.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9090,6 +9095,7 @@ impl flutter_rust_bridge::IntoDart for crate::messages::SealedFile {
             self.size.into_into_dart().into_dart(),
             self.media_type.into_into_dart().into_dart(),
             self.key.into_into_dart().into_dart(),
+            self.words.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9698,6 +9704,7 @@ impl SseEncode for crate::messages::FoundMessage {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.conversation_id, serializer);
         <crate::messages::StoredMessage>::sse_encode(self.message, serializer);
+        <Vec<String>>::sse_encode(self.in_pictures, serializer);
     }
 }
 
@@ -10219,6 +10226,7 @@ impl SseEncode for crate::messages::SealedFile {
         <i64>::sse_encode(self.size, serializer);
         <String>::sse_encode(self.media_type, serializer);
         <Vec<u8>>::sse_encode(self.key, serializer);
+        <Option<String>>::sse_encode(self.words, serializer);
     }
 }
 

@@ -1581,7 +1581,11 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     return [
       for (final one in found)
         if (_chats[one.conversationId] case final chat?)
-          (chat: chat, message: chat.readMessage(one.message)),
+          (
+            chat: chat,
+            message: chat.readMessage(one.message),
+            inPictures: {...one.inPictures},
+          ),
     ];
   });
 
@@ -1672,6 +1676,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
     _known.removeListener(_onKnown);
     for (final chat in [..._chats.values, ..._unsent]) {
+      chat.giveUpWords();
       try {
         chat.throwVoiceAway();
       } on Object catch (error) {

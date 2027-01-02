@@ -26,7 +26,7 @@ before opening a server to the public.
 | If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
 | That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
 | Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
-| The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
+| The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted. In private messages they are a part of the message |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
 | Private calls that someone missed: who called, in which conversation, and when | Each of their devices has stored it, after 30 days, or the account of either is deleted |
 | Private messages, sealed so that the server can't read them, with who sent them and when | Every device has fetched them, 30 days pass, or the account is deleted |

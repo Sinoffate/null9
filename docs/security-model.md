@@ -7,7 +7,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | --- | --- | --- |
 | Voice, cameras, screen sharing | End-to-end encrypted | No |
 | Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
-| [Words in pictures](server-api.md#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
+| [Words in pictures](#words-in-pictures) in channels, which the sender's device reads. They go with the picture | Encrypted in transit, stored on your server | Yes, so that search works |
 | [Decisions](server-api.md#decisions) in channels, with the line that someone wrote about them | Encrypted in transit, stored on your server. Deleting the message takes its words out of them | Yes |
 | [Tasks](server-api.md#tasks) in channels, with their history | Encrypted in transit, stored on your server. Deleting a message takes its words out of them | Yes |
 | [Voice messages](#voice-messages) in channels | Encrypted in transit, stored on your server | Yes. Whoever runs it can listen to them |
@@ -752,12 +752,15 @@ stranger, and what reads it is C and C++ code. So:
   can see. It must only ever be shown as plain text, and go into no file, log or command.
 - **Only what is sent is read,** the very same bytes. A picture that was changed or covered first is read
   again, so nothing covered is in its words.
-- **The sender decides.** They can see the words and take them out before sending, and take them out
+- **The sender decides.** They can see the words and take them out before sending, and in channels also
   later. A setting under "Files" turns reading off. Words that aren't there 3 seconds after pressing "Send" are
   left out.
-- **In channels only.** Words in private messages belong inside what is sealed. Until the app can
-  do that, it doesn't read pictures there.
-- **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
+- **In private messages the words are sealed.** They are a part of the message, like its text, and never go to
+  the server. Each device of the people in the chat keeps them in its sealed file, and searches
+  only there. They go when the message does. Nobody can take them out of a sent message, because
+  the others have them already, and the app says so before. The server sees
+  [about how long](direct-messages.md#what-the-server-learns) a message is, so it can guess that a picture had much text.
+- **The reading leaves nothing behind.** The picture, the words and errors go into no log, file or command line. A
   crash leaves no copy of the memory.
 
 What the lock does not stop: on Windows, a picture that takes over Tesseract can still try the

@@ -95,7 +95,14 @@ class FileList extends StatelessWidget {
     children: [
       for (final file in files)
         if (file.isGone)
-          FileRow(file, note: 'No longer on the server')
+          FileRow(
+            file,
+            note:
+                (FileSettings.of(context)?.triesLater ?? false) &&
+                    (words?.found.contains(file.id) ?? false)
+                ? 'Found in this picture, which is no longer on the server'
+                : 'No longer on the server',
+          )
         else if (mayBePicture(file))
           _Picture(
             key: ValueKey(file.id),
@@ -459,6 +466,8 @@ class _PictureState extends State<_Picture> {
         final showWords = _showWords;
         final shown = _withMenu(
           Semantics(
+            // On its own, and not as one with the name and time of the message.
+            container: true,
             label: showWords == null
                 ? 'Picture ${file.name}. Open larger'
                 : 'Picture ${file.name}, with words. Open larger',

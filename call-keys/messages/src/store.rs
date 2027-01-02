@@ -16,7 +16,8 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_2: &str = include_str!("schema-2.sql");
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Default)]
 pub(crate) struct Json;
@@ -166,14 +167,19 @@ fn unlock(db: &Connection, key: &[u8; 32]) -> Result<()> {
 impl Change<'_> {
     fn prepare(&self) -> Result<()> {
         let version: i64 = self.db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        match version {
-            0 => {
-                self.db.execute_batch(SCHEMA)?;
-                self.db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            }
-            SCHEMA_VERSION => {}
-            // Made by a later version of the app.
-            _ => return Err(Error::Storage),
+        // Made by a later version of the app.
+        if !(0..=SCHEMA_VERSION).contains(&version) {
+            return Err(Error::Storage);
+        }
+        if version < 1 {
+            self.db.execute_batch(SCHEMA)?;
+        }
+        if version < 2 {
+            self.db.execute_batch(SCHEMA_2)?;
+            self.find_picture_words()?;
+        }
+        if version < SCHEMA_VERSION {
+            self.db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         let me = self.me;
         let before: Option<(Uuid, Uuid, Vec<u8>)> = self

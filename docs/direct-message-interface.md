@@ -300,8 +300,11 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
 a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
 
-**A file** in `files` is `{ "id", "name", "size", "type", "key" }`. `size` is that of the readable file,
-`type` its media type, which the app doesn't rely on, and `key` 32 bytes.
+**A file** in `files` is `{ "id", "name", "size", "type", "key", "words"? }`. `size` is that of the readable file,
+`type` its media type, which the app doesn't rely on, and `key` 32 bytes. `words` is what the sender's device
+read in a picture, up to 8,000 characters. Where a message has no room for all words, the app cuts the
+longest ones at a space. They are [text from someone else](security-model.md#words-in-pictures): show them as
+plain text, with the picture. Never send `words` to the server.
 
 ## Files
 

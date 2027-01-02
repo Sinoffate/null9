@@ -257,8 +257,12 @@ void main() {
     });
 
     group('with words', () {
-      SentWords words({bool isOwn = false, Set<String> found = const {}}) =>
-          (api: api, isOwn: isOwn, found: found);
+      SentWords words({bool isOwn = false, Set<String> found = const {}}) => (
+        read: api.pictureWords,
+        remove: isOwn ? api.removePictureWords : null,
+        isOwn: isOwn,
+        found: found,
+      );
       setUp(() {
         api
           ..contents['a.png'] = _picture('notes.png')
@@ -343,6 +347,28 @@ void main() {
         await settle(tester);
         expect(find.text('Found in a picture'), findsOneWidget);
         expect(spoken(), findsOneWidget);
+      });
+
+      testWidgets('says so too when the picture is gone', (tester) async {
+        const gone = SharedFile(
+          id: 'a.png',
+          name: 'a.png',
+          size: 1200,
+          hasWords: true,
+          isGone: true,
+        );
+        await show(
+          tester,
+          [gone],
+          triesLater: true,
+          words: words(found: {'a.png'}),
+        );
+        expect(
+          find.textContaining(
+            'Found in this picture, which is no longer on the server',
+          ),
+          findsOneWidget,
+        );
       });
 
       testWidgets('shows nothing of it before its time', (tester) async {

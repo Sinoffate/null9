@@ -17,7 +17,11 @@ const MAX_MESSAGE: usize = 40_000;
 /// Longest text, in characters, as in channels.
 const MAX_TEXT: usize = 8_000;
 const MAX_NAME: usize = 100;
-const MAX_FILES: usize = 10;
+pub(crate) const MAX_FILES: usize = 10;
+/// Longest text that was read in a picture, in characters, as in channels.
+const MAX_WORDS: usize = 8_000;
+/// What [`seal`] adds to a content, at most, in bytes.
+const AROUND: usize = 300;
 
 /// Standard base64 with padding, as everywhere in the interface.
 pub fn base64(bytes: &[u8]) -> String {
@@ -58,6 +62,10 @@ pub struct File {
     pub media_type: String,
     #[serde(with = "key")]
     pub key: Vec<u8>,
+    /// What the sender's device read in a picture, for search and screen readers only. They
+    /// can have made it up, so it is never more than plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +185,11 @@ impl Content {
             Self::Text(text) => {
                 text.body.as_ref().is_none_or(|body| fits(body, MAX_TEXT))
                     && text.files.len() <= MAX_FILES
+                    && text
+                        .files
+                        .iter()
+                        .flat_map(|file| &file.words)
+                        .all(|one| fits(one, MAX_WORDS))
             }
             Self::Edit { body, .. } => fits(body, MAX_TEXT),
             Self::Name { name } => fits(name, MAX_NAME),
@@ -185,6 +198,58 @@ impl Content {
         };
         if is_fine { Ok(()) } else { Err(Error::TooLarge) }
     }
+}
+
+impl Text {
+    /// Leaves out signs that nobody can see. What a device read is no reason to lose a message.
+    fn clean_words(&mut self) {
+        for file in &mut self.files {
+            file.words =
+                file.words.take().map(|words| visible(&words)).filter(|one| !one.is_empty());
+        }
+    }
+
+    /// For sending. The words in pictures take what room the rest leaves them, so that the
+    /// message goes in any case.
+    pub(crate) fn to_send(&self) -> Result<Self> {
+        let mut text = self.clone();
+        text.clean_words();
+        loop {
+            let size = serde_json::to_string(&Content::Text(text.clone()))?.len();
+            let over = (size + AROUND).saturating_sub(MAX_MESSAGE);
+            let longest = text.files.iter_mut().map(|file| &mut file.words);
+            let longest = longest.max_by_key(|words| words.as_ref().map_or(0, String::len));
+            let Some(words) = longest.filter(|words| over > 0 && words.is_some()) else {
+                return Ok(text);
+            };
+            // Little by little, so that the next longest one gives its part too.
+            *words = words.take().and_then(|all| {
+                let end = all.floor_char_boundary(all.len().saturating_sub(over.min(500)));
+                let end = all[..end].rfind(char::is_whitespace)?;
+                Some(all[..end].trim_end().to_owned()).filter(|rest| !rest.is_empty())
+            });
+        }
+    }
+}
+
+/// As `words_in_picture` on the server, which never sees these.
+fn visible(words: &str) -> String {
+    let words = words.chars().map(|c| if c == '\t' { ' ' } else { c });
+    let words: String =
+        words.filter(|&c| c == '\n' || !c.is_control() && !is_invisible(c)).collect();
+    words.trim().to_owned()
+}
+
+/// Text direction controls, blank letters and characters without a picture. The same list as
+/// in the server's `text.rs`.
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}'
+        | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{200E}'
+        | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{2800}'
+        | '\u{3164}' | '\u{FE00}'..='\u{FE0D}' | '\u{FEFF}' | '\u{FFA0}'
+        | '\u{FFF0}'..='\u{FFFC}' | '\u{13430}'..='\u{13442}' | '\u{16FE4}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D159}' | '\u{1D173}'..='\u{1D17A}'
+        | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// A message after it was opened.
@@ -241,10 +306,13 @@ pub(crate) fn open(text: &[u8]) -> Opened {
     let Ok(outside) = Outside::deserialize(&all) else {
         return broken;
     };
-    let content = (outside.v == VERSION)
+    let mut content = (outside.v == VERSION)
         .then(|| Content::deserialize(&all).ok())
         .flatten()
         .filter(|content| content.check().is_ok());
+    if let Some(Content::Text(text)) = &mut content {
+        text.clean_words();
+    }
     // SQLite counts only this far.
     let count = Some(outside.count).filter(|count| i64::try_from(*count).is_ok());
     let quiet = content.as_ref().map_or(outside.quiet, Content::is_quiet);

@@ -1,13 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../api/null9_api.dart';
+import '../api/null9_api.dart' show ApiException;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 
-/// What the pictures of a sent message need to show their words: who has them, whether this
-/// person sent the message, and in which files a search found what it looked for.
-typedef SentWords = ({Null9Api api, bool isOwn, Set<String> found});
+/// What the pictures of a sent message need to show their words.
+typedef SentWords = ({
+  /// Gets the words in a file.
+  Future<String> Function(String fileId) read,
+
+  /// Takes them out. Null where this person can't.
+  Future<void> Function(String fileId)? remove,
+
+  /// Whether this person sent the message.
+  bool isOwn,
+
+  /// The files in which a search found what it looked for.
+  Set<String> found,
+});
 
 /// Shows the words in a picture that was sent by [author].
 Future<void> showSentWords(
@@ -82,14 +93,15 @@ class _SentWordsViewState extends State<SentWordsView> {
   }
 
   Future<void> _load() => _ask(() async {
-    final text = await widget.words.api.pictureWords(widget.fileId);
+    final text = await widget.words.read(widget.fileId);
     if (mounted) setState(() => _text = text);
   });
 
-  Future<void> _remove() => _ask(() async {
-    await widget.words.api.removePictureWords(widget.fileId);
-    if (mounted) widget.onClose();
-  });
+  Future<void> _remove(Future<void> Function(String fileId) remove) =>
+      _ask(() async {
+        await remove(widget.fileId);
+        if (mounted) widget.onClose();
+      });
 
   Future<void> _ask(Future<void> Function() what) async {
     setState(() {
@@ -136,9 +148,9 @@ class _SentWordsViewState extends State<SentWordsView> {
           children: [
             if (text == null && _problem != null)
               OutlinedButton(onPressed: _load, child: const Text('Try again')),
-            if (text != null && widget.words.isOwn)
+            if ((text, widget.words.remove) case (_?, final remove?))
               OutlinedButton(
-                onPressed: _isBusy ? null : _remove,
+                onPressed: _isBusy ? null : () => _remove(remove),
                 child: const Text('Take the words out'),
               ),
             FilledButton(

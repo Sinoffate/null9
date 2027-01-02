@@ -162,7 +162,7 @@ void main() {
     OutgoingFile file(String name) =>
         OutgoingFile(name: name, size: 1, open: () => Stream.value([7]));
 
-    Future<void> show(WidgetTester tester, {String? place = 'netcode'}) {
+    Future<void> show(WidgetTester tester, {String? note = 'People find it.'}) {
       // Here and not before, because the test has a clock of its own.
       read = Completer();
       return tester.pumpWidget(
@@ -176,7 +176,7 @@ void main() {
                   asked.add(file);
                   return read.future;
                 }),
-                child: AttachedFiles(files: files, wordsFor: place),
+                child: AttachedFiles(files: files, wordsNote: note),
               ),
             ),
           ),
@@ -219,10 +219,7 @@ void main() {
       expect(find.text('Words in this picture'), findsOneWidget);
       expect(find.text('Route test\nRetry'), findsOneWidget);
       expect(
-        find.text(
-          'With them, a search in netcode finds this picture. Your device read '
-          'them.',
-        ),
+        find.text('People find it. Your device read them.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Take the words out'));
@@ -267,8 +264,7 @@ void main() {
     testWidgets('are not read where nobody wants that', (tester) async {
       final picture = file('a.png');
       files.value = [picture];
-      // A private chat, whose server can't have them.
-      await show(tester, place: null);
+      await show(tester, note: null);
       expect(picture.words, isNull);
 
       settings.triesLater = false;

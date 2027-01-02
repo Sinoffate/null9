@@ -142,6 +142,11 @@ impl Change<'_> {
     /// Puts a message into the outbox, and returns its id.
     pub fn write(&self, id: Uuid, content: &Content, now: i64) -> Result<Uuid> {
         content.check()?;
+        let text = match content {
+            Content::Text(text) => Some(Content::Text(text.to_send()?)),
+            _ => None,
+        };
+        let content = text.as_ref().unwrap_or(content);
         let Value::Object(body) = serde_json::to_value(content)? else {
             return Err(Error::Internal);
         };

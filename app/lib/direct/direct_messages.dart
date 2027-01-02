@@ -594,6 +594,7 @@ class DirectMessage extends DirectEntry {
     this.body = '',
     this.replyTo,
     this.files = const [],
+    this.words = const {},
     this.voiceLength,
     this.reactions = const [],
     this.isEdited = false,
@@ -609,6 +610,9 @@ class DirectMessage extends DirectEntry {
   /// The id of the message that it answers.
   final String? replyTo;
   final List<SharedFile> files;
+
+  /// The words in its pictures, by the id of the file. The sender's device read them.
+  final Map<String, String> words;
 
   /// For a voice message, which has one file.
   final Duration? voiceLength;
@@ -721,4 +725,9 @@ class DirectArrival {
   final DirectMessage message;
 }
 
-typedef DirectFound = ({DirectChat chat, DirectMessage message});
+/// A message that a search found, and the files in which the words were.
+typedef DirectFound = ({
+  DirectChat chat,
+  DirectMessage message,
+  Set<String> inPictures,
+});

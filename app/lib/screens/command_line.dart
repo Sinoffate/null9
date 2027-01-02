@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../picture_words/attached_words.dart';
 import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
@@ -418,7 +419,7 @@ class _CommandLineState extends State<CommandLine> {
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
                           asText: pastes.asText,
-                          wordsFor: channel.name,
+                          wordsNote: channelWordsNote(channel.name),
                         ),
                       ),
                     ),

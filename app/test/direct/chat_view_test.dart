@@ -1,10 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 
 import '../profiles/drawings.dart';
 import 'direct_app.dart';
@@ -180,6 +183,64 @@ void main() {
     expect(chat.draft, 'Not done yet');
     // Nothing goes into a channel.
     expect(it.api.log.where((line) => line.startsWith('share')), isEmpty);
+  });
+
+  testDesktop('a picture says which words go with it, before and after', (
+    tester,
+  ) async {
+    final (it, chat) = await openChat(
+      tester,
+      onApp: (it) => it
+        ..settings.triesLater = true
+        ..words = WordsReader((_) async => 'Route test'),
+      before: (chat) =>
+          chat.direct.contents['f1'] = File('test/files/pictures/notes.png')
+              .readAsBytesSync(),
+      entries: [
+        DirectMessage(
+          1,
+          at(18, 40),
+          id: 'm1',
+          authorId: 'ann',
+          files: const [
+            SharedFile(id: 'f1', name: 'a.png', size: 1200, hasWords: true),
+          ],
+          words: const {'f1': 'Error 1204'},
+        ),
+      ],
+    );
+    await letPicturesLoad(tester);
+    await tester.tap(
+      find.bySemanticsLabel('Picture a.png, with words. Open larger'),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Words in this picture'));
+    expect(find.text('Error 1204'), findsOneWidget);
+    expect(find.textContaining('on your device read them'), findsOneWidget);
+    // They are on the devices of the others already.
+    expect(find.text('Take the words out'), findsNothing);
+    await tapOn(tester, find.text('Close'));
+
+    final picture = OutgoingFile(
+      name: 'b.png',
+      size: 1,
+      open: () => Stream.value([7]),
+    );
+    chat.draftFiles.value = [picture];
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Words, 2'));
+    expect(
+      find.text(
+        'With them, whoever is in this chat finds this picture when they '
+        'search on their own device. They can\'t be taken out once the picture '
+        'is sent. Your device read them.',
+      ),
+      findsOneWidget,
+    );
+    await tapOn(tester, find.text('Take the words out'));
+    expect(picture.words!.toSend, isEmpty);
+    expect(it.api.words, isEmpty);
   });
 
   testDesktop('what was started stays while another one is open', (

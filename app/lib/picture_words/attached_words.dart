@@ -6,6 +6,15 @@ import '../theme/palette.dart';
 import 'outgoing_words.dart';
 import 'words_scope.dart';
 
+/// Who finds a picture in [channel] by its words.
+String channelWordsNote(String channel) =>
+    'With them, a search in $channel finds this picture.';
+
+/// The same in a private chat.
+const privateWordsNote =
+    'With them, whoever is in this chat finds this picture when they search on '
+    'their own device. They can\'t be taken out once the picture is sent.';
+
 /// Has the words in a picture read once it is added to a message, and leads to them.
 class AttachedWords extends StatefulWidget {
   const AttachedWords({
@@ -107,14 +116,14 @@ class AttachedWordsPanel extends StatelessWidget {
   const AttachedWordsPanel({
     super.key,
     required this.words,
-    required this.place,
+    required this.note,
     required this.onTakenOut,
   });
 
   final OutgoingWords words;
 
-  /// The name of the channel whose people can search for them.
-  final String place;
+  /// Who finds the picture with them.
+  final String note;
   final VoidCallback onTakenOut;
 
   @override
@@ -144,8 +153,7 @@ class AttachedWordsPanel extends StatelessWidget {
           style: const TextStyle(fontSize: 16),
         ),
         Text(
-          'With them, a search in $place finds this picture. Your device read '
-          'them.',
+          '$note Your device read them.',
           style: TextStyle(fontSize: 14, color: context.palette.muted),
         ),
         OutlinedButton(
