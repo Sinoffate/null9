@@ -551,8 +551,8 @@ it is safer than your main one. Whoever misuses its token then gets little.
 If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
 `@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
 model here, and then until someone who may manage the server allows it in a channel.
-[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
-have the screens for it yet.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app only shows
+it to people who chose "Try what comes after 0.5.0".
 
 1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
    `ollama pull <model>`.
@@ -611,15 +611,15 @@ NULL9_GAME_NEWS=on
 
 If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
 play and which map it is on. People you trust can also restart them from the app.
-**The app part is not built yet.** It is off until you turn it on.
+It is off until you turn it on. So far, only test versions of the app show it.
 
 1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
    example.
 2. Write your game servers into that file, as below.
 3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
    anything yet.
-4. Choose in the app which of them a server shows. That takes an account that can create servers and
-   may manage that server.
+4. In the app, open "Server settings" and then "Game servers", and choose which of them that server shows. That takes an account
+   that can create servers and may manage that server. People then see "Game servers" above the channels.
 
 ```ini
 [friends-world]
@@ -698,8 +698,8 @@ NULL9_TIME_ZONE=Europe/Berlin
 
 - The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
   one that doesn't exist, the server uses UTC and says so in its log.
-- The app does not have the screens for celebrations yet.
-- Predictions are not in a release yet. In a test version, turn on "Try what comes after 0.5.0" on the page "Updates".
+- Celebrations and predictions are not in a release yet. In a test version, turn on "Try what comes after 0.5.0" on
+  the page "Updates".
 
 ### Delete an account
 
