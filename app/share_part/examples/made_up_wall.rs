@@ -70,14 +70,13 @@ impl Source for MadeUp {
             if waiting.len() <= self.behind {
                 continue;
             }
-            let found = match found {
+            let passes = gate.check(|| match found {
                 _ if watched.is_empty() => Ok(None),
                 Some("app") => Ok(Some(Sign::App(0))),
                 Some("unknown") => Ok(Some(Sign::Unknown)),
                 Some(_) => Err(Failed),
                 None => Ok(None),
-            };
-            let passes = gate.passes(found, now);
+            });
             if let Some(news) = gate.news(passes) {
                 (apps.tell)(news);
             }
