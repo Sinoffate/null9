@@ -17,6 +17,7 @@ import 'call/microphone_access.dart';
 import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
+import 'call/placed_tracks.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
@@ -123,6 +124,7 @@ Future<void> main(List<String> arguments) async {
     isGamingMode: isSteamGamingMode(),
   );
   CardDecoding.here?.follow(settings);
+  await PlacedTracks.follow(settings);
   CardPictures.here?.follow(debugLog);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
