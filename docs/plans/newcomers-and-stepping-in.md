@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built.
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built, and so is the server's part of [seeing it as someone else](#see-it-as-someone-else).
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
@@ -16,8 +16,8 @@ tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), an
 | | [Ready-made servers](#ready-made-servers) | Small | The preview from [moving in](https://github.com/Sinoffate/null9/issues/614) | [#970](https://github.com/Sinoffate/null9/issues/970) |
 | | [See it as someone else](#see-it-as-someone-else) | Small | Nothing. Half of it is there already | [#964](https://github.com/Sinoffate/null9/issues/964) |
 | | [A short first tour](#a-short-first-tour) | Small | Nothing. Better after the [welcome page](https://github.com/Sinoffate/null9/issues/615) | [#949](https://github.com/Sinoffate/null9/issues/949) |
-| **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | A trial | [#971](https://github.com/Sinoffate/null9/issues/971) |
-| | [Someone who can step in](#someone-who-can-step-in) | Medium | A security design | [#985](https://github.com/Sinoffate/null9/issues/985) |
+| **It goes on** | [Works when the internet doesn't](#works-when-the-internet-doesnt) | Medium | [The trial](https://github.com/Sinoffate/null9/issues/971), which says yes | [#1120](https://github.com/Sinoffate/null9/issues/1120), [#1121](https://github.com/Sinoffate/null9/issues/1121), [#1122](https://github.com/Sinoffate/null9/issues/1122) |
+| | [Someone who can step in](#someone-who-can-step-in) | Medium | [The security design](../stepping-in.md), which is done | [#1002](https://github.com/Sinoffate/null9/issues/1002), [#1003](https://github.com/Sinoffate/null9/issues/1003), [#1004](https://github.com/Sinoffate/null9/issues/1004) |
 
 The screens are in [#961](https://github.com/Sinoffate/null9/issues/961). The order: the command for "Check my setup", short commands, "See it as someone else" and the trial for working without the internet can start at once, in this order. The screens for the twelve come next, and the rest follows them. In the app, all but the tour and "Check my setup"
 stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffate/null9/issues/603) until 0.5.0 is out.
@@ -30,8 +30,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **Saving one** works from the menu of your own message or in the settings, under "You". Typing `/` shows yours below Null9's own commands.
 - **Null9's own commands win.** A word that Null9 uses can't be taken. If a later version brings a command with the same word, yours stays and gets a mark that asks for a new word.
 - **A place for the cursor:** one mark in the text says where you go on typing, such as after "Hello".
-- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there. **Not yet:**
-  they stay on one device until [settings are shared](https://github.com/Sinoffate/null9/pull/556).
+- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there. If a new
+  device has the same word with another text, both stay, such as `/rules` and `/rules-2`.
 - **Up to 50,** each as long as a message. In a channel the usual rules count, so a text can't mention anyone whom you couldn't mention yourself.
 - **From the menu of a private message** nothing can be saved, because the host could read it then.
 - **Left out:** commands that everyone on a server shares, and ones that do something, such as giving a role.
@@ -153,7 +153,8 @@ The [server part](../server-api.md#who-can-help-with-what) is built. The app par
 | **A family** | Chat, photos, shopping, one voice channel | Parent, Child, who can't make invites or delete messages of others |
 | **Empty** | One for text and one for voice, as today | None |
 
-- **Nothing new on the server.** The lists are in the app, and use what [moving in](../server-api.md#moving-in) uses. So all of it is made or nothing, and nobody gets administrator rights by it.
+- **Almost nothing new on the server.** It only takes one more word for where things come from, so that
+  its log doesn't say "Discord" for a ready-made server. The lists are in the app, and use what [moving in](../server-api.md#moving-in) uses. So all of it is made or nothing, and nobody gets administrator rights by it.
 - **No surprises:** each role says in one sentence what it can do and what not.
 - **In the language of the app,** and changeable later like any other channel.
 - **Left out:** sharing your own server as a pattern, and a place to look for patterns of others.
@@ -170,6 +171,7 @@ The [server part](../server-api.md#who-can-help-with-what) is built. The app par
 - **Several roles at once** can be ticked, because most people have more than one.
 - **What you can't see stays hidden.** The server leaves out channels that you can't see yourself, and the page always says so, as the preview does today.
 - **Who may:** the same as today, `explain_access`, and only for roles below one's own.
+- **The server's part is built:** [a preview](../server-api.md#seeing-what-permissions-lead-to) takes several roles, and a trial run says what they would see before and after the change. The app's part waits for the screens.
 - **Left out:** looking as a certain person in this shape. "Why can they do this?" and the preview for a person stay as they are.
 
 ## A short first tour
@@ -193,15 +195,18 @@ The [server part](../server-api.md#who-can-help-with-what) is built. The app par
 **Done when:** the router loses the internet in the middle of an evening at home, and the call and the chat go on.
 
 - **What goes wrong today:** the server stands in the next room, but the app looks for its name on the internet. Nobody answers there, so it can't even begin. What people say already takes the short way through the home network, once they are connected.
-- **What it does:** the host turns on "Works in the home network", and the app remembers the server's address there. If the name doesn't answer, it tries that address by itself. A line says "Without internet, within your network".
+- **What it does:** the host turns on "Works in the home network" with the address and port there, because another web proxy can use other ports at home. The app remembers the server's address there. If the name doesn't answer, it asks whether you are at home, and tries that address after a press. Later it does so by itself, in a network where it reached the server at that address before. A line says "Without internet, within your network".
 - **It is still the same server.** The app asks the machine for the certificate of the real name, as always, and sends nothing before that fits. There is no "connect anyway". So another device that took the address gets nothing. An address, remembered or found, is only a hint where to ask.
 - **For how long:** until the certificate ends, because a new one needs the internet. Servers with Let's Encrypt have at least three weeks left at any time, if renewing works: from [February 2027](https://letsencrypt.org/2026/10/07/64-day-certs.html) a certificate lasts 64 days and is renewed after about 43. After that the app says why it stops.
-- **At a LAN party,** the server's machine has come along and has another address. "Look in this network" finds it, only after a press, so that a laptop in a café doesn't ask for your server by name. What answers has to have the certificate too.
+- **At a LAN party,** the server's machine has come along and has another address. People type the new one where the app says that it can't reach the server. The certificate has to fit there too. Looking for the server in the network by itself is left out at first: everybody in the network would hear the question, and it doesn't get past a guest Wi-Fi.
+- **In a stranger's network** the same address can belong to another device. It gets no sign-in, but would learn the server's name. Many networks use the same addresses, so a fitting address alone never makes the app try.
+- **Not together with a [spare server](../spare-server.md) at first.** The spare could take over for the people outside while the home goes on, and both would take new messages. So the host can have one or the other.
 - **What members learn:** the address of the server in the home network, such as `192.168.…`. It says little and leads nowhere from outside, but the host's page says it before turning this on. It is off at first.
 - **What doesn't work meanwhile:** people outside, new invites by link, previews of links, Plex from outside, updates, game news, and [your own login service](../own-login.md) if it stands elsewhere. Each says so once, and nothing waits in a loop.
 - **Messages that couldn't be sent** wait as today. Nobody writes to two servers, so nothing has to be put together afterwards.
-- **Android** is the hard part: it sends apps over mobile data when the Wi-Fi has no internet, and an app [has to ask](https://android-developers.googleblog.com/2016/07/connecting-your-app-to-wi-fi-device.html?hl=en) for the Wi-Fi. That has to hold for the media library too.
-- **A trial comes first,** with the router unplugged: Windows, Linux and a real Android phone, a call that goes on, a call that starts, sharing a screen, and a server behind another web proxy.
+- **Windows** says that there is no connection when only the internet is gone. The app must not believe that while the server answers at home, or new calls are refused.
+- **Android** is the hard part: it sends apps over mobile data when the Wi-Fi has no internet. Each connection to this server has to choose the Wi-Fi on its own, and the other servers stay on mobile data. That has to hold for the media library too.
+- **[The trial](https://github.com/Sinoffate/null9/issues/971#issuecomment-8294870446) says that it works** on Windows and Linux, with calls, sharing and chat, also behind another web proxy. Android was an emulator, so a real phone has to try it first.
 - **Without a server at home,** there is nothing to find. For a LAN party with friends who have none, [hosting an evening](../host-an-evening.md) is the answer, if its trial works. Both need every connection to go through one place in the code, so that is built once.
 - **Left out:** going on without any server, and bringing together what two halves of a group wrote while they were apart.
 
@@ -235,7 +240,7 @@ The [security design](../stepping-in.md) has the details. Where it says more tha
 
 1. Votes in a suggestion box show who voted, as polls do.
 2. Earlier texts of a message are on at first, a host can turn them off, and authors can take one out.
-3. Short commands are for oneself. Nobody shares them with the server.
+3. Short commands are for oneself. Nobody shares them with others on the server.
 4. Working without the internet is off at first, because members learn the server's address in the home network.
 5. A stand-in waits at least 30 days and then 14 more, and the old owner has 30 days to take it back.
 6. Stepping in covers the server in Null9, and a printed page covers the machine.

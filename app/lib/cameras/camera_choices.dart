@@ -9,6 +9,23 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../ui/tray.dart';
 
+/// What others see behind this person.
+enum BehindMe { asItIs, blurred, oneColour }
+
+/// The colors that can be behind a person. Dark and light ones, for dark and light hair.
+enum BehindColour {
+  teal('Teal', 0x1F5A5E),
+  darkGray('Dark gray', 0x4B5556),
+  lightGray('Light gray', 0xC9D2D0),
+  blue('Blue', 0x2F4A7C),
+  plum('Plum', 0x6A3D5C);
+
+  const BehindColour(this.words, this.rgb);
+
+  final String words;
+  final int rgb;
+}
+
 /// What this person chose about cameras. It stays on this device.
 extension CameraChoices on Settings {
   static const _device = 'camera.device';
@@ -26,6 +43,22 @@ extension CameraChoices on Settings {
   set cameraQuality(CameraQuality quality) => setChoice(
     _quality,
     quality == CameraQuality.normal ? null : quality.name,
+  );
+
+  static const _behind = 'camera.behind';
+  static const _behindColour = 'camera.behindColor';
+
+  BehindMe get behindMe =>
+      BehindMe.values.asNameMap()[choice<String>(_behind)] ?? BehindMe.asItIs;
+  set behindMe(BehindMe behind) =>
+      setChoice(_behind, behind == BehindMe.asItIs ? null : behind.name);
+
+  BehindColour get behindColour =>
+      BehindColour.values.asNameMap()[choice<String>(_behindColour)] ??
+      BehindColour.teal;
+  set behindColour(BehindColour colour) => setChoice(
+    _behindColour,
+    colour == BehindColour.teal ? null : colour.name,
   );
 
   /// Whether they see no cameras in any call.

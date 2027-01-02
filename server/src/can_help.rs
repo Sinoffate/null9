@@ -138,7 +138,7 @@ pub async fn set(
         if access.timed_out_until.is_some() {
             return Err(Error::Forbidden("You can't add anything during a timeout."));
         }
-        access.require_not_read_only_anywhere()?;
+        access.require_server_not_read_only()?;
         app.limits.profile_change(caller.user_id)?;
     }
     let removed = sqlx::query(

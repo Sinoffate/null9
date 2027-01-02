@@ -1,8 +1,8 @@
 # Shared saves, looks and extensions
 
 Six more features that the project owner picked on 30 December 2026. The owner agreed to this plan
-the same day. **Only the [unpacking of a shared save](../security-model.md#shared-saves) is
-built.** Each feature gets its issues when its turn comes. The
+the same day. **Of shared saves, the [server's part](../server-api.md#shared-worlds) and the
+[unpacking](../security-model.md#shared-saves) are built, but no screens yet.** Each feature gets its issues when its turn comes. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -103,6 +103,18 @@ The idea list called this small. The rules about who sees what make it medium.
   used.
 - **It changes between two moments,** never in the middle of typing or while a menu is open.
 - **Other interfaces** that have a day and a night of their own can follow it too.
+- **It waits** until 3 seconds after the last key, until nothing is pressed or dragged, and until
+  every menu and window is closed. It looks once a second, and after a minute every 10 seconds, so
+  it can come that much later.
+- **Only the colors, the backdrop and the corners change.** The side of the channel list, the
+  spacing and the text size are those of the theme for the day, so nothing jumps.
+- **Turning it on** puts the theme in use where its background fits. "Daylight" or "Null9 dark" takes
+  the other place, with the layout of the theme in use. Turning it off brings back the one theme from
+  before, and keeps the two for the next time.
+- **On Linux,** "no preference" counts as light, because GNOME says that while it is light. The times
+  count only if the desktop gives no answer at all.
+- **Front page and Power lines** hide their own button for day and night while they follow the same
+  times. It comes back with the choice from before.
 - **Left out:** more than two themes.
 
 ## Extensions

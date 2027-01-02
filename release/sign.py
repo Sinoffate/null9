@@ -19,10 +19,13 @@ REPO = "Sinoffate/null9"
 WORKFLOW = f"{REPO}/.github/workflows/release.yml"
 TAG = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 ANDROID = "null9-android.apk"
+# The same app for the processor that nearly every phone has. small_android.py makes it.
+SMALL_ANDROID = "null9-android-arm64.apk"
 FILES = {
     "windows-x64": "null9-windows-x64.exe",
     "linux-x64": "null9-linux-x64.tar.gz",
     "android": ANDROID,
+    "android-arm64": SMALL_ANDROID,
     # deploy/updater/update.sh installs it. Apps pass over it.
     "server-linux-x64": "null9-server-linux-x64.tar.gz",
 }
@@ -280,7 +283,8 @@ def sign(tag, keys, backup, new_keys):
         raise Refused("Nothing was signed.")
 
     certificate = repo_file(f"{PUBLIC_KEYS}/android.sha256", commit).strip()
-    sign_android(folder / ANDROID, keystore, certificate)
+    for name in (ANDROID, SMALL_ANDROID):
+        sign_android(folder / name, keystore, certificate)
     write_list(folder, tag)
     # People update from the last release, so that one has to accept the signature.
     previous = last_release()
@@ -297,7 +301,7 @@ def sign(tag, keys, backup, new_keys):
         return
     run(
         "gh", "release", "upload", tag, "-R", REPO, "--clobber",
-        folder / ANDROID, folder / LIST, folder / SIGNATURE,
+        folder / ANDROID, folder / SMALL_ANDROID, folder / LIST, folder / SIGNATURE,
     )
     print(f"Done. Read the draft and publish it: https://github.com/{REPO}/releases")
 

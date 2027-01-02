@@ -5,7 +5,8 @@
 //! They never hold message text or invite codes. `details` never holds the id or name of a
 //! person, because deleting an account could not clear it there. An entry about a channel or group that
 //! someone cannot see is left out for them completely, and so is one about a report that they
-//! cannot read.
+//! cannot read. So are entries about the game shelf, for everyone who may not edit it: a title or
+//! a gap would tell them of a closed section.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -21,7 +22,7 @@ use crate::{
     extract::{Json, Path, Query},
     overrides::{self, Place},
     permissions::Permissions,
-    reports, roles,
+    place_roles, reports, roles,
 };
 
 type State = axum::extract::State<App>;
@@ -35,12 +36,22 @@ pub struct Entry {
     role: Option<Uuid>,
     place: Option<Place>,
     report: Option<Uuid>,
+    /// The highest role that the person had, if they left the server with this.
+    rank: Option<Uuid>,
     details: Map<String, Value>,
 }
 
 impl Entry {
     pub fn new(action: &'static str) -> Self {
-        Self { action, person: None, role: None, place: None, report: None, details: Map::new() }
+        Self {
+            action,
+            person: None,
+            role: None,
+            place: None,
+            report: None,
+            rank: None,
+            details: Map::new(),
+        }
     }
 
     pub fn person(mut self, id: impl Into<Option<Uuid>>) -> Self {
@@ -62,6 +73,12 @@ impl Entry {
     /// Hides the entry from everyone who cannot read this report.
     pub fn report(mut self, id: Uuid) -> Self {
         self.report = Some(id);
+        self
+    }
+
+    /// Keeps the entry, in someone's history, from people who did not rank above them.
+    pub fn rank(mut self, role: Option<Uuid>) -> Self {
+        self.rank = role;
         self
     }
 
@@ -99,7 +116,17 @@ impl Entry {
         server_id: Uuid,
         actor: Option<Uuid>,
     ) -> Result<()> {
-        add_all(vec![self], db, server_id, actor).await
+        self.insert(db, server_id, actor).await.map(|_| ())
+    }
+
+    /// Returns the id of the entry.
+    pub async fn insert(
+        self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        actor: Option<Uuid>,
+    ) -> Result<Uuid> {
+        Ok(add_all(vec![self], db, server_id, actor).await?[0])
     }
 
     /// For edits: adds nothing when nothing changed.
@@ -108,31 +135,33 @@ impl Entry {
     }
 }
 
-/// Adds many at once, the oldest first.
+/// Adds many at once, the oldest first. Returns their ids in the same order.
 pub async fn add_all(
     entries: Vec<Entry>,
     db: &mut PgConnection,
     server_id: Uuid,
     actor: Option<Uuid>,
-) -> Result<()> {
+) -> Result<Vec<Uuid>> {
+    let ids: Vec<Uuid> = entries.iter().map(|_| Uuid::now_v7()).collect();
     let reports: Vec<_> = entries.iter().map(|entry| entry.report).collect();
+    let ranks: Vec<_> = entries.iter().map(|entry| entry.rank).collect();
     let (channels, groups): (Vec<_>, Vec<_>) =
         entries.iter().map(|entry| entry.place.map_or((None, None), Place::ids)).unzip();
     sqlx::query(
         "INSERT INTO log
              (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details,
-              by_server, report_id, role_name, place_name)
+              by_server, report_id, role_name, place_name, rank_role_id)
          SELECT e.id, $1, $2, action, person, role, channel, grp, e.details, $2 IS NULL, report,
              (SELECT name FROM roles WHERE id = role),
              coalesce((SELECT name FROM channels WHERE id = channel),
-                 (SELECT name FROM channel_groups WHERE id = grp))
+                 (SELECT name FROM channel_groups WHERE id = grp)), rank
          FROM unnest($3::uuid[], $4::text[], $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[],
-             $9::jsonb[], $10::uuid[])
-             e (id, action, person, role, channel, grp, details, report)",
+             $9::jsonb[], $10::uuid[], $11::uuid[])
+             e (id, action, person, role, channel, grp, details, report, rank)",
     )
     .bind(server_id)
     .bind(actor)
-    .bind(entries.iter().map(|_| Uuid::now_v7()).collect::<Vec<_>>())
+    .bind(&ids)
     .bind(entries.iter().map(|entry| entry.action).collect::<Vec<_>>())
     .bind(entries.iter().map(|entry| entry.person).collect::<Vec<_>>())
     .bind(entries.iter().map(|entry| entry.role).collect::<Vec<_>>())
@@ -140,23 +169,27 @@ pub async fn add_all(
     .bind(groups)
     .bind(entries.into_iter().map(|entry| Value::Object(entry.details)).collect::<Vec<_>>())
     .bind(reports)
+    .bind(ranks)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(ids)
 }
 
 /// Call before deleting a channel or group. Its entries stay visible only if nobody was
 /// kept out of it. Otherwise only the owner and administrators still see them.
 pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Place) -> Result<()> {
     let everyone = roles::everyone(db, server_id).await?;
-    let member = Access::of_role(db, server_id, everyone).await?;
+    let member = Access::of_roles(db, server_id, &[everyone]).await?;
     let (held, rules) = match place {
         Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
         Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),
     };
     let view = Permissions::VIEW_CHANNEL;
-    if held.contains(view) && !rules.iter().any(|rule| rule.deny.contains(view)) {
-        let (channel_id, group_id) = place.ids();
+    let (channel_id, group_id) = place.ids();
+    if held.contains(view)
+        && !rules.iter().any(|rule| rule.deny.contains(view))
+        && !place_roles::hide(db, place).await?
+    {
         sqlx::query(
             "UPDATE log SET was_open = true
              WHERE server_id = $1 AND (channel_id = $2 OR group_id = $3)",
@@ -248,7 +281,7 @@ pub async fn list(
              group_id, role_name, place_name, details
          FROM log
          WHERE server_id = $1 AND created_at > now() - interval '90 days'
-             AND ($2 OR was_open OR num_nonnulls(channel_id, group_id) = 0
+             AND ($2 OR was_open AND $15 OR num_nonnulls(channel_id, group_id) = 0
                   OR channel_id = ANY($3) OR group_id = ANY($4))
              AND ($5::uuid IS NULL OR id < $5)
              AND ($6::uuid IS NULL OR actor_id = $6)
@@ -258,6 +291,7 @@ pub async fn list(
              AND ($10::timestamptz IS NULL OR created_at >= $10)
              AND ($11::timestamptz IS NULL OR created_at < $11)
              AND (report_id IS NULL OR report_id = ANY($12))
+             AND ($14 OR NOT starts_with(action, 'shelf_'))
          ORDER BY id DESC LIMIT $13",
     )
     .bind(server_id)
@@ -273,6 +307,9 @@ pub async fn list(
     .bind(wanted.until)
     .bind(reports)
     .bind(PAGE + 1)
+    .bind(access.server.contains(Permissions::EDIT_SHELF))
+    // Whoever never sees channels doesn't see what became of them either.
+    .bind(access.server.contains(Permissions::VIEW_CHANNEL))
     .fetch_all(&mut *db)
     .await?;
     let has_more = entries.len() as i64 > PAGE;

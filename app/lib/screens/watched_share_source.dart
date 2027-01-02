@@ -41,7 +41,7 @@ class WatchedShareSource implements StreamSource {
   @override
   String? get waiting {
     final share = _share;
-    if (share == null || share.hasPicture) return null;
+    if (share == null || share.hasPicture && !share.isResting) return null;
     return noteOf(share, isInCall: false)?.title ?? watchStatus(share);
   }
 

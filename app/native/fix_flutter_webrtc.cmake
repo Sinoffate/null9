@@ -1,16 +1,24 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
-# what the soundboard, recording and a second sound device need.
+# what the soundboard, recording, placing people and a second sound device need, and shows video
+# with less work on Windows.
 #
-# This compiles changed copies of four files, or five on Windows, and leaves the package as
+# This compiles changed copies of four files, or seven on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
 # flutter_webrtc has fixed this itself. If it has, remove this file and the lines that include it.
 
 get_target_property(webrtc_folder flutter_webrtc_plugin SOURCE_DIR)
 
+# Both take the folder as a last argument if it is not the usual one.
+set(usual_folder "../common/cpp/src/")
+
 function(read_original name expected_hash)
-  file(READ "${webrtc_folder}/../common/cpp/src/${name}" code)
+  set(folder "${usual_folder}")
+  if(ARGC GREATER 2)
+    set(folder "${ARGV2}")
+  endif()
+  file(READ "${webrtc_folder}/${folder}${name}" code)
   string(REPLACE "\r\n" "\n" code "${code}")
   string(SHA256 hash "${code}")
   if(NOT hash STREQUAL expected_hash)
@@ -29,7 +37,10 @@ function(replace_code old new)
 endfunction()
 
 function(compile_instead name)
-  set(original "../common/cpp/src/${name}")
+  set(original "${usual_folder}${name}")
+  if(ARGC GREATER 1)
+    set(original "${ARGV1}${name}")
+  endif()
   set(fixed "${CMAKE_CURRENT_BINARY_DIR}/fixed_${name}")
   file(CONFIGURE OUTPUT "${fixed}" CONTENT "${code}" @ONLY)
   get_target_property(sources flutter_webrtc_plugin SOURCES)
@@ -395,6 +406,7 @@ if(WIN32)
 ]] [[
     if (device_id != "" && device_id == cur_device_id) {
       null9::has_chosen_speaker = true;
+      null9::SetCurrentSpeaker(device_id);
       base_->audio_device_->SetPlayoutDevice(i);
 ]])
 endif()
@@ -448,6 +460,58 @@ class RecordedTrack : public AudioTrackSink {
   // Asking the track itself would wait for another thread.
   std::atomic<bool> is_on_;
 };
+
+// Placing people. placed_voice.h changes a voice in the media library's own memory, before
+// its volume and the mix. The library does not promise that this works, so
+// integration_test/placed_voice_test.dart checks it.
+class PlacedTrack : public AudioTrackSink {
+ public:
+  // Runs on WebRTC's threads.
+  void OnData(const void* audio_data,
+              int bits_per_sample,
+              int sample_rate,
+              size_t number_of_channels,
+              size_t number_of_frames) override {
+    channels_ = static_cast<int>(number_of_channels);
+    if (bits_per_sample == 16 && number_of_channels == 2)
+      voice_.Change(static_cast<int16_t*>(const_cast<void*>(audio_data)),
+                    number_of_frames, sample_rate);
+  }
+
+  null9::PlacedVoice voice_;
+
+  // 0 until something was played.
+  std::atomic<int> channels_{0};
+};
+
+struct Placed {
+  scoped_refptr<RTCMediaTrack> track;
+  PlacedTrack* sink;
+};
+
+// By track id. Only the main thread uses this.
+auto& placed_tracks = *new std::map<std::string, Placed>();
+
+// Each of a track's sinks hears what those before it left. A recording has its own volume
+// for each voice, but no sides, so it has to come first.
+void PlaceLast(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  auto* track = static_cast<RTCAudioTrack*>(it->second.track.get());
+  track->RemoveSink(it->second.sink);
+  track->AddSink(it->second.sink);
+}
+
+void ForgetPlace(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  // Never freed, as below.
+  static_cast<RTCAudioTrack*>(it->second.track.get())
+      ->RemoveSink(it->second.sink);
+  placed_tracks.erase(it);
+}
 
 struct Recorded {
   scoped_refptr<RTCMediaTrack> track;
@@ -538,6 +602,17 @@ void MoveBack(const std::string& track_id) {
 }
 
 }  // namespace
+
+// lib/call/placed_tracks.dart calls this. It can take a while, so never on the app's main
+// thread. 0 if nobody knows.
+#ifdef _WIN32
+extern "C" __declspec(dllexport)
+#else
+extern "C" __attribute__((visibility("default"), used))
+#endif
+int32_t null9_speaker_channels() {
+  return null9::SpeakerChannels();
+}
 ]])
 
 replace_code([[
@@ -545,7 +620,9 @@ namespace flutter_webrtc_plugin {
 ]] [[
 #include <atomic>
 
+#include "placed_voice.h"
 #include "second_device.h"
+#include "speaker_channels.h"
 #include "track_sound.h"
 
 namespace flutter_webrtc_plugin {
@@ -570,6 +647,39 @@ replace_code([[
         static_cast<uint64_t>(findLongInt(params, "source")), track->enabled());
     recorded_tracks[track_id] = {track, sink};
     static_cast<RTCAudioTrack*>(track.get())->AddSink(sink);
+    PlaceLast(track_id);
+    result->Success();
+  } else if (method_call.method_name().compare("null9PlaceTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string track_id = findString(params, "trackId");
+    scoped_refptr<RTCMediaTrack> track = MediaTrackForId(track_id);
+    if (track.get() == nullptr || track->kind().std_string() != "audio") {
+      ForgetPlace(track_id);
+      result->Error("No such track");
+      return;
+    }
+    // A new track can have the name of one that is gone.
+    auto known = placed_tracks.find(track_id);
+    if (known != placed_tracks.end() &&
+        known->second.track.get() != track.get())
+      ForgetPlace(track_id);
+    Placed& placed = placed_tracks[track_id];
+    const bool is_new = placed.sink == nullptr;
+    if (is_new)
+      placed = {track, new PlacedTrack()};
+    const EncodableValue degrees = findEncodableValue(params, "degrees");
+    if (TypeIs<double>(degrees))
+      placed.sink->voice_.Place(static_cast<float>(GetValue<double>(degrees)));
+    else
+      placed.sink->voice_.Stop();
+    if (is_new)
+      static_cast<RTCAudioTrack*>(track.get())->AddSink(placed.sink);
+    result->Success(EncodableValue(placed.sink->channels_.load()));
+  } else if (method_call.method_name().compare("null9ForgetPlace") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    ForgetPlace(findString(params, "trackId"));
     result->Success();
   } else if (method_call.method_name().compare("null9StopRecordingTrack") ==
              0) {
@@ -639,6 +749,45 @@ replace_code([[
       SwitchRecorded(track_id, is_on);
       SwitchMoved(track_id, is_on);
 ]])
+
+# The last seconds of a stream. stream_buffer/README.md says what for. Only our own build of
+# WebRTC hands over what it needs, and the app looks whether it is there.
+if(EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_encoded_video.h")
+  replace_code([[
+#include "second_device.h"
+]] [[
+#include "connect.h"
+#include "second_device.h"
+]])
+  replace_code([[
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]] [[
+  } else if (method_call.method_name().compare("null9KeepTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    if (null9::KeepTrack(findLongInt(params, "id"),
+                         MediaTrackForId(findString(params, "trackId")))) {
+      result->Success();
+    } else {
+      result->Error("Can't keep this track");
+    }
+  } else if (method_call.method_name().compare("null9LookAfterKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::LookAfterKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("null9ForgetKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::ForgetKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]])
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/stream_buffer" stream_buffer)
+  target_sources(flutter_webrtc_plugin PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/stream_buffer/connect.cc")
+  target_link_libraries(flutter_webrtc_plugin PRIVATE stream_buffer)
+endif()
 
 compile_instead(flutter_webrtc.cc)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/second_device" second_device)
@@ -837,6 +986,114 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
   # Only for integration_test/card_decoding_test.dart. Never set it for a build that people use.
   if(DEFINED ENV{NULL9_TEST_DECODE_ON_PROCESSOR})
     target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
-    target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+    target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
   endif()
+endif()
+
+# Showing video. hw_show/README.md says how. flutter_webrtc turns every picture into RGB on the
+# processor, which the graphics card does here instead. Where it can't, all stays as it was.
+if(WIN32)
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hw_show" hw_show)
+  target_link_libraries(flutter_webrtc_plugin PRIVATE hw_show)
+
+  # Only for integration_test/video_colors_test.dart. Never set it for a build that people use.
+  set(SHOW_ON_PROCESSOR false)
+  if(DEFINED ENV{NULL9_TEST_SHOW_ON_PROCESSOR})
+    set(SHOW_ON_PROCESSOR true)
+  endif()
+
+  read_original(flutter_video_renderer.cc
+    c4edbd4ec7c692ceb4f5a0b02f2dc2fe253d8a3a3a91fa79a3d8184026712ab6)
+  replace_code([[
+#include "flutter_video_renderer.h"
+
+namespace flutter_webrtc_plugin {
+]] [[
+#include "flutter_video_renderer.h"
+
+#include "card_video_renderer.h"
+#include "card_failure.h"
+
+namespace flutter_webrtc_plugin {
+
+namespace {
+
+Microsoft::WRL::ComPtr<IDXGIAdapter> adapter_to_open;
+
+// Null if this computer can't show video this way.
+std::shared_ptr<hw_show::Card>& OpenCard() {
+  static auto& card = *new std::shared_ptr<hw_show::Card>(
+      hw_show::Card::Open(adapter_to_open.Get(), @SHOW_ON_PROCESSOR@));
+  return card;
+}
+
+}  // namespace
+
+void ShowOnCard(IDXGIAdapter* adapter) {
+  adapter_to_open = adapter;
+}
+
+// For the test.
+extern "C" __declspec(dllexport) int null9_shows_on_card() {
+  return OpenCard() != nullptr;
+}
+
+// For the app's log: how many pictures the card refused, and what the last one was.
+extern "C" __declspec(dllexport) int32_t null9_show_failures(int32_t* step, int32_t* code) {
+  const auto reported = hw_show::Reported();
+  *step = static_cast<int32_t>(reported.last.step);
+  *code = static_cast<int32_t>(reported.last.code);
+  return reported.count;
+}
+]])
+  replace_code([[
+    std::unique_ptr<MethodResultProxy> result) {
+  auto texture = new RefCountedObject<FlutterVideoRenderer>();
+  auto textureVariant =
+      std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
+          [texture](size_t width,
+                    size_t height) -> const FlutterDesktopPixelBuffer* {
+            return texture->CopyPixelBuffer(width, height);
+          }));
+]] [[
+    std::unique_ptr<MethodResultProxy> result) {
+  FlutterVideoRenderer* texture = nullptr;
+  std::unique_ptr<flutter::TextureVariant> textureVariant;
+  if (const auto card = OpenCard()) {
+    auto* on_card = new RefCountedObject<CardVideoRenderer>(card);
+    texture = on_card;
+    textureVariant =
+        std::make_unique<flutter::TextureVariant>(flutter::GpuSurfaceTexture(
+            kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
+            [on_card](size_t, size_t) { return on_card->Obtain(); }));
+  } else {
+    texture = new RefCountedObject<FlutterVideoRenderer>();
+    textureVariant =
+        std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
+            [texture](size_t width,
+                      size_t height) -> const FlutterDesktopPixelBuffer* {
+              return texture->CopyPixelBuffer(width, height);
+            }));
+  }
+]])
+  compile_instead(flutter_video_renderer.cc)
+
+  # Only here does flutter_webrtc know which card Flutter draws with.
+  read_original(flutter_webrtc_plugin.cc
+    842362b6e85df09d99d3743ed7dbcb0527eb01ca7c449aed39ae9a6ae782bf14 "")
+  replace_code([[
+#include "task_runner_windows.h"
+]] [[
+#include "card_video_renderer.h"
+#include "task_runner_windows.h"
+]])
+  replace_code([[
+  flutter_webrtc_plugin::FlutterWebRTCPluginImpl::RegisterWithRegistrar(
+]] [[
+  Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+  if (FlutterDesktopPluginRegistrarGetGraphicsAdapter(registrar, &adapter))
+    flutter_webrtc_plugin::ShowOnCard(adapter.Get());
+  flutter_webrtc_plugin::FlutterWebRTCPluginImpl::RegisterWithRegistrar(
+]])
+  compile_instead(flutter_webrtc_plugin.cc "")
 endif()

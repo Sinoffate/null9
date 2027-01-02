@@ -65,6 +65,7 @@ foreach(plugin ${FLUTTER_PLUGIN_LIST})
   target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:${plugin}_plugin.dll")
 endforeach()
 include(../native/fix_flutter_webrtc.cmake)
+add_subdirectory(../native/screenshot screenshot)
 
 
 # === Installation ===
@@ -94,11 +95,20 @@ install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../share_part/target/release/null9
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../words_part/target/release/null9-words.exe"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
 
+# The program that runs a terminal to show to a call. See terminal_part/README.md. Without
+# it, the app offers no terminal.
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../terminal_part/target/release/null9-terminal.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
+
 # The program that decodes streams on the graphics card. See native/hw_watch/README.md.
 if(TARGET null9-decode)
   install(PROGRAMS "$<TARGET_FILE:null9-decode>" DESTINATION "${CMAKE_INSTALL_PREFIX}"
     COMPONENT Runtime)
 endif()
+
+# Takes screenshots. See native/screenshot/README.md.
+install(FILES "$<TARGET_FILE:null9_screenshot>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

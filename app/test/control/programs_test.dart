@@ -266,6 +266,61 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
   });
 
+  testDesktop('covers a share, and answers once viewers see the card', (
+    tester,
+  ) async {
+    await it.open(tester);
+    expect(await ask(tester, 'cover'), 'refused');
+    expect(boxNow().last?.text, 'you share nothing that it can cover');
+    await it.session.joinCall(it.session.server!.channels.first);
+    it.calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      shares: [
+        CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    String? answer;
+    unawaited(door.ask(key, 'cover').then((text) => answer = text));
+    await tester.pump();
+    expect(it.calls.cards, isNotEmpty);
+    expect(answer, isNull);
+    expect(await ask(tester, 'state'), 'in-call');
+    it.calls.showCovering(Covering.shown);
+    await tester.pumpAndSettle();
+    expect(answer, 'done');
+    expect(boxNow().last?.text, 'put up your pause card');
+    expect(await ask(tester, 'state'), 'in-call covered');
+
+    // Viewers would see the screen again.
+    expect(await ask(tester, 'uncover'), 'refused');
+    expect(call().covering, Covering.shown);
+    allow(Permit.uncover);
+    expect(await ask(tester, 'uncover'), 'done');
+    expect(call().covering, Covering.off);
+    expect(boxNow().last?.text, 'took your pause card away');
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testDesktop('is told when viewers may still see the screen', (tester) async {
+    await it.open(tester);
+    await it.session.joinCall(it.session.server!.channels.first);
+    it.calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      shares: [
+        CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+      ],
+    );
+    await tester.pumpAndSettle();
+    final (answer, waited) = await time(tester, 'cover');
+    expect(answer, 'refused');
+    expect(waited, lessThanOrEqualTo(const Duration(seconds: 3)));
+    expect(boxNow().last?.text, 'viewers may still see your screen');
+    // It goes on trying to cover.
+    expect(call().covering, Covering.coming);
+  });
+
   testDesktop('gets nothing after it is taken out, or while signed out', (
     tester,
   ) async {
@@ -334,7 +389,11 @@ void main() {
       expect(saved, isNot(contains(key.replaceAll('-', ''))));
       final again = Programs(settings, door: FakeProgramDoor());
       expect(again.all.single.name, 'Button box');
-      expect(again.all.single.permits, {Permit.close, Permit.sounds});
+      expect(again.all.single.permits, {
+        Permit.close,
+        Permit.sounds,
+        Permit.cover,
+      });
       again.dispose();
     });
 

@@ -222,6 +222,7 @@ pub async fn end(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the person who made a poll can end it."));
     }
+    access.require_not_over(message.channel_id)?;
     if !poll.ended {
         sqlx::query("UPDATE polls SET ends_at = clock_timestamp() WHERE message_id = $1")
             .bind(message_id)
@@ -252,12 +253,6 @@ pub async fn votes(app: State, caller: Caller, Path(message_id): Path<Uuid>) -> 
 /// Fails for a message with a poll, whose votes would otherwise stand for something else.
 pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.poll.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
-}
-
-/// Takes the poll away from a message, with every vote.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM polls WHERE message_id = $1").bind(message_id).execute(db).await?;
-    Ok(())
 }
 
 /// What it takes to bring a poll back after `remove`, without the votes: those name people, and
