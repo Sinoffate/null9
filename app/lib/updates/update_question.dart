@@ -31,7 +31,7 @@ class _UpdateQuestionState extends State<UpdateQuestion> {
   @override
   void initState() {
     super.initState();
-    if (widget.checks.isOn == null) {
+    if (widget.checks.isOn == null && widget.checks.packageManager == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
     }
   }

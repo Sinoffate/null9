@@ -3,9 +3,13 @@
 The owner runs this once on their own computer. It uses nothing of the keys for real
 releases. The private halves go into secrets that only the branch main can use, and no copy
 stays here.
+
+  python3 -I release/make_test_keys.py          the keys that sign the test versions
+  python3 -I release/make_test_keys.py fdroid   the key of their F-Droid list, and nothing else
 """
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -87,33 +91,50 @@ def keep_secret(name, value):
     run("gh", "secret", "set", name, "--env", ENVIRONMENT, "-R", REPO, text=value)
 
 
-def main():
-    for program in ("gh", "minisign", "keytool"):
+def make_keystore(folder, name, owner):
+    """Makes an Android key and keeps it as NAME_KEY and NAME_PASSWORD. Returns its fingerprint."""
+    keystore = folder / "test.p12"
+    password = secrets.token_hex(32)
+    # Other programs can see a command's arguments.
+    env = {**os.environ, "TEST_ANDROID_PASSWORD": password}
+    chosen = ("-keystore", keystore, "-alias", "null9", "-storepass:env", "TEST_ANDROID_PASSWORD")
+    run(
+        "keytool", "-genkeypair", *chosen, "-storetype", "PKCS12", "-keyalg", "RSA",
+        "-keysize", "4096", "-validity", "10000", "-dname", f"CN={owner}", env=env,
+    )
+    certificate = re.search(
+        r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----",
+        run("keytool", "-exportcert", "-rfc", *chosen, env=env), re.DOTALL,
+    )
+    if not certificate:
+        raise Refused("keytool does not show the certificate.")
+    keep_secret(f"{name}_KEY", base64.b64encode(keystore.read_bytes()).decode())
+    keep_secret(f"{name}_PASSWORD", password)
+    return hashlib.sha256(base64.b64decode(certificate[1])).hexdigest()
+
+
+def main(only_fdroid):
+    for program in ("gh", "keytool") if only_fdroid else ("gh", "minisign", "keytool"):
         if not shutil.which(program):
             raise Refused(f"{program} is not installed. docs/releasing.md lists what you need.")
     protect()
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
-        public = make_update_key(folder)
-        password = secrets.token_hex(32)
-        run(
-            "keytool", "-genkeypair", "-keystore", folder / "test.p12", "-storetype", "PKCS12",
-            "-alias", "null9", "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000",
-            "-dname", "CN=Null9 test", "-storepass:env", "TEST_ANDROID_PASSWORD",
-            # Other programs can see a command's arguments.
-            env={**os.environ, "TEST_ANDROID_PASSWORD": password},
-        )
-        keep_secret("TEST_UPDATE_KEY", (folder / "test.key").read_text(encoding="utf-8"))
-        keep_secret(
-            "TEST_ANDROID_KEY", base64.b64encode((folder / "test.p12").read_bytes()).decode())
-        keep_secret("TEST_ANDROID_PASSWORD", password)
+        if only_fdroid:
+            public = make_keystore(folder, "TEST_FDROID", "Null9 test versions")
+        else:
+            public = make_update_key(folder)
+            keep_secret("TEST_UPDATE_KEY", (folder / "test.key").read_text(encoding="utf-8"))
+            make_keystore(folder, "TEST_ANDROID", "Null9 test")
     print("Done. The secret keys are in GitHub, and no copy is left on this computer.")
     print("Hand over this line. It is public:")
     print(public)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["fdroid"]):
+        sys.exit(__doc__)
     try:
-        main()
+        main(only_fdroid=bool(sys.argv[1:]))
     except Refused as error:
         sys.exit(str(error))

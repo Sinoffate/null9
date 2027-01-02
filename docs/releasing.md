@@ -154,6 +154,23 @@ in `app/release-keys/test.pub` through a pull request. Until then, nothing is pu
 To replace the keys, do the same again. Everyone with a test version then has to install one
 by hand once.
 
+### The F-Droid list
+
+The same workflow can keep [a list for F-Droid](decisions/0031-fdroid-list-for-test-versions.md) up to
+date. You turn it on once:
+
+1. In the repository's settings, open **Pages**, and choose **GitHub Actions** as the source.
+2. Make the key of the list. It also goes straight to GitHub, and leaves no copy with you:
+
+   ```sh
+   python3 -I release/make_test_keys.py fdroid
+   ```
+
+3. Hand over the line that it prints last. It is the public fingerprint, and goes in
+   `release/fdroid-test.sha256` and the install guide through a pull request.
+
+Run the script only once. A new key means that everyone has to remove the list and add it again.
+
 ## Replace a key
 
 Do this if a key is lost or may be stolen. Decision 0006 says what each case means for
