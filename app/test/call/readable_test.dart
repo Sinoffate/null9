@@ -90,6 +90,19 @@ void main() {
     expect(readable.isReadable('t'), isFalse);
   });
 
+  test('counts how long nothing can be read', () {
+    sound(100, 96000);
+    for (var i = 1; i <= 3; i++) {
+      sound(100 + i * 100, 96000);
+      expect(readable.timesStalled('t'), i);
+    }
+    // Nothing came, which says nothing.
+    sound(400, 96000);
+    expect(readable.timesStalled('t'), 3);
+    sound(500, 97000);
+    expect(readable.timesStalled('t'), 0);
+  });
+
   test('a stream that starts again counts from its new start', () {
     sound(1000, 96000);
     expect(sound(10, 0), isTrue);
@@ -101,5 +114,34 @@ void main() {
     sound(200, 96000);
     readable.remove('t');
     expect(readable.isReadable('t'), isTrue);
+  });
+
+  group('pictures that never start', () {
+    late NeverStarted neverStarted;
+    setUp(() => neverStarted = NeverStarted());
+
+    bool pictures(int packets, [int decoded = 0]) => neverStarted.update('t', [
+      StatsReport('i', 'inbound-rtp', 0, {
+        'packetsReceived': packets,
+        'framesDecoded': decoded,
+      }),
+    ]);
+
+    test('are noticed once, after a few checks', () {
+      expect(
+        [for (var i = 1; i <= 6; i++) pictures(i * 50)],
+        [false, false, false, true, false, false],
+      );
+    });
+
+    test('are not noticed while nothing arrives', () {
+      expect([for (var i = 0; i < 6; i++) pictures(50)], everyElement(isFalse));
+    });
+
+    test('are not noticed once a picture is decoded', () {
+      expect([
+        for (var i = 1; i <= 6; i++) pictures(i * 50, i),
+      ], everyElement(isFalse));
+    });
   });
 }

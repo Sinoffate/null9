@@ -517,3 +517,39 @@ fn the_app_can_keep_notes_and_news_of_its_own() {
     ann.messages.set_note("chats", None).unwrap();
     assert_eq!(ann.messages.note("chats").unwrap(), None);
 }
+
+#[test]
+fn files_are_known_until_their_message_is_deleted() {
+    let (mut server, id, mut ann, mut tess) = pair();
+    let known = |app: &App| {
+        let all = app.messages.files().unwrap().into_iter();
+        all.map(|one| (one.conversation, one.from, one.file.name)).collect::<Vec<_>>()
+    };
+    let with_file = |name: &str| {
+        let file = File {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            size: 1,
+            media_type: "text/plain".into(),
+            key: vec![7; 32],
+        };
+        Content::Text(Text { files: vec![file], ..Text::default() })
+    };
+    // A text that only looks like it has some.
+    write(&mut ann, &mut server, id, Content::text("\"files\": []"));
+    let of = write(&mut ann, &mut server, id, with_file("map"));
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert_eq!(known(app), [(id, Some(ann.identity), "map".into())]);
+    }
+    // One that waits is needed too.
+    ann.messages.write(id, &with_file("later"), NOW).unwrap();
+    assert_eq!(known(&ann)[1], (id, None, "later".into()));
+
+    ann.run(&mut server, id);
+    write(&mut ann, &mut server, id, Content::Delete { of });
+    tess.run(&mut server, id);
+    for app in [&ann, &tess] {
+        assert_eq!(known(app), [(id, Some(ann.identity), "later".into())]);
+    }
+}

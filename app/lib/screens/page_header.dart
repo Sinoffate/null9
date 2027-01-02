@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 
 /// The title of what takes the place of the messages, with what can be done there.
 class PageHeader extends StatelessWidget {
@@ -10,6 +11,7 @@ class PageHeader extends StatelessWidget {
     required this.detail,
     this.leading,
     this.beside,
+    this.sign,
     this.inset,
     this.onBack,
     this.actions = const [],
@@ -25,6 +27,9 @@ class PageHeader extends StatelessWidget {
 
   /// In place of [detail], where that is more than words.
   final Widget? beside;
+
+  /// Stands beside the buttons, or under the title where there is little room.
+  final Widget? sign;
 
   /// Lines the title up with the messages below it.
   /// Null for the usual one.
@@ -61,50 +66,65 @@ class PageHeader extends StatelessWidget {
       12,
       2,
     ),
-    child: Row(
-      children: [
-        if (onBack case final onBack?)
-          IconButton(
-            tooltip: 'Back',
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back),
+    child: sign == null
+        ? _row(context, detailColour, isWide: false)
+        : LayoutBuilder(
+            builder: (context, box) => _row(
+              context,
+              detailColour,
+              isWide: box.maxWidth / ReadingScope.room(context) >= 600,
+            ),
           ),
-        if (leading case final leading?) ...[
-          leading,
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Wrap(
-            spacing: 14,
-            // What stands beside the title can be as high as a finger needs.
-            crossAxisAlignment: beside == null
-                ? WrapCrossAlignment.end
-                : WrapCrossAlignment.center,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: context.palette.heading(context.palette.titleSize),
-                ),
-              ),
-              ?beside,
-              if (detail.isNotEmpty)
-                Text(
-                  detail,
-                  style: TextStyle(fontSize: 15, color: detailColour),
-                ),
-            ],
-          ),
+  );
+
+  Widget _row(
+    BuildContext context,
+    Color detailColour, {
+    required bool isWide,
+  }) => Row(
+    children: [
+      if (onBack case final onBack?)
+        IconButton(
+          tooltip: 'Back',
+          onPressed: onBack,
+          icon: const Icon(Icons.arrow_back),
         ),
-        ...actions,
-        if (onClose case final onClose?)
-          IconButton(
-            tooltip: closeTooltip,
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
+      if (leading case final leading?) ...[leading, const SizedBox(width: 10)],
+      Expanded(
+        child: Wrap(
+          spacing: 14,
+          // What stands beside the title can be as high as a finger needs.
+          crossAxisAlignment: beside == null
+              ? WrapCrossAlignment.end
+              : WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: context.palette.heading(context.palette.titleSize),
+              ),
+            ),
+            ?beside,
+            if (detail.isNotEmpty)
+              Text(detail, style: TextStyle(fontSize: 15, color: detailColour)),
+            if (!isWide) ?sign,
+          ],
+        ),
+      ),
+      if (isWide)
+        if (sign case final sign?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: sign,
           ),
-      ],
-    ),
+      ...actions,
+      if (onClose case final onClose?)
+        IconButton(
+          tooltip: closeTooltip,
+          onPressed: onClose,
+          icon: const Icon(Icons.close),
+        ),
+    ],
   );
 }

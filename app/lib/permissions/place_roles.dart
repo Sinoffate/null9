@@ -13,9 +13,9 @@ import 'ranks.dart';
 /// Roles that someone holds in one channel or group only.
 extension PlaceRoles on Session {
   /// Where the person may give someone a role that counts only there.
-  List<Place> get placesToGiveIn => [
+  List<Place> placesToGiveIn(String userId) => [
     for (final place in visiblePlaces)
-      if (mayGiveSomeIn(place)) place,
+      if (mayGiveSomeIn(place, userId)) place,
   ];
 
   /// The channel or group in a sentence.
@@ -140,7 +140,7 @@ class _GiveDialogState extends State<_GiveDialog> {
   /// Those that may be given there, and that the person does not hold there yet.
   List<Role> get _roles => [
     for (final role in _session.server?.roles ?? const <Role>[])
-      if (_session.mayGiveIn(_place, role) &&
+      if (_session.mayGiveIn(_place, role, _userId) &&
           (_userId == null ||
               !_session.placeRoles.contains(
                 PlaceRole(_place, userId: _userId!, roleId: role.id),
@@ -382,7 +382,7 @@ class PlaceRoleView extends StatelessWidget {
                     ServerNavigation.of(context)(RolesPlace(role.id)),
                 child: const Text('Open the role'),
               ),
-            if (session.mayGiveIn(held.place, role))
+            if (session.mayTakeIn(held))
               OutlinedButton(
                 onPressed: () => takePlaceRole(context, session, held),
                 child: const Text('Take this role away'),
@@ -413,7 +413,7 @@ class PlaceRolesOfPerson extends StatelessWidget {
         for (final one in session.placeRoles)
           if (one.userId == userId) one,
       ];
-      final places = session.placesToGiveIn;
+      final places = session.placesToGiveIn(userId);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -437,7 +437,7 @@ class PlaceRolesOfPerson extends StatelessWidget {
                     ),
                   ),
                   if (session.roleOf(one.roleId) case final role?
-                      when session.mayGiveIn(one.place, role))
+                      when session.mayTakeIn(one))
                     OutlinedButton(
                       onPressed: () => takePlaceRole(context, session, one),
                       child: Text(

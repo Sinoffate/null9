@@ -39,8 +39,9 @@ The places follow [the map of the app](where-things-go.md).
 ![Your own short commands](desktop-short-commands.png)
 
 - **Each line** has the word, the start of the text, "Change" and "Delete". The list is sorted by word.
-- **The line with the lock** is always there, and can't be closed. Until settings [are shared between devices](https://github.com/Sinoffate/null9/pull/556), it says "They are on this device only. Keep no
+- **The line with the lock** is always there, and can't be closed. On a device that doesn't share its settings it says "They are on this device only. Keep no
   passwords here."
+- **From a private message** nothing can be saved as a short command, because the host could read it then.
 - **The mark "Needs a new word"** comes when Null9 took the word. A press on it opens the window with the cursor in the word.
 
 ![A slash in the message box](desktop-short-commands-box.png)

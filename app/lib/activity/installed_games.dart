@@ -9,8 +9,11 @@ import 'windows_system.dart';
 /// A game on this computer: either everything in a folder, or one program.
 @immutable
 class Game {
-  const Game.inFolder(this.name, String this.folder) : program = null;
-  const Game.program(this.name, String this.program) : folder = null;
+  const Game.inFolder(this.name, String this.folder, {this.steamApp})
+    : program = null;
+  const Game.program(this.name, String this.program)
+    : folder = null,
+      steamApp = null;
 
   final String name;
   final String? folder;
@@ -18,15 +21,19 @@ class Game {
   /// Set for a game that the person added.
   final String? program;
 
+  /// Steam's number for it, if it came from there.
+  final int? steamApp;
+
   @override
   bool operator ==(Object other) =>
       other is Game &&
       other.name == name &&
       other.folder == folder &&
-      other.program == program;
+      other.program == program &&
+      other.steamApp == steamApp;
 
   @override
-  int get hashCode => Object.hash(name, folder, program);
+  int get hashCode => Object.hash(name, folder, program, steamApp);
 }
 
 /// The games that Steam and the Epic launcher say they installed. Reads only their files on
@@ -65,6 +72,27 @@ String? _realFolder(String path) {
   }
 }
 
+/// A game by its number at Steam.
+typedef SteamGame = ({int number, String name});
+
+/// The games that Steam says it installed, by name. Reads only its files on this computer.
+/// Slow enough to run outside the main isolate.
+List<SteamGame> findSteamGames() => steamGamesIn(_steamFolders());
+
+/// The games of the Steam in each of [folders].
+@visibleForTesting
+List<SteamGame> steamGamesIn(Iterable<String> folders) {
+  final names = {
+    for (final folder in folders)
+      for (final game in gamesOfSteam(folder))
+        if (game.steamApp case final number? when number > 0) number: game.name,
+  };
+  return [
+    for (final MapEntry(key: number, value: name) in names.entries)
+      (number: number, name: name),
+  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+}
+
 /// These come with Steam or run beside games, and are no games.
 const _notGames = {
   '228980', // Steamworks Common Redistributables
@@ -93,15 +121,18 @@ Game? _steamGame(String library, String about) {
   String? first(String key) => _valuesOf(key, about).firstOrNull;
   final name = tidyLine(first('name'));
   final folder = first('installdir');
+  final app = first('appid');
   if (name == null ||
       folder == null ||
       !_isPlainName(folder) ||
-      _notGames.contains(first('appid')) ||
+      _notGames.contains(app) ||
       _steamTool.hasMatch(name)) {
     return null;
   }
   final there = _realFolder('$library/steamapps/common/$folder');
-  return there == null ? null : Game.inFolder(name, there);
+  return there == null
+      ? null
+      : Game.inFolder(name, there, steamApp: int.tryParse(app ?? ''));
 }
 
 /// Whether it names something right inside a folder. Anything else could make a whole disk

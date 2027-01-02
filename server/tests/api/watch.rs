@@ -54,14 +54,28 @@ impl End {
         self.start_with(channel, json!({})).await;
     }
 
-    pub async fn start_with(&mut self, channel: &str, mut message: Value) {
+    pub async fn start_with(&mut self, channel: &str, message: Value) {
+        self.start_as("watch_start", channel, message).await;
+    }
+
+    pub async fn start_as(&mut self, kind: &str, channel: &str, mut message: Value) {
         let id = Uuid::new_v4();
         let server_key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key();
         let call = Call { group_id: id, server_key: server_key.to_bytes() };
         let info = base64(self.app.create(id, call.settings().unwrap()));
         self.group = id.to_string();
         (message["channel_id"], message["group_info"]) = (json!(channel), info);
-        self.say("watch_start", message).await;
+        self.say(kind, message).await;
+    }
+
+    /// A message to everyone in the group.
+    pub fn seal(&mut self, text: &[u8]) -> Vec<u8> {
+        self.app.seal(text)
+    }
+
+    /// `None` if this device can't read it.
+    pub fn open(&mut self, message: &[u8]) -> Option<Vec<u8>> {
+        self.app.open(message)
     }
 
     pub async fn ask(&mut self, group: &str) {
@@ -69,6 +83,13 @@ impl End {
         self.app = App::new(&self.app.name);
         let package = base64(self.app.package());
         self.say("watch_ask", json!({ "key_package": package })).await;
+    }
+
+    async fn ask_with(&mut self, group: &str, formats: Value) {
+        self.group = group.into();
+        self.app = App::new(&self.app.name);
+        let package = base64(self.app.package());
+        self.say("watch_ask", json!({ "key_package": package, "formats": formats })).await;
     }
 
     pub async fn ended(&mut self) -> String {
@@ -216,6 +237,24 @@ async fn a_viewer_gets_a_token_that_only_receives(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn the_sharer_hears_which_formats_a_viewer_can_play(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let group = s.sharer.group.clone();
+    // Apps before this said nothing.
+    s.viewer.ask(&group).await;
+    assert_eq!(s.sharer.hear_of("watch_offer").await["formats"], json!([]));
+    // A name that the server doesn't know may come from a newer app, and goes no further.
+    s.viewer.ask_with(&group, json!(["av1", "h265", "h265", "<b>h266</b>"])).await;
+    s.sharer.hear_of("watch_offer_ended").await;
+    assert_eq!(s.sharer.hear_of("watch_offer").await["formats"], json!(["h265", "av1"]));
+    for wrong in [json!(vec!["h265"; 9]), json!("h265"), json!([265]), Value::Null] {
+        s.viewer.ask_with(&group, wrong).await;
+        let refused = s.viewer.hear_of("watch_refused").await;
+        assert_eq!((&refused["about"], &refused["code"]), (&json!("watch_ask"), &json!("invalid")));
+    }
+}
+
+#[sqlx::test]
 async fn a_viewer_is_not_in_the_call_and_the_share_can_be_found(db: PgPool) {
     let mut s = Scene::start(db).await;
     let anns = device(&s.ann, json!([])).await;
@@ -326,8 +365,12 @@ async fn only_the_sharer_gets_a_token_for_their_voice(db: PgPool) {
     s.bob.post(&path, Value::Null).await.ok(409);
     s.server.sign_in("ann").await.post(&path, Value::Null).await.ok(409);
     s.server.admin("eve").await.post(&path, Value::Null).await.ok(404);
+    // Nor once the share is over.
+    s.sharer.say("watch_leave", json!({})).await;
+    assert_eq!(s.viewer.ended().await, "over");
+    s.ann.post(&path, Value::Null).await.ok(409);
 
-    // Bob shares too, until he may not speak or share.
+    // Bob is in the call too, until he may not speak or share.
     let mut phone = Phone::new(&s.bob, &s.lounge).await;
     phone.join().await;
     s.bob.post(&path, Value::Null).await.ok(409);
@@ -335,9 +378,6 @@ async fn only_the_sharer_gets_a_token_for_their_voice(db: PgPool) {
         s.deny(json!([denied])).await;
         s.bob.post(&path, Value::Null).await.ok(403);
     }
-    s.sharer.say("watch_leave", json!({})).await;
-    assert_eq!(s.viewer.ended().await, "over");
-    s.ann.post(&path, Value::Null).await.ok(409);
 }
 
 #[sqlx::test]

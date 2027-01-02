@@ -227,6 +227,7 @@ is on purpose.
 - **Copying from your other device.** After step 4, the phone asks "Copy your messages to Laptop?" It packs
   the history into a sealed file, and sends the key through the own group. The new device deletes the
   file from the server once it has everything, and the server does so after 7 days at the latest. Only messages go along, never keys of groups.
+  Files don't. Those that the server has no more can come from [another device](direct-connections.md#messages-between-two-people).
 - **All of it or nothing.** The new device takes the file in as one change. If it is damaged, cut short or gone, everything
   stays as it was, and the person can copy again.
 - **What the old device didn't have itself** is still missing on the new one, and the conversation says where.
@@ -585,6 +586,7 @@ rest for the app.
 | `call-keys/bridge/src/messages.rs` | Lets the app use it |
 | `app/lib/direct/` | The screens, and what goes between them, the library and the server: `synced_direct.dart`, `synced_chat.dart`, and `line_sync.dart` for the line of one conversation |
 | `app/lib/direct/message_file.dart` | Makes the key of the sealed file, keeps it in the system's key store only, and deletes both |
+| `app/lib/direct/sealed_files.dart` and `direct_files.dart` | Keeps files on the device, sealed as they travel, and brings them there from the other devices or the server |
 
 What the library decides where this page leaves it open:
 

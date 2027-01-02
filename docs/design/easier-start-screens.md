@@ -9,7 +9,7 @@ them. What the screens added is listed under [beyond the plan](#beyond-the-plan)
 | [Check my setup](#check-my-setup) | [#962](https://github.com/Sinoffate/null9/issues/962) |
 | [Ready-made servers](#ready-made-servers) | [#970](https://github.com/Sinoffate/null9/issues/970) |
 | [See it like this](#see-it-like-this) | [#964](https://github.com/Sinoffate/null9/issues/964) |
-| [Works in the home network](#works-in-the-home-network) | After the trial [#971](https://github.com/Sinoffate/null9/issues/971) |
+| [Works in the home network](#works-in-the-home-network) | [#1120](https://github.com/Sinoffate/null9/issues/1120), then Android in [#1121](https://github.com/Sinoffate/null9/issues/1121) and without a press in [#1122](https://github.com/Sinoffate/null9/issues/1122) |
 
 The screens for a stand-in have [their own page](stand-in-screens.md). The rules from [main screens](main-screens.md) hold here too. Names,
 addresses and numbers in the pictures are examples.
@@ -122,11 +122,16 @@ What the app says about the ports for voice, seen from outside:
 
 ![Working without internet in all its states](desktop-home-network-states.png)
 
-- **The question before it is turned on** shows the address that members will learn. That is the whole price of it, so it isn't hidden behind a link.
+- **The question before it is turned on** asks for the address and the port at home, and says that members will learn the address. That is the whole price of it, so it isn't
+  hidden behind a link. "Port" starts at 443.
+- **With a [spare server](spare-server-screens.md)** the switch is dimmed, and the reason stands there. The page of the spare server says the same.
 - **Turning it off** lets the apps forget the address the next time they connect.
-- **"Look in this network"** is there when nothing answers, and looks only after the press.
-- **"That was not nullHybrid"** has no button that goes on. There is no "connect anyway" anywhere.
-- **The end of the certificate** stands beside the switch, and comes as a notice to whoever hosts when it is near.
+- **When nothing answers,** the app asks "Is its machine in this network?" first. It tries the address only after "I'm at home" or "Look there", because in another network the
+  same address can belong to another device.
+- **"Type its address"** is for a LAN party, where the machine has a new address. It is there for members too, also if the host never turned this on.
+- **"That was not nullHybrid"** has no button that goes on. There is no "connect anyway" anywhere. It says that Null9 didn't sign in there, and not that nothing was sent,
+  because the other device learns the name of the server.
+- **The end of the certificate** stands below the switch, and comes as a notice to whoever hosts when it is near.
 
 ![Making a server, looking as a role, and working without internet on Android](android-starts.png)
 
@@ -152,9 +157,9 @@ that the call can stutter. The line about the home network stands above the chan
 | Feature | From the server |
 | --- | --- |
 | Check my setup | The [room for tests](https://github.com/Sinoffate/null9/pull/861), 10 MB to measure with and a limit for it, the address that the connection comes from, and whether the server's own name leads there. Only for accounts that can host |
-| Ready-made servers | Nothing new. It uses [moving in](../server-api.md#moving-in) |
+| Ready-made servers | Only `ready_made` as where things come from. It uses [moving in](../server-api.md#moving-in) |
 | See it like this | The [trial run](https://github.com/Sinoffate/null9/pull/1061) of a change with `see_as`, and the preview with `role_ids` |
-| Home network | A switch, and the address for members while it is on |
+| Home network | The address and port, for members while it is on, and that there is no spare server |
 
 ## In the other interfaces
 

@@ -45,7 +45,9 @@ For [#605](https://github.com/Sinoffate/null9/issues/605).
 - **The keyboard** stays in the box. The arrow keys move the mark, Enter goes there, and Escape or a second
   Ctrl+K closes it. The focus then goes back to where it was. Ctrl+K also works while writing a message, and what was
   typed stays.
-- **Finding it:** the tooltip of the search button and the list of hotkeys name Ctrl+K.
+- **Finding it:** the search page has "Jump to a channel or person" at the top until someone searches, with the key
+  at its right, or without one if the person cleared it. The tooltip of the search button and the list of hotkeys name
+  Ctrl+K too.
 - **"Search messages for…"** is always the last row once something is typed. It opens the search with the words filled in. Nothing is sent
   before that press.
 - **During a call** the box never covers the call panel, and mute, deafen and leave work while it is open.
@@ -59,15 +61,22 @@ For [#605](https://github.com/Sinoffate/null9/issues/605).
 - **The channel of the call** opens at the first press, because nothing changes.
 - **A channel that the person may not join** has only "Open without joining", with the reason.
 - **A stream** opens for watching. That turns on no microphone.
+- **A person** opens the private messages with them, or their profile if they can't be written to: the
+  person blocked them, they take no messages from the person, or this device has no private messages yet. The row
+  says which of the two it opens.
+- **Private groups** are found by their name, and so is someone who is on none of the servers any more but has
+  written with the person. Requests are not, because the name of someone new could be anything.
 - **"Visited last"** has up to 5 places and leaves out the one that is open. "Unread" has up to 10, newest first. Muted
-  channels are only there if they mention the person.
+  channels are only there if they mention the person. Private messages are there too, with the number of unread ones,
+  but not muted conversations or requests. Channels whose messages came before the app started are last, because
+  the server does not say when that was.
 - A screen reader hears "netcode, text channel, nullHybrid, 1 of 5", and the number of results when typing stops.
 
 ![The channel list, the switcher just opened, results, and a voice channel on Android](android-switcher.png)
 
 | From | What |
 | --- | --- |
-| The app | The channels, streams and people of every server it is signed in to, from memory |
+| The app | The channels, streams and people of every server it is signed in to, and the private conversations on this device, from memory |
 | | The places visited last, kept on this device only |
 | The server | Nothing new |
 
@@ -86,7 +95,8 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 - **In a message** the time has a border and a clock, so that it doesn't look like something someone typed. "Today", "tomorrow"
   and "yesterday" are in words, and up to 6 days ahead or back the weekday stands first.
-- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message.
+- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message, and gives
+  the time with its zone.
 - **In the message box** it is one piece: one press of Backspace takes it out, and a click opens the window
   again.
 - **On a narrow screen** it breaks between the time and "in 3 days", never inside either.
@@ -102,7 +112,7 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 | From | What |
 | --- | --- |
-| The app | The text of the time with its zone, and the exact moment beside it |
+| The app | The text of the time in UTC, which is all that says when it is |
 | The server | Nothing new. It stores the message as typed |
 
 ## Files and links

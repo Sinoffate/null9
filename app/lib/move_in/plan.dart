@@ -25,7 +25,8 @@ class MovePlan {
     this.everyoneUnmatched = const [],
   });
 
-  final MoveSource source;
+  /// Null for a ready-made server, whose lists are in the app.
+  final MoveSource? source;
   final String name;
 
   /// What everyone could do there. Permissions that the old server has no match for are
@@ -101,7 +102,7 @@ class MovePlan {
         if (!leftOut.contains(one)) row(one, inGroup: inGroup),
     ];
     return {
-      'from': source.name,
+      'from': source?.name ?? 'ready_made',
       if (everyoneNow == null) 'everyone': _sorted(everyone),
       'roles': [
         for (final role in taken)

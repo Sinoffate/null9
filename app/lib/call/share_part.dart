@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
+import 'cover.dart';
 import 'media_keys.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -81,6 +82,9 @@ enum ShareReport {
 
   /// The picture goes out without sound. See [SharePart.whyNoSound].
   noSound,
+
+  /// Viewers get the newest [SharePart.cover], and nothing else.
+  covered,
 }
 
 /// Why the sound of a share does not go along.
@@ -189,6 +193,9 @@ class SharePart implements KeyHolder {
   /// How long it may take to confirm.
   static const _patience = Duration(seconds: 1);
 
+  /// The same while it takes in a [cover], whose picture has up to 8 megabytes.
+  static const _patienceForCover = Duration(seconds: 4);
+
   /// How long it may take to give its first answer. Loading it from a slow disk can take
   /// seconds. It has no key before that.
   static const _starting = Duration(seconds: 10);
@@ -211,7 +218,7 @@ class SharePart implements KeyHolder {
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
-  final _encoders = Completer<List<ShareEncoder>>();
+  final _encoders = Completer<CardFormats>();
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -221,6 +228,10 @@ class SharePart implements KeyHolder {
   /// What encodes the pictures now.
   ShareEncoder get encoder => _encoder;
   ShareEncoder _encoder = ShareEncoder.processor;
+
+  /// The format of those pictures.
+  ShareFormat get format => _format;
+  ShareFormat _format = ShareFormat.h264;
 
   /// Why there is no sound, although we asked for it.
   WhyNoSound? get whyNoSound => _whyNoSound;
@@ -255,9 +266,9 @@ class SharePart implements KeyHolder {
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
-  /// Asks which encoders of the graphics card work on this computer, the best first. The
-  /// program ends after that.
-  Future<List<ShareEncoder>> encoders() {
+  /// Asks which encoders of the graphics card work on this computer. The program ends after
+  /// that.
+  Future<CardFormats> encoders() {
     _say('encoders');
     return _encoders.future;
   }
@@ -283,6 +294,7 @@ class SharePart implements KeyHolder {
         if (encoder != null) ...{
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
+          if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
         },
         if (withSound) 'sound_without': pid,
       },
@@ -350,6 +362,12 @@ class SharePart implements KeyHolder {
 
   Future<void> limit(PartLimits limits) => _say({'limit': limits});
 
+  /// Encodes as [format] from now on, if the card can. The program then says that the
+  /// connection is [ShareReport.lost], because another format needs a new one. Only after
+  /// [choose].
+  Future<void> changeFormat(ShareFormat format) =>
+      _say({'format': format.name});
+
   /// Ends the share. Completes when the program has ended.
   Future<void> stop() async {
     _leaving ??= Timer(_goodbye, _end);
@@ -357,18 +375,52 @@ class SharePart implements KeyHolder {
     await ended;
   }
 
-  Future<void> _say(Object command) {
+  /// Shows viewers [cover] instead of the picture, or the picture again with null. Nothing of
+  /// the screen goes on once the program hears of it, and [ShareReport.covered] says when
+  /// viewers get the cover. Not for [receive].
+  Future<void> cover(Cover? cover) {
+    final picture = cover?.picture;
+    final isConfirmed = _say({
+      'cover': cover == null
+          ? null
+          : {
+              'color': [cover.color.red, cover.color.green, cover.color.blue],
+              if (picture != null)
+                'picture': {'width': picture.width, 'height': picture.height},
+              'keeps_sound': cover.keepsSound,
+            },
+    }, picture?.pixels);
+    _cover = cover == null ? null : _count;
+    return isConfirmed;
+  }
+
+  /// The number of the command for the cover that is wanted now.
+  int? _cover;
+
+  /// The number of the newest command that came with a picture.
+  int? _drawn;
+
+  /// Says [command], and then sends [pixels] if it needs them.
+  Future<void> _say(Object command, [Uint8List? pixels]) {
     if (_ended.isCompleted || _why != null) {
       return ended;
     }
     final n = ++_count;
     final done = Completer<void>();
+    if (pixels != null) _drawn = n;
     _waiting[n] = (done: done, timer: _wait());
     _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
+    if (pixels != null) _program.stdin.add(pixels);
     return done.future;
   }
 
-  Timer _wait() => Timer(_hasAnswered ? _patience : _starting, _end);
+  Timer _wait() => Timer(switch (_hasAnswered) {
+    false => _starting,
+    // It reads in order, so this waits for the picture too.
+    true when _waiting.containsKey(_drawn) || _drawn == _count =>
+      _patienceForCover,
+    true => _patience,
+  }, _end);
 
   /// It runs now, so what it has not confirmed yet has to come as fast as anything later.
   void _answered() {
@@ -426,20 +478,35 @@ class SharePart implements KeyHolder {
         _chosen.complete((width, height));
       case {'is': 'encoders', 'work': final List<Object?> work}
           when !_encoders.isCompleted:
-        final known = [
+        final newer = switch (report['newer']) {
+          final List<Object?> pairs => pairs,
+          _ => const [],
+        };
+        final known = {
           for (final name in work)
             for (final one in _onCard)
-              if (one.name == name) one,
-        ];
+              if (one.name == name)
+                one: ShareFormat.named([
+                  for (final pair in newer)
+                    if (pair case [final String by, final String format]
+                        when by == name)
+                      format,
+                ]),
+        };
         if (known.length != work.length) return false;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
+        final format = switch (report['format']) {
+          null => ShareFormat.h264,
+          final name => ShareFormat.named([name]).firstOrNull,
+        };
         final now = [
           ..._onCard,
           ShareEncoder.processor,
         ].where((one) => one.name == name).firstOrNull;
-        if (now == null) return false;
+        if (now == null || format == null) return false;
         _encoder = now;
+        _format = format;
         _reports.add(ShareReport.otherEncoder);
       case {'is': 'no_sound', 'why': final String name}:
         final why = switch (name) {
@@ -471,6 +538,11 @@ class SharePart implements KeyHolder {
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
         _reports.add(ShareReport.encrypted);
+      case {'is': 'covered'}:
+        // It can be about the cover before the newest one.
+        if (_cover case final n? when !_waiting.containsKey(n)) {
+          _reports.add(ShareReport.covered);
+        }
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
       case {'is': 'problem', 'what': 'service'}:
@@ -518,7 +590,7 @@ class SharePart implements KeyHolder {
     debugLog.add(SharePartEnded(why));
     _ended.complete(why);
     if (!_chosen.isCompleted) _chosen.complete(null);
-    if (!_encoders.isCompleted) _encoders.complete(const []);
+    if (!_encoders.isCompleted) _encoders.complete(const {});
     for (final waiting in _waiting.values) {
       waiting.timer.cancel();
       waiting.done.complete();

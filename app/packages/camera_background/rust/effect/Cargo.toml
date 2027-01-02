@@ -1,0 +1,19 @@
+[package]
+name = "null9-background-effect"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Blurs the room behind a person on their camera, or puts a color there."
+
+[lib]
+name = "background_effect"
+
+[features]
+# The other model of the trial in tests/blur/. The app does without it.
+square = []
+
+[dependencies]
+tract-tflite = "0.23.12"
+
+[build-dependencies]
+sha2 = "0.11.0"
