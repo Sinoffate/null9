@@ -5,10 +5,13 @@ import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/channel_copy/copy_places.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
@@ -17,11 +20,13 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/ui/window_frame.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
@@ -100,6 +105,7 @@ ServerDetails serverWith({
   int? maxFileBytes,
   bool hasParts = false,
   bool hasTournaments = false,
+  bool hasPins = false,
   bool hasEvents = false,
   bool hasStreamPlans = false,
   bool hasFreeTimes = false,
@@ -126,6 +132,8 @@ ServerDetails serverWith({
   temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasDice: true,
+  hasPins: hasPins,
   hasTournaments: hasTournaments,
   id: 's1',
   name: name,
@@ -236,6 +244,11 @@ class OpenApp {
   /// Looks at the pages behind links. Null finds none.
   FindPreview? findPreview;
 
+  /// Null as on a phone, unless a test sets them before it opens the app.
+  ScreenCamera? screenCamera;
+  StreamWindows? streamWindows;
+  GameSwitcher? gameSwitcher;
+
   /// The same.
   Programs? programs;
   SoundFiles soundFiles = const SystemSoundFiles();
@@ -253,6 +266,9 @@ class OpenApp {
   void Function(AppModel app)? beforeStart;
   final recordingFiles = FakeRecordingFiles();
 
+  /// Where copies of channels go. Null as on a phone, unless a test sets it.
+  CopyPlaces? copyPlaces;
+
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
 
@@ -264,6 +280,13 @@ class OpenApp {
 
   /// Null leaves the frame of the window to the system.
   WindowFrame? frame;
+
+  /// The server that this person can be a guest on, at `friends.example.org`.
+  final guestApi = FakeNull9Api();
+  final guestLive = FakeLive();
+  final guestStore = FakeSecretStore();
+  InviteLinks? links;
+  bool isSignedIn = true;
 
   final store = FakeSettingsStore();
   late final settings = Settings(store);
@@ -293,11 +316,13 @@ class OpenApp {
     app = AppModel(
       findPreview: findPreview,
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = isSignedIn
+            ? SavedSession(
+                ServerAddress.parse('voice.example.org'),
+                'token',
+                api.account,
+              )
+            : null,
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
@@ -305,9 +330,10 @@ class OpenApp {
       makingWay: makingWay,
       idleTime: idleTime,
       askStillThere: askStillThere,
-      now: now ?? DateTime.now,
       sayHandUp: () => handSounds++,
       games: games,
+      screenCamera: screenCamera,
+      gameSwitcher: gameSwitcher,
       steamKey: steamKey,
       steam: steam,
       programs: programs,
@@ -315,10 +341,14 @@ class OpenApp {
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,
-      makeApi: (_) => api,
+      makeApi: (address) => '$address'.startsWith('friends') ? guestApi : api,
       connectLive: (_, _) => live.connect(),
+      connectGuest: (_, _) => guestLive.connect(),
+      guestStore: guestStore,
+      now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
+      copyPlaces: copyPlaces,
       playRecordingSound: () async {
         recordingSounds++;
         return await recordingSound?.call() ?? true;
@@ -337,14 +367,16 @@ class OpenApp {
         app: app,
         settings: settings,
         notifications: notifications,
+        streamWindows: streamWindows,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        links: links,
       ),
     );
     beforeStart?.call(app);
     await app.start();
     await tester.pumpAndSettle();
-    // There is none while the server can't be reached.
+    // There is none while the server can't be reached, or nobody is signed in.
     if (live.sockets.isNotEmpty) live.ready({'s1': 100});
     await tester.pumpAndSettle();
     addTearDown(app.dispose);

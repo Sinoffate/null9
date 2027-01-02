@@ -481,6 +481,10 @@ async fn lock_stream(db: &mut PgConnection, id: Uuid, user_id: Uuid) -> Result<(
     if stream.author_id != user_id {
         return Err(Error::Forbidden("Only the person who streams can do that."));
     }
+    // YouTube allows nothing in front of its player.
+    if stream.video_from.is_some() {
+        return Err(Error::Conflict("A video that people watch together shows no counter."));
+    }
     // Read again now that nothing can change, because it may have just ended.
     let is_running: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM streams WHERE message_id = $1 AND ended_at IS NULL)",

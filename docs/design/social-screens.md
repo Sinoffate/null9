@@ -396,7 +396,7 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 
 ![Adding an emoji in the settings of a server](desktop-emoji-settings.png)
 
-- "Emoji" is a page in the settings of the server, for whoever may add and remove them. It says
+- "Emoji and GIFs" is a page in the settings of the server, for whoever may add and remove them. It says
   how many there are and how much of the space they use: "7 emoji, 1.2 of 50 MB".
 - **Adding** takes PNG, JPEG, GIF or WebP. The app draws it again and shows it as large as in a
   message, on a dark and on a light background, before it is sent.
@@ -419,8 +419,10 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 
 - **"GIFs"** in the window of the emoji button opens the GIFs of the server, with a field to
   search their names. Pressing one sends it at once, and leaves what was being written.
-- "GIFs" is a page in the settings of the server, with the same rules as "Emoji". The name comes from
-  the file's name. **Removing** asks first and says that it also goes from messages.
+- They are on the page "Emoji and GIFs" in the settings of the server too, with the same rules. The
+  name comes from the file's name. **Removing** asks first and says that it also goes from messages.
+- **In private messages** the emoji button has the emoji that everyone has, without those of a
+  server. "GIFs" there has those of every server the person is on, one server at a time.
 - **In a message** a GIF moves. A button on it holds it still or lets it move. All hold still while
   the person is in another app, and start still for people who want less motion.
 - **Pictures don't load by themselves** if the person chose that. The window then shows names.

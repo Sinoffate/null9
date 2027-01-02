@@ -23,6 +23,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
+import 'package:null9/screens/home_screen.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/typing_sign.dart';
@@ -38,6 +39,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
@@ -202,6 +204,28 @@ void main() {
   }
 
   Finder message(String text) => find.text(text, findRichText: true);
+
+  testWidgets('has the theme for the time of day', (tester) async {
+    final now = DateTime.now();
+    final minute = now.hour * 60 + now.minute;
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..dayFollowsSystem = false
+      ..setDayTimes(day: (minute + 720) % 1440, night: (minute + 1380) % 1440)
+      ..followsDay = true;
+    await open(tester);
+    Color background() => tester.element(find.byType(HomeScreen)).palette.main;
+    expect(background(), Look.standard.background);
+    settings.setDayTimes(
+      day: (minute + 1380) % 1440,
+      night: (minute + 720) % 1440,
+    );
+    await tester.pump();
+    expect(background(), Look.light.background);
+    // Stops the timer for the next change.
+    await tester.pumpWidget(const SizedBox());
+  });
 
   group('signing in', () {
     testWidgets('is not needed to get an update', (tester) async {
@@ -3033,6 +3057,35 @@ void main() {
       expect(find.text('1 message for needle'), findsOneWidget);
     });
 
+    _testDesktop('says which picture a search found by its words', (
+      tester,
+    ) async {
+      const shot = SharedFile(
+        id: 'f1',
+        name: 'shot.png',
+        size: 1200,
+        hasWords: true,
+      );
+      final sent = api.post('netcode', 'Look', files: [shot]);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.words['f1'] = 'Error 1204';
+      await open(tester);
+      await search(tester, '1204');
+      expect(message('Look'), findsOneWidget);
+      expect(find.text('Found in a picture'), findsOneWidget);
+      // The same picture, found by what the message says.
+      await search(tester, 'Look');
+      expect(sent.body, 'Look');
+      expect(find.text('Found in a picture'), findsNothing);
+      await search(tester, '1205');
+      expect(
+        find.text('Pictures are found only by words that a device could read.'),
+        findsOneWidget,
+      );
+    });
+
     _testDesktop('shows files in search and in followed threads', (
       tester,
     ) async {
@@ -3320,6 +3373,17 @@ void main() {
       });
     }
 
+    testWidgets('is not asked where F-Droid updates the app', (tester) async {
+      updates = UpdateChecks(
+        settings,
+        source: releases,
+        packageManager: 'F-Droid',
+      );
+      await open(tester);
+      expect(find.text('Check for new versions?'), findsNothing);
+      expect(releases.checks, 0);
+    });
+
     testWidgets('counts closing the question as no', (tester) async {
       askAgain();
       await open(tester);
@@ -3491,6 +3555,25 @@ void main() {
       // The draft that waits there is not typing.
       await tapOn(tester, find.text('netcode'));
       expect(told(), hasLength(2));
+    });
+
+    testWidgets('a device can keep its own settings', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      final same = find.text('Use the same settings on all your devices');
+      await tester.scrollUntilVisible(
+        same,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(settings.sharesSettings, isTrue);
+      await tapOn(tester, same);
+      expect(settings.sharesSettings, isFalse);
     });
 
     testWidgets('can be kept to oneself', (tester) async {
@@ -4525,13 +4608,24 @@ void main() {
       await open(tester, size: _phone);
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
-      final last = find.text('Paste a theme');
-      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
+      final page = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      // Down to the end, however long the page gets. The limit only ends a test gone wrong.
+      for (var n = 0; n < 500 && page.extentAfter > 0; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
-      expect(last, findsOneWidget);
+      expect(page.extentAfter, 0);
+      expect(find.text('Paste a theme'), findsOneWidget);
     });
 
     for (final size in [_desktop, _phone]) {

@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../voice_input/voice_settings.dart';
 import 'hotkey_choices.dart';
 import 'hotkeys.dart';
+import 'pressed_button.dart';
 
 /// A key that is used for something else already.
 typedef _Clash = ({HotkeyUse action, Hotkey key, List<HotkeyUse> users});
@@ -20,6 +20,7 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.aboutScreenshots,
     this.showsLater = false,
     this.hasCameras = false,
     this.hasSigns = false,
@@ -36,6 +37,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
+
+  /// What else there is to choose about screenshots.
+  final Widget? aboutScreenshots;
 
   /// Whether to list the actions that come after 0.5.0, and the key for searching opens the
   /// quick switcher.
@@ -164,13 +168,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   void _onPointer(PointerDownEvent event) {
     if (_waiting == null) return;
-    final button = switch (event.buttons) {
-      kMiddleMouseButton => HoldButton.middle,
-      kBackMouseButton => HoldButton.back,
-      kForwardMouseButton => HoldButton.forward,
-      _ => null,
-    };
-    if (button != null) _choose(button);
+    if (holdButtonOf(event) case final button?) _choose(button);
   }
 
   /// The desktop kept the key from this window, because [taken] uses it.
@@ -207,7 +205,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     if (trigger is HoldButton && action.reach == HotkeyReach.app) {
       return _refuse('${_titleOf(action)} only takes keys. Press one.');
     }
-    if (_onWayland && action.reach == HotkeyReach.call) {
+    if (_onWayland && action.reach != HotkeyReach.app) {
       if (trigger is! HoldKey || trigger.shortcutName == null) {
         return _refuse(
           "Your desktop can't use ${trigger.label} for this. Try a key such "
@@ -292,6 +290,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         title: const Text('Reset hotkeys?'),
         content: Text(
           'Everything in a call, your whispers and your sounds will have no key. '
+          '${_hotkeys.takesScreenshots ? 'Neither will screenshots. ' : ''}'
           'Next channel, previous channel and '
           '${widget.showsLater ? 'jumping to a channel or person' : 'search'} '
           'go back to Alt + Down, Alt + Up and Ctrl + K. Push to talk stays as it is.',
@@ -357,6 +356,18 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                         (widget.showsLater || !action.isLater) &&
                         widget._shows(action))
                       _row(action),
+                  if (_hotkeys.takesScreenshots) ...[
+                    const SizedBox(height: 16),
+                    _heading('At any time'),
+                    Text(
+                      hasNoService
+                          ? 'This works while Null9 is in front.'
+                          : 'This works without a call too, also while another '
+                                'app is in front.',
+                    ),
+                    _row(HotkeyAction.screenshot),
+                    ?widget.aboutScreenshots,
+                  ],
                   if (widget.whispers.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _heading('Your whispers'),
@@ -506,6 +517,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       yield* _talkLines(key.trigger);
     } else if (action.isHeld) {
       yield* _whisperLines(key.trigger);
+    } else if (action == HotkeyAction.screenshot && _onWayland) {
+      yield 'While this has a key, other apps do not get the keys on this page, '
+          'also without a call.';
     } else if (key.isUsedInWriting) {
       yield '${key.label} is also used in writing, so it can set this off '
           'while you type.';

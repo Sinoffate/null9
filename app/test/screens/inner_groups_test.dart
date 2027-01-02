@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/ranks.dart';
 import 'package:null9/screens/arrange_channels.dart';
 import 'package:null9/screens/channel_drag.dart';
 import 'package:null9/screens/channel_list.dart';
@@ -53,6 +54,7 @@ ServerDetails _server({List<Group>? groups, bool isNew = true}) {
     permissions: all,
     roles: roles,
     hasInnerGroups: isNew,
+    knowsPlaceRoles: isNew,
     groups: groups ?? _groups,
     channels: [
       channel('hello'),
@@ -596,5 +598,44 @@ void main() {
       find.textContaining('This group has its own settings.'),
       findsOneWidget,
     );
+  });
+
+  testDesktop('a role held in a group counts in what follows it', (
+    tester,
+  ) async {
+    const outer = Place.group('discord');
+    const inner = Place.group('games');
+    const party = Place.channel('party');
+    it.permissions.held = const [
+      PlaceRole(outer, userId: 'vee', roleId: 'mod'),
+      PlaceRole(inner, userId: 'tess', roleId: 'lead'),
+    ];
+    await it.open(tester);
+    final session = it.session;
+    List<String> roleIds(Place place, String userId) => [
+      for (final role in session.rolesOnlyIn(place, userId)) role.id,
+    ];
+    // Party follows Games, which follows Discord.
+    for (final place in [outer, inner, party]) {
+      expect(roleIds(place, 'vee'), ['mod'], reason: place.id);
+    }
+    expect(roleIds(outer, 'tess'), isEmpty);
+    expect(roleIds(party, 'tess'), ['lead']);
+    // Music and its channel have their own permissions.
+    expect(roleIds(const Place.group('music'), 'vee'), isEmpty);
+    expect(roleIds(const Place.channel('tracks'), 'vee'), isEmpty);
+
+    Place? where(String userId, String roleId) => session.whereHeld(
+      Reason(
+        permission: 'speak',
+        isAllowed: true,
+        decidedBy: 'role_held_here',
+        roleIds: [roleId],
+      ),
+      userId,
+      'party',
+    );
+    expect(where('vee', 'mod'), outer);
+    expect(where('tess', 'lead'), inner);
   });
 }

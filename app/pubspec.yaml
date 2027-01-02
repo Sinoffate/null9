@@ -10,11 +10,13 @@ environment:
 workspace:
   - packages/global_keys
   - packages/call_recorder
+  - packages/camera_background
   - packages/soundboard
   - packages/speech
   - packages/voice_cleaner
   - packages/voice_effects
   - packages/voice_messages
+  - packages/screenshot
 
 dependencies:
   flutter:
@@ -33,6 +35,8 @@ dependencies:
   flutter_rust_bridge_hooks: 2.13.0
   livekit_client: 2.16.0
   flutter_webrtc: 1.8.0
+  camera_background:
+    path: packages/camera_background
   call_recorder:
     path: packages/call_recorder
   soundboard:
@@ -41,6 +45,8 @@ dependencies:
     path: packages/speech
   voice_cleaner:
     path: packages/voice_cleaner
+  screenshot:
+    path: packages/screenshot
   voice_messages:
     path: packages/voice_messages
   connectivity_plus_platform_interface: 2.1.0

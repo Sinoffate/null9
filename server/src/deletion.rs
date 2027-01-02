@@ -15,17 +15,16 @@ use crate::{
     auth::Caller,
     boards,
     challenges::Purpose,
-    counters, decisions, direct,
+    counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members,
+    friends, members, messages,
     own_login::ties,
     reports,
     servers::{self, Handover},
     shelf,
     stand_ins::{self, Going},
-    tasks,
     two_factor::{self, Change},
 };
 
@@ -171,6 +170,7 @@ pub async fn close(
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
         "DELETE FROM shared_games WHERE user_id = $1",
+        "DELETE FROM settings WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",
         "DELETE FROM owner_changes WHERE $1 IN (old_owner_id, new_owner_id)",
@@ -242,6 +242,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         while !erase_some(db, server_id, user_id).await? {}
     }
     let mut tx = db.begin().await?;
+    lock_all_servers(&mut tx).await?;
     reports::forget(&mut tx, user_id).await?;
     for query in [
         // Moderators may have named the person in it.
@@ -255,6 +256,21 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+
+/// What is left of a person can be in any server, also in one that they left long ago. Without
+/// this, whoever deletes or changes such a server could wait for the erasing and it for them.
+/// It takes the servers in the same order as everything else.
+async fn lock_all_servers(db: &mut PgConnection) -> Result<()> {
+    for query in [
+        // While it waits for one that is busy for long, nobody can change the others. So it
+        // gives up soon, and `watch` tries again later.
+        "SET LOCAL lock_timeout = '2s'",
+        "SELECT FROM servers ORDER BY id FOR NO KEY UPDATE",
+    ] {
+        sqlx::query(query).execute(&mut *db).await?;
+    }
     Ok(())
 }
 
@@ -318,21 +334,16 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
     .bind(BATCH)
     .fetch_all(&mut *tx)
     .await?;
-    for query in [
-        "DELETE FROM mentions WHERE message_id = ANY($1)",
-        "DELETE FROM files WHERE message_id = ANY($1)",
-        "DELETE FROM reactions WHERE message_id = ANY($1)",
-        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
-        "DELETE FROM pins WHERE message_id = ANY($1)",
-        "DELETE FROM incident_write_ups WHERE message_id = ANY($1)",
-        "DELETE FROM polls WHERE message_id = ANY($1)",
-        "DELETE FROM link_previews WHERE message_id = ANY($1)",
-        "DELETE FROM free_times WHERE message_id = ANY($1)",
-    ] {
-        sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
-    }
-    tasks::forget_messages(&mut tx, &messages).await?;
-    decisions::forget_messages(&mut tx, &messages).await?;
+    // Nobody can show those again that were hidden because of a report.
+    sqlx::query("DELETE FROM hidden_messages WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
+    messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
         for query in [

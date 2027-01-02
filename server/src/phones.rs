@@ -281,7 +281,7 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.rows.iter().any(|row| {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
@@ -348,12 +348,15 @@ impl Phone {
             | Personal::WhispersChanged
             | Personal::FriendsChanged
             | Personal::ShelfChanged { .. }
+            | Personal::CatchUpChanged
+            | Personal::WallNews
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;

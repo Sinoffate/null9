@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
+
 import '../api/models.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -27,6 +30,7 @@ const logActions = {
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'channel_copied': 'Channels copied',
   'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
@@ -43,6 +47,11 @@ const logActions = {
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'badge_given': 'Badges given',
+  'badge_taken': 'Badges taken away',
+  'badge_created': 'Badges made',
+  'badge_updated': 'Badges changed',
+  'badge_deleted': 'Badges deleted',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
@@ -72,7 +81,7 @@ const logActions = {
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
   'server_created': 'Server made',
-  'moved_in': 'Moved in from an old server',
+  'moved_in': 'Moved in, or ready-made',
   'server_updated': 'Server settings',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
@@ -95,6 +104,7 @@ String logText(Session session, LogEntry entry) {
   final role =
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
+  final badge = [?text('emoji'), ?text('name')].join(' ');
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -113,6 +123,7 @@ String logText(Session session, LogEntry entry) {
     'moved_in' => switch (details['from']) {
       'discord' => 'moved channels and roles in from Discord',
       'teamspeak' => 'moved channels and roles in from TeamSpeak',
+      'ready_made' => 'started with ready-made channels and roles',
       _ => 'moved channels and roles in from an old server',
     },
     'timeout_given' => switch (details['minutes']) {
@@ -139,6 +150,7 @@ String logText(Session session, LogEntry entry) {
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'channel_copied' => 'saved a copy of $place',
     'link_preview_removed' =>
       'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
@@ -159,6 +171,14 @@ String logText(Session session, LogEntry entry) {
     'emoji_renamed' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
+    },
+    'badge_created' => 'made the badge $badge',
+    'badge_deleted' => 'deleted the badge $badge',
+    'badge_given' => 'gave $whom the badge $badge',
+    'badge_taken' => 'took the badge $badge from $whom',
+    'badge_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the badge $from to $to',
+      null => 'changed the emoji of a badge',
     },
     'board_cleared' => 'cleared the whiteboard of $whom in $place',
     'board_deleted' => 'deleted the whiteboard of $whom in $place',
@@ -327,6 +347,11 @@ String _roleChange(Session session, LogEntry entry) {
     ('permissions', 'now allows', 'no longer allows'),
     ('always', 'now always allows', 'no longer always allows'),
     ('never', 'now never lets them', 'no longer says never about'),
+    (
+      'own_only',
+      'no longer lets them give to others',
+      'now lets them give to others',
+    ),
   ]) {
     if (_change(details, list) case (final from, final to)) {
       final old = _names(from), names = _names(to);
@@ -350,6 +375,30 @@ String _roleChange(Session session, LogEntry entry) {
       for (final key in from.keys)
         if (!to.containsKey(key))
           'took away the limit: ${RoleLimit.named(key)?.title ?? key}',
+    ]);
+  }
+  // Names, because those roles may be gone by now.
+  if (_change(details, 'givers') case (final from, final to)) {
+    final old = _names(from), names = _names(to);
+    for (final (what, changed) in [
+      ('now lets these roles give it', names.difference(old)),
+      ('no longer lets these roles give it', old.difference(names)),
+    ]) {
+      if (changed.isNotEmpty) parts.add('$what: ${listed(changed)}');
+    }
+  }
+  if (_change(details, 'protection') case (final Json from, final Json to)) {
+    final changed = {
+      for (final MapEntry(:key, :value) in to.entries)
+        if (!setEquals(_names(from[key]), _names(value)) ||
+            !from.containsKey(key))
+          key: value,
+    };
+    parts.addAll([
+      for (final text in protectionTexts(changed)) 'set who can act: $text',
+      for (final key in from.keys)
+        if (!to.containsKey(key))
+          'lets anyone act again: ${Act.named(key)?.title ?? key}',
     ]);
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'

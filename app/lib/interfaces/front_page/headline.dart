@@ -7,7 +7,12 @@ const longestHeadline = 90;
 
 /// The newest message that a headline can quote, or null.
 Message? newestIn(List<Message> messages) => messages.reversed
-    .where((message) => !message.isDeleted && headlineOf(message, _asIs) != '')
+    .where(
+      (message) =>
+          !message.isDeleted &&
+          !message.isSavedCopy &&
+          headlineOf(message, _asIs) != '',
+    )
     .firstOrNull;
 
 String _asIs(String id) => id;

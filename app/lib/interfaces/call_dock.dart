@@ -6,6 +6,7 @@ import '../screens/call_bar.dart';
 import '../screens/closed_sign.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../ui/in_reach.dart';
 import 'interface_host.dart';
 
 /// The call along the bottom of a scene: the app's own panel about it, and the buttons.
@@ -137,7 +138,9 @@ class CallDock extends StatelessWidget {
       Tooltip(
         message: control.label ?? control.text,
         excludeFromSemantics: true,
-        child: buttonBuilder?.call(control) ?? _button(palette, control),
+        child: InReach(
+          child: buttonBuilder?.call(control) ?? _button(palette, control),
+        ),
       ),
   ];
 

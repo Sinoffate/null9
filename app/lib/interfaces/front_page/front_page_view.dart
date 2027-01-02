@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../files/file_settings.dart';
 import '../../files/shared_picture.dart';
+import '../../guests/guest_mark.dart';
 import '../../profiles/person_picture.dart';
 import '../../quick_switcher/call_spots.dart';
 import '../../recording/recording_parts.dart';
@@ -237,6 +238,7 @@ class _Masthead extends StatelessWidget {
           child: Text(text, semanticsLabel: spoken),
         );
     void open(InterfacePage page) => host.openPage(page);
+    final hasEdition = host.settings.followedHalf == null;
     final edition = link(
       '${other.name} edition',
       () => other.choose(host.settings),
@@ -281,7 +283,7 @@ class _Masthead extends StatelessWidget {
                   colour: paper.ink,
                   style: labelText(15, paper.ink),
                 ),
-                edition,
+                if (hasEdition) edition,
               ],
             ),
           )
@@ -301,7 +303,7 @@ class _Masthead extends StatelessWidget {
                 link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),
               link('Server settings', () => open(InterfacePage.serverSettings)),
-              edition,
+              if (hasEdition) edition,
             ],
           ),
       ],
@@ -493,6 +495,8 @@ class _OnAirState extends State<_OnAir> {
   Widget _face(BuildContext context, PersonInCall facts, double width) {
     final person = facts.person;
     final signs = [
+      if (facts.guest != null)
+        Icon(guestIcon, size: 18, color: guestColour(context.palette)),
       if (facts.isBlocked)
         Icon(Icons.warning_amber_rounded, size: 18, color: paper.red),
       if (facts.isRecording) Icon(recordingIcon, size: 18, color: paper.red),
@@ -505,7 +509,7 @@ class _OnAirState extends State<_OnAir> {
       container: true,
       button: !person.isMe,
       label: [
-        facts.name,
+        facts.nameInWords,
         if (facts.isRecording) 'Recording',
         if (facts.isBlocked) soundBlocked,
         if (facts.about.isNotEmpty) facts.about,
@@ -799,7 +803,7 @@ class _OnAirState extends State<_OnAir> {
   ) {
     final session = host.session;
     final isHere = channel.id == session.callChannel?.id;
-    final names = [for (final id in callers.keys) session.nameOf(id)];
+    final names = [for (final id in callers.keys) session.nameInWords(id)];
     final isRecorded =
         callers.values.any((caller) => caller.isRecording) ||
         isHere && host.recordings.isRecorded;

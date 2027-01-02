@@ -144,6 +144,12 @@ impl Scene {
                 }
                 made
             }
+            "save_copies" => {
+                let path = format!("/channels/{channel}/copy");
+                let told = who.post(&path, json!({ "nonce": Uuid::new_v4() })).await;
+                assert_eq!(who.get(&path).await.status == 200, told.status == 201);
+                told
+            }
             "manage_roles" => {
                 let made = who.post(&format!("{server}/roles"), json!({ "name": "x" })).await;
                 if let Some(role) = made.body["id"].as_str() {
@@ -370,6 +376,7 @@ async fn try_share_of(db: PgPool, half: usize) {
     let s = Scene::start(db).await;
     let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
     assert_eq!(details["has_permission_parts"], true);
+    assert_eq!(details["deletes_many"], true);
     let all: Vec<String> = details["permissions"].as_array().unwrap().iter().map(text).collect();
     // The other tests have these: they are about speaking, whispering and priority.
     let others = ["administrator", "speak", "whisper", "priority_speaker"];
@@ -410,7 +417,7 @@ async fn try_share_of(db: PgPool, half: usize) {
             s.ann.delete(&role).await.ok(204);
         }
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 57);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 58);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

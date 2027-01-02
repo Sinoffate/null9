@@ -16,6 +16,7 @@ import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
+import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
@@ -38,6 +39,8 @@ import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'phone_call/making_way.dart';
 import 'phone_call/phone_system.dart';
+import 'picture_words/outgoing_words.dart';
+import 'picture_words/picture_words.dart';
 import 'plex/plex_account.dart';
 import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
@@ -63,9 +66,12 @@ import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'theme/reading.dart';
+import 'updates/installed_by.dart';
 import 'updates/make_updater.dart';
+import 'screenshots/screen_camera.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/tv.dart';
 import 'ui/window_frame.dart';
 import 'voice_widgets/voice_widgets.dart';
 import 'voice_widgets/widget_system.dart';
@@ -143,6 +149,7 @@ Future<void> main(List<String> arguments) async {
   final phone = defaultTargetPlatform == TargetPlatform.android
       ? AndroidPhone()
       : null;
+  final links = InviteLinks(settings, arguments: arguments);
   late final AppNotifications notifications;
   late final AppModel app;
   final tones = TonePlayer.forThisSystem();
@@ -193,6 +200,9 @@ Future<void> main(List<String> arguments) async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     connectBoard: connectBoard,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
+    loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
     eraseDirect: messages.erase,
@@ -234,6 +244,7 @@ Future<void> main(List<String> arguments) async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    screenCamera: ScreenCamera.forThisSystem(),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(
@@ -253,7 +264,8 @@ Future<void> main(List<String> arguments) async {
   } else if (settings.isStartedByPerson(arguments, version: '$version')) {
     app.starter.personStarted();
   }
-  final updates = UpdateChecks(settings);
+  final packageManager = await findPackageManager();
+  final updates = UpdateChecks(settings, packageManager: packageManager);
   notifications = AppNotifications(
     app: app,
     device: settings,
@@ -265,6 +277,7 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -280,18 +293,25 @@ Future<void> main(List<String> arguments) async {
       settings: settings,
       updates: updates,
       notifications: notifications,
-      links: InviteLinks(settings, arguments: arguments),
+      links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
+      words: switch (PictureWords.installed()) {
+        final program? => WordsReader(PictureWords(program: program).read),
+        null => null,
+      },
     ),
   );
   unawaited(updates.start());
-  unawaited(
-    makeUpdater(
-      voice.calls,
-      settings,
-    ).then((updater) => updates.updater = updater),
-  );
+  if (packageManager == null) {
+    unawaited(
+      makeUpdater(
+        voice.calls,
+        settings,
+      ).then((updater) => updates.updater = updater),
+    );
+  }
   await app.start();
 }

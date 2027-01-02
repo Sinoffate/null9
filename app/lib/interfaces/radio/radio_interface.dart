@@ -468,7 +468,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
     final recorders = recordersInWords(host, room, callers);
     final names = [
       for (final caller in callers)
-        if (!caller.isMe) caller.name,
+        if (!caller.isMe) caller.nameInWords,
     ];
     final call = session.callChannel;
     return Column(

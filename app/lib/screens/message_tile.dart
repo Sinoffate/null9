@@ -24,6 +24,7 @@ import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
+import '../tabletop/roll_card.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
 import '../times/moment.dart';
@@ -472,10 +473,14 @@ class MessageContent extends StatelessWidget {
     super.key,
     required this.session,
     required this.message,
+    this.foundInPictures = const {},
   });
 
   final Session session;
   final Message message;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
 
   /// Those that do not stand among the answers of a form.
   List<SharedFile> get _files {
@@ -495,6 +500,11 @@ class MessageContent extends StatelessWidget {
         Text(
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
+        )
+      else if (message.roll case final roll? when session.triesLater)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
         )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
@@ -521,6 +531,11 @@ class MessageContent extends StatelessWidget {
             messageId: message.id,
             fileId: file.id,
             line: line,
+          ),
+          words: (
+            api: session.api,
+            isOwn: message.authorId == session.account.id,
+            found: foundInPictures,
           ),
         ),
     ],

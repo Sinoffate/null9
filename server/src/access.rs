@@ -741,6 +741,11 @@ impl Access {
         require_rank(self.rank_in(place), position)
     }
 
+    /// Whether that person ranks below this one in one channel, where roles held only there count too.
+    pub fn is_above_in(&self, place: Uuid, other: &Self) -> bool {
+        !other.is_owner && self.rank_in(place) > other.rank_in(place)
+    }
+
     /// Checks that `target` ranks below this person. Someone who is not a member ranks
     /// like a member without roles, so that leaving never makes anything easier.
     pub async fn require_above_member(&self, db: &mut PgConnection, target: Uuid) -> Result<()> {

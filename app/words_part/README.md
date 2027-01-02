@@ -7,8 +7,8 @@ A small program that reads the words in a picture, so that people can find it la
 pictures come from strangers. So it runs apart from the app and can reach nothing. The rules are
 in the [security model](../../docs/security-model.md#words-in-pictures).
 
-The app's side is in `app/lib/picture_words/`. **The app doesn't ask for words yet.** That comes
-with [#911](https://github.com/Sinoffate/null9/issues/911).
+The app's side is in `app/lib/picture_words/`. It asks for the words once someone adds a picture to a
+message in a channel, only with the switch "Try what comes after 0.5.0". One picture is read after another.
 
 ```text
 app: opens the picture ──grey pixels──▶ null9-words ──▶ null9-words locked: Tesseract

@@ -1,40 +1,40 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../game_settings/game_settings_section.dart';
+import '../game_settings/game_switcher.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'activity_text.dart';
-import 'game_activity.dart';
 import 'game_sharing.dart';
 import 'installed_games.dart';
+import 'pick_program.dart';
 
-/// Whether others see which game the person plays, and for which games. Has [above] too.
+/// Whether others see which game the person plays, and for which games. Above that is [above],
+/// and below it are the settings for each game.
 class ActivityPage extends StatelessWidget {
   const ActivityPage({
     super.key,
     required this.games,
     this.above,
-    this.pickProgram = _pick,
+    this.switcher,
+    this.pickProgram,
   });
 
   /// Null where the app can't see which games run.
   final GameSharing? games;
   final Widget? above;
 
-  /// Answers with the path of a program, or null if the person closed the window.
-  final Future<String?> Function() pickProgram;
-
-  static Future<String?> _pick() async =>
-      (await openFile(confirmButtonText: 'Choose this game'))?.path;
+  /// Null until the person sees what comes after 0.5.0.
+  final GameSwitcher? switcher;
+  final PickProgram? pickProgram;
 
   Future<void> _add(BuildContext context, GameSharing games) async {
-    final path = await pickProgram();
-    if (path == null || !context.mounted) return;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _NameDialog(path: path),
+    final game = await pickProgramAsGame(
+      context,
+      label: 'Name that others see',
+      pickProgram: pickProgram,
     );
-    if (name != null) games.add(name, path);
+    if (game != null) games.add(game.name, game.program!);
   }
 
   @override
@@ -73,6 +73,7 @@ class ActivityPage extends StatelessWidget {
                     above,
                     const SizedBox(height: 28),
                   ],
+                  if (switcher != null) const PageHeading('What others see'),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show others which game you play'),
@@ -141,6 +142,16 @@ class ActivityPage extends StatelessWidget {
                   itemBuilder: (_, index) =>
                       _GameRow(games: games, game: found[index]),
                 ),
+              if (switcher case final switcher?)
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 40),
+                      GameSettingsSection(games: switcher),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -194,59 +205,6 @@ class _GameRow extends StatelessWidget {
           onPressed: () => games.remove(game),
           icon: const Icon(Icons.close),
         ),
-    ],
-  );
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.path});
-
-  final String path;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final _name = TextEditingController(
-    text: widget.path
-        .split(RegExp(r'[/\\]'))
-        .last
-        .replaceFirst(RegExp(r'\.exe$', caseSensitive: false), ''),
-  );
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _done() {
-    if (tidyLine(_name.text) case final name?) Navigator.pop(context, name);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('What is this game called?'),
-    content: SizedBox(
-      width: 360,
-      child: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 128,
-        decoration: const InputDecoration(
-          labelText: 'Name that others see',
-          counterText: '',
-        ),
-        onSubmitted: (_) => _done(),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _done, child: const Text('Add')),
     ],
   );
 }

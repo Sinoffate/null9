@@ -287,6 +287,34 @@ void main() {
     },
   );
 
+  test(
+    'an own turn is told without names, to someone who looks away',
+    () async {
+      await connect();
+      await notifications.myTurn(isIt: true);
+      // It stands in the panel of the call.
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.myTurn(isIt: true);
+      expect(system.visible.values.single.title, 'It is your turn');
+      await notifications.myTurn(isIt: false);
+      expect(system.visible, isEmpty);
+      await notifications.store.setDoNotDisturb(true);
+      await notifications.myTurn(isIt: true);
+      expect(system.visible, isEmpty);
+    },
+  );
+
+  test('an own turn that ends at once is not told afterwards', () async {
+    await connect();
+    isInFront = false;
+    await Future.wait([
+      notifications.myTurn(isIt: true),
+      notifications.myTurn(isIt: false),
+    ]);
+    expect(system.visible, isEmpty);
+  });
+
   test('a time shows as it is here, with the switch', () async {
     await connect();
     final sent = writeMoment(DateTime(2019, 3, 3, 20));
@@ -362,6 +390,7 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
@@ -449,6 +478,32 @@ void main() {
       expect(system.visible.values.single.title, 'Bob poked you');
       expect(system.visible.values.single.body, 'Raid time');
       notifications.pokesSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of a badge while the app is not in front', () async {
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      await pumpEventQueue();
+      expect(
+        system.visible.values.single.title,
+        'Bob gave you a badge on crew',
+      );
+      expect(system.visible.values.single.body, 'Open Null9 to answer.');
+      notifications.badgeSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of no badge during do not disturb', () async {
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });

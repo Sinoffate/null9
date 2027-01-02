@@ -47,8 +47,8 @@ class Stream {
 };
 
 // Starts the program at this path. nullptr if it doesn't start, if Windows can't lock it in, or
-// if no graphics card here decodes. This can take some tenths of a second. `mode` is only
-// something else in tests.
+// if no graphics card here decodes. This can take some tenths of a second. `mode` says which
+// format it is, with the words in shared.h.
 std::unique_ptr<Stream> StartStream(const std::wstring& path, std::string* failure,
                                     const std::wstring& mode = L"card");
 

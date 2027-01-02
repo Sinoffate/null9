@@ -123,14 +123,20 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// The same for the photo wall.
+    has_wall: bool,
     /// Always true, as above. Such servers pass on reactions to streams.
     has_stream_reactions: bool,
+    /// The same, for videos that people watch together.
+    has_videos: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
     /// The same, for streams that people plan.
     has_stream_plans: bool,
+    /// Tells the app that this server knows `bulk_delete`.
+    deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
     /// The same for the game shelf.
@@ -145,6 +151,8 @@ pub struct Details {
     has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for saving a copy of a channel.
+    has_copies: bool,
     /// The same, for "Something broke".
     has_incidents: bool,
     /// The same, for messages that are marked as decisions.
@@ -311,10 +319,13 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_wall: true,
         has_stream_reactions: true,
+        has_videos: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
+        deletes_many: true,
         has_pins: true,
         has_shelf: true,
         has_polls: true,
@@ -322,6 +333,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
+        has_copies: true,
         has_incidents: true,
         has_decisions: true,
         has_dice: true,

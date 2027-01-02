@@ -91,6 +91,7 @@ class PrioritySpeakers extends ChangeNotifier {
   }
 
   void _update() {
+    if (_session.isCallElsewhere) return;
     final channelId = _session.callChannel?.id;
     if (channelId != _channelId) _asked = null;
     _channelId = channelId;

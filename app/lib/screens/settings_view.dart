@@ -65,11 +65,14 @@ final streamerPage = SettingsPage(
 final gamesPage = SettingsPage(
   'Games',
   Icons.sports_esports_outlined,
-  (settings, session, _) => ActivityPage(
-    games: session.games,
-    above: session.hasMyGames
-        ? MyGamesSection(session: session, settings: settings)
-        : null,
+  (settings, session, _) => Builder(
+    builder: (context) => ActivityPage(
+      games: session.games,
+      above: session.hasMyGames
+          ? MyGamesSection(session: session, settings: settings)
+          : null,
+      switcher: VoiceScope.gameSwitcherOf(context),
+    ),
   ),
 );
 

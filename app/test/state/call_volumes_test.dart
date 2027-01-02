@@ -66,6 +66,21 @@ void main() {
     expect(volumes.of('ben'), CallVolumes.loudest);
   });
 
+  test('one volume for everyone scales what each person has', () {
+    volumes
+      ..change('ben', 1.5)
+      ..keep('ben');
+    show([_ben('1')]);
+    settings.choicesForNow = CallVolumes.forNow(everyone: 0.5);
+    expect(calls.volumes, {'ben:1': 0.75});
+    expect(volumes.of('ben'), 1.5);
+    volumes.change('ben', 1);
+    expect(calls.volumes, {'ben:1': 0.5});
+    volumes.keep('ben');
+    settings.choicesForNow = const {};
+    expect(calls.volumes, {'ben:1': 1});
+  });
+
   test('can be others for now, until the person changes one', () {
     volumes
       ..change('ben', 0.5)

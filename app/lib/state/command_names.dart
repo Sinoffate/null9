@@ -12,6 +12,7 @@ const commandNames = {
   'dnd',
   'events',
   'form',
+  'guest',
   'hand',
   'join',
   'leave',
@@ -20,6 +21,7 @@ const commandNames = {
   'online',
   'open',
   'people',
+  'roll',
   'search',
   'server',
   'settings',
@@ -36,4 +38,5 @@ const commandNames = {
   'undeafen',
   'unmute',
   'volume',
+  'whoknows',
 };

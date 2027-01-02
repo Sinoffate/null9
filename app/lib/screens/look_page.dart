@@ -15,6 +15,7 @@ import '../interfaces/scene_theme.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
+import '../theme/half_of_day.dart';
 import '../theme/look.dart';
 import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
@@ -24,6 +25,7 @@ import '../theme/theme_file.dart';
 import '../theme_sharing/server_themes.dart';
 import '../theme_sharing/share_theme_dialog.dart';
 import 'colour_dialog.dart';
+import 'day_themes.dart';
 import 'easier_reading.dart';
 import 'look_preview.dart';
 import 'segments.dart';
@@ -56,7 +58,23 @@ class LookPage extends StatefulWidget {
 
 class _LookPageState extends State<LookPage> {
   Settings get _settings => widget.settings;
-  Look get _look => _settings.look;
+
+  /// The half whose theme this page changes, while the person has two.
+  HalfOfDay _edited = HalfOfDay.day;
+
+  /// The theme that this page changes.
+  Look get _look =>
+      _settings.followsDay ? _settings.themeFor(_edited) : _settings.look;
+
+  /// The theme that says where things are, which is that of the day while there are two.
+  Look get _layoutLook =>
+      _settings.followsDay ? _settings.themeFor(HalfOfDay.day) : _settings.look;
+
+  /// The colours of the theme that this page changes. The app itself can have those of an
+  /// interface, or of the other half of the day.
+  Palette get _own => _settings.followsDay
+      ? halfPalette(_settings, _edited)
+      : ownPalette(_settings);
 
   String? _problem;
 
@@ -68,10 +86,30 @@ class _LookPageState extends State<LookPage> {
 
   void _pick(Look look) {
     setState(() => _problem = null);
-    _settings.look = look;
+    if (_settings.followsDay) {
+      _settings.setThemeFor(_edited, look);
+    } else {
+      _settings.look = look;
+    }
   }
 
   void _change(Look look) => _pick(look.copyWith(name: _changedName));
+
+  void _changeLayout(Look look) => _settings.followsDay
+      ? _settings.setThemeFor(HalfOfDay.day, look.copyWith(name: _changedName))
+      : _change(look);
+
+  /// Whether [theme] is the one that this page changes. With two, that does not depend on
+  /// the layout, because turning them on can give a ready-made one another.
+  bool _isPicked(Look theme) =>
+      theme == _look ||
+      _settings.followsDay &&
+          theme ==
+              _look.copyWith(
+                side: theme.side,
+                spacing: theme.spacing,
+                textSize: theme.textSize,
+              );
 
   void _say(String text, {SnackBarAction? action}) {
     if (!mounted) return;
@@ -92,12 +130,29 @@ class _LookPageState extends State<LookPage> {
   }
 
   void _delete(Look theme) {
+    // Also while there is one theme for all day, so that "Undo" puts back everything.
+    final halves = [
+      for (final half in HalfOfDay.values)
+        if (_settings.themeFor(half) == theme) half,
+    ];
     _settings.deleteTheme(theme);
+    final instead = [
+      if (_settings.followsDay)
+        for (final half in halves)
+          'the ${half.name} uses ${_settings.themeFor(half).name}',
+    ].join(' and ');
     _say(
-      '${theme.name} is deleted.',
+      instead.isEmpty
+          ? '${theme.name} is deleted.'
+          : '${theme.name} is deleted, so $instead.',
       action: SnackBarAction(
         label: 'Undo',
-        onPressed: () => _settings.saveTheme(theme),
+        onPressed: () {
+          _settings.saveTheme(theme);
+          for (final half in halves) {
+            _settings.setThemeFor(half, theme);
+          }
+        },
       ),
     );
   }
@@ -212,13 +267,13 @@ class _LookPageState extends State<LookPage> {
       for (final theme in Look.readyMade)
         _ThemeCard(
           theme: theme,
-          isPicked: theme == _look,
+          isPicked: _isPicked(theme),
           onTap: () => _pick(theme),
         ),
       for (final theme in _settings.themes)
         _ThemeCard(
           theme: theme,
-          isPicked: theme == _look,
+          isPicked: _isPicked(theme),
           onTap: () => _pick(theme),
           onDelete: () => _delete(theme),
         ),
@@ -228,8 +283,7 @@ class _LookPageState extends State<LookPage> {
   Widget _colours() {
     final look = _look;
     final palette = context.palette;
-    // The app itself can have the colours of an interface.
-    final own = ownPalette(_settings);
+    final own = _own;
     Widget row(String label, Color colour, Look Function(Color) change) =>
         _ColourRow(
           label: label,
@@ -371,21 +425,23 @@ class _LookPageState extends State<LookPage> {
 
   Widget _layout() {
     final look = _look;
+    final layout = _layoutLook;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
         _Choice(
           label: 'Channel list',
-          value: look.side,
+          value: layout.side,
           choices: const {ListSide.left: 'Left', ListSide.right: 'Right'},
-          onChanged: (side) => _change(_look.copyWith(side: side)),
+          onChanged: (side) => _changeLayout(_layoutLook.copyWith(side: side)),
         ),
         _Choice(
           label: 'Spacing',
-          value: look.spacing,
+          value: layout.spacing,
           choices: const {Spacing.roomy: 'Roomy', Spacing.compact: 'Compact'},
-          onChanged: (spacing) => _change(_look.copyWith(spacing: spacing)),
+          onChanged: (spacing) =>
+              _changeLayout(_layoutLook.copyWith(spacing: spacing)),
         ),
         _Choice(
           label: 'Corners',
@@ -399,14 +455,21 @@ class _LookPageState extends State<LookPage> {
         ),
         _Choice(
           label: 'Text size',
-          value: look.textSize,
+          value: layout.textSize,
           choices: const {
             TextSize.small: 'Small',
             TextSize.medium: 'Medium',
             TextSize.large: 'Large',
           },
-          onChanged: (size) => _change(_look.copyWith(textSize: size)),
+          onChanged: (size) =>
+              _changeLayout(_layoutLook.copyWith(textSize: size)),
         ),
+        if (_settings.followsDay)
+          Text(
+            'The side of the list, the spacing and the text size are the same by '
+            'day and by night.',
+            style: TextStyle(fontSize: 14, color: context.palette.muted),
+          ),
         // These are not part of a theme, which people share with others.
         _Choice(
           label: 'Moving profile pictures',
@@ -504,12 +567,24 @@ class _LookPageState extends State<LookPage> {
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: Note(
-            text:
+            text: switch (chosen.dayAndNight) {
+              final has? when _settings.followsDay =>
+                '${chosen.name} has colors of its own. It has $has, and changes '
+                    'at the same times. You see your themes in the normal view.',
+              _ =>
                 '${chosen.name} has colors of its own. You see your theme in the '
-                'normal view.',
+                    'normal view.',
+            },
           ),
         ),
     ],
+    if (_settings.triesLater)
+      DayThemes(
+        settings: _settings,
+        edited: _edited,
+        onEdit: (half) => setState(() => _edited = half),
+      ),
+    if (_settings.followsDay) _heading('Choose for the ${_edited.name}'),
     if (widget.session case final session?) _serverThemes(session),
     _themes(),
     _heading('Colors'),
@@ -547,10 +622,20 @@ class _LookPageState extends State<LookPage> {
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
         final inset = context.palette.page();
-        final preview = SceneTheme(
-          palette: ownPalette(_settings),
-          child: const LookPreview(),
-        );
+        Widget preview = SceneTheme(palette: _own, child: const LookPreview());
+        if (_settings.followsDay) {
+          preview = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              Text(
+                'How the ${_edited.name} looks',
+                style: TextStyle(fontSize: 14, color: context.palette.muted),
+              ),
+              Expanded(child: preview),
+            ],
+          );
+        }
         if (box.maxWidth < 860) {
           return ListView(
             padding: inset,

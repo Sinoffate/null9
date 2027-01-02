@@ -87,7 +87,7 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
   }
   if (share.isPaused) {
     return note(
-      'Paused, so that your call stays clear',
+      'Paused, so that the rest stays clear',
       'Your connection is too slow for all of it. The picture comes back by '
           'itself.',
     );

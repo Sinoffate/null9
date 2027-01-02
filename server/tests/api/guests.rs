@@ -205,11 +205,13 @@ pub fn addresses() -> Vec<(String, Vec<Method>)> {
 }
 
 /// Open to anyone, with an account or without. They look at no token.
-const FOR_STRANGERS: [&str; 15] = [
+const FOR_STRANGERS: [&str; 16] = [
     "POST /sign-in",
     "POST /register",
     "POST /setup",
     "GET /about",
+    // Only what time it is.
+    "GET /clock",
     "GET /healthz",
     "POST /guest/look",
     "POST /guest/join",
@@ -334,7 +336,7 @@ async fn a_guest_sees_where_they_go_before_giving_a_name(db: PgPool) {
         json!({
             "server_name": "Test", "channel_name": offer["channel_name"], "made_by": "ann",
             "expires_at": pass["expires_at"], "may_speak": false,
-            "is_recorded": false, "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16,
+            "is_recorded": false, "is_someone_there": true, "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16,
             "privacy_url": null,
         })
     );
@@ -845,6 +847,33 @@ async fn taking_a_guest_out_ends_the_pass_with_all_its_uses(db: PgPool) {
 
 /// Number 5.
 #[sqlx::test]
+async fn a_guest_stays_behind_when_the_call_is_split(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bob = s.server.join(&s.ann, &s.id, "bob").await;
+    let bobs = device(&bob, json!([])).await;
+    let gus = s.guest(&s.code().await, "Gus").await;
+    let guss = gus.device(microphone());
+    s.room(&[&bobs, &guss]);
+    let teams = json!({ "teams": [
+        { "name": "Team 1", "people": [bob.id, gus.client.id] },
+        { "name": "Team 2", "people": [s.ann.id] },
+    ] });
+    let done = s.ann.post(&format!("/channels/{}/teams", s.lounge), teams).await.ok(200);
+    let results: Vec<_> =
+        done["people"].as_array().unwrap().iter().map(|person| text(&person["result"])).collect();
+    assert_eq!(results, ["moved", "refused", "moved"]);
+    s.media.wait_for(&s.lounge, &[&guss]).await;
+
+    // Their pass is still for the first channel, and nothing lets them into the other.
+    let one = text(&done["teams"][0]);
+    let call = gus.client.post("/guest/call", Value::Null).await.ok(200);
+    assert_eq!(call["room"], json!(s.lounge));
+    gus.client.post(&format!("/channels/{one}/call"), Value::Null).await.ok(401);
+    s.media.set(json!({ (one.as_str()): [bobs, guss], (s.lounge.as_str()): [s.anns] }));
+    s.media.wait_for(&one, &[&bobs]).await;
+}
+
+#[sqlx::test]
 async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     let s = Scene::start(db).await;
     let (later, code) = (s.code().await, s.code().await);
@@ -866,6 +895,8 @@ async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     // Nobody new comes in meanwhile.
     let refused = join(&s.server, &later, "Tav").await.ok(409);
     assert_eq!(refused["error"]["code"], "nobody_there");
+    let offer = s.server.anyone().post("/guest/look", json!({ "code": later })).await.ok(200);
+    assert_eq!(offer["is_someone_there"], false);
     // Someone who comes back stops the clock.
     s.room(&[&of_gus]);
     s.look_around().await;
@@ -955,6 +986,7 @@ async fn a_guest_sees_the_recording_sign_before_any_keys(db: PgPool) {
     let code = s.code().await;
     let offer = s.server.anyone().post("/guest/look", json!({ "code": code })).await.ok(200);
     assert_eq!(offer["is_recorded"], true);
+    assert_eq!(offer["is_someone_there"], true);
     let gus = s.guest(&code, "Gus").await;
     s.room(&[&gus.device(microphone())]);
     let mut phone = Phone::on(gus.identity.clone(), gus.live().await, &s.lounge);

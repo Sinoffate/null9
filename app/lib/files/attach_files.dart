@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../screenshots/mark_up_page.dart';
+import '../picture_words/attached_words.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart' show hasLargeText;
 import '../theme/palette.dart';
@@ -13,9 +15,20 @@ import 'file_saver.dart';
 import 'file_settings.dart';
 import 'long_paste.dart';
 import 'outgoing_file.dart';
+import 'shared_picture.dart';
 
 /// As many as the server takes with one message.
 const filesPerMessage = 10;
+
+/// Lets everything below it take a screenshot. [take] is null where that is not possible.
+class ScreenshotTaker extends InheritedWidget {
+  const ScreenshotTaker({super.key, required this.take, required super.child});
+
+  final VoidCallback? take;
+
+  @override
+  bool updateShouldNotify(ScreenshotTaker old) => take != old.take;
+}
 
 /// Adds files to a message that someone is writing, or makes something else instead.
 class AttachButton extends StatefulWidget {
@@ -26,6 +39,7 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onFindTime,
     this.onAddTask,
+    this.takesScreenshots = true,
     this.onAddTime,
     this.picker = const SystemFilePicker(),
   });
@@ -43,6 +57,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// False in a private conversation. The window of a screenshot sends to channels only.
+  final bool takesScreenshots;
 
   /// Writes a time into the message. Null when nobody can do that here.
   final VoidCallback? onAddTime;
@@ -81,10 +98,19 @@ class _AttachButtonState extends State<AttachButton> {
       final max? => () => unawaited(_pick(max)),
       null => null,
     };
+    final takeScreenshot = widget.takesScreenshots && addFiles != null
+        ? context.dependOnInheritedWidgetOfExactType<ScreenshotTaker>()?.take
+        : null;
     final groups = [
       [
         if (addFiles != null)
           MenuAction(Icons.attach_file, 'Add files', addFiles),
+        if (takeScreenshot != null)
+          MenuAction(
+            Icons.screenshot_monitor,
+            'Take a screenshot',
+            takeScreenshot,
+          ),
         if (widget.onAddTime case final add?)
           MenuAction(Icons.schedule, 'Add a time', add, typed: '/time'),
       ],
@@ -118,6 +144,7 @@ class _AttachButtonState extends State<AttachButton> {
         tooltip:
             widget.onAddTask != null ||
                 widget.onFindTime != null ||
+                takeScreenshot != null ||
                 widget.onAddTime != null
             ? 'Add something'
             : 'Add files or a poll',
@@ -200,63 +227,151 @@ Future<bool> _askAnyway(BuildContext context, String name) async {
 }
 
 /// The files that go with the message someone is writing.
-class AttachedFiles extends StatelessWidget {
-  const AttachedFiles({super.key, required this.files, this.asText});
+class AttachedFiles extends StatefulWidget {
+  const AttachedFiles({
+    super.key,
+    required this.files,
+    this.asText,
+    this.maxFileBytes,
+    this.wordsFor,
+  });
 
   final ValueNotifier<List<OutgoingFile>> files;
+
+  /// The largest file that the server takes, if that is known.
+  final int? maxFileBytes;
 
   /// See [PasteChoices.asText].
   final VoidCallback? Function(OutgoingFile file)? asText;
 
-  void _replace(OutgoingFile file, OutgoingFile? by) => files.value = [
-    for (final other in files.value)
+  /// The name of the channel whose people can search for the words in pictures. Null where the
+  /// server can't have them, as in a private chat.
+  final String? wordsFor;
+
+  @override
+  State<AttachedFiles> createState() => _AttachedFilesState();
+}
+
+class _AttachedFilesState extends State<AttachedFiles> {
+  /// The picture whose words are on screen.
+  OutgoingFile? _open;
+
+  void _replace(OutgoingFile file, OutgoingFile? by) => widget.files.value = [
+    for (final other in widget.files.value)
       if (other != file) other else ?by,
   ];
 
+  Future<void> _markUp(BuildContext context, OutgoingFile file) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) =>
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+    try {
+      final marked = await markUp(context, file);
+      if (marked == null) return;
+      if (widget.maxFileBytes case final most? when marked.size > most) {
+        return say(
+          'With what you drew, ${file.pickedName} is too large. This server takes '
+          'files of up to ${sizeText(most)}.',
+        );
+      }
+      // The new picture has words of its own.
+      file.words?.giveUp();
+      _replace(file, marked);
+    } on NotAPicture {
+      say('${file.pickedName} can\'t be marked up.');
+    } on FileSystemException {
+      say('${file.pickedName} could not be read.');
+    }
+  }
+
+  void _remove(OutgoingFile file) {
+    file.words?.giveUp();
+    _replace(file, null);
+  }
+
+  Widget _chip(OutgoingFile file) => InputChip(
+    label: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240),
+      child: Text(
+        '${file.pickedName}, ${sizeText(file.size)}',
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+    deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
+    onDeleted: () => _remove(file),
+  );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: files,
-    builder: (context, all, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        for (final file in all)
-          if (file.pastedText case final text?)
-            _PasteBox(
-              // The same object for as long as only the name changes.
-              key: ObjectKey(text),
-              file: file,
-              onName: (name) => _replace(file, pastedFile(text, name: name)),
-              onRemove: () => _replace(file, null),
-              asText: asText?.call(file),
-            ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final file in all.where((file) => file.pastedText == null))
-              InputChip(
-                key: ObjectKey(file),
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  child: Text(
-                    '${file.pickedName}, ${sizeText(file.size)}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
-                onDeleted: () => _replace(file, null),
+    valueListenable: widget.files,
+    builder: (context, all, _) {
+      final place = widget.wordsFor;
+      final triesLater = FileSettings.of(context)?.triesLater ?? false;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          for (final file in all)
+            if (file.pastedText case final text?)
+              _PasteBox(
+                // The same object for as long as only the name changes.
+                key: ObjectKey(text),
+                file: file,
+                onName: (name) => _replace(file, pastedFile(text, name: name)),
+                onRemove: () => _replace(file, null),
+                asText: widget.asText?.call(file),
               ),
-          ],
-        ),
-        if (all.any((file) => file.isCleaned))
-          Text(
-            'Place, time and camera were taken out of your photos. They are sent '
-            'under a plain name.',
-            style: TextStyle(fontSize: 14, color: context.palette.muted),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final file in all.where((file) => file.pastedText == null))
+                Wrap(
+                  key: ObjectKey(file),
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _chip(file),
+                    // Nobody gives the server words for a GIF that it keeps.
+                    if (place != null &&
+                        file.gifId == null &&
+                        isNamedLikePicture(name: file.name, size: file.size))
+                      AttachedWords(
+                        file: file,
+                        isOpen: _open == file,
+                        onPressed: () =>
+                            setState(() => _open = _open == file ? null : file),
+                      ),
+                    if (triesLater && canMarkUp(file))
+                      TextButton.icon(
+                        icon: const Icon(Icons.draw_outlined),
+                        label: Text(
+                          'Mark up',
+                          semanticsLabel: 'Mark up ${file.pickedName}',
+                        ),
+                        onPressed: () => unawaited(_markUp(context, file)),
+                      ),
+                  ],
+                ),
+            ],
           ),
-      ],
-    ),
+          if ((_open, _open?.words, place)
+              case (final open?, final words?, final place?)
+              when all.contains(open))
+            AttachedWordsPanel(
+              words: words,
+              place: place,
+              onTakenOut: () => setState(() => _open = null),
+            ),
+          if (all.any((file) => file.isCleaned))
+            Text(
+              'Place, time and camera were taken out of your photos. They are sent '
+              'under a plain name.',
+              style: TextStyle(fontSize: 14, color: context.palette.muted),
+            ),
+        ],
+      );
+    },
   );
 }
 

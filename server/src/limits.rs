@@ -66,6 +66,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     shelf: Bucket<Uuid>,
     link_previews: Bucket<Uuid>,
@@ -97,10 +98,15 @@ pub struct Limits {
     host_reports: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
+    /// Counts pictures.
+    shows_me: Bucket<Uuid>,
     idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
+    teams: Bucket<Uuid>,
+    teams_shown: Bucket<Uuid>,
+    timers: Bucket<Uuid>,
     move_ins: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
@@ -108,6 +114,8 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    video_messages: Bucket<Uuid>,
+    video_changes: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
@@ -156,6 +164,7 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
             shelf: Bucket::new(30.0, 0.5),
@@ -190,10 +199,15 @@ impl Default for Limits {
             host_reports: Bucket::new(10.0, 1.0 / 300.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
+            // Nobody has to prove it, so without this one person could empty the wall.
+            shows_me: Bucket::new(20.0, 20.0 / 86_400.0),
             idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
+            teams: Bucket::new(10.0, 1.0 / 20.0),
+            teams_shown: Bucket::new(20.0, 0.5),
+            timers: Bucket::new(10.0, 0.1),
             // Each can be many changes, with the server locked meanwhile.
             move_ins: Bucket::new(5.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
@@ -204,6 +218,9 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            // To compare clocks, an app sends a few at once.
+            video_messages: Bucket::new(30.0, 1.0),
+            video_changes: Bucket::new(20.0, 1.0),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
@@ -332,6 +349,11 @@ impl Limits {
         self.themes.take(user)
     }
 
+    /// All of the person's devices load their settings again.
+    pub fn settings(&self, user: Uuid) -> Result<()> {
+        self.settings.take(user)
+    }
+
     pub fn emoji(&self, user: Uuid) -> Result<()> {
         self.emoji.take(user)
     }
@@ -456,6 +478,10 @@ impl Limits {
         self.statuses.take(user)
     }
 
+    pub fn shows_me(&self, user: Uuid, pictures: usize) -> Result<()> {
+        self.shows_me.take_many(user, pictures as f64)
+    }
+
     /// For saying that nobody uses a device.
     pub fn idle(&self, session: Uuid) -> Result<()> {
         self.idle.take(session)
@@ -472,6 +498,20 @@ impl Limits {
     /// For making or changing one. Every app in the server then loads its channels again.
     pub fn temporary_channel(&self, user: Uuid) -> Result<()> {
         self.temporary_channels.take(user)
+    }
+
+    /// For splitting a call into teams or bringing everyone back. Every app in the server may
+    /// load its channels again after it.
+    pub fn teams(&self, user: Uuid) -> Result<()> {
+        self.teams.take(user)
+    }
+
+    pub fn teams_shown(&self, user: Uuid) -> Result<()> {
+        self.teams_shown.take(user)
+    }
+
+    pub fn timer(&self, user: Uuid) -> Result<()> {
+        self.timers.take(user)
     }
 
     /// For a private call, which rings on every device of the others.
@@ -509,6 +549,15 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    pub fn video_message(&self, session: Uuid) -> Result<()> {
+        self.video_messages.take(session)
+    }
+
+    /// For what everyone who watches a video notices.
+    pub fn video_change(&self, user: Uuid) -> Result<()> {
+        self.video_changes.take(user)
     }
 
     /// Everyone in the call hears a sound.
