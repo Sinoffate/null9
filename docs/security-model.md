@@ -1232,6 +1232,8 @@ hold the microphone open.
   another program comes to the front. What is held when Null9 comes back doesn't count. With a mouse or a
   finger it also ends when the call has to reconnect, or when something opens over the button.
 - **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
+- **On a TV nobody is heard.** While the big screen is chosen there, Null9 neither asks for the microphone nor
+  opens it, also for a voice message or to test it. Choosing the big screen in a call closes it at once. Someone who then chooses the normal view in a call stays muted until they unmute.
 - Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
   buttons.
 
