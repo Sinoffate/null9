@@ -45,8 +45,8 @@ Widget? phoneLine(CallService calls, CallActions actions) {
     return PanelQuestion(
       title: 'Your screen is covered',
       text:
-          'Your phone rang while you shared your screen. Viewers see a black '
-          'picture.',
+          'Your phone rang while you shared your screen. Viewers see "Paused" '
+          'and no picture.',
       buttons: [
         OutlinedButton(
           style: PanelQuestion.tight,

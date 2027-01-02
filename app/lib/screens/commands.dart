@@ -190,6 +190,8 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    this.cover,
+    this.uncover,
     required this.check,
     this.terminal,
     required this.leave,
@@ -231,6 +233,12 @@ class CommandPlaces {
   final Future<void> Function()? stopCamera;
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
+
+  /// Puts the pause card up. Null if there is nothing to cover, or it is up already.
+  final Future<void> Function()? cover;
+
+  /// Takes it away. Null if it is not up.
+  final Future<void> Function()? uncover;
 
   /// Finds out why a call sounds bad.
   final void Function() check;
@@ -798,6 +806,16 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    if (to.cover case final cover?)
+      Command('cover', 'Cover what you share with the pause card', () async {
+        await cover();
+        return _did('The pause card is coming. The call shows when it is up.');
+      }),
+    if (to.uncover case final uncover?)
+      Command('uncover', 'Show what you share again', () async {
+        await uncover();
+        return _did('Viewers see your screen again.');
+      }),
     Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
     if (to.sleepTimer case final timer?)
       Command.about(

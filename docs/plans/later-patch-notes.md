@@ -82,13 +82,17 @@ without the switch "Try what comes after 0.5.0", which
   notification that you can answer from there. The sound has its own volume, and can be turned off. For a channel that not
   everyone may join, someone who may change its permissions turns this on in the channel's settings. In
   streamer mode, knocks are held back unless you ask to be told of them without a name.
+- **Say what is going on.** Anyone in a call who may speak can write one line, such as "Last round",
+  below the title of the call's page. It stands below the channel's name for everyone who sees the
+  channel, so they know before they join, and goes when the call ends. It is not encrypted, and
+  whoever runs the server can read it.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show
   numbers in place of names, and needs "Notifications on this phone".
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
-  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
-  each one may do. It does not protect you from a bad program.
+  in the settings, and give each program a key. It can then mute you, join a channel, play a sound or put up
+  the pause card, and you choose what each one may do. It does not protect you from a bad program.
 - **Show the others a terminal.** On Windows and Linux, the share window has a tab "Terminal", and there is
   the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
   Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
@@ -102,6 +106,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Streams
 
+- **Cover your screen with a card.** While you share or stream, press "Cover", or a key of your own. Viewers stay and see
+  a card instead of your screen: a few words on a color, or a picture of yours, from the page "Streams" in the settings. Null9
+  says "Viewers see the pause card" once it is up. Look for that before you open something private. The sound of your computer
+  stops meanwhile, unless you choose otherwise. Your microphone stays as it is. In some shares viewers see "Paused" and no
+  picture instead of the card, such as from a phone. Not for streams from OBS, which has scenes for this.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's

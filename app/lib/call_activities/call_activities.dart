@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../permissions/parts.dart' show attempt;
+import '../predictions/prediction_card.dart' show predictionIcon;
+import '../predictions/prediction_places.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
@@ -41,6 +43,42 @@ CallActivity? _tableOf(Session session) =>
         whyNot: null,
         start: (context) => CallPlaces.of(context).openTable(),
       );
+
+/// Asks who wins, or what else will happen.
+CallActivity? _predictionIn(
+  Session session,
+  String channelId, {
+  required bool isInCall,
+}) => !session.hasPredictions(channelId)
+    ? null
+    : (
+        icon: predictionIcon,
+        text: 'Prediction',
+        whyNot: whyNotAsk(session, channelId),
+        start: (context) =>
+            unawaited(askIn(context, session, channelId, isInCall: isInCall)),
+      );
+
+/// What changes the list of activities.
+Listenable _changesOf(Session session) => Listenable.merge([
+  session,
+  session.calls.state,
+  session.calls.watching.state,
+  session.predictions,
+  session.timer,
+]);
+
+/// What someone can do with those who watch their stream, while they are in no call. In a
+/// call, [activitiesOf] has it all.
+List<ActivityGroup> _besideStream(Session session) {
+  final own = session.calls.watching.state.value.own;
+  if (session.callChannel != null || own?.streamId == null) return const [];
+  final activities = [?_predictionIn(session, own!.channelId, isInCall: false)];
+  return [
+    if (activities.isNotEmpty)
+      (title: 'For everyone who watches', activities: activities),
+  ];
+}
 
 /// Null if the server of the call has no timers.
 CallActivity? _timingOf(Session session) {
@@ -121,7 +159,13 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     ? const []
     : [
         for (final ActivityGroup group in [
-          (title: 'Play', activities: [?_tableOf(session)]),
+          (
+            title: 'Play',
+            activities: [
+              ?_tableOf(session),
+              ?_predictionIn(session, session.callChannel!.id, isInCall: true),
+            ],
+          ),
           (
             title: 'For the evening',
             activities: [
@@ -135,15 +179,24 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
           if (group.activities.isNotEmpty) group,
       ];
 
-/// Opens the menu of activities, at the bottom of a call's page.
+/// Opens the menu of activities, at the bottom of a call's page or beside the own stream.
 class ActivitiesButton extends StatelessWidget {
-  const ActivitiesButton({super.key, required this.session});
+  const ActivitiesButton({super.key, required this.session})
+    : _groupsOf = activitiesOf;
+
+  /// For someone who streams without a call. It is empty for everyone else.
+  const ActivitiesButton.besideStream({super.key, required this.session})
+    : _groupsOf = _besideStream;
 
   final Session session;
+  final List<ActivityGroup> Function(Session session) _groupsOf;
 
   @override
-  Widget build(BuildContext context) {
-    final groups = activitiesOf(session);
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _changesOf(session), builder: _build);
+
+  Widget _build(BuildContext context, Widget? _) {
+    final groups = _groupsOf(session);
     if (groups.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
       menuChildren: [
@@ -220,7 +273,7 @@ class _ActivitiesWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, session.calls.state, session.timer]),
+    listenable: _changesOf(session),
     builder: (context, _) {
       final groups = activitiesOf(session);
       if (groups.isEmpty) {
@@ -262,11 +315,7 @@ class _ActivitiesSheet extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
     child: ListenableBuilder(
-      listenable: Listenable.merge([
-        session,
-        session.calls.state,
-        session.timer,
-      ]),
+      listenable: _changesOf(session),
       builder: (_, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

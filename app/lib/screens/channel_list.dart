@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../channel_copy/save_copy_dialog.dart';
@@ -36,6 +37,7 @@ import '../state/closed.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -863,6 +865,8 @@ class _ChannelListState extends State<ChannelList> {
                   // Whoever is there sees the message itself.
                   hasVoiceDraft:
                       !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                  line: session.lineOf(channel),
+                  nameOf: session.nameOf,
                   isMuted: switch (muteOf(channel)) {
                     Mute.channel || Mute.server => true,
                     Mute.none || null => false,
@@ -1450,6 +1454,8 @@ class _ChannelRow extends StatelessWidget {
     required this.isInCall,
     required this.isRecorded,
     required this.hasVoiceDraft,
+    required this.line,
+    required this.nameOf,
     required this.isMuted,
     required this.isJoining,
     required this.joins,
@@ -1478,6 +1484,10 @@ class _ChannelRow extends StatelessWidget {
   /// Whether a voice message waits here to be sent.
   final bool hasVoiceDraft;
 
+  /// What is going on in its call, and the name of who wrote that.
+  final CallLine? line;
+  final String Function(String userId) nameOf;
+
   /// Whether it notifies about nothing, by itself or with all others.
   final bool isMuted;
 
@@ -1501,6 +1511,10 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final words = switch (line) {
+      null => null,
+      final line => StreamerScope.safeText(context, line.text),
+    };
     final isTeam = splitName != null;
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
@@ -1511,6 +1525,11 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      detail: words,
+      fullDetail: switch (line) {
+        null => null,
+        final line => '$words (${nameOf(line.userId)})',
+      },
       mayCut: true,
       sign: temporary != null && !isTeam
           ? TemporarySign(temporary, people: people)
@@ -1526,6 +1545,7 @@ class _ChannelRow extends StatelessWidget {
           '${channel.name}, temporary $kind channel',
           ?temporary.placesText(people),
         ],
+        ?words,
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (hasVoiceDraft) 'a voice message waits to be sent',
@@ -2192,6 +2212,8 @@ class ListButton extends StatelessWidget {
     required this.colour,
     required this.onTap,
     this.label,
+    this.detail,
+    this.fullDetail,
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
@@ -2215,6 +2237,11 @@ class ListButton extends StatelessWidget {
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
+
+  /// Small, on a line of its own below the rest. It is cut off where it is too long, and the
+  /// tooltip has [fullDetail].
+  final String? detail;
+  final String? fullDetail;
   final String? label;
   final Color colour;
   final bool isBold;
@@ -2255,6 +2282,35 @@ class ListButton extends StatelessWidget {
         fontWeight: isBold ? FontWeight.bold : null,
       ),
     );
+    Widget words = sign == null
+        ? name
+        : Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [name, ?sign],
+          );
+    if (detail case final detail?) {
+      words = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          words,
+          Text(
+            detail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: palette.listMuted),
+          ),
+        ],
+      );
+    }
+    if (sign != null || detail != null) {
+      words = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: words,
+      );
+    }
     final row = Semantics(
       label: label ?? text,
       hint: tip,
@@ -2283,19 +2339,7 @@ class ListButton extends StatelessWidget {
                 spacing: 8,
                 children: [
                   leading ?? Icon(icon, size: 18, color: palette.listMuted),
-                  Expanded(
-                    child: sign == null
-                        ? name
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              children: [name, ?sign],
-                            ),
-                          ),
-                  ),
+                  Expanded(child: words),
                   if (trailing case final trailing?)
                     // The name keeps some room beside very large text.
                     ConstrainedBox(
@@ -2313,7 +2357,7 @@ class ListButton extends StatelessWidget {
     return tip == null
         ? row
         : Tooltip(
-            message: tip,
+            message: [tip, ?fullDetail].join('\n'),
             triggerMode: TooltipTriggerMode.manual,
             waitDuration: const Duration(milliseconds: 500),
             excludeFromSemantics: true,

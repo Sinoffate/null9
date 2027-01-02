@@ -536,7 +536,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
-    _programs?.runner = _runner = CommandRunner(_session, _board);
+    _programs?.runner = _runner = CommandRunner(
+      _session,
+      _board,
+      widget.settings,
+    );
     _fromPrograms = _programs?.deeds.listen(_onDeed);
     _voicePlayer = VoicePlayer(
       calls: _session.calls,
@@ -700,8 +704,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onDeed(ProgramDeed deed) {
     final words = deedInWords(deed, hidesName: widget.app.streamerMode.isOn);
     _say(words);
-    // The panel is gone with the call.
-    if (deed.command != Command.leave || !mounted) return;
+    // The panel is gone with the call, or there was none beside a stream.
+    if (_session.callChannel != null && deed.command != Command.leave) return;
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
   }
 
@@ -1209,6 +1214,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   static const _worksWithoutCall = <HotkeyUse>{
+    // For a stream of this session, which needs no call.
+    HotkeyAction.cover,
     HotkeyAction.skipMessage,
     HotkeyAction.readAloud,
     HotkeyAction.nextChannel,
@@ -1262,6 +1269,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (call.share case final share?) {
           unawaited(_pick(share));
         }
+      case HotkeyAction.cover:
+        unawaited(call.toggleCover?.call());
       case HotkeyAction.camera:
         if (call.stopCamera case final stop?) {
           unawaited(stop());
@@ -2140,6 +2149,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isTyping = false,
     bool isLow = false,
     bool isCallOpen = true,
+    bool isCallPageOpen = false,
     bool isStreamOpen = false,
     bool hasButtons = true,
     bool hasActivities = true,
@@ -2163,6 +2173,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isTyping: isTyping,
       isLow: isLow,
       isCallOpen: isCallOpen,
+      isCallPageOpen: isCallPageOpen,
       isStreamOpen: isStreamOpen,
       hasButtons: hasButtons,
       hasActivities: hasActivities,
@@ -3208,6 +3219,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames:
                               _session.games != null || _session.hasMyGames,
                           hasCardDecoding: CardDecoding.here != null,
+                          hasPauseCard:
+                              widget.settings.triesLater &&
+                              canShare(_session.calls, widget.settings),
                           hasTray: Tray.here != null,
                           hasStart: _session.triesLater,
                           hasDirect: _hasDirect,
@@ -3253,17 +3267,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
+    final isCallOpen =
+        !isList &&
+        _pane == _Pane.channel &&
+        !hasSide &&
+        _session.channel?.id == _session.callChannel?.id;
     final callBar = _callBar(
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
       hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
-      isCallOpen:
-          !isList &&
-          _pane == _Pane.channel &&
-          !hasSide &&
-          _session.channel?.id == _session.callChannel?.id,
+      isCallOpen: isCallOpen,
+      isCallPageOpen: isCallOpen,
     );
     return ListenableBuilder(
       listenable: _sheet,
@@ -3723,6 +3739,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasWhispers: _whispers != null,
                       hasGames: _session.games != null || _session.hasMyGames,
                       hasCardDecoding: CardDecoding.here != null,
+                      hasPauseCard:
+                          widget.settings.triesLater &&
+                          canShare(_session.calls, widget.settings),
                       hasTray: Tray.here != null,
                       hasStart: _session.triesLater,
                       hasDirect: _hasDirect,
@@ -3737,7 +3756,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
             // The page of the call has a button for them.
-            _callBar(hasActivities: false),
+            _callBar(
+              hasActivities: false,
+              isCallPageOpen:
+                  pane == null &&
+                  (!hasSide || isSideBeside) &&
+                  _session.channel?.id == _session.callChannel?.id,
+            ),
           ],
         ),
       ),

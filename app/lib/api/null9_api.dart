@@ -767,6 +767,13 @@ abstract interface class Null9Api implements FileSource {
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
 
+  /// Says what is going on in the call that this device is in. An empty [text] takes away
+  /// what was there.
+  Future<void> setCallLine(String channelId, String text);
+
+  /// The same for whoever manages the channel, also from outside the call.
+  Future<void> removeCallLine(String channelId);
+
   /// The time by the server's clock, in milliseconds since 1970.
   Future<int> serverTime();
 

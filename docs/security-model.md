@@ -864,6 +864,22 @@ viewers hear the person, a share also keeps the microphone working beside other 
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
 
+### The pause card
+
+A person can cover what they share or stream with a card, and the app says when viewers see nothing of the screen any more.
+
+- **It is not at once.** Pictures already on their way still arrive, and the app shows "Covering your screen" until the share part has
+  confirmed it. So it is for something private that comes next, not for taking back what was seen.
+- **The card goes out like any picture,** encrypted with the same key. The server isn't told that there is a card. Where the
+  app captures the screen itself, the picture stops instead, and the media server and viewers learn that the share is paused.
+- **The sound of the computer is silent meanwhile,** unless the person chose to keep it. The microphone never changes.
+- **A new share or stream starts without the card.** The button, the key and a program with the switch for it take it away.
+- **Words, color and picture** stay in the app's settings on this device. Viewers get them only as the card.
+- **It can't undo a recording** or what a changed app of a viewer keeps.
+- **The last seconds that a viewer's app could keep** go away at once when the share is paused. Nothing in the app keeps any
+  yet. The card of the share part looks like any other picture to a viewer, so before something keeps them, viewers need a
+  sign that it is on.
+
 ## Watching a share
 
 An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
@@ -1132,9 +1148,9 @@ lists the commands. This part comes after 0.5.0.
   others out, and a file elsewhere needs its permissions set by hand. The command sends
   the key only after the system has confirmed that the same user runs the other end.
 - **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
-  anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
+  anything to other people. Unmuting, joining with an open microphone, playing sounds and taking the pause card away are off for each program until the
   person allows them. A mute by a moderator stays.
-- **A program learns only** whether the person is in a call and muted. Every refusal says the same. A refused channel
+- **A program learns only** whether the person is in a call, muted, and covers what they share with the pause card. Every refusal says the same. A refused channel
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.

@@ -192,6 +192,14 @@ sealed class LiveUpdate {
               id: Guest.fromJson(guest as Json),
           },
       },
+      lines: {
+        for (final MapEntry(key: channelId, value: line)
+            in (json['lines'] as Json? ?? const {}).entries)
+          channelId: (
+            text: (line as Json)['text'] as String,
+            userId: line['user_id'] as String,
+          ),
+      },
       timers: {
         for (final MapEntry(key: channelId, value: timer)
             in (json['timers'] as Json? ?? const {}).entries)
@@ -359,6 +367,9 @@ class LiveSignInRests extends LiveUpdate {
 /// A stream that others can ask to watch, in the call or not.
 typedef LiveStream = ({String userId, String watchGroup});
 
+/// What is going on in a call, in the words of someone who was in it then.
+typedef CallLine = ({String text, String userId});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
@@ -371,6 +382,7 @@ class LivePresence extends LiveUpdate {
     this.splits = const {},
     this.shownTeams = const {},
     this.guests = const {},
+    this.lines = const {},
     this.timers = const {},
   });
 
@@ -395,6 +407,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;
+
+  /// By channel.
+  final Map<String, CallLine> lines;
 
   /// The timer of the call that this person is in, by its channel.
   final Map<String, CallTimer> timers;

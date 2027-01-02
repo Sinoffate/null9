@@ -4406,7 +4406,7 @@ Besides what every round has, the round holds:
 
 Someone asks "Who wins?", and people put points on an answer. It is for the people in a call, for those
 who [watch a stream](streams.md), or for both. `has_predictions` in `GET /servers/{server}` says that this server has
-them. The app does not use it yet.
+them. In the app they are under "Activities", for people who try what comes after the next release.
 
 | Request | Needs |
 | --- | --- |

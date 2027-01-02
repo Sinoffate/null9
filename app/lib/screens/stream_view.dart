@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../call_activities/call_activities.dart';
+import '../predictions/prediction_places.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../state/streams.dart';
@@ -149,6 +151,9 @@ class _StreamPageState extends State<StreamPage> {
                 attemptCall(context, () => session.streams.stop(stream)),
             child: const Text('Stop streaming'),
           ),
+          // On a computer, the panel about the stream is beside it and has the button.
+          if (widget.onBack != null)
+            ActivitiesButton.besideStream(session: session),
           SizedBox(
             width: 360,
             child: StreamMicrophone(session: session, isInPanel: false),
@@ -239,6 +244,13 @@ class _StreamPageState extends State<StreamPage> {
             ),
             if (others.isNotEmpty)
               ShowAllButton(onPressed: widget.onShowAll, isSmall: true),
+            if (!isSideOpen)
+              PredictionOpener(
+                session: _session,
+                place: (channelId: stream.channelId, streamId: stream.id),
+                // It stands above the chat.
+                onPressed: () => widget.settings.setChoice(_side, null),
+              ),
             if (!isPhone && !isSideOpen)
               TextButton.icon(
                 onPressed: () => widget.settings.setChoice(_side, null),
@@ -494,7 +506,12 @@ class _StreamSideState extends State<StreamSide> {
                         ),
                       ],
                     )
-                  : _chat(),
+                  : PredictionAboveChat(
+                      session: session,
+                      channelId: widget.stream.channelId,
+                      streamId: widget.stream.id,
+                      chat: _chat(),
+                    ),
             ),
           ],
         );

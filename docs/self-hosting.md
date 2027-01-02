@@ -698,8 +698,8 @@ NULL9_TIME_ZONE=Europe/Berlin
 
 - The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
   one that doesn't exist, the server uses UTC and says so in its log.
-- The app does not have all the screens for predictions yet. It shows celebrations only to people who try what
-  comes after 0.5.0, in a test version.
+- Celebrations and predictions are not in a release yet. In a test version, turn on "Try what comes after 0.5.0" on
+  the page "Updates".
 
 ### Delete an account
 
