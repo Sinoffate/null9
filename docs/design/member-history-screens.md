@@ -82,7 +82,7 @@ can open "People" gets the profile with a press, as before.
 
 - **It stands where they would write,** in every text channel of that server, until "I have read it". Reading, calls and the other servers go on,
   and nothing opens by itself over a call or a game.
-- **What they had typed** is kept, and is there again afterwards.
+- **What they had typed** is kept, in threads too, and is there again afterwards.
 - **"It doesn't mean that you agree"** stands beside the button, because someone who feels wronged would
   otherwise not press it.
 - **One notification** says "A message from the moderators of nullHybrid", without the text, because others may see

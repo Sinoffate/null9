@@ -11,6 +11,9 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../own_login/paused_cover.dart';
+import '../picture_words/outgoing_words.dart';
+import '../picture_words/words_scope.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -20,6 +23,7 @@ import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -41,6 +45,7 @@ class Null9 extends StatefulWidget {
     this.streamWindows,
     this.voiceWidgets,
     this.frame,
+    this.words,
   });
 
   final AppModel app;
@@ -60,6 +65,9 @@ class Null9 extends StatefulWidget {
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
+  /// Null reads no words in pictures.
+  final WordsReader? words;
+
   @override
   State<Null9> createState() => _Null9State();
 }
@@ -68,8 +76,10 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) =>
-        FileSettings(settings: widget.settings, child: _app(context)),
+    builder: (context, _) => FileSettings(
+      settings: widget.settings,
+      child: WordsScope(reader: widget.words, child: _app(context)),
+    ),
   );
 
   /// Builds everything below [context] again. What never changes, such as a title in an
@@ -111,22 +121,25 @@ class _Null9State extends State<Null9> {
           follows: notifications.follows,
           child: ReadingScope(
             reading: reading,
-            child: StreamerScope(
-              mode: app.streamerMode,
-              child: ListenableBuilder(
-                listenable: app,
-                child: _windows(switch (widget.frame) {
-                  final frame? => FramedWindow(
-                    frame: frame,
-                    interface: interface,
+            child: SignShapes(
+              hasSecond: settings.triesLater,
+              child: StreamerScope(
+                mode: app.streamerMode,
+                child: ListenableBuilder(
+                  listenable: app,
+                  child: _windows(switch (widget.frame) {
+                    final frame? => FramedWindow(
+                      frame: frame,
+                      interface: interface,
+                      child: child!,
+                    ),
+                    null => child!,
+                  }),
+                  builder: (_, child) => ProfileScope(
+                    session: app.session,
+                    motion: settings.pictureMotion,
                     child: child!,
                   ),
-                  null => child!,
-                }),
-                builder: (_, child) => ProfileScope(
-                  session: app.session,
-                  motion: settings.pictureMotion,
-                  child: child!,
                 ),
               ),
             ),
@@ -152,14 +165,18 @@ class _Null9State extends State<Null9> {
               session: session,
               player: SoundPlayer.forThisSystem(),
             ),
-            child: HomeScreen(
+            child: PausedCover(
               key: ObjectKey(session),
               app: app,
               session: session,
-              settings: settings,
-              updates: updates,
-              notifications: notifications,
-              voiceWidgets: widget.voiceWidgets,
+              child: HomeScreen(
+                app: app,
+                session: session,
+                settings: settings,
+                updates: updates,
+                notifications: notifications,
+                voiceWidgets: widget.voiceWidgets,
+              ),
             ),
           );
           return UpdateQuestion(

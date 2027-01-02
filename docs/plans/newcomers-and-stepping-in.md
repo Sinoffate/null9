@@ -151,7 +151,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 | **A family** | Chat, photos, shopping, one voice channel | Parent, Child, who can't make invites or delete messages of others |
 | **Empty** | One for text and one for voice, as today | None |
 
-- **Nothing new on the server.** The lists are in the app, and use what [moving in](../server-api.md#moving-in) uses. So all of it is made or nothing, and nobody gets administrator rights by it.
+- **Almost nothing new on the server.** It only takes one more word for where things come from, so that
+  its log doesn't say "Discord" for a ready-made server. The lists are in the app, and use what [moving in](../server-api.md#moving-in) uses. So all of it is made or nothing, and nobody gets administrator rights by it.
 - **No surprises:** each role says in one sentence what it can do and what not.
 - **In the language of the app,** and changeable later like any other channel.
 - **Left out:** sharing your own server as a pattern, and a place to look for patterns of others.

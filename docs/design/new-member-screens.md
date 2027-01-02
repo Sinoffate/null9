@@ -38,6 +38,7 @@ someone asks, so that they find it again.
 3. **Waiting.** The page says when the request is deleted, and has "Take the request back". Being let in comes as a notification.
 4. **Not let in.** No reason and no name. They can ask again after 7 days. Someone who was banned reads the same as anyone with a ban does today, and no date.
 5. **The time before writing** stands where the message box would be, and counts in minutes. A voice channel says the same in place of "Join".
+   So do the other interfaces and the voice widget on Android.
 
 - **Until they are in,** the page shows nothing about the server but its name, its picture and the rules. It doesn't say how many people wait.
 - **The invite is used up** when they ask, not when they are let in. Otherwise one invite for one person could bring many requests.
