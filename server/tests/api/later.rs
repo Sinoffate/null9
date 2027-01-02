@@ -175,6 +175,26 @@ async fn a_deleted_message_leaves_the_list(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_many_at_once_takes_them_off_every_list(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut messages = Vec::new();
+    for body in ["one", "two", "three"] {
+        messages.push(say(&ann, &channel, body).await);
+        keep(&bob, messages.last().unwrap()).await.ok(204);
+    }
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
+    let body = json!({ "id": Uuid::new_v4(), "message_ids": messages[..2] });
+    ann.post(&format!("/channels/{channel}/messages/delete"), body).await.ok(200);
+    live.next_of("later_changed").await;
+    assert_eq!((kept(&bob).await, gone(&bob).await), (vec!["three".to_owned()], 2));
+    assert_eq!(stored(&db).await, 1);
+}
+
+#[sqlx::test]
 async fn a_channel_out_of_sight_takes_its_messages_off_the_list(db: PgPool) {
     let server = TestServer::start(db.clone()).await;
     let ann = server.admin("ann").await;

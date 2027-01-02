@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/settings.dart';
+import '../theme/half_of_day.dart';
 import '../theme/lettering.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
@@ -34,7 +35,7 @@ class PageLook {
   final _kept = _Kept();
 
   Palette of(Settings settings) {
-    final Settings(look: Look(:side, :spacing, :textSize)) = settings;
+    final Settings(shownLook: Look(:side, :spacing, :textSize)) = settings;
     return _kept.of(
       settings,
       look(settings).copyWith(side: side, spacing: spacing, textSize: textSize),
@@ -84,8 +85,14 @@ class _Kept {
 
 final _own = _Kept();
 
-/// The colours of the person's own theme, whatever the interface.
-Palette ownPalette(Settings settings) => _own.of(settings, settings.look);
+/// The colours of the person's own theme of now, whatever the interface.
+Palette ownPalette(Settings settings) => _own.of(settings, settings.shownLook);
+
+final _halves = {for (final half in HalfOfDay.values) half: _Kept()};
+
+/// The colours of the theme for one half of the day, whether or not it is on screen.
+Palette halfPalette(Settings settings, HalfOfDay half) =>
+    _halves[half]!.of(settings, settings.lookFor(half));
 
 /// The colours of the whole app, apart from what an interface draws itself.
 Palette appPalette(Settings settings) =>

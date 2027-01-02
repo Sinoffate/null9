@@ -14,17 +14,21 @@ permissions:
 
 # A new push to a pull request ends the jobs of the run before it. That is set for each job,
 # because the last one always runs: the new run would otherwise wait until it has.
+# On main nothing is ended, but a job that still waits makes way for the same one of a newer
+# commit. So the newest commit always gets every check.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
     concurrency:
-      group: server-package-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-changes-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones. docs/team.md says more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
+      setup: ${{ steps.compare.outputs.setup }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,19 +39,25 @@ jobs:
         name: See if anything covered here has changed
         run: |
           needed=true
+          setup=true
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             changed=$(git diff --name-only HEAD^1 HEAD -- deploy server call-keys .dockerignore docs/self-hosting.md release/server_package.sh release/sign.py app/release-keys .github/workflows/server-package.yml)
             [ -n "$changed" ] || needed=false
+            # The server runs in the same image everywhere. What differs on Arch Linux, and what
+            # install.sh does, is what starts it. So a change of only the server gets these two tests
+            # once it is on main.
+            changed=$(git diff --name-only HEAD^1 HEAD -- deploy .dockerignore server/Dockerfile docs/self-hosting.md release/server_package.sh app/release-keys .github/workflows/server-package.yml)
+            [ -n "$changed" ] || setup=false
           fi
-          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+          printf 'needed=%s\nsetup=%s\n' "$needed" "$setup" | tee -a "$GITHUB_OUTPUT"
 
   call:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-call-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-call-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -57,17 +67,50 @@ jobs:
           persist-credentials: false
       - name: Check the scripts
         run: shellcheck deploy/*.sh deploy/updater/*.sh release/*.sh
+      - name: Check the setup of machines with something wrong
+        run: python3 -I deploy/test_check.py
       - name: Start a server, restore a backup and place a call
         run: deploy/test.sh
       - name: Open an invite in a browser
         run: python3 -I deploy/test_invite.py
 
-  # Installs signed and tampered updates with the helper, and breaks some on purpose.
-  updates:
+  # Building the server takes longer than most of the tests. So this builds it once for the jobs
+  # below that need it only to run. "call" and "arch" still build their own, as people do.
+  image:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-updates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-image-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pack
+        name: Build the server
+        run: |
+          python3 -I deploy/test_updates.py --pack "$RUNNER_TEMP/package.tar.gz"
+          sum=$(sha256sum "$RUNNER_TEMP/package.tar.gz" | cut -d ' ' -f 1)
+          echo "sha256=$sum" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-for-tests
+          path: ${{ runner.temp }}/package.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          # Long enough to run a failed job again.
+          retention-days: 3
+
+  # Installs signed and tampered updates with the helper, and breaks some on purpose.
+  updates:
+    needs: [changes, image]
+    if: needs.changes.outputs.needed == 'true'
+    concurrency:
+      group: server-package-updates-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -75,15 +118,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-for-tests
+          path: ${{ runner.temp }}
+      - name: Check that it is the one that was built
+        env:
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/package.tar.gz" | sha256sum -c --strict
       - name: Update a server the way the app asks for it
-        run: python3 -I deploy/test_updates.py
+        run: NULL9_TEST_PACKAGE="$RUNNER_TEMP/package.tar.gz" python3 -I deploy/test_updates.py
 
   # Two servers that meet only at one private address.
   spare:
-    needs: changes
+    needs: [changes, image]
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-spare-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-spare-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -91,15 +142,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-for-tests
+          path: ${{ runner.temp }}
+      - name: Check that it is the one that was built
+        env:
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/package.tar.gz" | sha256sum -c --strict
       - name: Keep a copy of a server on a second one
-        run: sudo python3 -I deploy/test_spare.py
+        run: sudo NULL9_TEST_PACKAGE="$RUNNER_TEMP/package.tar.gz" python3 -I deploy/test_spare.py
 
   # Moves a server to another machine, with the power going out in between.
   move:
-    needs: changes
+    needs: [changes, image]
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-move-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-move-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -107,8 +166,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-for-tests
+          path: ${{ runner.temp }}
+      - name: Check that it is the one that was built
+        env:
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/package.tar.gz" | sha256sum -c --strict
       - name: Move a server to another machine
-        run: sudo python3 -I deploy/test_move.py
+        run: sudo NULL9_TEST_PACKAGE="$RUNNER_TEMP/package.tar.gz" python3 -I deploy/test_move.py
+
+  # Sets up a server with the one command from the guide, and offers it changed downloads.
+  install:
+    needs: [changes, image]
+    if: needs.changes.outputs.setup == 'true'
+    concurrency:
+      group: server-package-install-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-for-tests
+          path: ${{ runner.temp }}
+      - name: Check that it is the one that was built
+        env:
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/package.tar.gz" | sha256sum -c --strict
+      - name: Set up a server with one command
+        run: sudo NULL9_TEST_PACKAGE="$RUNNER_TEMP/package.tar.gz" python3 -I deploy/test_install.py
 
   # The tunnel between a server and its spare comes as a finished image, and the lock for moving as a
   # finished program, so look at the Go modules inside the programs themselves.
@@ -116,7 +207,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: server-package-tunnel-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-tunnel-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -146,9 +237,9 @@ jobs:
   # install command is the one in docs/self-hosting.md.
   arch:
     needs: changes
-    if: needs.changes.outputs.needed == 'true'
+    if: needs.changes.outputs.setup == 'true'
     concurrency:
-      group: server-package-arch-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: server-package-arch-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -165,6 +256,11 @@ jobs:
               $install
               # Only the test needs it, a server does not.
               pacman -S --noconfirm python
+              # Docker in Docker can limit memory only once the first group has no programs of
+              # its own. The official docker:dind image does the same.
+              mkdir /sys/fs/cgroup/init
+              xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || true
+              sed "s/ / +/g; s/^/+/" /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
               dockerd > /tmp/dockerd.log 2>&1 &
               for _ in $(seq 30); do
                 if docker info > /dev/null 2>&1; then exec deploy/test.sh; fi
@@ -177,17 +273,26 @@ jobs:
   # and said there was nothing to do.
   package:
     name: Server package checks
-    if: always()
-    needs: [changes, call, updates, spare, move, tunnel, arch]
-    runs-on: ubuntu-24.04
+    # Replaced on main is not a failure. In a pull request it has to count as one.
+    if: always() && (github.event_name == 'pull_request' || !contains(needs.*.result, 'cancelled'))
+    needs: [changes, call, image, updates, spare, move, install, tunnel, arch]
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - name: Check the results of the other jobs
         env:
           NEEDED: ${{ needs.changes.outputs.needed }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          SETUP: ${{ needs.changes.outputs.setup }} ${{ needs.install.result }} ${{ needs.arch.result }}
+          RESULTS: >-
+            ${{ needs.changes.result }} ${{ needs.call.result }} ${{ needs.image.result }}
+            ${{ needs.updates.result }} ${{ needs.spare.result }} ${{ needs.move.result }}
+            ${{ needs.tunnel.result }}
         run: |
-          echo "Needed: $NEEDED. Results: $RESULTS"
+          echo "Needed: $NEEDED. Setting up, and Arch Linux: $SETUP. Results: $RESULTS"
+          case "$SETUP" in
+            "true success success" | "false skipped skipped") ;;
+            *) exit 1 ;;
+          esac
           case "$NEEDED $RESULTS" in
             *failure* | *cancelled*) exit 1 ;;
             "true "*skipped*) exit 1 ;;

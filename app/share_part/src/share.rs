@@ -1,7 +1,7 @@
 //! One share: the keys, the pictures and the connection to the media server.
 
 use std::future::{Future, pending};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -9,7 +9,7 @@ use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProvid
 use livekit::e2ee::manager::E2eeManager;
 use livekit::e2ee::{E2eeOptions, EncryptionType};
 use livekit::options::{
-    AudioEncoding, FecProtection, TrackPublishOptions, VideoCodec, VideoEncoding,
+    AudioEncoding, FecProtection, TrackPublishOptions, VideoCodec, VideoEncoding, VideoPreset,
 };
 use livekit::prelude::*;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
@@ -18,18 +18,24 @@ use livekit::webrtc::prelude::*;
 use livekit::webrtc::rtp_sender::{RtpSender, VideoEncoderBackend};
 use livekit::webrtc::stats::RtcStats;
 use livekit::webrtc::video_frame::{EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame};
+use livekit::webrtc::video_source::EncodedRateControl;
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
-use crate::capture::{KeyFrames, Picture, Wanted};
+use crate::area::{Area, Scope};
+use crate::capture::{KeyFrames, Picture, Ruled, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
+use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{Encoder, Format, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
+use crate::protocol::{
+    Encoder, Format, KEY_SLOTS, Key, Light, Limits, Report, Token, Why, WhyNoSound,
+};
+use crate::two_sizes::{self, LightFrames, Sent, Space, floor, light_of};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
@@ -39,12 +45,19 @@ const AGREEING_ON_NEWER: Duration = Duration::from_secs(4);
 /// An encoder gets no lower goal than this. WebRTC asks for 0 when it wants a pause.
 const LEAST_KBPS: u32 = 100;
 
+/// The size of a share before its first picture.
+const SIZE_BEFORE: (u32, u32) = (1280, 720);
+
 /// The most that WebRTC may look for, in kilobits per second. A server without a limit of its
 /// own allows more, but WebRTC then tests the connection with that much.
 const MOST_KBPS: u32 = 100_000;
 
 /// Twice what most people stream with. An encoder of the graphics card begins with it too.
 const FIRST_ENCODED_KBPS: u32 = 12_000;
+
+/// The same with two sizes. A larger size that waits in line is late, and the media server can't
+/// move a viewer from the smaller one to it until it has caught up.
+const FIRST_OF_TWO_KBPS: u32 = 4_000;
 
 /// How long to leave WebRTC with an encoded frame before it gets another. When two come at once,
 /// it drops one. The kit then sends nothing before the next key frame, and viewers see the
@@ -60,6 +73,13 @@ const SOUND_KBPS: u64 = 160;
 /// `SCREEN_SHARE_AUDIO` in LiveKit's protocol. The kit does not give us its name.
 const SHARE_SOUND: i32 = 4;
 
+/// How old the media library's numbers about what it sent can be.
+const STALE: Duration = Duration::from_millis(60);
+
+/// How long to wait until the media library has encoded the cover. It leaves pictures waiting
+/// while the connection can't take any, but only the newest one, and that is the cover.
+const COVERING: Duration = Duration::from_secs(1);
+
 pub struct Share {
     /// Our name in the call.
     name: String,
@@ -71,8 +91,12 @@ pub struct Share {
 struct State {
     checks: Checks,
     limits: Limits,
-    /// The size that was captured first.
+    /// The size that was captured first, or that of the part that goes out.
     size: Option<(u32, u32)>,
+    /// What may go out of the screen.
+    scope: Scope,
+    /// The size of the whole screen, for a share in part.
+    screen: Option<(u32, u32)>,
     outlet: Option<Outlet>,
     /// Set while the pictures are encoded already. Otherwise the media library does it.
     encoded: Option<Encoded>,
@@ -82,12 +106,29 @@ struct State {
     encoder: Encoder,
     /// What the app wants a graphics card to make.
     format: Format,
-    /// Set once the media server did not take something newer than H.264.
-    is_only_h264: bool,
+    /// What the media server did not take.
+    ruled: Ruled,
     /// Nothing if we capture the pictures ourselves.
     stream: Option<Stream>,
     /// Nothing for a share without sound.
     sound: Option<Sound>,
+    /// Set while nothing of the screen may go out.
+    covered: Option<Covered>,
+    /// Counts how often it was covered or uncovered.
+    turn: u64,
+    /// Whether the part around the mouse is enlarged.
+    is_zoomed: bool,
+    /// The size of the last picture that was not encoded.
+    plain_size: Option<(u32, u32)>,
+}
+
+/// What goes out instead of the screen.
+struct Covered {
+    /// Nothing until all of it is here. Then no pictures go out.
+    cover: Option<Arc<Cover>>,
+    /// The cover as it was drawn last, and its size.
+    drawn: Option<((u32, u32), VideoFrame<I420Buffer>)>,
+    keeps_sound: bool,
 }
 
 /// What we know of pictures that are encoded already.
@@ -98,11 +139,21 @@ struct Encoded {
     keys: KeyFrames,
     /// What the media library thinks that the connection can take. Nothing before it says so.
     kbps: Option<u32>,
+    /// The smaller of two sizes, if the connection takes it.
+    light: LightFrames,
+    space: Space,
 }
 
 impl Encoded {
     fn new(format: Format) -> Self {
-        Self { format, goes_on: false, keys: KeyFrames::default(), kbps: None }
+        Self {
+            format,
+            goes_on: false,
+            keys: KeyFrames::default(),
+            kbps: None,
+            light: LightFrames::default(),
+            space: Space::default(),
+        }
     }
 }
 
@@ -127,6 +178,9 @@ struct Outlet {
     source: NativeVideoSource,
     /// What the pictures that it takes are encoded as already, if they are.
     format: Option<Format>,
+    /// The smaller size that goes out too. Once this is gone, it never comes back on the same
+    /// connection.
+    light: Option<Light>,
     sound: Option<FrameCryptor>,
 }
 
@@ -177,14 +231,78 @@ impl State {
         self.outlet.as_ref().filter(takes).filter(|_| self.checks.may_send())
     }
 
-    fn send_plain(&self, mut picture: I420Buffer) {
-        let Some(outlet) = self.open() else { return };
+    /// What an encoded picture must show to go out.
+    fn mark(&self) -> Mark {
+        Mark { turn: self.turn, is_cover: self.covered.is_some() }
+    }
+
+    /// Covers the screen or shows it again. Nothing from before may go out later.
+    fn change_cover(&mut self, covered: Option<Covered>) {
+        let hears = |covered: &Option<Covered>| covered.as_ref().is_none_or(|now| now.keeps_sound);
+        if hears(&self.covered) != hears(&covered)
+            && let Some(sound) = &mut self.sound
+        {
+            sound.pace = Pace::default();
+        }
+        self.covered = covered;
+        self.turn += 1;
+        if let Some(encoded) = &mut self.encoded {
+            // The encoder has to begin anew, and at once.
+            encoded.goes_on = false;
+            encoded.keys = KeyFrames::default();
+            encoded.light.forget();
+            encoded.space.stopped();
+        }
+    }
+
+    /// Takes in the size of a screen of which nothing may go out. True if it is another one than
+    /// before. The frame that the person drew then counts no more.
+    fn is_resized_to(&mut self, screen: (u32, u32)) -> bool {
+        if self.screen == Some(screen) {
+            return false;
+        }
+        self.screen = Some(screen);
+        self.scope = Scope::Nothing;
+        if self.covered.is_none() {
+            // So that nothing from before goes out later. Otherwise this comes with the next turn, and the
+            // app still waits to hear that this one is covered.
+            self.change_cover(None);
+        }
+        true
+    }
+
+    /// Sends the cover as it was drawn last, if it is here.
+    fn send_cover(&self) {
+        if let (Some(outlet), Some(covered)) = (self.open(), &self.covered)
+            && let Some((_, frame)) = &covered.drawn
+        {
+            outlet.source.capture_frame(frame);
+        }
+    }
+
+    fn send_plain(&mut self, mut picture: I420Buffer, scope: Scope) {
         let size = (picture.width(), picture.height());
+        self.plain_size = Some(size);
+        if self.covered.is_some() {
+            return self.send_cover();
+        }
+        // It was cut before the frame moved.
+        if scope != self.scope {
+            return;
+        }
+        let Some(outlet) = self.open() else { return };
         let sent = shrink(size.0, size.1, self.limits.height);
         if sent != size {
             picture = picture.scale(sent.0 as i32, sent.1 as i32);
         }
         outlet.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, picture));
+    }
+
+    /// Leaves out a frame, so that the next one can't build on it.
+    fn leave_out(&mut self) {
+        if let Some(encoded) = &mut self.encoded {
+            encoded.goes_on = false;
+        }
     }
 
     /// `follows` says whether everything since the last frame is here.
@@ -201,6 +319,7 @@ impl State {
         // A frame that builds on one that never went out would only show a broken picture.
         encoded.goes_on = is_open && (frame.is_key || encoded.goes_on && follows);
         if !encoded.goes_on {
+            encoded.light.begin_again();
             return;
         }
         if frame.is_key {
@@ -208,40 +327,73 @@ impl State {
             self.checks.gave_key_frame(now);
         }
         let Some(outlet) = &self.outlet else { return };
-        outlet.source.capture_encoded_frame(&EncodedVideoFrame {
-            codec: match encoded.format {
-                Format::H264 => EncodedVideoCodec::H264,
-                Format::H265 => EncodedVideoCodec::H265,
-                Format::Av1 => EncodedVideoCodec::AV1,
-            },
-            payload: &frame.data,
-            // It takes 0 to mean now.
-            timestamp_us: time.max(1),
-            frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
-            resolution: VideoResolution { width: size.0, height: size.1 },
-            frame_metadata: None,
-        });
+        // It takes 0 to mean now.
+        let time = time.max(1);
+        let sharp = to_kit(frame, encoded.format, size, time);
+        if outlet.light.is_some() {
+            let light = encoded.light.next();
+            let light = light.as_ref().map(|(frame, size)| (frame, *size));
+            let light = light.map(|(frame, size)| to_kit(frame, encoded.format, size, time));
+            outlet.source.capture_encoded_pair(&sharp, light.as_ref());
+        } else {
+            outlet.source.capture_encoded_frame(&sharp);
+        }
         self.gave_encoded = Some(Instant::now());
+    }
+
+    /// Takes in a frame of the smaller size. It goes out together with the next larger one.
+    fn add_light(&mut self, frame: Frame, format: Format, size: (u32, u32), mark: Mark) {
+        let is_right = mark == self.mark();
+        let takes = self.open().is_some_and(|outlet| outlet.light.is_some());
+        let Some(encoded) = self.encoded.as_mut().filter(|encoded| encoded.format == format) else {
+            return;
+        };
+        if is_right && takes {
+            encoded.light.add(frame, size);
+        } else {
+            encoded.light.begin_again();
+        }
     }
 
     /// What we want from whoever captures from now on.
     fn wanted(&mut self, now: Instant) -> Wanted {
-        let Limits { frame_rate, height, kbps } = self.limits;
-        let format = if self.is_only_h264 { Format::H264 } else { self.format };
-        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false, format };
-        let source = self.open().map(|outlet| outlet.source.clone());
-        let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
+        let Limits { frame_rate, height, kbps, .. } = self.limits;
+        let format = self.ruled.instead_of(self.format);
+        let cover = self.covered.as_ref().and_then(|covered| covered.cover.clone());
+        let mut wanted = Wanted {
+            frame_rate,
+            height,
+            kbps,
+            key_frame: false,
+            format,
+            turn: self.turn,
+            scope: self.scope,
+            cover,
+            zoom: self.is_zoomed,
+            light: None,
+        };
+        let open = self.open().map(|outlet| (outlet.source.clone(), outlet.light));
+        let (Some((source, light)), Some(encoded)) = (open, &mut self.encoded) else {
+            return wanted;
+        };
         if let Some(rate) = source.take_rate_control_request() {
-            encoded.kbps = Some((rate.target_bitrate_bps / 1000).try_into().unwrap_or(u32::MAX));
+            encoded.kbps = Some(kbps_of(rate));
+        }
+        if let Some(rate) = source.take_light_rate_control_request() {
+            encoded.light.kbps = Some(kbps_of(rate));
         }
         // It proves that it encrypts only once it gets something that it can use.
         if source.take_keyframe_request() || !encoded.goes_on || self.checks.needs_proof() {
             encoded.keys.need();
         }
-        wanted.kbps = encoded
-            .kbps
-            .map_or(first_kbps(self.limits, true), |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
+        let first = first_kbps(self.limits, true);
+        let first = light.map_or(first, |_| first.min(FIRST_OF_TWO_KBPS));
+        wanted.kbps = encoded.kbps.map_or(first, |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
         wanted.key_frame = encoded.keys.ask(now);
+        wanted.light = light.map(|light| {
+            let is_key_due = source.take_light_keyframe_request();
+            encoded.light.wanted(light, is_key_due, LEAST_KBPS, now)
+        });
         wanted
     }
 }
@@ -253,6 +405,7 @@ impl Share {
         limits: Limits,
         format: Format,
         with_sound: bool,
+        scope: Scope,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
         // As under "Media keys" in docs/call-keys.md.
@@ -267,14 +420,20 @@ impl Share {
             checks: Checks::default(),
             limits,
             size: None,
+            scope,
+            screen: None,
             outlet: None,
             encoded: None,
             gave_encoded: None,
             encoder: Encoder::Processor,
             format,
-            is_only_h264: false,
+            ruled: Ruled::default(),
             stream: None,
             sound: with_sound.then(Sound::default),
+            covered: None,
+            turn: 0,
+            is_zoomed: false,
+            plain_size: None,
         };
         Self { name, keys, report, state: Mutex::new(state) }
     }
@@ -285,7 +444,7 @@ impl Share {
         limits: Limits,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
-        let share = Self::new(name, limits, Format::H264, true, report);
+        let share = Self::new(name, limits, Format::H264, true, Scope::Whole, report);
         {
             let mut state = share.state();
             state.checks = Checks::of_encoded();
@@ -360,8 +519,15 @@ impl Share {
     pub fn limit(&self, limits: Limits) {
         let mut state = self.state();
         state.limits = limits;
-        if let Some(outlet) = &state.outlet {
-            limit(&outlet.sender, limits);
+        let State { outlet, encoded, size, .. } = &mut *state;
+        if let Some(outlet) = outlet {
+            let size = shrink_to(*size, limits);
+            // One that is gone must not come back.
+            outlet.light = outlet.light.and_then(|_| light_of(limits, size));
+            limit(&outlet.sender, limits, outlet.light);
+        }
+        if let Some(encoded) = encoded {
+            encoded.space.stopped();
         }
     }
 
@@ -375,9 +541,43 @@ impl Share {
         self.state().size.is_some()
     }
 
+    /// What to capture from now on, for whoever has no picture to [`Share::show`].
+    pub fn wanted(&self) -> Wanted {
+        self.state().wanted(Instant::now())
+    }
+
+    /// Draws what covers the share for a picture of this size, unless that is done already. Not
+    /// while we hold the state, because the sound and a change of keys would have to wait.
+    fn draw_cover(&self, (width, height): (u32, u32)) {
+        let (cover, size) = {
+            let state = self.state();
+            let Some(Covered { cover: Some(cover), drawn, .. }) = &state.covered else { return };
+            let size = shrink(width, height, state.limits.height);
+            if drawn.as_ref().is_some_and(|(drawn, _)| *drawn == size) {
+                return;
+            }
+            (cover.clone(), size)
+        };
+        let drawn = Some(draw(&cover, size));
+        if let Some(covered) = &mut self.state().covered
+            // It may have changed meanwhile.
+            && covered.cover.as_ref().is_some_and(|now| Arc::ptr_eq(now, &cover))
+        {
+            covered.drawn = drawn;
+        }
+    }
+
     /// Sends a captured picture, if every check has passed. It can wait a moment first, see
     /// [`APART`].
     pub fn show(&self, picture: Picture) -> Wanted {
+        if let Picture::Encoded { is_light: true, frame, format, size, mark, .. } = picture {
+            let mut state = self.state();
+            state.add_light(frame, format, size, mark);
+            return state.wanted(Instant::now());
+        }
+        if let Picture::Plain { picture, .. } = &picture {
+            self.draw_cover((picture.width(), picture.height()));
+        }
         if matches!(picture, Picture::Encoded { .. }) {
             // Not while we hold the state, because a change of keys must never wait.
             let before = self.state().gave_encoded;
@@ -388,11 +588,21 @@ impl Share {
         let now = Instant::now();
         let mut state = self.state();
         let (captured, encoder, format) = match &picture {
-            Picture::Plain(picture) => {
+            Picture::Plain { picture, .. } => {
                 ((picture.width(), picture.height()), Encoder::Processor, None)
             }
             Picture::Encoded { captured, encoder, format, .. } => {
                 (*captured, *encoder, Some(*format))
+            }
+            Picture::SameAsBefore => {
+                if let Some(encoded) = &mut state.encoded {
+                    encoded.space.same_as_before();
+                }
+                return state.wanted(now);
+            }
+            Picture::Withheld { screen } => {
+                self.withhold(&mut state, *screen);
+                return state.wanted(now);
             }
         };
         let before = state.format_now();
@@ -409,18 +619,127 @@ impl Share {
             self.apply(&state, false);
         }
         if state.size.is_none() {
-            // The desktop has looked at us by now, and no key or token is taken before this.
-            process::hide_memory();
-            state.size = Some(captured);
-            (self.report)(Report::Chosen { width: captured.0, height: captured.1 });
+            self.is_chosen(&mut state, captured);
         }
         match picture {
-            Picture::Plain(picture) => state.send_plain(picture),
-            Picture::Encoded { frame, size, time, .. } => {
+            Picture::Plain { picture, scope } => state.send_plain(picture, scope),
+            Picture::Encoded { frame, size, time, mark, .. } if mark == state.mark() => {
                 state.send_encoded(&frame, size, true, time, now);
             }
+            // It is from before a change, or the graphics card can't draw the cover.
+            Picture::Encoded { .. } => state.leave_out(),
+            Picture::SameAsBefore | Picture::Withheld { .. } => {}
         }
         state.wanted(now)
+    }
+
+    fn is_chosen(&self, state: &mut State, size: (u32, u32)) {
+        // The desktop has looked at us by now, and no key or token is taken before this.
+        process::hide_memory();
+        state.size = Some(size);
+        (self.report)(Report::Chosen { width: size.0, height: size.1 });
+    }
+
+    /// Goes on without a picture of the screen, because nothing of it may go out.
+    fn withhold(&self, state: &mut State, screen: (u32, u32)) {
+        if state.is_resized_to(screen) {
+            if state.size.is_none() {
+                self.is_chosen(state, screen);
+            } else {
+                (self.report)(Report::Resized { width: screen.0, height: screen.1 });
+            }
+        }
+        if state.covered.is_some() && state.encoded.is_none() {
+            // Nothing else brings it to those who begin to watch.
+            state.send_cover();
+        }
+    }
+
+    /// Lets only this part of the screen out from now on. False if the app may not ask for that now.
+    pub fn place(&self, area: Area) -> bool {
+        let mut state = self.state();
+        match state.scope {
+            Scope::Whole => return false,
+            // Viewers would see it move.
+            Scope::Part(_) if state.covered.is_none() => return false,
+            Scope::Part(_) | Scope::Nothing => {}
+        }
+        // Otherwise it is from before the screen changed, and the app will hear of that.
+        if state.screen == Some(area.of) {
+            state.scope = Scope::Part(area);
+            state.size = Some(area.size());
+        }
+        true
+    }
+
+    /// Whether only a part of the screen may go out.
+    pub fn is_in_part(&self) -> bool {
+        self.state().scope != Scope::Whole
+    }
+
+    /// Lets nothing of the screen out from now on. No pictures go out at all until
+    /// [`Share::show_cover`].
+    pub fn hide(&self, keeps_sound: bool) {
+        self.state().change_cover(Some(Covered { cover: None, drawn: None, keeps_sound }));
+    }
+
+    /// Sends this from now on, if the screen is still hidden. Returns the turn, for
+    /// [`Share::confirm_cover`].
+    pub fn show_cover(&self, cover: Cover) -> u64 {
+        let size = {
+            let state = self.state();
+            let size = state.plain_size.filter(|_| state.encoded.is_none());
+            size.map(|(width, height)| shrink(width, height, state.limits.height))
+        };
+        // Before we hold the state again, as in `draw_cover`.
+        let drawn = size.map(|size| draw(&cover, size));
+        let mut state = self.state();
+        if let Some(covered) = &mut state.covered {
+            covered.cover = Some(Arc::new(cover));
+            covered.drawn = drawn;
+            if let Some(encoded) = &mut state.encoded {
+                // The key frame that we asked for since `hide` showed the screen.
+                encoded.keys = KeyFrames::default();
+                encoded.light.forget();
+            } else {
+                // At once, so that the media library never repeats the last picture of the screen.
+                state.send_cover();
+            }
+        }
+        state.turn
+    }
+
+    /// Enlarges the part around the mouse from now on, or not any more.
+    pub fn zoom(&self, is_wanted: bool) {
+        self.state().is_zoomed = is_wanted;
+    }
+
+    /// Shows the screen again.
+    pub fn uncover(&self) {
+        self.state().change_cover(None);
+    }
+
+    /// What covers the share now.
+    pub fn cover(&self) -> Option<Arc<Cover>> {
+        self.state().covered.as_ref().and_then(|covered| covered.cover.clone())
+    }
+
+    /// Tells the app once no picture of the screen waits for the encoder any more, or after
+    /// [`COVERING`], unless the share was covered or uncovered again since this turn.
+    pub async fn confirm_cover(&self, turn: u64) {
+        let sender = {
+            let state = self.state();
+            // One that was encoded already does not wait for that.
+            let waits = state.encoded.is_none().then(|| state.open()).flatten();
+            waits.map(|outlet| outlet.sender.clone())
+        };
+        if let Some(sender) = sender {
+            let _ = timeout(COVERING, encoded_two_more(&sender)).await;
+        }
+        let state = self.state();
+        if state.turn == turn {
+            (self.report)(Report::Covered);
+        }
     }
 
     /// Leaves out all pictures of a stream, or goes on. False if this is no stream.
@@ -453,16 +772,20 @@ impl Share {
         }
         if !is_held {
             state.send_encoded(frame, size, follows, time, now);
-        } else if let Some(encoded) = &mut state.encoded {
-            encoded.goes_on = false;
+        } else {
+            state.leave_out();
         }
         None
     }
 
     /// Takes in some sound. It goes on in `give_sound`.
     pub fn hear(&self, samples: &[i16]) {
-        if let Some(sound) = &mut self.state().sound
+        let mut state = self.state();
+        // Silence goes out instead, so that nobody can tell from the packets.
+        let is_silent = state.covered.as_ref().is_some_and(|covered| !covered.keeps_sound);
+        if let Some(sound) = &mut state.sound
             && sound.checks.may_send()
+            && !is_silent
         {
             sound.pace.add(samples);
         }
@@ -612,11 +935,26 @@ impl Share {
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
-            let is_wrong =
-                codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec, format));
+            let stats = track.get_stats().await.unwrap_or_default();
+            self.make_space(sent_so_far(&stats));
+            let is_wrong = codecs_in_use(stats).iter().any(|codec| !is_allowed(codec, format));
             if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
+        }
+    }
+
+    /// Stops the smaller size for good if the larger one has too little room next to it.
+    fn make_space(&self, sent: Sent) {
+        let mut state = self.state();
+        let State { outlet, encoded, limits, .. } = &mut *state;
+        let (Some(outlet), Some(encoded)) = (outlet, encoded) else { return };
+        let Some(light) = outlet.light else { return };
+        if !encoded.goes_on {
+            encoded.space.stopped();
+        } else if !encoded.space.is_enough(sent, *limits, light, Instant::now()) {
+            outlet.light = None;
+            limit(&outlet.sender, *limits, None);
         }
     }
 
@@ -642,12 +980,17 @@ impl Share {
         sound: Option<&str>,
         format: Option<Format>,
     ) -> Result<(LocalVideoTrack, Option<SoundTrack>), Ended> {
-        let (size, limits) = {
+        let (size, limits, is_stream) = {
             let state = self.state();
-            (state.size.unwrap_or((1280, 720)), state.limits)
+            (state.size, state.limits, state.stream.is_some())
         };
         let is_encoded = format.is_some();
-        let (width, height) = shrink(size.0, size.1, limits.height);
+        let (width, height) = shrink_to(size, limits);
+        let size = size.unwrap_or(SIZE_BEFORE);
+        // Only what we have the card encode twice. OBS sends one size, and the processor has
+        // enough to do with one.
+        let light = light_of(limits, (width, height))
+            .filter(|_| matches!(format, Some(Format::H264 | Format::Av1)) && !is_stream);
         let source = if is_encoded {
             NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
         } else {
@@ -671,9 +1014,17 @@ impl Share {
             },
             video_encoding: Some(VideoEncoding {
                 max_bitrate: u64::from(first_kbps(limits, is_encoded)) * 1000,
-                max_framerate: f64::from(limits.frame_rate),
+                max_framerate: most_frames(limits, light.is_some()),
             }),
-            simulcast: false,
+            // Two sizes at most, and one encryptor for both. Each is a stream with a number of its
+            // own, which is part of every nonce. There are no other copies: we never ask for a
+            // second codec, and the media server can't stop and start a size.
+            simulcast: light.is_some(),
+            simulcast_layers: light.map(|light| {
+                let (width, height) = shrink(width, height, Some(light.height));
+                let bits = u64::from(light.kbps.min(MOST_KBPS)) * 1000;
+                vec![VideoPreset::new(width, height, bits, most_frames(limits, true))]
+            }),
             fec: FecProtection::default(),
             ..TrackPublishOptions::default()
         };
@@ -687,15 +1038,17 @@ impl Share {
         let (Some(encryptor), Some(sender)) = (encryptor, track.sender()) else {
             return Err(Ended::Wrong(Why::NotEncrypted));
         };
-        let is_newer = format.is_some_and(|format| format != Format::H264);
-        let patience = if is_newer { AGREEING_ON_NEWER } else { AGREEING };
+        let newer = format.filter(|format| *format != Format::H264);
+        let patience = if newer.is_some() { AGREEING_ON_NEWER } else { AGREEING };
         let codec = timeout(patience, agreed_codec(&sender)).await;
-        if is_newer && !codec.as_ref().is_ok_and(|codec| is_allowed(codec, format)) {
+        if let Some(newer) = newer
+            && !codec.as_ref().is_ok_and(|codec| is_allowed(codec, format))
+        {
             // An older media server, or one that leaves this out. H.264 works everywhere.
-            self.state().is_only_h264 = true;
+            self.state().ruled.out(newer);
             return Err(Ended::Lost);
         }
-        if !is_allowed(&codec?, format) {
+        if !is_allowed(&codec?, format) || !has_right_sizes(&sender, light.is_some()) {
             return Err(Ended::Wrong(Why::WrongCodec));
         }
         let sound = match sound {
@@ -704,11 +1057,13 @@ impl Share {
         };
         let mut state = self.state();
         // It may have changed since we asked for the track.
-        limit(&sender, state.limits);
+        let now = light_of(state.limits, shrink_to(state.size, state.limits));
+        let light = light.and(now);
+        limit(&sender, state.limits, light);
         let encryptor_of_sound = sound.as_ref().map(|sound| sound.encryptor.clone());
         let is_right = state.format_now() == format;
         state.outlet =
-            Some(Outlet { encryptor, sender, source, format, sound: encryptor_of_sound });
+            Some(Outlet { encryptor, sender, source, format, light, sound: encryptor_of_sound });
         if !is_right {
             // The pictures changed while we connected.
             return Err(Ended::Lost);
@@ -722,6 +1077,11 @@ impl Share {
         self.apply(&state, is_proved);
         Ok((track, sound))
     }
+}
+
+/// Draws the cover at this size, ready to go out.
+fn draw(cover: &Cover, size: (u32, u32)) -> ((u32, u32), VideoFrame<I420Buffer>) {
+    (size, VideoFrame::new(VideoRotation::VideoRotation0, cover.draw(size)))
 }
 
 /// Adds the track for the sound. It sends nothing before its checks have passed.
@@ -804,14 +1164,61 @@ fn first_kbps(limits: Limits, is_encoded: bool) -> u32 {
     limits.kbps.min(if is_encoded { FIRST_ENCODED_KBPS } else { MOST_KBPS })
 }
 
-fn limit(sender: &RtpSender, limits: Limits) {
+/// Without a `light`, the smaller size stops if there is one.
+fn limit(sender: &RtpSender, limits: Limits, light: Option<Light>) {
+    let bits = |kbps: u32| Some(u64::from(kbps.min(MOST_KBPS)) * 1000);
     let mut parameters = sender.parameters();
+    let has_two = parameters.encodings.len() > 1;
     for encoding in &mut parameters.encodings {
-        encoding.max_bitrate = Some(u64::from(limits.kbps.min(MOST_KBPS)) * 1000);
-        encoding.max_framerate = Some(f64::from(limits.frame_rate));
+        if has_two && encoding.rid == two_sizes::NAME {
+            encoding.active = light.is_some();
+            encoding.max_bitrate = light.map_or(encoding.max_bitrate, |light| bits(light.kbps));
+        } else {
+            encoding.max_bitrate = bits(limits.kbps);
+            encoding.min_bitrate = light.and_then(|light| bits(floor(limits, light)));
+        }
+        encoding.max_framerate = Some(most_frames(limits, has_two));
     }
     // It can only fail when the connection is on its way out.
     let _ = sender.set_parameters(parameters);
+}
+
+/// With two sizes, WebRTC leaves out frames that come faster than this, and each costs a key
+/// frame. Whoever captures keeps to the limit already, but two can still come [`APART`].
+fn most_frames(limits: Limits, has_two: bool) -> f64 {
+    if has_two { 2.0 / APART.as_secs_f64() } else { f64::from(limits.frame_rate) }
+}
+
+/// What a capture of this size goes out as.
+fn shrink_to(size: Option<(u32, u32)>, limits: Limits) -> (u32, u32) {
+    let (width, height) = size.unwrap_or(SIZE_BEFORE);
+    shrink(width, height, limits.height)
+}
+
+fn to_kit(frame: &Frame, format: Format, size: (u32, u32), time: i64) -> EncodedVideoFrame<'_> {
+    EncodedVideoFrame {
+        codec: match format {
+            Format::H264 => EncodedVideoCodec::H264,
+            Format::H265 => EncodedVideoCodec::H265,
+            Format::Av1 => EncodedVideoCodec::AV1,
+        },
+        payload: &frame.data,
+        timestamp_us: time,
+        frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
+        resolution: VideoResolution { width: size.0, height: size.1 },
+        frame_metadata: None,
+    }
+}
+
+fn kbps_of(rate: EncodedRateControl) -> u32 {
+    (rate.target_bitrate_bps / 1000).try_into().unwrap_or(u32::MAX)
+}
+
+/// Whether the picture goes out once, or exactly in the two sizes that we asked for.
+fn has_right_sizes(sender: &RtpSender, has_light: bool) -> bool {
+    let encodings = sender.parameters().encodings;
+    let small = encodings.iter().filter(|encoding| encoding.rid == two_sizes::NAME).count();
+    (encodings.len(), small) == if has_light { (2, 1) } else { (1, 0) }
 }
 
 /// The codec that we and the media server agreed on, once they have. WebRTC encodes with the
@@ -831,17 +1238,59 @@ fn has_only_opus(sender: &RtpSender) -> bool {
     sender.parameters().codecs.iter().all(|codec| is_allowed_for_sound(&codec.mime_type))
 }
 
-/// The codec that pictures really go out with, or nothing before the first one.
-async fn codec_in_use(track: &LocalVideoTrack) -> Option<String> {
-    let stats = track.get_stats().await.ok()?;
-    let used = stats.iter().find_map(|stats| match stats {
-        RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
-        _ => None,
-    })?;
-    stats.into_iter().find_map(|stats| match stats {
-        RtcStats::Codec(codec) if codec.rtc.id == used => Some(codec.codec.mime_type),
+/// Waits until the media library has encoded two pictures from after this began. The first can
+/// have been in the works before. It drops all others that waited when a newer one came.
+async fn encoded_two_more(sender: &RtpSender) {
+    sleep(STALE).await;
+    let mut first = None;
+    loop {
+        if let Some(now) = encoded_so_far(sender).await
+            && now >= *first.get_or_insert(now) + 2
+        {
+            return;
+        }
+        sleep(STALE / 4).await;
+    }
+}
+
+async fn encoded_so_far(sender: &RtpSender) -> Option<u32> {
+    let stats = sender.get_stats().await.ok()?;
+    stats.iter().find_map(|stats| match stats {
+        RtcStats::OutboundRtp(outbound) => Some(outbound.outbound.frames_encoded),
         _ => None,
     })
+}
+
+/// The codecs that pictures really go out with, or nothing before the first one.
+fn codecs_in_use(stats: Vec<RtcStats>) -> Vec<String> {
+    let used: Vec<_> = stats
+        .iter()
+        .filter_map(|stats| match stats {
+            RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
+            _ => None,
+        })
+        .collect();
+    let codecs = stats.into_iter().filter_map(|stats| match stats {
+        RtcStats::Codec(codec) if used.contains(&codec.rtc.id) => Some(codec.codec.mime_type),
+        _ => None,
+    });
+    codecs.collect()
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it is in range")]
+fn sent_so_far(stats: &[RtcStats]) -> Sent {
+    let mut sent = Sent::default();
+    for stats in stats {
+        let RtcStats::OutboundRtp(outbound) = stats else { continue };
+        let outbound = &outbound.outbound;
+        if outbound.rid == two_sizes::NAME {
+            sent.light = outbound.frames_encoded;
+        } else {
+            sent.sharp = outbound.frames_encoded;
+            sent.kbps = (outbound.target_bitrate / 1000.0) as u32;
+        }
+    }
+    sent
 }
 
 #[cfg(test)]

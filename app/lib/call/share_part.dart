@@ -6,7 +6,10 @@ import 'dart:typed_data';
 
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
+import 'cover.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
+import 'screen_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
 
@@ -16,6 +19,7 @@ class PartLimits {
     required this.frameRate,
     required this.height,
     required this.kbps,
+    this.hasLight = false,
   });
 
   /// The nearest that the program accepts.
@@ -23,20 +27,30 @@ class PartLimits {
     required int frameRate,
     required int? height,
     required int kbps,
+    bool hasLight = false,
   }) : this(
          frameRate: frameRate.clamp(1, 1000),
          height: height == null ? null : max(16, height),
          kbps: max(1, kbps),
+         hasLight: hasLight,
        );
 
   final int frameRate;
   final int? height;
   final int kbps;
 
+  /// Whether a smaller size may go out too, on top of [kbps]. The program sends it only if the
+  /// graphics card encodes H.264 or AV1, and stops it when there is no room.
+  final bool hasLight;
+
+  PartLimits get withoutLight =>
+      PartLimits(frameRate: frameRate, height: height, kbps: kbps);
+
   Map<String, Object?> toJson() => {
     'frame_rate': frameRate,
     'height': height,
     'kbps': kbps,
+    if (hasLight) 'light': LightSize.toJson(),
   };
 
   @override
@@ -44,10 +58,11 @@ class PartLimits {
       other is PartLimits &&
       other.frameRate == frameRate &&
       other.height == height &&
-      other.kbps == kbps;
+      other.kbps == kbps &&
+      other.hasLight == hasLight;
 
   @override
-  int get hashCode => Object.hash(frameRate, height, kbps);
+  int get hashCode => Object.hash(frameRate, height, kbps, hasLight);
 }
 
 /// A screen or window, by the number that Windows and the kit's list give it.
@@ -81,6 +96,13 @@ enum ShareReport {
 
   /// The picture goes out without sound. See [SharePart.whyNoSound].
   noSound,
+
+  /// Viewers get the newest [SharePart.cover], and nothing else.
+  covered,
+
+  /// The screen has another size than [ScreenPart.of]. Nothing of it goes out before there is
+  /// another part. See [SharePart.screen].
+  resized,
 }
 
 /// Why the sound of a share does not go along.
@@ -189,6 +211,9 @@ class SharePart implements KeyHolder {
   /// How long it may take to confirm.
   static const _patience = Duration(seconds: 1);
 
+  /// The same while it takes in a [cover], whose picture has up to 8 megabytes.
+  static const _patienceForCover = Duration(seconds: 4);
+
   /// How long it may take to give its first answer. Loading it from a slow disk can take
   /// seconds. It has no key before that.
   static const _starting = Duration(seconds: 10);
@@ -211,7 +236,11 @@ class SharePart implements KeyHolder {
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
-  final _encoders = Completer<List<ShareEncoder>>();
+  final _encoders = Completer<CardFormats>();
+
+  /// Whether [zoom] works on this computer. Known once [encoders] completes.
+  bool get zooms => _zooms;
+  bool _zooms = false;
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -221,6 +250,10 @@ class SharePart implements KeyHolder {
   /// What encodes the pictures now.
   ShareEncoder get encoder => _encoder;
   ShareEncoder _encoder = ShareEncoder.processor;
+
+  /// The format of those pictures.
+  ShareFormat get format => _format;
+  ShareFormat _format = ShareFormat.h264;
 
   /// Why there is no sound, although we asked for it.
   WhyNoSound? get whyNoSound => _whyNoSound;
@@ -252,12 +285,34 @@ class SharePart implements KeyHolder {
     'preview': {'width': _previewSize.width, 'height': _previewSize.height},
   });
 
+  /// The same pictures of the whole screen, one each second, where [place] says what viewers
+  /// see of it. Meanwhile [previews] show the whole screen too.
+  Stream<PreviewPicture> get looks => _looks.stream;
+  late final _looks = StreamController<PreviewPicture>.broadcast(
+    onListen: _startLooking,
+    onCancel: _stopLooking,
+  );
+  StreamSubscription<PreviewPicture>? _looking;
+
+  Future<void> _startLooking() async {
+    final looking = _looking = previews.listen(null);
+    await _say({'look': true});
+    // Those from before show only the part.
+    if (_looking == looking) looking.onData(_looks.add);
+  }
+
+  void _stopLooking() {
+    unawaited(_looking?.cancel());
+    _looking = null;
+    unawaited(_say({'look': false}));
+  }
+
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
-  /// Asks which encoders of the graphics card work on this computer, the best first. The
-  /// program ends after that.
-  Future<List<ShareEncoder>> encoders() {
+  /// Asks which encoders of the graphics card work on this computer. The program ends after
+  /// that.
+  Future<CardFormats> encoders() {
     _say('encoders');
     return _encoders.future;
   }
@@ -265,13 +320,15 @@ class SharePart implements KeyHolder {
   /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
   /// share. Gives its width and height, or null if there is nothing to share.
   /// [name] is what the media server must call it. With [withSound], it also records what
-  /// the source plays, or the whole computer, but never what this app plays.
+  /// the source plays, or the whole computer, but never what this app plays. With [isInPart],
+  /// nothing of the source goes out before [place].
   Future<(int, int)?> choose(
     String name,
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
     bool withSound = false,
+    bool isInPart = false,
   }) {
     _say({
       'start': {
@@ -283,8 +340,11 @@ class SharePart implements KeyHolder {
         if (encoder != null) ...{
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
+          if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
+          if (encoder.mayZoom) 'may_zoom': true,
         },
         if (withSound) 'sound_without': pid,
+        if (isInPart) 'in_part': true,
       },
     });
     return _chosen.future;
@@ -350,6 +410,12 @@ class SharePart implements KeyHolder {
 
   Future<void> limit(PartLimits limits) => _say({'limit': limits});
 
+  /// Encodes as [format] from now on, if the card can. The program then says that the
+  /// connection is [ShareReport.lost], because another format needs a new one. Only after
+  /// [choose].
+  Future<void> changeFormat(ShareFormat format) =>
+      _say({'format': format.name});
+
   /// Ends the share. Completes when the program has ended.
   Future<void> stop() async {
     _leaving ??= Timer(_goodbye, _end);
@@ -357,18 +423,64 @@ class SharePart implements KeyHolder {
     await ended;
   }
 
-  Future<void> _say(Object command) {
+  /// Shows viewers [cover] instead of the picture, or the picture again with null. Nothing of
+  /// the screen goes on once the program hears of it, and [ShareReport.covered] says when
+  /// viewers get the cover. Not for [receive].
+  Future<void> cover(Cover? cover) {
+    final picture = cover?.picture;
+    final isConfirmed = _say({
+      'cover': cover == null
+          ? null
+          : {
+              'color': [cover.color.red, cover.color.green, cover.color.blue],
+              if (picture != null)
+                'picture': {'width': picture.width, 'height': picture.height},
+              'keeps_sound': cover.keepsSound,
+            },
+    }, picture?.pixels);
+    _cover = cover == null ? null : _count;
+    return isConfirmed;
+  }
+
+  /// Enlarges the part around the mouse for all viewers, or shows everything again. Where it
+  /// can't work, the program passes over it. Not for [receive].
+  Future<void> zoom({required bool isOn}) => _say({'zoom': isOn});
+
+  /// Lets only [part] of the screen out from now on. Needs [choose] with a part. If there was
+  /// one before, the share has to be covered, or the program ends.
+  Future<void> place(ScreenPart part) => _say({'area': part});
+
+  /// The size of the whole screen, as [ShareReport.resized] said last.
+  (int, int)? get screen => _screen;
+  (int, int)? _screen;
+
+  /// The number of the command for the cover that is wanted now.
+  int? _cover;
+
+  /// The number of the newest command that came with a picture.
+  int? _drawn;
+
+  /// Says [command], and then sends [pixels] if it needs them.
+  Future<void> _say(Object command, [Uint8List? pixels]) {
     if (_ended.isCompleted || _why != null) {
       return ended;
     }
     final n = ++_count;
     final done = Completer<void>();
+    if (pixels != null) _drawn = n;
     _waiting[n] = (done: done, timer: _wait());
     _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
+    if (pixels != null) _program.stdin.add(pixels);
     return done.future;
   }
 
-  Timer _wait() => Timer(_hasAnswered ? _patience : _starting, _end);
+  Timer _wait() => Timer(switch (_hasAnswered) {
+    false => _starting,
+    // It reads in order, so this waits for the picture too.
+    true when _waiting.containsKey(_drawn) || _drawn == _count =>
+      _patienceForCover,
+    true => _patience,
+  }, _end);
 
   /// It runs now, so what it has not confirmed yet has to come as fast as anything later.
   void _answered() {
@@ -426,20 +538,36 @@ class SharePart implements KeyHolder {
         _chosen.complete((width, height));
       case {'is': 'encoders', 'work': final List<Object?> work}
           when !_encoders.isCompleted:
-        final known = [
+        final newer = switch (report['newer']) {
+          final List<Object?> pairs => pairs,
+          _ => const [],
+        };
+        final known = {
           for (final name in work)
             for (final one in _onCard)
-              if (one.name == name) one,
-        ];
+              if (one.name == name)
+                one: ShareFormat.named([
+                  for (final pair in newer)
+                    if (pair case [final String by, final String format]
+                        when by == name)
+                      format,
+                ]),
+        };
         if (known.length != work.length) return false;
+        _zooms = report['zooms'] == true;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
+        final format = switch (report['format']) {
+          null => ShareFormat.h264,
+          final name => ShareFormat.named([name]).firstOrNull,
+        };
         final now = [
           ..._onCard,
           ShareEncoder.processor,
         ].where((one) => one.name == name).firstOrNull;
-        if (now == null) return false;
+        if (now == null || format == null) return false;
         _encoder = now;
+        _format = format;
         _reports.add(ShareReport.otherEncoder);
       case {'is': 'no_sound', 'why': final String name}:
         final why = switch (name) {
@@ -467,10 +595,23 @@ class SharePart implements KeyHolder {
           Uint8List(width * height * 4),
         );
         _arrived = 0;
+      case {
+            'is': 'resized',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 && height > 0:
+        _screen = (width, height);
+        _reports.add(ShareReport.resized);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
         _reports.add(ShareReport.encrypted);
+      case {'is': 'covered'}:
+        // It can be about the cover before the newest one.
+        if (_cover case final n? when !_waiting.containsKey(n)) {
+          _reports.add(ShareReport.covered);
+        }
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
       case {'is': 'problem', 'what': 'service'}:
@@ -518,7 +659,7 @@ class SharePart implements KeyHolder {
     debugLog.add(SharePartEnded(why));
     _ended.complete(why);
     if (!_chosen.isCompleted) _chosen.complete(null);
-    if (!_encoders.isCompleted) _encoders.complete(const []);
+    if (!_encoders.isCompleted) _encoders.complete(const {});
     for (final waiting in _waiting.values) {
       waiting.timer.cancel();
       waiting.done.complete();

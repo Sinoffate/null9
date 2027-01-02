@@ -1,11 +1,16 @@
 // The kit has no public way to give a room these parts.
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
+import 'dart:async';
+
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/core/engine.dart';
+import 'package:livekit_client/src/types/internal.dart';
 
+import 'call_network.dart';
 import 'constant_bitrate.dart';
 import 'incoming_tracks.dart';
+import 'network_changes.dart';
 
 /// Makes a room that sends voice at a constant bitrate, and in which everything
 /// received stays silent until [IncomingTrack.isOpen] says otherwise.
@@ -30,7 +35,28 @@ Room callRoom(
   // offer they belong to, so nothing needs holding back. LiveKit has fixed this, but
   // not yet in a release. Remove this once kit 2.16.0 is replaced by one with the fix.
   connections.beforeAddress = () => engine.subscriber?.restartingIce = false;
-  return Room(roomOptions: options, engine: engine);
+  final room = Room(roomOptions: options, engine: engine);
+  _rooms
+    ..removeWhere((one) => one.target?.engine.isClosed ?? true)
+    ..add(WeakReference(room));
+  return room;
+}
+
+/// Every room that may still have a connection.
+final _rooms = <WeakReference<Room>>[];
+
+/// Has every connection to a media server go over the network that this device uses now. By
+/// itself the kit waits until the old way has failed, which takes up to 10 seconds.
+Future<void> moveRooms(NetworkKind kind) async {
+  await CallNetwork.prefer(kind);
+  for (final one in _rooms) {
+    final room = one.target;
+    if (room == null || room.engine.isClosed) continue;
+    if (room.connectionState
+        case ConnectionState.connected || ConnectionState.reconnecting) {
+      unawaited(room.engine.handleReconnect(ClientDisconnectReason.signal));
+    }
+  }
 }
 
 /// Has both sides agree again on how to send what is being sent. Nothing is taken off the

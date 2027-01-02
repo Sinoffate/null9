@@ -301,21 +301,21 @@ async fn set_in_channel(
     caller: Caller,
     channel_id: Uuid,
     change: Change,
-    trial: Trial,
+    mut trial: Trial,
 ) -> Result<Response> {
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
     temporary::keep_following(&mut tx, channel_id).await?;
-    let before = Settings::of_channel(&mut tx, channel_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Channel(channel_id)).await?;
     stop_following(&mut tx, &[channel_id]).await?;
     let held = access.grantable_in(channel_id);
-    for change in change.list(&mut tx, &access, &before.overrides).await? {
+    for change in change.list(&mut tx, &access, &before.settings.overrides).await? {
         write(&mut tx, &access, Place::Channel(channel_id), held, &change).await?;
     }
     events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     let after = Settings::of_channel(&mut tx, channel_id).await?;
-    previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
+    previews::finish(tx, &access, trial, before, &after, Place::Channel(channel_id)).await
 }
 
 /// One that follows the group around it first gets a copy of the overrides there.
@@ -325,21 +325,21 @@ async fn set_in_group(
     server_id: Uuid,
     group_id: Uuid,
     change: Change,
-    trial: Trial,
+    mut trial: Trial,
 ) -> Result<Response> {
     let mut tx = app.db.begin().await?;
     let access = lock(&mut tx, server_id, caller).await?;
     require_group(&mut tx, server_id, group_id).await?;
     access.require_in(group_id, Permissions::CHANGE_CHANNEL_PERMISSIONS)?;
-    let before = Settings::of_group(&mut tx, group_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Group(group_id)).await?;
     stop_following_parent(&mut tx, &[group_id]).await?;
     let held = access.grantable_in_group(group_id);
-    for change in change.list(&mut tx, &access, &before.overrides).await? {
+    for change in change.list(&mut tx, &access, &before.settings.overrides).await? {
         write(&mut tx, &access, Place::Group(group_id), held, &change).await?;
     }
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     let after = Settings::of_group(&mut tx, group_id).await?;
-    previews::finish(tx, &access, trial, &before, &after, Place::Group(group_id)).await
+    previews::finish(tx, &access, trial, before, &after, Place::Group(group_id)).await
 }
 
 /// Locks the server and loads what the caller may do in it.

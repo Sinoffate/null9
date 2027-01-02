@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 
 /// What encodes a share.
 enum ShareEncoder {
@@ -14,11 +17,62 @@ enum ShareEncoder {
   processor,
 }
 
-/// What should encode a share. If it does not work, the next best does it.
+/// How the picture of a share is written. The processor always writes VP8.
+enum ShareFormat {
+  /// Every app can play it.
+  h264,
+  h265,
+  av1;
+
+  /// Those that a viewer's app may not play.
+  static const newer = {h265, av1};
+
+  /// The newer formats that this app can play now. Our build of the media library plays AV1.
+  /// The one on Android does not, because encrypted AV1 needs steps that it lacks. See
+  /// `native/av1_frames/README.md`.
+  static Set<ShareFormat> get playedHere => {
+    if (h265Played.value) h265,
+    if (Platform.isWindows || Platform.isLinux) av1,
+  };
+
+  /// Whether the graphics card decodes H.265 now, which nothing else here can. Only
+  /// `CardDecoding` changes it.
+  static final h265Played = ValueNotifier(false);
+
+  /// The newer format that is called [codec], such as `video/AV1`.
+  static ShareFormat? ofCodec(String? codec) => newer
+      .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+      .firstOrNull;
+
+  /// The newer formats among [names], which come from another program or app. It leaves out
+  /// those that this version doesn't know.
+  static Set<ShareFormat> named(Object? names) => {
+    if (names is List)
+      for (final format in newer)
+        if (names.contains(format.name)) format,
+  };
+}
+
+/// The newer formats that this version of the app can send, on a computer whose graphics card
+/// makes them.
+const Set<ShareFormat> sendableFormats = {ShareFormat.h265, ShareFormat.av1};
+
+/// The encoders of the graphics card that work, the best first, each with the newer formats
+/// that it can make too.
+typedef CardFormats = Map<ShareEncoder, Set<ShareFormat>>;
+
+/// What a share goes out as, for someone who chose a newer format as [wish].
+/// [isForViewers] says that it waits because someone who watches can't play that.
+typedef FormatInUse = ({ShareFormat now, ShareFormat wish, bool isForViewers});
+
+/// What should encode a share, and as what. If it does not work, the next best does it.
 class EncoderChoice {
   const EncoderChoice([
     this.encoder = ShareEncoder.automatic,
     this.preset = bestPreset,
+    this.format = ShareFormat.h264,
+    this.inTwoSizes = false,
+    this.mayZoom = false,
   ]);
 
   final ShareEncoder encoder;
@@ -28,14 +82,30 @@ class EncoderChoice {
   final int preset;
   static const bestPreset = 5;
 
+  /// It is H.264 anyway while someone watches who can't play this.
+  final ShareFormat format;
+
+  /// Whether a smaller picture goes out too, for viewers with a slow connection.
+  final bool inTwoSizes;
+
+  /// Whether the person may enlarge it during the share. Linux desktops hear of that at the
+  /// start, and leave the mouse to us then.
+  final bool mayZoom;
+
+  EncoderChoice zooming({required bool mayZoom}) =>
+      EncoderChoice(encoder, preset, format, inTwoSizes, mayZoom);
+
   @override
   bool operator ==(Object other) =>
       other is EncoderChoice &&
       other.encoder == encoder &&
-      other.preset == preset;
+      other.preset == preset &&
+      other.format == format &&
+      other.inTwoSizes == inTwoSizes &&
+      other.mayZoom == mayZoom;
 
   @override
-  int get hashCode => Object.hash(encoder, preset);
+  int get hashCode => Object.hash(encoder, preset, format, inTwoSizes, mayZoom);
 }
 
 /// What this computer can share.
@@ -121,6 +191,10 @@ class ShareSupport {
   final bool isPhone;
 }
 
+/// Why nothing was shared, when only a part of a screen was wanted.
+const noPartOfScreen =
+    'Null9 could not share only a part of your screen, so it shared nothing.';
+
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1
 /// up. There is no upper limit.
 int? parseFrameRate(String text) {
@@ -179,12 +253,13 @@ class ShareLimits {
 
   /// What a share may use, for the chosen [frameRate] and [height], and the
   /// height of the screen or window if it is known. No height means full size.
-  /// [mostKbps] is what the person's own connection can take.
+  /// [mostKbps] is what the person's own connection can take. It goes out as [format].
   ShareEncoding apply({
     required int frameRate,
     required int? sourceHeight,
     int? height,
     int? mostKbps,
+    ShareFormat format = ShareFormat.h264,
   }) {
     final rate = min(frameRate, maxFrameRate ?? frameRate);
     final wanted = min<num>(
@@ -193,7 +268,7 @@ class ShareLimits {
     );
     final sentHeight = min(sourceHeight ?? 0, wanted);
     final bitrates = [
-      shareBitrate(rate, height: sentHeight),
+      shareBitrate(rate, height: sentHeight, format: format),
       if (mostKbps != null) mostKbps * 1000,
       if (maxKbps case final maxKbps?) maxKbps * 1000,
     ];
@@ -233,7 +308,18 @@ class ShareEncoding {
 
 /// Bits per second for a share: 8 million at 30 frames per second, and more or
 /// less for other rates. Above 1080 lines it grows with the number of pixels.
-int shareBitrate(int frameRate, {num height = 0}) =>
-    (8000000 * frameRate / 30 * pow(max(1, height / 1080), 2))
-        .clamp(4000000, 40000000)
-        .round();
+///
+/// AV1 gets a fifth less, and never more than 24 million. On the one graphics card that we
+/// measured, it looked at least as good as H.264 with that, and really used up to half more
+/// than it was told. The numbers are in issue 1149.
+int shareBitrate(
+  int frameRate, {
+  num height = 0,
+  ShareFormat format = ShareFormat.h264,
+}) {
+  final bits = 8000000 * frameRate / 30 * pow(max(1, height / 1080), 2);
+  return switch (format) {
+    ShareFormat.av1 => (bits * 0.8).clamp(4000000, 24000000),
+    _ => bits.clamp(4000000, 40000000),
+  }.round();
+}

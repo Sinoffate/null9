@@ -11,8 +11,9 @@ import '../call/streaming.dart';
 import 'timeline.dart';
 
 /// What a stream is called. Its title is optional.
-String streamTitle(Message stream) =>
-    stream.body.isEmpty ? "${stream.authorName}'s stream" : stream.body;
+String streamTitle(Message stream) => stream.body.isNotEmpty
+    ? stream.body
+    : "${stream.authorName}'s ${stream.isVideo ? 'video' : 'stream'}";
 
 /// The streams of the servers that the person is on, and the one of this device. The id of
 /// a stream is that of the message that its chat hangs from.
@@ -196,6 +197,7 @@ class Streams extends ChangeNotifier {
     bool withSound = false,
     bool tellFollowers = false,
     bool isPlanned = true,
+    PickPart? pickPart,
   }) async {
     final server = _StreamServer(
       this,
@@ -214,6 +216,7 @@ class Streams extends ChangeNotifier {
       maxKbps: maxKbps,
       encoder: encoder,
       withSound: withSound,
+      pickPart: pickPart,
     );
     return _ownId == server.stream?.id ? server.stream : null;
   }

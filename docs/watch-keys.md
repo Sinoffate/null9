@@ -61,7 +61,7 @@ differences:
 - **People in the call are never kept out by that limit,** and don't count towards it. They
   can see every share today, and viewers from outside must not take that away. Someone who
   leaves the call and wants to watch on needs a free place.
-- At most 100 devices are in a group, with the sharer. One device watches at most 4 shares.
+- At most 100 devices are in a group, with the sharer. One device watches at most 15 shares.
 - Until the server has accepted the group, and while nobody else is in it, the sharer sends
   nothing. The share still counts as going on, and stays in the channel list with "Watch".
 - A lost group is never a reason to use the key of the call.
@@ -241,19 +241,58 @@ Someone who is not in the call connects to the channel's room as
   the shares it watches, and to nothing else. People in the call also get only the shares
   that they opened.
 - Someone who is in a call and watches a share elsewhere has two connections, and the picture
-  could squeeze the voice. When the voice of the call suffers, the app pauses the picture,
-  because a share has only one quality to choose from. It tries again after 15 seconds, and
-  waits longer each time that this does not help, up to 2 minutes.
+  could squeeze the voice. When the voice of the call suffers, the app asks for the light size of
+  the picture, if [there are two](#two-sizes). If there is one, or that is not enough, it pauses
+  the picture. It tries again after 15 seconds, and waits longer each time that this does not
+  help, up to 2 minutes.
 - With several pictures, half of them pause, then half of the rest if the voice still
   suffers. They come back one by one. The one that the person made large is the last to
   pause. The first one of their own call never does, because it shares the connection of the
   voice, but others in that call do. A paused one keeps its place in the group.
+- Without a call there is no voice to go by. Then the app looks at how many packets of the
+  pictures get lost, and pauses in the same way. One picture always stays.
+- A picture that is nowhere on the screen for 5 seconds is not sent to that viewer until it is
+  back: on another page, or scrolled out of sight. Its sound goes on, and the viewer stays in
+  the group and on the list. Coming back takes one key frame from the sharer.
+  A share whose last seconds are kept for clips goes on coming in.
+- The same goes for every picture while the app can't be seen. On a phone, that is with the screen off, or
+  behind another app. A small picture over other apps is still seen. On a computer, it is while the window is
+  minimized or beside the clock, and no stream has a window of its own. Wayland doesn't tell the app that it
+  is minimized, so there the pictures go on.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
 - The connection never counts as someone in the call: not in `presence`, not for the limit
   of a temporary channel, and not for keeping an empty one alive. Apps never list it.
 - The media server does not hide it from the others in the room.
+
+## Two sizes
+
+A share that a graphics card encodes in H.264 or AV1 can go out in two sizes: the one that the sharer
+chose, and a light one of 540 lines with up to 1.2 Mbps. One encryptor with one key does both, as
+[call keys](call-keys.md) says. So both reach the same people, and nobody else.
+
+**The sharer's app** asks the share part for the light size only if the
+check of the upload leaves room for both, or nobody knows the upload. The
+[share part](../app/share_part/README.md#two-sizes) ends it when there turns out to be no room. It also ends when the
+sharer's voice suffers. It then stays away until the next connection. It comes on top of
+the bitrate that the server allows for a share, because no viewer gets more than that from it.
+
+**The viewer's app** chooses for each picture, and the viewer can choose "Sharp" or "Light" instead
+of "Automatic":
+
+- Up to 648 lines on the screen, it asks for the light size. From 720 lines on, it asks for the sharp
+  one. In between it changes nothing, and it waits for 3 seconds before it goes down, so that dragging
+  a window does not make the picture jump.
+- When the voice of a call suffers, pictures on "Automatic" go to the light size first. If that is not enough, or
+  none of them can, some of them pause.
+- It only ever says what it wants at most. The media server sends the light size anyway while the
+  viewer's connection is too slow for the sharp one.
+- When the pictures stop for half a second, the app asks for the other size by itself, because the media
+  server takes longer to notice. After 10 seconds it goes back to what it wanted, and later each
+  time that this was too early.
+- It counts the pictures of at most 4 shares every half a second, in turns, because counting costs
+  the computer some work.
 
 ## Permissions
 
@@ -283,6 +322,32 @@ then neither watch nor join until they are let back in, or the call is over.
 
 [Watching a share](https://github.com/Sinoffate/null9/pull/271) shows how this looks.
 
+## Which format the picture has
+
+Every app plays H.264 and VP8. Newer formats need more, so an app that asks to watch says which
+of them it can play. The apps for Windows and Linux play AV1
+([#536](https://github.com/Sinoffate/null9/issues/536)), and Android does not. Only an app for
+Windows plays H.265 ([#508](https://github.com/Sinoffate/null9/issues/508)), and only if its
+graphics card does. It starts the program that decodes once to see, and says so only while
+"Decode streams on the graphics card" and "Try what comes after 0.5.0" are on. The second one is
+needed until the program is signed ([#570](https://github.com/Sinoffate/null9/issues/570)), because
+virus protection may block it. When either goes off, every share that it watches asks again without
+H.265 at once.
+
+- The person who shares chooses the format. The picture goes out as H.264 while anyone who
+  watches, or was just let in, did not name that format. That change comes at once.
+- The share goes back to the chosen format once everyone has been able to play it for 30
+  seconds, because each change is a short break for all of them.
+- If the pictures arrive in a newer format but none can be decoded for a while, the viewer's app
+  asks to watch again without that format. So everyone gets H.264. If it played before, that takes
+  8 seconds and holds while they watch this share. If no picture was ever decoded, the app leaves
+  the format out until it starts again. It then has only the server's word for the format, which
+  can at worst lead to H.264.
+- Another format takes a new connection, which starts without a key and passes every check
+  again. See [Sharing from a separate part](call-keys.md#sharing-from-a-separate-part).
+- The server could change the list. Then someone sees no picture, or a share stays H.264. It
+  can't get a key that way, or change who watches.
+
 ## Messages
 
 [Call key messages](call-key-messages.md#watching-a-share) has the exact fields. In short:
@@ -290,8 +355,8 @@ then neither watch nor join until they are let back in, or the call is over.
 | From | Message | Meaning |
 | --- | --- | --- |
 | Sharer | `watch_start` | A new group, alone in it. For a stream, also which one |
-| Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
-| Server | `watch_offer` | To the sharer: this device asks, with its key package |
+| Viewer | `watch_ask` | Which group, a new key package, and which other formats than H.264 and VP8 the app can play. Also to begin again, when they can't follow it |
+| Server | `watch_offer` | To the sharer: this device asks, with its key package and the formats |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
@@ -317,6 +382,13 @@ then neither watch nor join until they are let back in, or the call is over.
   media server. It has no key for them. It can see who is talking and how loudly, because
   LiveKit tells everyone in a room. Our app neither asks for this nor shows it.
 - **People in the call who don't open the share** don't see who watches it.
+- **The media server** sees which of the open shares stand on a viewer's screen right now,
+  because it sends only those.
+- **The media server** learns which size of a share each viewer gets, and when their app asks for
+  another. So it learns roughly how large the picture stands on their screen, whether their
+  connection is slow, and whether they chose a size. It could see before how much data each
+  viewer gets. Our app says nothing else about the screen or the connection for this, and the
+  Null9 server writes none of it down.
 - **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
   they talk, as for a voice in a call.
 - **A viewer** can record the picture or pass it on.

@@ -1,6 +1,7 @@
 #include "hdr_share.h"
 
 #include <d3d11_4.h>
+#include <dwmapi.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.Metadata.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -78,6 +80,8 @@ class Session {
 
     pool_ = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(winrt_device_, kFormat, 2,
                                                                     size_);
+    // Windows calls this on a thread of its own, and maybe once more after the session is gone.
+    pool_.FrameArrived([arrived = arrived_](const auto&, const auto&) { SetEvent(arrived->get()); });
     session_ = pool_.CreateCaptureSession(item);
     if (ApiInformation::IsPropertyPresent(winrt::name_of<capture::GraphicsCaptureSession>(),
                                           L"IsCursorCaptureEnabled")) {
@@ -141,6 +145,13 @@ class Session {
     return width > 0 && height > 0 ? Answer::kNew : Answer::kWait;
   }
 
+  // It can be true for a picture that Next() gave already.
+  bool WaitForNew(std::chrono::microseconds patience) const {
+    const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(patience).count();
+    return WaitForSingleObject(arrived_->get(), static_cast<DWORD>(std::max<int64_t>(time, 0))) ==
+           WAIT_OBJECT_0;
+  }
+
   bool has_picture() const { return has_picture_; }
   ToSdr& to_sdr() { return *to_sdr_; }
 
@@ -173,6 +184,12 @@ class Session {
   ComPtr<ID3D11Device> device_;
   std::optional<ToSdr> to_sdr_;
   directx::Direct3D11::IDirect3DDevice winrt_device_{nullptr};
+  // Set when Windows has a new picture, and cleared by whoever waited for it.
+  const std::shared_ptr<winrt::handle> arrived_ = [] {
+    auto event = std::make_shared<winrt::handle>(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    winrt::check_bool(static_cast<bool>(*event));
+    return event;
+  }();
   capture::Direct3D11CaptureFramePool pool_{nullptr};
   capture::GraphicsCaptureSession session_{nullptr};
 };
@@ -201,6 +218,49 @@ class HdrShareImpl : public HdrShare {
       // Next() finds out why, and starts again.
       return false;
     }
+  }
+
+  bool WaitForNew(std::chrono::microseconds patience) override {
+    return session_ && session_->WaitForNew(patience);
+  }
+
+  std::optional<Place> Mouse() const override {
+    // All in real pixels, as in the picture. Otherwise Windows makes up other numbers for a
+    // program that doesn't say that it knows of enlarged screens.
+    const auto before =
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CURSORINFO mouse = {};
+    mouse.cbSize = sizeof(mouse);
+    const bool is_shown = GetCursorInfo(&mouse) && mouse.flags == CURSOR_SHOWING;
+    SetThreadDpiAwarenessContext(before);
+    const auto lies = Lies();
+    if (!is_shown || !lies) return std::nullopt;
+    const RECT whole = {lies->left, lies->top, lies->right, lies->bottom};
+    const POINT at = mouse.ptScreenPos;
+    if (!PtInRect(&whole, at)) return std::nullopt;
+    return Place{(at.x - whole.left + 0.5) / (whole.right - whole.left),
+                 (at.y - whole.top + 0.5) / (whole.bottom - whole.top)};
+  }
+
+  std::optional<Bounds> Lies() const override {
+    // As in `Mouse`.
+    const auto before =
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    RECT whole = {};
+    bool is_known = false;
+    if (window_) {
+      // Without the invisible edge around it, which is not in the picture either.
+      is_known = SUCCEEDED(
+          DwmGetWindowAttribute(window_, DWMWA_EXTENDED_FRAME_BOUNDS, &whole, sizeof(whole)));
+    } else if (display_) {
+      MONITORINFO about = {};
+      about.cbSize = sizeof(about);
+      is_known = GetMonitorInfoW(display_->monitor, &about) != 0;
+      whole = about.rcMonitor;
+    }
+    SetThreadDpiAwarenessContext(before);
+    if (!is_known) return std::nullopt;
+    return Bounds{whole.left, whole.top, whole.right, whole.bottom};
   }
 
   int32_t failure() const override { return failure_; }

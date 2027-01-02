@@ -18,6 +18,7 @@ import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/ui/share_dialog.dart' show encodingInWords;
 import 'package:null9/updates/update_checks.dart';
 
 import '../fake_call_service.dart';
@@ -189,6 +190,8 @@ void main() {
     double volume = 1,
     double volumeBefore = 1,
     bool isPaused = false,
+    bool isPausedBySharer = false,
+    bool hasTwoSizes = false,
     int id = 1,
     String user = 'mako',
     String name = 'Mako',
@@ -208,7 +211,9 @@ void main() {
     hasSound: hasSound,
     volume: volume,
     volumeBefore: volumeBefore,
+    isPausedBySharer: isPausedBySharer,
     isPaused: isPaused,
+    hasTwoSizes: hasTwoSizes,
   );
 
   Future<void> show(
@@ -280,6 +285,22 @@ void main() {
       expect(find.text('Viewers, 3'), findsNothing);
       await tapOn(tester, find.text('3 viewers'));
       expect(find.text('Viewers, 3'), findsOneWidget);
+    });
+
+    _testDesktop('chooses how sharp a share is, if it comes in two sizes', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      final size = find.bySemanticsLabel("Sharpness of Mako's screen");
+      expect(size, findsNothing);
+      await show(tester, [share(hasTwoSizes: true)]);
+      await tapOn(tester, size);
+      await tapOn(tester, find.text('Light'));
+      expect(watching().asked.last, 'size 1 light');
+      handle.dispose();
     });
 
     _testDesktop('chooses how loud the sound of a share is', (tester) async {
@@ -413,8 +434,12 @@ void main() {
       );
       expect(find.text('Reconnecting'), findsNWidgets(2));
       await show(tester, [share(isPaused: true, hasPicture: false)]);
+      expect(find.text('Paused, so that the rest stays clear'), findsOneWidget);
+      // The picture that was there last stays hidden.
+      await show(tester, [share(isPausedBySharer: true)]);
+      expect(find.text('Paused'), findsNWidgets(2));
       expect(
-        find.text('Paused, so that your call stays clear'),
+        find.textContaining('Mako shows nothing right now'),
         findsOneWidget,
       );
     });
@@ -906,13 +931,37 @@ void main() {
         notPrivate: null,
         isSharingSound: true,
         shareEncoder: ShareEncoder.nvenc,
+        shareFormat: (
+          now: ShareFormat.h264,
+          wish: ShareFormat.h265,
+          isForViewers: true,
+        ),
         shares: [
           CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
         ],
       );
       await tester.pumpAndSettle();
       expect(find.text('You share your screen and sound'), findsOneWidget);
-      expect(find.text('Encoder: NVIDIA NVENC'), findsOneWidget);
+      expect(
+        find.text(
+          'Encoder: NVIDIA NVENC. It sends H.264 while someone watches who '
+          'cannot play H.265.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    test('says what the encoder makes, and when AV1 did not work', () {
+      String words(ShareFormat now) => encodingInWords(ShareEncoder.nvenc, (
+        now: now,
+        wish: ShareFormat.av1,
+        isForViewers: false,
+      ));
+      expect(words(ShareFormat.av1), 'Encoder: NVIDIA NVENC, AV1');
+      expect(
+        words(ShareFormat.h264),
+        'Encoder: NVIDIA NVENC. AV1 did not work, so it sends H.264.',
+      );
     });
 
     _testDesktop('finds the encoder and the preset as they were', (
@@ -926,7 +975,7 @@ void main() {
       }
 
       await open(tester);
-      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      calls.encoders = {ShareEncoder.nvenc: {}, ShareEncoder.card: {}};
       await join(tester);
       await tapOn(tester, button('Share'));
       await pick(DropdownButtonFormField<ShareEncoder>, 'NVIDIA NVENC');

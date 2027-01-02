@@ -1,6 +1,7 @@
 use std::{
     io::{BufRead, IsTerminal, Read, Write},
     net::SocketAddr,
+    path::Path,
     process::ExitCode,
     time::Duration,
 };
@@ -8,6 +9,10 @@ use std::{
 use null9_server::{
     App, MIGRATOR, accounts, auth, config, deletion,
     error::Error,
+    game_servers::{
+        ask,
+        list::{self, Listed},
+    },
     own_login::{
         test_run::{self, Pace},
         ties,
@@ -16,7 +21,7 @@ use null9_server::{
     reports::host::{self, Action},
     serve,
     spare::{self, OldMachine, OldSays, Verdict},
-    stand_ins, text, two_factor, update_tables, version,
+    stand_ins, text, two_factor, update_tables, version, without_messages,
 };
 use sqlx::{
     ConnectOptions, Connection, PgConnection, PgPool, migrate::MigrateError,
@@ -26,7 +31,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 const USAGE: &str = "\
 Usage: null9-server [command]
@@ -71,6 +76,11 @@ Usage: null9-server [command]
                               After a move, serve everyone from this machine
   take-back [--new-was-opened]
                               After a move, go back to this machine
+  check-game-servers <file>   Ask the game servers in the host's list once, and say what
+                              members would see
+  list-game-containers <file> List the containers in it that people can restart
+  ask-game-servers <file> <folder>
+                              Go on asking them, and leave the answers in the folder
   healthcheck                 Exit with 0 if the server on this machine is healthy
   check-backups               Try out each backup that deploy/backup.sh restores for a test
 
@@ -87,6 +97,8 @@ async fn main() -> ExitCode {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
+        .finish()
+        .with(without_messages())
         .init();
     null9_server::log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -128,6 +140,9 @@ async fn main() -> ExitCode {
         ["open-door", "--old-is-gone"] => open_door(OldSays::Gone).await,
         ["take-back"] => take_back(false).await,
         ["take-back", "--new-was-opened"] => take_back(true).await,
+        ["check-game-servers", list] => check_game_servers(list).await,
+        ["list-game-containers", list] => list_game_containers(list),
+        ["ask-game-servers", list, folder] => ask_game_servers(list, folder).await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
         _ => Err(USAGE.into()),
@@ -443,6 +458,37 @@ async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String
     Ok(())
 }
 
+fn game_servers(file: &str) -> Result<Vec<Listed>, String> {
+    let content =
+        std::fs::read_to_string(file).map_err(|error| format!("Cannot read {file}: {error}"))?;
+    list::read(&content)
+}
+
+async fn check_game_servers(file: &str) -> Result<(), String> {
+    for shown in ask::once(&game_servers(file)?).await {
+        println!("{shown}");
+    }
+    Ok(())
+}
+
+/// For game-servers.sh. An id and a container's name hold no spaces.
+fn list_game_containers(file: &str) -> Result<(), String> {
+    for listed in game_servers(file)? {
+        if let Some(container) = listed.container {
+            println!("{} {container}", listed.id);
+        }
+    }
+    Ok(())
+}
+
+async fn ask_game_servers(file: &str, folder: &str) -> Result<(), String> {
+    let list = game_servers(file)?;
+    tokio::select! {
+        result = ask::run(list, Path::new(folder)) => result,
+        () = stop_signal() => Ok(()),
+    }
+}
+
 async fn give_server(server: &str, username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let db = database().await?;
@@ -534,7 +580,11 @@ fn explain(error: Error) -> String {
         | Error::SecurityKeyWrong
         | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
-        Error::TooManyRequests | Error::SlowMode(_) => "Too many requests.".into(),
+        Error::TooManyRequests
+        | Error::SlowMode(_)
+        | Error::AskedTooMuch(_)
+        | Error::DeletionLimit(_) => "Too many requests.".into(),
+        Error::NewHere(_) => "Only for people who can write.".into(),
         Error::FormWrong(_) => "A form is not filled in right.".into(),
     }
 }

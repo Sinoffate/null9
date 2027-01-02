@@ -5,9 +5,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/screen_part.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_preview.dart';
 import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
@@ -22,6 +25,9 @@ void main() {
   late Future<SharePlace?> Function() askForPlace;
   late int asked;
   late int changes;
+
+  /// Whether the program can enlarge what it shares.
+  late Completer<bool> zooms;
   late List<String> problems;
 
   /// How it ended: what to tell the person, or 'nothing'. Null while it runs.
@@ -40,6 +46,7 @@ void main() {
     asked = changes = 0;
     end = null;
     problems = [];
+    zooms = Completer();
     askForPlace = () async => _place;
     keys = keysOf('watch:g', 7);
     share = SeparateShare(
@@ -50,6 +57,7 @@ void main() {
         return askForPlace();
       },
       onChanged: () => changes++,
+      canZoom: () => zooms.future,
       onProblem: problems.add,
     );
     share.ended.then((why) => end = why ?? 'nothing');
@@ -61,8 +69,12 @@ void main() {
     expect(time.pendingTimers, isEmpty);
   });
 
-  void choose(FakeAsync time) {
-    share.start(_limits).then((_) => share.use(keys)).ignore();
+  void choose(FakeAsync time, {bool mayZoom = true}) {
+    final encoder = const EncoderChoice().zooming(mayZoom: mayZoom);
+    share
+        .start(_limits, encoder: encoder)
+        .then((_) => share.use(keys))
+        .ignore();
     program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
     time.flushMicrotasks();
   }
@@ -78,11 +90,267 @@ void main() {
   String nameOf(Object? command) =>
       command is Map ? command.keys.single as String : '$command';
 
+  group('is covered', () {
+    const cover = Cover(color: CoverColor(1, 2, 3));
+
+    test('only once the program says that viewers see it', () {
+      run((time) {
+        connect(time);
+        expect(share.covering, Covering.off);
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(nameOf(program.commands.last), 'cover');
+        expect(share.covering, Covering.coming);
+        final before = changes;
+        program.say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(share.covering, Covering.shown);
+        expect(changes, greaterThan(before));
+        // The program keeps it while the connection comes back.
+        program.say({'is': 'lost'});
+        time.elapse(const Duration(seconds: 2));
+        expect(share.covering, Covering.shown);
+        share.cover(null);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'cover': null});
+        expect(share.covering, Covering.off);
+      });
+    });
+
+    test('not if it is a stream from OBS, which the program would end', () {
+      run((time) {
+        share.receive(_limits, port: 47009, password: 'p').ignore();
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(program.commands.map(nameOf), isNot(contains('cover')));
+        expect(share.covering, Covering.off);
+      });
+    });
+  });
+
+  group('shows only a part of a screen', () {
+    const cover = Cover(color: CoverColor(1, 2, 3));
+    final part = ScreenPart.leftHalf((width: 1920, height: 1440));
+    final other = ScreenPart.rightHalf(part.of);
+    late Completer<ScreenPart?> chosen;
+
+    /// Lets the person look at the screen. Nothing of it may go out yet.
+    void look(FakeAsync time, {PartSource? source}) {
+      chosen = Completer();
+      share
+          .start(
+            _limits,
+            source: source,
+            encoder: const EncoderChoice(),
+            pickPart: (_) => chosen.future,
+          )
+          .then((hasBegun) {
+            if (hasBegun) share.use(keys);
+          })
+          .ignore();
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+      time.flushMicrotasks();
+    }
+
+    void choose(FakeAsync time, ScreenPart? part) {
+      chosen.complete(part);
+      time.flushMicrotasks();
+    }
+
+    List<String> said() => [for (final one in program.commands) nameOf(one)];
+
+    void resize(FakeAsync time, int width, int height) {
+      program.say({'is': 'resized', 'width': width, 'height': height});
+      time.flushMicrotasks();
+    }
+
+    test('and connects only once the person has chosen it', () {
+      run((time) {
+        look(time);
+        expect(program.commands.first, {
+          'start': containsPair('in_part', true),
+        });
+        time.elapse(const Duration(minutes: 1));
+        expect(said(), isNot(contains('connect')));
+        expect(share.sharedPart, isNull);
+        choose(time, part);
+        expect(
+          program.commands,
+          contains(
+            equals({
+              'area': {
+                'left': 0,
+                'top': 0,
+                'width': 960,
+                'height': 1440,
+                'of': [1920, 1440],
+              },
+            }),
+          ),
+        );
+        expect(said().indexOf('area'), lessThan(said().indexOf('connect')));
+        expect(share.framing, Framing.part);
+        expect(share.size, part.size);
+      });
+    });
+
+    test('and ends if the person goes back', () {
+      run((time) {
+        look(time);
+        choose(time, null);
+        expect(said(), contains('stop'));
+        expect(said(), isNot(contains('connect')));
+        program.end();
+        time.elapse(const Duration(seconds: 1));
+        expect(end, 'nothing');
+      });
+    });
+
+    test('and moves it only while it is covered', () {
+      run((time) {
+        look(time);
+        choose(time, part);
+        final before = program.commands.length;
+        share.sharedPart!.place(other);
+        time.flushMicrotasks();
+        expect(program.commands, hasLength(before));
+        share.cover(cover);
+        share.sharedPart!.place(other);
+        time.flushMicrotasks();
+        expect(said().sublist(before), ['cover', 'area']);
+        expect(share.sharedPart!.part, other);
+      });
+    });
+
+    test('until the screen changes, also if the old size comes back', () {
+      run((time) {
+        look(time);
+        choose(time, part);
+        final before = changes;
+        resize(time, 1280, 1024);
+        expect(changes, greaterThan(before));
+        expect(share.framing, Framing.lost);
+        expect(share.look!.size.value, (width: 1280, height: 1024));
+        resize(time, 1920, 1440);
+        expect(share.framing, Framing.lost);
+        share.cover(cover);
+        share.sharedPart!.place(ScreenPart.middle((width: 1280, height: 1024)));
+        expect(share.framing, Framing.lost);
+        share.sharedPart!.place(part);
+        expect(share.framing, Framing.part);
+      });
+    });
+
+    test('and shows the person all of it only while they look', () {
+      run((time) {
+        look(time);
+        final seen = <PreviewPicture>[];
+        final pictures = share.look!.pictures.listen(seen.add);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'look': true});
+        program
+          ..say({'is': 'preview', 'width': 2, 'height': 1})
+          ..writeBytes(List.filled(8, 7));
+        time.flushMicrotasks();
+        expect(seen.single.width, 2);
+        pictures.cancel();
+        time.flushMicrotasks();
+        expect(program.commands, contains(equals({'look': false})));
+        expect(program.commands, contains(equals({'preview': null})));
+      });
+    });
+  });
+
+  group('is enlarged', () {
+    const source = (id: 1, isWindow: false);
+
+    test('once the program can, and only when that changes', () {
+      run((time) {
+        connect(time);
+        share.zoom(isOn: true);
+        expect(share.zooming, Zooming.impossible);
+        final before = changes;
+        zooms.complete(true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        expect(changes, greaterThan(before));
+        share
+          ..zoom(isOn: true)
+          ..zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'zoom': true});
+        expect(share.zooming, Zooming.on);
+        share.zoom(isOn: false);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        expect(program.commands.where((command) => nameOf(command) == 'zoom'), [
+          {'zoom': true},
+          {'zoom': false},
+        ]);
+        share.stop();
+        expect(share.zooming, Zooming.impossible);
+      });
+    });
+
+    test('not if nobody asked for it at the start', () {
+      run((time) {
+        zooms.complete(true);
+        choose(time, mayZoom: false);
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
+      });
+    });
+
+    test('not where the program can not', () {
+      run((time) {
+        zooms.complete(false);
+        connect(time);
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
+      });
+    });
+
+    test('with what the person picked from our list only by the card', () {
+      run((time) {
+        zooms.complete(true);
+        final encoder = const EncoderChoice().zooming(mayZoom: true);
+        share.start(_limits, source: source, encoder: encoder).ignore();
+        program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        program.say({'is': 'encoded_by', 'encoder': 'processor'});
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+      });
+    });
+
+    test('not if it is a stream from OBS, which the program would end', () {
+      run((time) {
+        zooms.complete(true);
+        share.receive(_limits, port: 47009, password: 'p').ignore();
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
+      });
+    });
+  });
+
   test('says what encodes the picture, also when that changes', () {
     run((time) {
       program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
       connect(time);
       expect(share.encoder, ShareEncoder.nvenc);
+      expect(share.sentAs, ShareFormat.h264);
       final before = changes;
       program
         ..say({'is': 'encoded_by', 'encoder': 'processor'})
@@ -93,6 +361,101 @@ void main() {
       expect(changes, greaterThan(before));
       time.elapse(const Duration(seconds: 1));
       expect(asked, 2);
+    });
+  });
+
+  group('in a newer format', () {
+    const h265 = {ShareFormat.h265};
+    const choice = EncoderChoice(ShareEncoder.nvenc, 5, ShareFormat.h265);
+    List<Object?> changes() => [
+      for (final command in program.commands)
+        if (command case {'format': final String format}) format,
+    ];
+
+    void begin(FakeAsync time) {
+      share.start(_limits, encoder: choice).then((_) => share.use(keys));
+      program
+        ..say({'is': 'chosen', 'width': 1920, 'height': 1080})
+        ..say({'is': 'encoded_by', 'encoder': 'nvenc', 'format': 'h265'});
+      time.flushMicrotasks();
+      program
+        ..say({'is': 'connected'})
+        ..say({'is': 'encrypted'});
+      time.flushMicrotasks();
+    }
+
+    test('goes on as H.264 at once for a viewer who needs that', () {
+      run((time) {
+        begin(time);
+        share.fitViewers(h265);
+        expect(share.format!.now, ShareFormat.h265);
+        expect(share.sentAs, ShareFormat.h265);
+        expect(changes(), isEmpty);
+        share
+          ..fitViewers(const {ShareFormat.av1})
+          ..fitViewers(const {});
+        time.flushMicrotasks();
+        expect(changes(), ['h264']);
+        expect(share.format!.isForViewers, isTrue);
+        program
+          ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
+          ..say({'is': 'lost'});
+        time.flushMicrotasks();
+        expect(share.isEncrypted, isFalse);
+        expect(share.format!.now, ShareFormat.h264);
+        expect(share.sentAs, ShareFormat.h264);
+        // It needs a new token.
+        time.elapse(const Duration(seconds: 1));
+        expect(asked, 2);
+      });
+    });
+
+    test('comes back to it once nobody needs H.264 for a while', () {
+      run((time) {
+        begin(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(seconds: 29));
+        // Someone else came, so the time starts again.
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(seconds: 29));
+        expect(changes(), ['h264']);
+        time.elapse(const Duration(seconds: 1));
+        expect(changes(), ['h264', 'h265']);
+        expect(share.format!.isForViewers, isFalse);
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), hasLength(2));
+      });
+    });
+
+    test('changes nothing after its end', () {
+      run((time) {
+        begin(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265)
+          ..stop();
+        time.flushMicrotasks();
+        share.fitViewers(const {});
+        program.end();
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), ['h264']);
+      });
+    });
+
+    test('is only for those who chose one', () {
+      run((time) {
+        connect(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), isEmpty);
+        expect(share.format, isNull);
+      });
     });
   });
 
@@ -451,6 +814,41 @@ void main() {
       expect(program.commands.map(nameOf), ['start', 'stop']);
       expect(asked, 0);
     });
+  });
+
+  test('sends a light size only if the upload has room for it', () {
+    const limits = PartLimits(
+      frameRate: 30,
+      height: null,
+      kbps: 8000,
+      hasLight: true,
+    );
+    Object? light(Object? command) =>
+        // ignore: avoid_dynamic_calls
+        ((command! as Map).values.single as Map)['limits']?['light'] ??
+        ((command as Map).values.single as Map)['light'];
+    for (final inTwoSizes in [false, true]) {
+      run((time) {
+        share
+            .start(
+              limits,
+              encoder: EncoderChoice(
+                ShareEncoder.automatic,
+                EncoderChoice.bestPreset,
+                ShareFormat.h264,
+                inTwoSizes,
+              ),
+            )
+            .ignore();
+        time.flushMicrotasks();
+        final sent = {'height': 540, 'kbps': 1200};
+        expect(light(program.commands.last), inTwoSizes ? sent : null);
+        if (!inTwoSizes) return;
+        share.limit(limits.withoutLight);
+        time.flushMicrotasks();
+        expect(light(program.commands.last), isNull);
+      });
+    }
   });
 
   test('says new limits to the program only when they change', () {

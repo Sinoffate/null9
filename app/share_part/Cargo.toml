@@ -56,6 +56,7 @@ windows-sys = { version = "0.61.2", features = [
 
 # With our small patches, from prepare_kit.py.
 [patch.crates-io]
+libwebrtc = { path = "kit/libwebrtc" }
 livekit = { path = "kit/livekit" }
 str0m-rust-crypto = { path = "kit/str0m-rust-crypto" }
 webrtc-sys = { path = "kit/webrtc-sys" }

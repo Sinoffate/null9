@@ -27,6 +27,8 @@ room:
     - mime: audio/opus
     - mime: video/vp8
     - mime: video/h264
+    - mime: video/h265
+    - mime: video/av1
     - mime: video/rtx
 logging:
   level: info

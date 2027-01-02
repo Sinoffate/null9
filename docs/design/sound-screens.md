@@ -102,8 +102,8 @@ For [#594](https://github.com/Sinoffate/null9/issues/594). It is built only if i
 - **With more than 8 people** the pictures get smaller, and the names are only in the list.
 - **A speaker with one channel** turns the switch off for as long as it lasts, with the reason. Placing
   people starts again by itself with a speaker that has sides.
-- **On Android** the app plays one channel today, so this needs a change there first. Until then,
-  "Place people around you" is not in the menu.
+- **On Android** it works the same. Someone who turns on "Try what comes after 0.5.0" after a call has to
+  start the app again first. Until then, "Place people around you" is not in the menu.
 
 | From | What |
 | --- | --- |

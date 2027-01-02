@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../call/call_service.dart';
 import '../voice_input/voice_input.dart';
@@ -17,6 +18,7 @@ class CallSounds {
     required this.player,
     this.headsetPlayer,
     this.joinSounds,
+    this.playOnPhone,
   }) {
     voice.calls.state.addListener(_onCall);
     _heard = voice.calls.state.value;
@@ -24,7 +26,7 @@ class CallSounds {
 
   final VoiceInput voice;
 
-  /// Null on a phone, which has only the [joinSounds].
+  /// Null on a phone, which has only the [joinSounds] and [playOnPhone].
   final TonePlayer? player;
 
   /// Plays what the button on a headset did, also on a phone.
@@ -33,6 +35,9 @@ class CallSounds {
   /// Whether that button does something now, and whether its sound came already.
   var _isHeadset = false;
   var _hasSign = false;
+
+  /// Plays samples on a phone. Null on a computer.
+  final Future<bool> Function(Int16List samples)? playOnPhone;
 
   /// The sounds that people chose for others to hear.
   final JoinSounds? joinSounds;
@@ -96,7 +101,7 @@ class CallSounds {
           personId,
           // Whoever they turned down or off in the call is so here too.
           volume: voice.settings.joinSounds * min(person.volume, 1),
-          speakerId: voice.settings.speakerId,
+          speakerId: voice.speakerForSounds,
           onFailed: () => _announce(person.isMe ? Tone.join : Tone.arrive),
         ) ??
         false;
@@ -162,7 +167,7 @@ class CallSounds {
       await player.play(
         tone,
         settings.tones[tone] ?? const ToneChoice(),
-        speakerId: settings.speakerId,
+        speakerId: voice.speakerForSounds,
       );
     }
   }
@@ -170,10 +175,29 @@ class CallSounds {
   /// Says that someone else raised a hand.
   void sayHandUp() => _announce(Tone.hand);
 
+  /// Says that someone knocks on the call.
+  void sayKnock() => _announce(Tone.knock);
+
   /// Asks whether the person is still there.
   void askStillThere() {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));
   }
+
+  /// Says that a round or a break of a timer is over. Only this person hears it, and it
+  /// never goes into the call.
+  void timer(Tone tone) {
+    if (voice.calls.state.value.isDeafened) return;
+    if (player != null) return unawaited(_play([tone]));
+    if (playOnPhone case final play?) {
+      const choice = ToneChoice();
+      unawaited(play(louder(tone.samples(choice.style), choice.volume)));
+    }
+  }
+
+  /// Tells whether a hotkey changed a counter. It answers what the person did just now, so
+  /// they hear it also while deafened, and without a call.
+  void counted({required bool worked}) =>
+      unawaited(_play([if (worked) Tone.counted else Tone.notCounted]));
 
   void dispose() {
     _settling?.cancel();

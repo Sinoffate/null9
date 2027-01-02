@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,42 @@ class _Sender extends Fake implements rtc.RTCRtpSender {
   ];
 }
 
+class _Background extends Fake implements CameraBackground {
+  _Background(this.behind, this._track);
+  final _MediaTrack _track;
+  @override
+  Behind behind;
+  @override
+  final ValueNotifier<BackgroundState> state = ValueNotifier(.runs);
+  @override
+  int seen = 1;
+  bool? wasStoppedBefore;
+  _CameraLook? last;
+
+  @override
+  void again() => state.value = BackgroundState.starting;
+  @override
+  CameraLook look(Behind behind) => last = _CameraLook(this, behind);
+  @override
+  void close() => wasStoppedBefore ??= _track.isStopped;
+}
+
+class _CameraLook extends Fake implements CameraLook {
+  _CameraLook(this._camera, this.behind);
+  final _Background _camera;
+  @override
+  Behind behind;
+  @override
+  final ValueNotifier<BackgroundState> state = ValueNotifier(.runs);
+  @override
+  String get streamId => 'look';
+  bool isEnded = false;
+  @override
+  void use() => _camera.behind = behind;
+  @override
+  void end() => isEnded = true;
+}
+
 class _Transceiver extends Fake implements rtc.RTCRtpTransceiver {
   @override
   final _Sender sender = _Sender();
@@ -71,6 +108,13 @@ class _Stream extends Fake implements rtc.MediaStream {
   String get ownerTag => 'local';
   @override
   Future<void> dispose() async {}
+}
+
+class _CameraStream extends _Stream {
+  _CameraStream(this._track);
+  final _MediaTrack _track;
+  @override
+  List<rtc.MediaStreamTrack> getVideoTracks() => [_track];
 }
 
 class _Picture extends Fake implements RemoteVideoTrack {
@@ -102,6 +146,8 @@ class _Theirs extends Fake implements RemoteTrackPublication<RemoteVideoTrack> {
   final TrackSource source;
   @override
   final EncryptionType encryptionType;
+  @override
+  bool muted = false;
   @override
   RemoteVideoTrack? track;
   @override
@@ -199,6 +245,9 @@ void main() {
   late _Encryption encryption;
   late CallCameras cameras;
   late List<_MediaTrack> opened;
+  late _Background background;
+  var hasBackgrounds = false;
+  var stopsOffScreen = true;
   var isConnected = true;
   var people = ['me', 'ann', 'ben'];
 
@@ -222,17 +271,29 @@ void main() {
           MockStreamHandler.inline(onListen: (_, _) {}),
         );
         isConnected = true;
+        addTearDown(() {
+          hasBackgrounds = false;
+          stopsOffScreen = true;
+        });
         people = ['me', 'ann', 'ben'];
         room = _Room();
         encryption = _Encryption();
         opened = [];
         cameras = CallCameras(
-          openCamera: (options) async {
+          openCamera: (options, behind) async {
             final track = _MediaTrack('camera ${opened.length + 1}');
             opened.add(track);
-            return GatedCamera(_Stream(), track, options);
+            return GatedCamera(
+              _Stream(),
+              track,
+              options,
+              background: hasBackgrounds
+                  ? background = _Background(behind, track)
+                  : null,
+            );
           },
-          stopsOffScreen: true,
+          hasBackgrounds: hasBackgrounds,
+          stopsOffScreen: stopsOffScreen,
         );
         unawaited(cameras.useCall(call()));
         await body(tester);
@@ -252,6 +313,148 @@ void main() {
       cameras.all.where((camera) => camera.personId == id).firstOrNull?.sign;
 
   bool mayOpenOwn() => cameras.mayOpen(room.me.published.values.single);
+
+  group('what is behind us', () {
+    setUp(() => hasBackgrounds = true);
+    const desk = CameraDevice(id: 'one', name: 'Desk');
+
+    Future<void> send(WidgetTester tester) async {
+      await cameras.turnOn(
+        await cameras.open(device: desk, behind: Behind.blurred),
+      );
+      encryption.working.addAll(room.me.published.values);
+      cameras.refresh();
+    }
+
+    testCameras('goes only after the camera has stopped', (tester) async {
+      await send(tester);
+      expect(background.behind, Behind.blurred);
+      await cameras.turnOff();
+      expect(background.wasStoppedBefore, isTrue);
+    });
+
+    testCameras('holds the picture back, and tells the others', (tester) async {
+      await send(tester);
+      final track = room.me.published.values.single.track;
+      expect(signOf('me'), CameraSign.shown);
+      expect(track.muted, isFalse);
+      background.state.value = BackgroundState.tooSlow;
+      await tester.pump();
+      expect(signOf('me'), CameraSign.heldBack);
+      expect(cameras.background, BackgroundState.tooSlow);
+      expect(track.muted, isTrue);
+      // The kit says so, and the camera stays on.
+      cameras.onMuted(track);
+      expect(cameras.isOn, isTrue);
+
+      background.state.value = BackgroundState.runs;
+      await tester.pump();
+      expect(signOf('me'), CameraSign.shown);
+      expect(track.muted, isFalse);
+
+      // This time it was the media server.
+      await track.mute();
+      cameras.onMuted(track);
+      expect(cameras.isOn, isFalse);
+      expect(cameras.ended, CameraEnd.stopped);
+    });
+
+    testCameras('is no reason to think that the camera stopped', (
+      tester,
+    ) async {
+      await send(tester);
+      room.me.published.values.single.track.transceiver = _Transceiver();
+      Future<void> look() async {
+        cameras.lookAtVoice(delay: null, received: 0, lost: 0);
+        await tester.pump();
+      }
+
+      background.state.value = BackgroundState.stopped;
+      for (var i = 0; i < 6; i++) {
+        background.seen++;
+        await look();
+      }
+      expect(cameras.isOn, isTrue);
+      for (var i = 0; i < 4; i++) {
+        await look();
+      }
+      expect(cameras.ended, CameraEnd.stopped);
+    });
+
+    testCameras('changes without opening the camera again', (tester) async {
+      await send(tester);
+      final look = await cameras.open(device: desk, behind: Behind.asItIs);
+      expect(look.isInUse, isTrue);
+      expect(opened, hasLength(1));
+      expect(background.behind, Behind.blurred);
+      look.behind = const Behind.color(0x123456);
+      await cameras.turnOn(look);
+      expect(background.behind, const Behind.color(0x123456));
+      expect(background.last!.isEnded, isTrue);
+      expect(room.me.log, ['publish camera 1 closed']);
+      expect(cameras.isOn, isTrue);
+
+      // Looking and not using it changes nothing.
+      await (await cameras.open(device: desk)).close();
+      expect(background.last!.isEnded, isTrue);
+      expect(background.behind, const Behind.color(0x123456));
+    });
+
+    testCameras('does not turn the camera on again', (tester) async {
+      await send(tester);
+      final look = await cameras.open(device: desk);
+      await cameras.turnOff();
+      await expectLater(cameras.turnOn(look), throwsA(isA<CallException>()));
+      expect(cameras.isOn, isFalse);
+      expect(background.behind, Behind.blurred);
+      expect(background.last!.isEnded, isTrue);
+    });
+  });
+
+  testCameras('a camera that sends nothing now looks as if it was off', (
+    tester,
+  ) async {
+    final camera = _Theirs();
+    room.add('ann', camera);
+    cameras.refresh();
+    expect(signOf('ann'), isNotNull);
+    camera.muted = true;
+    cameras.refresh();
+    expect(signOf('ann'), isNull);
+    camera.muted = false;
+    cameras.refresh();
+    expect(signOf('ann'), isNotNull);
+  });
+
+  group('a guard that can not stand before the camera', () {
+    Future<(_MediaTrack, Object?)> guard(Behind behind) async {
+      final track = _MediaTrack('camera');
+      Object? error;
+      try {
+        await GatedCamera.guard(
+          _CameraStream(track),
+          const CameraCaptureOptions(),
+          behind: behind,
+          attach: (_, _) => null,
+        );
+      } catch (caught) {
+        error = caught;
+      }
+      return (track, error);
+    }
+
+    test('keeps the camera closed', () async {
+      final (track, error) = await guard(Behind.blurred);
+      expect(error, isStateError);
+      expect(track.isStopped, isTrue);
+    });
+
+    test('does not matter for a room as it is', () async {
+      final (track, error) = await guard(Behind.asItIs);
+      expect(error, isNull);
+      expect(track.isStopped, isFalse);
+    });
+  });
 
   group('our own camera', () {
     testCameras('sends nothing before the person says so', (tester) async {
@@ -439,6 +642,18 @@ void main() {
       await preview.close();
     });
 
+    group('on a computer', () {
+      setUp(() => stopsOffScreen = false);
+
+      testCameras('stays on while the window is minimized', (tester) async {
+        await turnOn(tester);
+        final ann = _Theirs();
+        room.add('ann', ann);
+        cameras.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        expect((cameras.isOn, cameras.mayOpen(ann)), (true, false));
+      });
+    });
+
     testCameras('is off in the next call', (tester) async {
       await turnOn(tester);
       final old = opened.single;
@@ -504,6 +719,29 @@ void main() {
       await show(tester, ['ann'], size: const Size(700, 400));
       expect(camera.isResting, isFalse);
       expect(camera.size, const VideoDimensions(640, 360));
+    });
+
+    testCameras('rest while the app is off the screen', (tester) async {
+      final (ann, ben) = (_Theirs(), _Theirs());
+      room
+        ..add('ann', ann)
+        ..add('ben', ben);
+      await show(tester, ['ann']);
+      cameras.refresh();
+      expect((ann.isResting, ben.subscribed), (false, false));
+      cameras.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(ann.isResting, isFalse);
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(ann.isResting, isTrue);
+      expect(cameras.mayOpen(ann), isFalse);
+      // Coming back wakes only what is in sight.
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect((ann.isResting, ben.subscribed), (false, false));
+      expect(cameras.mayOpen(ann), isTrue);
     });
 
     testCameras('show nothing before their encryption works', (tester) async {

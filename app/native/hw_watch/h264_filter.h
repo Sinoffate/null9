@@ -14,42 +14,15 @@
 #include <optional>
 #include <vector>
 
+#include "shape.h"
+
 namespace hw_watch {
-
-// What encoders of shares make at most, and what every decoder that we use can do.
-constexpr int kLargestWidth = 4096;
-constexpr int kLargestHeight = 2304;
-
-// The picture inside what the decoder makes, which is always a multiple of 16.
-struct Shape {
-  int coded_width = 0;
-  int coded_height = 0;
-  int left = 0;
-  int top = 0;
-  int width = 0;
-  int height = 0;
-
-  bool operator==(const Shape& other) const {
-    return coded_width == other.coded_width && coded_height == other.coded_height &&
-           left == other.left && top == other.top && width == other.width &&
-           height == other.height;
-  }
-  bool operator!=(const Shape& other) const { return !(*this == other); }
-};
 
 struct SafeFrame {
   // Each part begins with 0, 0, 0, 1. A key frame begins with the parameter sets.
   std::vector<uint8_t> data;
   bool is_key = false;
   Shape shape;
-};
-
-enum class Verdict {
-  kGive,
-  // The stream has not begun yet for us.
-  kNeedsKeyFrame,
-  // Not for the graphics card, and neither is the rest of this stream.
-  kUnfit,
 };
 
 namespace h264 {

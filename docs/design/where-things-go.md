@@ -60,8 +60,9 @@ picture. The sign for streamer mode is there only while it is on.
 | --- | --- |
 | Quick switcher | "Search", Ctrl+K, and "Jump to a channel or person" on the empty search page |
 | Catch up | The tray |
-| Your own tasks, saved messages, reminders, drafts and scheduled messages | Tabs in Catch up |
-| Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
+| Your own tasks, messages kept [for later](better-chat-screens.md#unread-and-for-later), reminders, drafts and scheduled messages | Tabs in Catch up |
+| [Who can help](better-chat-screens.md#who-can-help) | The tab "Can help" on "People" |
+| Host an evening, make a server (also a [ready-made one](easier-start-screens.md#ready-made-servers)), move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
 | Theme for this server | The menu of the server's tab, which leads to "Look" |
@@ -90,7 +91,7 @@ these, in this order:
   are listed there too, with a mark. Their home is the Streams page.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are its notes, its mods, the choice
-  to post its updates in a channel (patch day), the journal of a campaign, and a map with pins.
+  to post its updates in a channel (patch day), the journal of a campaign, and a [map with pins](mods-maps-and-seasons-screens.md#pins-on-a-games-map).
 - **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
   "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
@@ -101,9 +102,9 @@ Below them come these parts. Each can be closed like a group of channels, and th
    comes first, then unread ones, then recent ones. Unread ones that don't fit are counted at "All
    conversations". The heading
    counts new messages and requests while it is closed.
-2. **Moderation,** which is closed at first. Its heading has the number of new reports in
-   yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
-   History, warnings and notes are on "People".
+2. **Moderation,** which is closed at first. Its heading has the number of new reports, and of people who
+   [wait to join](new-member-screens.md), in yellow, and "Lockdown until 15:20" while one is on, so that closing it hides nothing urgent.
+   [History, warnings and notes](member-history-screens.md) are on "People".
 3. **Favorites,** if there are any.
 4. **The channels.** A channel that belongs to a linked server has a mark. What broke stands
    first, under "Broken now", with its text and voice channel, while it is open.
@@ -126,7 +127,7 @@ to favorites".
 | Feature | Where |
 | --- | --- |
 | Mute a channel | "Notifications" |
-| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, "Save a copy" | Channel settings |
+| Slow mode, who can knock, the pet, the background, the mood, codec, jam mode, how long messages are kept, news from a feed, `@ai`, GitHub posts, forms, [suggestion box](better-chat-screens.md#suggestion-box), "Save a copy" | Channel settings |
 | "Fill in the form", in a channel that has one | Above the message box, in the one line that slow mode and who is typing share |
 | Hide or report the background | The menu of the channel, in the list or on its name at the top |
 | News of games | The page "Game news" of the server. "News from a feed" has a line that leads there |
@@ -146,9 +147,9 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
 | Decisions | Once there is one |
-| Counters | Once there is one, also in a voice channel. Goals are in it too, and it is called "Goals" or "Counters and goals" by what is there |
+| Counters | Once there is one, also in a voice channel. [Goals](evenings-and-goals-screens.md#goal-of-the-week) are in it too, and it is called "Goals" or "Counters and goals" by what is there |
 | Notes | Once there is one, from step 6 |
-| Costs | In a text channel, only for people on a list of [shared costs](../plans/mods-maps-and-seasons.md#who-paid-for-what). Nothing tells the others that there is one |
+| Costs | In a text channel, only for people on a list of [shared costs](mods-maps-and-seasons-screens.md#shared-costs). Nothing tells the others that there is one |
 | Boards | In a voice channel, once one was kept |
 
 - A voice channel without anything kept has no such button.
@@ -158,15 +159,15 @@ Android it is a page. Without this, a text channel would have up to eight button
 - **The channel of something that broke** has "Timeline" as its first tab, and no counters.
 - The panel opens on the tab that was used last in this channel.
 - **With more than 5 tabs,** Pins, Files, Tasks and Decisions stay, and the rest is behind "More". If one of those was
-  used last, it is open, and "More" has its name. "Timeline" stays first, and what no longer fits goes into "More" too.
+  used last, it is open, and "More" has its name, or the name stands above the content if it has no room. "Timeline" stays first, and what no longer fits goes into "More" too.
 
 ## The plus in the message box
 
 The box has at most four buttons: the plus, emoji, a voice message and "Send". GIFs are a tab beside
-emoji. In the plus, with a line between the groups:
+emoji, and [stickers](sticker-screens.md) another. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
-2. Make a poll, Ask for players, Find a time or a game, Give away a key
+2. Make a poll, Ask for players, Find a time or a game, [Give away a key](mods-maps-and-seasons-screens.md#give-away-a-spare-key)
 3. Add a time, Hide as a spoiler
 4. Keep in this channel: a group with Add a task, Add a counter, Set a goal and Write down a cost
 5. Something broke…
@@ -176,16 +177,17 @@ That is 10 entries, so the plus is full. The next new one needs another group.
 "Find a time or a game" opens one window with two tabs: "When are you free?" and the vote on games and times. Without the
 permission to plan events it has no tabs, and is called "Find a time".
 
-What is typed has no button: diagrams, formulas, `/roll 2d6` and `@ai`. A long paste becomes a file by
-itself, and stands above the box with its name to type over and "Keep it as text". A file that is too large for the
+What is typed has no button: diagrams, formulas, `/roll 2d6`, `@ai` and your own [short commands](better-chat-screens.md#short-commands). A "/" at the start of a message lists
+those. A pasted [table](better-chat-screens.md#tables) stands above the box. A long paste becomes a file by itself, and stands above the box with its name to type over and "Keep it as text". A file that is too large for the
 server offers to go directly to the other person, in the same window as other files.
 
 ## Menu of a message
 
-React, reply, copy, edit, pin, report and delete stand in the menu itself. What takes a message somewhere is
-in one group, **"Keep"**: "Put on the wall" for a picture, "Save as a quote", "Make a task", "Mark as decided", and from
-step 6 "Save for me" and "Remind me". While something is broken, its channel has "Add to the
-timeline" there too.
+React, reply, copy, mark as unread, edit, pin, report and delete stand in the menu itself. "What it said before" joins them for a message that has
+[earlier texts](better-chat-screens.md#what-it-said-before). A file has its versions in its own menu. What takes a message somewhere is
+in one group, **"Keep"**: "Put on the wall" and ["Make a sticker"](sticker-screens.md) for a picture, "Save as a quote", "Make a task", "Mark as decided",
+"Save as a short command" for your own message in a channel, "Keep for later", and from step 6 "Remind me".
+While something is broken, its channel has "Add to the timeline" there too.
 
 ## Menu of a person
 
@@ -196,7 +198,7 @@ someone who watches the person's own stream. A button beside the volume tunes th
   whispers off. The name of the group says what they share: nobody else learns of it.
 - **"Roles and badges":** roles, "Give a badge", and "Why can they do this?". Without the
   permission to give badges, it is called "Roles".
-- **"Moderate":** mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
+- **"Moderate":** history and notes, warn, mute, stop the camera, lower their hand, move, take out of the call, turn off the join sound, time
   out, turn off their banner, remove, ban. It is there only for people who may do one of these. With just one, that entry
   stands in the menu itself.
 
@@ -228,12 +230,14 @@ calls](everyday-call-screens.md#rules-for-these-screens).
 | **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad". For as long as it lasts, [changing networks](fifth-calls-and-streams-screens.md#changing-networks) is there instead |
 
 - **One's own share** has the pause card, the zoom and, for a part of the screen, "Move the frame" beside "Stop", and hotkeys for the first two.
+- **Who may point on one's own share** is a button beside each viewer, in the list that "3 viewers" opens. While somebody may, [the call panel](sixth-calls-and-streams-screens.md#pointing-on-a-shared-screen) has "End it", and on Windows "Let them click too".
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the
   tooltip and for screen readers. "Dice and turns" opens in that panel.
 - **On Android** the row above the call panel is Camera, Share, Raise hand, Be right back and "More". "More" starts
   with "Activities", "Microphone" and "Speaker", and holds the rest under the same names, and "Car mode" after the sleep timer. It is full with these.
 - **For one thumb,** mute, deafen, "More" and leave stand in [the corner that the person chose](fifth-calls-and-streams-screens.md#a-call-with-one-hand), on every page opened from the call.
+- **[What a call took from the battery](sixth-calls-and-streams-screens.md#what-a-call-took-from-the-battery)** is behind the ping during a call, and one muted line on the page of the channel afterwards. On a phone only.
 - **"Talk to a few"** is there for someone who may use both of its entries. With only one, that one stands in "More" itself.
 
 ### Activities
@@ -254,9 +258,9 @@ the call panel.
 
 - **A new thing to do in a call** goes here, and nowhere else. All three groups are full now, so the next one joins an entry that exists.
 - **"Direct the streams"** is for the one who [directs](fourth-calls-and-streams-screens.md#director). Following is in the row of signs, and then above the picture.
-- **"Ready check"** has the choice to compare mods. The mods of a game on the shelf lead there too.
-- **"Split into teams"** has "Waiting list" as its second tab.
-- **"Your evenings"** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
+- **"Ready check"** has the choice to [compare mods](mods-maps-and-seasons-screens.md#same-mods), on its card. The mods of a game on the shelf lead there too.
+- **"Split into teams"** has ["Waiting list"](evenings-and-goals-screens.md#waiting-list-for-a-full-team) as its second tab.
+- **["Your evenings"](evenings-and-goals-screens.md#one-press-for-game-night)** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
 - **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
@@ -271,32 +275,37 @@ the call panel.
 | **Below the picture** | Volume, 10 seconds back, clip, react, more, own window, full screen |
 | **"More"** | Draw on it, a lighter picture, cast, details, hide what lies on the picture |
 | **On the picture** | One corner that the person who streams picks, for a counter and the run timer together. Reactions float up at the other side. A warning always wins |
+| **Above the picture** | One line at a time: [pointing](sixth-calls-and-streams-screens.md#pointing-on-a-shared-screen), then following a director |
 | **Beside the picture** | The chat, and above it one open block, a prediction or bingo. If both run, the second is a single line that opens with a press |
 
 A clip goes where the person sends it: into a channel, or on the photo wall.
 
 ## Null9 settings
 
-The pages stand under four headings, and new features join a page that exists.
+The pages stand under four headings, and new features join a page that exists. Above them is [the box that finds a
+setting](help-and-reports-screens.md#find-a-setting), also in the settings of a server. Below them, after a line, is [Help](help-and-reports-screens.md#help).
+It stays in view while the pages scroll, and is also there before signing in. "Show the tour", [telling us what went wrong](help-and-reports-screens.md#tell-us-what-went-wrong) and what you told the host are on it.
 
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **You** | Account, Profile, Status, Direct messages, Verified people | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
+| **You** | Account, Profile, Status, Direct messages, Verified people, Short commands | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, what you can help with, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, the warnings you got, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
-| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
-| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, "Show the tour" |
+| **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: the pause card, apps that cover your screen, and on a phone the [small picture](sixth-calls-and-streams-screens.md#the-small-picture-on-a-phone) and what closes when it saves battery. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
+| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: first [the switch "Keep it light"](sixth-calls-and-streams-screens.md#keep-it-light), then easier reading with the [colors of signs](mods-maps-and-seasons-screens.md#signs-without-color), the backdrop with the [seasons](mods-maps-and-seasons-screens.md#seasons), a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, [what to try in this version](help-and-reports-screens.md#what-to-try-in-this-version) with its dot beside "Updates", and a second way to telling us what went wrong |
 
-The only new pages are "Profile", "Direct messages", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
+The only new pages are "Profile", "Direct messages", "Short commands", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 
 ## Settings of a server
 
+"See it like this" stands beside "Save" on the pages "Roles" and "Channel permissions", and in the permissions of a channel.
+
 | Heading | Pages | What joins them |
 | --- | --- | --- |
-| **Server** | Server, Welcome, Emoji and GIFs | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: the page, its questions, the message of the day, rules to accept, approval |
-| **People** | People, Roles, Channel permissions, Invites, Badges | Invites: picture code, guest pass |
-| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: how long they are kept on the whole server |
+| **Server** | Server, Welcome, Emoji and GIFs (with stickers: "Emoji, GIFs and stickers") | Server: the channel for celebrations, what takes up space (an entry of its own for people who may delete messages but can't open "Server"), move in, and "If you are away" for the owner. Welcome: [rules to accept, approval and the time before writing](new-member-screens.md), the page, its questions, the message of the day |
+| **People** | People, Roles, Channel permissions, Invites, Badges | People: members, who waits to join, who is banned. Invites: picture code, guest pass |
+| **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: [the automatic ones](message-rule-screens.md), how long messages are kept on the whole server, and whether earlier texts are kept |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
+| **This machine** | Accounts, Health, [Problems](help-and-reports-screens.md#problems), Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Accounts: [all accounts, the reports that only hosts can read, and what hosts did](host-account-screens.md). Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, "How people reach it" with [Check my setup](easier-start-screens.md#check-my-setup) and the home network, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 
@@ -322,7 +331,7 @@ drawn again for each feature:
 | A badge someone gave you | A small notice with "Look at it", and your own profile. No window opens by itself |
 | Several Null9 addresses at once | Each server is a tab in the top bar, whatever its address. "Add a server" adds one |
 | Forum channels | A third kind of channel, in the list like the others. The kind is chosen when a channel is made |
-| Restart notice | The shared notices at the top of the window |
+| Restart notice, and the offer to [keep it light](sixth-calls-and-streams-screens.md#keep-it-light) | The shared notices at the top of the window |
 | The [first tour](main-screens.md#the-first-tour) | A small card beside what it points at, once for someone new. Nothing else points at places this way |
 
 ## For a pull request that adds a feature

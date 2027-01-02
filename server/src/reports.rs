@@ -23,6 +23,7 @@ use crate::{
     access::Access,
     auth::Caller,
     config::FileConfig,
+    copies,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Personal},
     extract::{Json, Path, Query},
@@ -267,10 +268,26 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     if there.server_id != access.server_id || message.deleted {
         return Err(Error::NotFound);
     }
+    if message.is_talk {
+        return Err(Error::Conflict("Nobody wrote this message. Report one of the others."));
+    }
+    if message.is_closed() {
+        return Err(Error::Conflict("Open this talk first, to see what you report."));
+    }
+    if message.kind.is_some() {
+        return Err(Error::Conflict(
+            "No person wrote that. Whoever asked the AI can delete its answer, and so can a \
+             moderator.",
+        ));
+    }
+    // Hiding it would take away what tells the channel of the copy. It says nothing of its own.
+    copies::refuse_change(&message)?;
     // Without what the server adds for older apps.
-    let text = match (message.poll, message.free_times) {
-        (Some(poll), _) => poll.written(),
-        (_, Some(question)) => question.written(),
+    let text = match (message.poll, message.free_times, message.players, message.game_vote) {
+        (Some(poll), ..) => poll.written(),
+        (_, Some(question), ..) => question.written(),
+        (_, _, Some(players), _) => players.written(),
+        (.., Some(vote)) => vote.written(),
         _ => message.body,
     };
     Ok(Target {
@@ -425,6 +442,7 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
             .bind(report_id)
             .fetch_one(&mut *db)
             .await?;
+    hold_files(db, report_id).await?;
     let room = Room::new(&store.config, for_host);
     let waiting: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT k.file_id, k.size FROM report_files k JOIN reports r ON r.id = k.report_id
@@ -442,7 +460,7 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
                      SELECT DISTINCT k.file_id, k.size, r.for_host, r.user_id
                      FROM report_files k JOIN reports r ON r.id = k.report_id WHERE k.kept)
                  SELECT EXISTS (SELECT FROM held WHERE file_id = $1),
-                     EXISTS (SELECT FROM files WHERE id = $1),
+                     EXISTS (SELECT FROM files WHERE id = $1 AND gone_at IS NULL),
                      (SELECT coalesce(sum(size), 0)::bigint
                       FROM (SELECT DISTINCT file_id, size FROM held) each),
                      coalesce(sum(size) FILTER (WHERE for_host = $2), 0)::bigint,
@@ -467,6 +485,18 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
     Ok(all_kept)
 }
 
+/// Makes a cleared file wait that would go from the disk at this moment, or waits for it.
+async fn hold_files(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
+    sqlx::query(
+        "SELECT FROM files WHERE id IN (SELECT file_id FROM report_files WHERE report_id = $1)
+         ORDER BY id FOR SHARE",
+    )
+    .bind(report_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Keeps one file of a report, or all of them, without asking whether there is room.
 async fn set_kept(
     db: &mut PgConnection,
@@ -474,10 +504,11 @@ async fn set_kept(
     report_id: Uuid,
     one: Option<Uuid>,
 ) -> Result<()> {
+    hold_files(db, report_id).await?;
     let now_kept: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE report_files k SET kept = true
          WHERE report_id = $1 AND ($2::uuid IS NULL OR file_id = $2) AND NOT kept
-             AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id)
+             AND (EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gone_at IS NULL)
                   OR EXISTS (SELECT FROM report_files o WHERE o.file_id = k.file_id AND o.kept))
          RETURNING file_id",
     )
@@ -616,8 +647,9 @@ async fn handlers(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Handler>
 ///
 /// Left out are those for the host, those about the person themselves or someone who ranks at or
 /// above them, and those from channels that they can't see. A deleted channel counts as seen if
-/// everyone could see it, as in the log. For the rank, the higher of what the
-/// reported person has now and had then counts, so that they can't leave to be judged by friends.
+/// everyone could see it and they may see channels at all, as in the log. For the rank, the higher
+/// of what the reported person has now and had then counts, so that they can't leave to be judged
+/// by friends.
 pub async fn readable(
     db: &mut PgConnection,
     access: &Access,
@@ -634,7 +666,8 @@ pub async fn readable(
              AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
                  OR o.id IN (SELECT h.role_id FROM member_roles h
                      WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
-             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6) OR r.was_open)",
+             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6)
+                 OR r.was_open AND $7)",
     )
     .bind(access.server_id)
     .bind(one)
@@ -642,6 +675,7 @@ pub async fn readable(
     .bind(access.highest_role)
     .bind(access.server.contains(Permissions::ADMINISTRATOR))
     .bind(channels)
+    .bind(access.server.contains(Permissions::VIEW_CHANNEL))
     .fetch_all(db)
     .await?;
     Ok(ids)
@@ -649,7 +683,7 @@ pub async fn readable(
 
 /// Those of these reports that were taken by someone who can't read them any more, for example
 /// because they left. They count as free again.
-async fn abandoned(db: &mut PgConnection, server_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+pub async fn abandoned(db: &mut PgConnection, server_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
     let taken: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, taken_by FROM reports
          WHERE id = ANY($1) AND taken_by IS NOT NULL AND closed_at IS NULL",

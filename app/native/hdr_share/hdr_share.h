@@ -6,9 +6,11 @@
 // and converts it itself.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "planes.h"
 
@@ -25,6 +27,19 @@ enum class Answer {
   kNew,
 };
 
+struct Place {
+  double across;
+  double down;
+};
+
+// The edges of what is captured, in real pixels of the whole desktop.
+struct Bounds {
+  int32_t left;
+  int32_t top;
+  int32_t right;
+  int32_t bottom;
+};
+
 // Use it from one thread at a time.
 class HdrShare {
  public:
@@ -38,6 +53,16 @@ class HdrShare {
   virtual Answer NextOnCard(const std::function<void(const OnCard&)>& take) = 0;
   // Gives the last picture once more. False if it is gone, or there was none yet.
   virtual bool Again(const std::function<void(const Planes&)>& take) = 0;
+  // After kSame, waits until there may be a newer picture. False if none came for so long, which
+  // is counted in whole milliseconds.
+  virtual bool WaitForNew(std::chrono::microseconds patience) = 0;
+
+  // Where the mouse is in what is captured, from 0 to 1 across and down. Nothing while it is hidden
+  // or outside.
+  virtual std::optional<Place> Mouse() const = 0;
+
+  // Where what is captured lies on the desktop. Nothing if Windows does not say.
+  virtual std::optional<Bounds> Lies() const = 0;
 
   // Windows' code for why it last failed, or 0.
   virtual int32_t failure() const = 0;

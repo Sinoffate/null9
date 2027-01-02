@@ -1,13 +1,37 @@
-# What cameras cost
+# Cameras
 
 How a camera is encrypted is in [Call keys](call-keys.md#cameras), and how it looks is in
 [Social screens](design/social-screens.md#cameras-in-calls). These are the numbers behind the
-sizes and the limit of 10 cameras in a call, which a server can change.
+sizes and the limit of 10 cameras in a call, which a server can change, and the rules for what is
+behind a person.
+
+## What is behind a person
+
+On Windows and Linux, a person can blur their room or have one plain color instead. The choice and its
+words are in the [drawings](design/fourth-calls-and-streams-screens.md#what-is-behind-you), and how
+well it works is in the [trial](../tests/blur/README.md). `app/packages/camera_background/` does it.
+
+- **A guard stands between the camera and everything else,** from before anything shows or sends the
+  camera until after it has stopped, also while the room shows as it is. The preview, all sizes and the
+  encryption get their picture from there. If it can't be put there, the camera doesn't start.
+- **It gives out a changed picture or none.** Nothing leaves until the effect runs, and nothing when it
+  gives an error, crashes or takes longer than 33 ms on average over 30 pictures.
+- **Too slow:** it tries again after 10 seconds, then after 20, without showing anything. The third time
+  it stops. After an error it stops at once. Then only "Try again" starts it. Five good minutes
+  give it all its tries back.
+- **Only a press by the person shows the room.** Changing the choice during a call makes a second
+  picture for that person alone, and the others keep the old one until "Use it".
+- **The track is muted while nothing leaves,** so that others see no old picture. The list of the
+  channel can still show that the camera is on.
+- **It makes way for games.** Its thread has a lower priority, and it takes every second picture when one
+  takes more than 20 ms or when the thread waits for the processor more than an eighth of the time.
+- **Android has none yet.** It waits for a try on a real phone.
 
 ## What is sent
 
 Each camera goes out in up to three sizes at once, as VP8. The app asks for the smallest one that
-fills a tile, and for nothing while the tile is off the screen.
+fills a tile, and for nothing while the tile is off the screen. On a phone, that is also while the screen
+is off or another app is in front, and on a computer while the window is minimized.
 
 | Size | Pictures a second, at most | Bitrate, at most |
 | --- | --- | --- |

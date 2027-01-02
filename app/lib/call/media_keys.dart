@@ -120,6 +120,12 @@ class MediaKeys {
     if (_epochs.containsKey(epoch)) _switchTo(epoch);
   }
 
+  /// Sends with the keys of this epoch from now on. Completes once the library does.
+  Future<void> useNow(int epoch) {
+    everyoneHas(epoch);
+    return _work;
+  }
+
   /// Gives a place in the library to [person], or to nobody. Completes once it holds
   /// their keys and none of anyone else's.
   Future<void> place(String place, String? person) {

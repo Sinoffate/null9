@@ -15,6 +15,7 @@ use crate::{
     events::{self, Personal},
     extract::{Json, Path, Query},
     messages::{self, Message, page_size},
+    shared::not_closed,
     tasks,
 };
 
@@ -54,6 +55,8 @@ struct Kept {
     number: i64,
     server_id: Uuid,
     channel_id: Uuid,
+    /// False in a talk of a game club that is closed for the person.
+    is_open: bool,
 }
 
 pub async fn list(app: State, caller: Caller, Query(page): Query<Page>) -> Result<Json<Later>> {
@@ -88,13 +91,12 @@ pub async fn keep(app: State, caller: Caller, Path(message_id): Path<Uuid>) -> R
     let mut tx = app.db.begin().await?;
     messages::lock_message(&mut tx, message_id, caller.user_id).await?;
     // Read now that nothing can change: it may have just been deleted.
-    let is_there: bool =
-        sqlx::query_scalar("SELECT deleted_at IS NULL FROM messages WHERE id = $1")
-            .bind(message_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if !is_there {
+    let message = messages::by_id(&mut tx, message_id, caller.user_id).await?;
+    if message.deleted {
         return Err(Error::NotFound);
+    }
+    if message.is_closed() {
+        return Err(Error::Conflict("Open this talk first, to keep something from it."));
     }
     // One at a time for each person, or two devices could go past the limit.
     sqlx::query("SELECT FROM users WHERE id = $1 FOR NO KEY UPDATE")
@@ -194,18 +196,22 @@ pub async fn forget_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid
 
 /// Someone's list, the last one kept first. What they can't see any more leaves it for good.
 async fn still_visible(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Kept>> {
-    let mut kept: Vec<Kept> = sqlx::query_as(
-        "SELECT l.message_id, l.number, c.server_id, m.channel_id
+    let mut kept: Vec<Kept> = sqlx::query_as(concat!(
+        "SELECT l.message_id, l.number, c.server_id, m.channel_id, coalesce(",
+        not_closed!(1),
+        ", false) AS is_open
          FROM later l JOIN messages m ON m.id = l.message_id JOIN channels c ON c.id = m.channel_id
          WHERE l.user_id = $1 ORDER BY l.number DESC",
-    )
+    ))
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
     let places: Vec<_> = kept.iter().map(|kept| (kept.server_id, kept.channel_id)).collect();
     let mut visible = tasks::which_visible(&mut *db, user_id, &places).await?.into_iter();
-    let hidden: Vec<Uuid> =
-        kept.extract_if(.., |_| visible.next() != Some(true)).map(|kept| kept.message_id).collect();
+    let hidden: Vec<Uuid> = kept
+        .extract_if(.., |kept| visible.next() != Some(true) || !kept.is_open)
+        .map(|kept| kept.message_id)
+        .collect();
     if !hidden.is_empty() {
         // Whoever holds one of these is taking it off already. Waiting for them could go round
         // in a circle.

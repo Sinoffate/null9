@@ -3,19 +3,24 @@ import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
 
-/// What decided [reason], for the person called [name]. [isHeldInGroup] says whether a role that
-/// they hold in one place only is held in the group.
+/// What decided [reason], for the person called [name]. [heldIn] is where they hold a role that
+/// they hold in one place only, if that is known.
 String reasonText(
   Session session,
   Reason reason, {
   required String name,
   required String? groupId,
-  bool isHeldInGroup = false,
+  Place? heldIn,
 }) {
   final result = reason.isAllowed ? 'Allowed' : 'Denied';
-  final where = groupId == null
-      ? 'in this channel'
-      : 'in the group ${session.groupOf(groupId)?.name ?? 'it follows'}';
+  String inGroup(String id) =>
+      'in the group ${session.groupOf(id)?.name ?? 'it follows'}';
+  final where = groupId == null ? 'in this channel' : inGroup(groupId);
+  final whereHeld = switch (heldIn) {
+    null => where,
+    Place(isGroup: true, :final id) => inGroup(id),
+    _ => 'here',
+  };
   final roles = listed(reason.roleIds.map(session.roleName));
   final theRoles = reason.roleIds.length == 1
       ? 'the role $roles'
@@ -34,8 +39,7 @@ String reasonText(
     'never' => 'Never, because of $theRoles',
     'always' => 'Always allowed by $theRoles',
     'role_held_here' =>
-      'Allowed by $theRoles, which $name holds only '
-          '${isHeldInGroup ? where : 'here'}',
+      'Allowed by $theRoles, which $name holds only $whereHeld',
     'roles' when reason.roleIds.isEmpty => "None of $name's roles allow it",
     'roles' => 'Allowed by $theRoles',
     _ => 'The server decided this',

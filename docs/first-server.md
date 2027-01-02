@@ -15,16 +15,27 @@ You need [these things](self-hosting.md#what-you-need):
 - [ ] Docker, which [takes two commands](self-hosting.md#install-docker)
 - [ ] The [five ports](self-hosting.md#what-you-need) open, and forwarded in your router if the machine is at home
 
-With Unraid, or if the machine already has a web proxy, [start here](self-hosting.md#if-the-machine-already-has-a-web-proxy)
-instead of step 2. Can't open ports? [Tailscale](self-hosting.md#reach-it-over-tailscale) works without.
+Unraid, or a web proxy that is already there, work too. Can't open ports? [Tailscale](self-hosting.md#reach-it-over-tailscale) works without.
 
 ## 2. Start it
 
-Run the three commands under [Start it](self-hosting.md#start-it). `setup.sh` asks for a name and a contact,
-which people see before they make an account. At the end it shows a **setup code**. Keep that to yourself.
+Run the two lines under [Set it up with one command](self-hosting.md#set-it-up-with-one-command). They download a script and start it. It
+looks whether anything is missing, and then asks five questions:
+
+1. The name of your server, such as `voice.example.org`
+2. Whether the machine already has a web proxy
+3. Your name and how to reach you, which people see before they make an account
+4. Whether to make a backup each night
+5. Whether you want to update the server with a button in the app
+
+Press Enter to take the answer in brackets. At the end it shows a **setup code**. Keep that to yourself. If something goes wrong on the
+way, run the second line again: it goes on where it stopped.
+
+On ARM, [build the server yourself](self-hosting.md#build-it-yourself) instead.
 
 Open your address in a browser, such as `https://voice.example.org`. Go on once it says "This is a Null9
-server."
+server." If it doesn't, or to be sure, run `./check.sh` in the same folder. It [says what is wrong and what to
+do](self-hosting.md#check-your-setup).
 
 ## 3. Make your own account
 
@@ -64,7 +75,7 @@ Send this along, because they need the app first:
 ## 6. Try a call with someone outside your home
 
 Press "Lounge", and ask a friend on another internet connection to do the same. This finds the most common
-mistake: a port that isn't open.
+mistake: a port that isn't open. `./check.sh` can't see that, because the router is in front of it.
 
 | What happens | What to look at |
 | --- | --- |
@@ -76,7 +87,7 @@ mistake: a port that isn't open.
 ## 7. Look after it
 
 - **Keep a copy of `deploy/secrets/two-factor-key`** somewhere private, such as a password manager. Backups leave it out.
-- **Turn on [nightly backups](self-hosting.md#back-up-every-night).**
+- **Turn on [nightly backups](self-hosting.md#back-up-every-night)** if you didn't, and let them go to a second disk too.
 - **[Update](self-hosting.md#update) often while you test.** New versions of the app can need a newer server, and their notes
   say so.
 - **Forgotten passwords** are yours to [set again](self-hosting.md#look-after-it). There is no email for that.

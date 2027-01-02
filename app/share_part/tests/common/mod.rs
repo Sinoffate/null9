@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions};
 use livekit::e2ee::{E2eeOptions, EncryptionType};
 use livekit::prelude::*;
+use livekit::track::VideoQuality;
 use livekit::webrtc::audio_stream::native::NativeAudioStream;
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::stats::RtcStats;
@@ -160,6 +161,11 @@ pub fn limits(height: u32) -> Value {
     json!({ "frame_rate": 30, "height": height, "kbps": 2000 })
 }
 
+/// The picture as it is, and one of half that size.
+pub fn two_sizes() -> Value {
+    json!({ "frame_rate": 30, "height": 360, "kbps": 2000, "light": { "height": 180, "kbps": 500 } })
+}
+
 /// A small picture of what is shared.
 pub struct Preview {
     pub width: u32,
@@ -190,6 +196,15 @@ impl Preview {
     }
 }
 
+/// One of the programs in `examples/`.
+pub fn example(name: &str) -> Command {
+    let mut test = std::env::current_exe().unwrap();
+    while !test.join("examples").is_dir() {
+        assert!(test.pop(), "build the examples first");
+    }
+    Command::new(test.join("examples").join(name))
+}
+
 /// The app's side of the pipes.
 pub struct App {
     pub part: Child,
@@ -207,11 +222,7 @@ pub struct App {
 
 impl App {
     pub fn start_with(set: impl FnOnce(&mut Command) -> &mut Command) -> Self {
-        let mut test = std::env::current_exe().unwrap();
-        while !test.join("examples").is_dir() {
-            assert!(test.pop(), "build the examples first");
-        }
-        Self::run(set(&mut Command::new(test.join("examples/made_up_picture"))))
+        Self::run(set(&mut example("made_up_picture")))
     }
 
     /// Starts a share part, whichever one this is.
@@ -274,7 +285,12 @@ impl App {
     }
 
     pub fn join_with_card(&mut self, room: &str) {
-        self.say_what();
+        self.join_with_limits(room, limits(180));
+    }
+
+    /// The same with other limits.
+    pub fn join_with_limits(&mut self, room: &str, limits: Value) {
+        self.say(json!({ "start": { "name": NAME, "cursor": true, "limits": limits } }));
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
         self.join(room);
@@ -291,8 +307,13 @@ impl App {
 
     /// The same without the connection.
     pub fn choose_as(&mut self, format: &str) {
+        self.choose_with(format, limits(180));
+    }
+
+    /// The same with other limits.
+    pub fn choose_with(&mut self, format: &str, limits: Value) {
         self.say(json!({ "start":
-            { "name": NAME, "cursor": true, "limits": limits(180), "format": format } }));
+            { "name": NAME, "cursor": true, "limits": limits, "format": format } }));
         // The made-up card begins with H.264, and changes with the second picture.
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
@@ -301,7 +322,7 @@ impl App {
 
     fn say_what(&mut self) {
         self.say(json!({ "start":
-            { "name": NAME, "cursor": true, "limits": limits(180) } }));
+            { "name": NAME, "cursor": true, "limits": limits(180), "may_zoom": true } }));
     }
 
     /// Connects, with the first key in slot 0 but not in use.
@@ -331,6 +352,21 @@ impl App {
         self.has_answered = true;
         self.reports.retain(|report| *report != done);
         true
+    }
+
+    /// Covers the share with a picture of one color, on another one. Waits until it is covered.
+    pub fn cover_with_picture(&mut self, [on, color]: [[u8; 3]; 2], (width, height): (u32, u32)) {
+        self.write(json!({ "cover":
+            { "color": on, "picture": { "width": width, "height": height } } }));
+        self.write_pixels(color, (width, height));
+        self.expect(json!({ "is": "covered" }));
+    }
+
+    /// Writes the picture that belongs to the last command, and waits until that is done.
+    pub fn write_pixels(&mut self, [red, green, blue]: [u8; 3], (width, height): (u32, u32)) {
+        let pixels = [red, green, blue, 0].repeat((width * height) as usize);
+        self.to_part.as_mut().unwrap().write_all(&pixels).unwrap();
+        self.expect(json!({ "is": "done", "n": self.n }));
     }
 
     pub fn write(&mut self, command: Value) {
@@ -434,6 +470,17 @@ pub struct Viewer {
 impl Viewer {
     /// With no keys at all, the viewer would show anything that is not encrypted.
     pub async fn join(room: &str, name: &str, keys: &[(i32, [u8; 32])]) -> Self {
+        Self::join_and_look(room, name, keys, |_| {}).await
+    }
+
+    /// The same, and `look` gets every picture.
+    pub async fn join_and_look(
+        room: &str,
+        name: &str,
+        keys: &[(i32, [u8; 32])],
+        look: impl Fn(&I420Buffer) + Send + Sync + 'static,
+    ) -> Self {
+        let look = Arc::new(look);
         let provider = (!keys.is_empty()).then(|| {
             KeyProvider::new(KeyProviderOptions {
                 key_ring_size: 17,
@@ -466,10 +513,12 @@ impl Viewer {
                     _ => continue,
                 };
                 let (right, wrong, size) = counts.clone();
+                let look = look.clone();
                 tokio::spawn(async move {
                     let mut pictures = NativeVideoStream::new(track.rtc_track());
                     while let Some(picture) = pictures.next().await {
                         let picture = picture.buffer.to_i420();
+                        look(&picture);
                         let (_, u, _) = picture.data();
                         let mean = u.iter().map(|p| u64::from(*p)).sum::<u64>() / u.len() as u64;
                         let count = if (35..=45).contains(&mean) { &right } else { &wrong };
@@ -527,6 +576,29 @@ impl Viewer {
                 self.subscribe_again().await;
                 self.wrong.store(noise, Relaxed);
             }
+        }
+    }
+
+    /// Asks for one of two sizes.
+    pub fn ask_for(&self, quality: VideoQuality) {
+        let people = self.room.remote_participants();
+        for publication in people.values().flat_map(|person| person.track_publications()) {
+            publication.1.set_video_quality(quality);
+        }
+    }
+
+    /// The same, and waits until pictures with this many lines arrive.
+    pub async fn wants(&self, quality: VideoQuality, height: u32) {
+        self.ask_for(quality);
+        self.gets(height).await;
+    }
+
+    /// Waits until pictures with this many lines arrive.
+    pub async fn gets(&self, height: u32) {
+        let start = Instant::now();
+        while self.size.load(Relaxed) != height {
+            assert!(start.elapsed() < Duration::from_secs(8), "no pictures of {height} lines");
+            sleep(Duration::from_millis(20)).await;
         }
     }
 

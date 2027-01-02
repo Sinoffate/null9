@@ -7,18 +7,27 @@ import 'call_access.dart';
 import 'call_details.dart';
 import 'check_microphone.dart';
 import 'cameras.dart';
+import 'cover.dart';
 import 'microphone_trouble.dart';
+import 'network_changes.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
+import 'stream_speaker.dart';
 import 'streaming.dart';
 import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+import 'screen_part.dart';
+import 'zoom.dart';
 
+export 'cover.dart' show Covering;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
+export 'screen_part.dart' show Framing, PickPart, ScreenLook, SharedPart;
+export 'zoom.dart' show Zooming;
 
 /// Everything the app needs from a call.
 ///
@@ -47,6 +56,12 @@ abstract interface class CallService {
     bool isDeafened = false,
   });
   Future<void> leave();
+
+  /// This device went to another network. Everything that is open goes over to it at once: the
+  /// call, whispers, and what this device watches and streams. Before the connection for
+  /// messages does, so that nothing is sent until the server has said that the keys are still
+  /// the same.
+  void networkChanged(NetworkKind kind);
 
   /// Muting shows to everyone in the call. Only the person's own choice may
   /// unmute: never call it by itself, such as when a moderator ends a mute.
@@ -101,6 +116,24 @@ abstract interface class CallService {
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 
+  /// Whether this device can play each voice from a side of its own.
+  bool get canPlacePeople;
+
+  /// Whether later calls get voices in a way that [setPlaces] works with. The media server
+  /// can see that, but only for everyone at once. Off at first.
+  set preparesPlaces(bool prepares);
+
+  /// Plays each person from where [places] puts them, for this device only and for this
+  /// call and later ones. By user id, in degrees from -90 on the left to 90 on the right.
+  /// Null plays everyone as they come. It needs [preparesPlaces].
+  Future<void> setPlaces(Map<String, double>? places);
+
+  /// Why nobody is placed although [setPlaces] says so.
+  ValueListenable<PlacingProblem?> get placingProblem;
+
+  /// Finds out about [placingProblem] now. During a call with places it happens by itself.
+  Future<void> lookAtPlaces();
+
   /// Sets who the priority speakers are, by user id, for this call and later ones. While
   /// this device hears one of them talk, it plays everyone else at [others] times their
   /// volume. 1 changes nothing. Whispers are left alone, and so is what [setVolume] set.
@@ -114,6 +147,10 @@ abstract interface class CallService {
   /// channels for music are left alone.
   void setEvenVoices(bool isOn);
 
+  /// Whether something besides the screen has to know at once who is talking. Otherwise a
+  /// phone asks less often while its screen is off.
+  void setFollowsVoices(bool isOn);
+
   /// Whether to look for [CallState.microphoneTrouble], for this call and later ones. A
   /// closed microphone is never listened to for that, and nothing leaves this device.
   void setMicrophoneAlerts(bool isOn);
@@ -126,14 +163,22 @@ abstract interface class CallService {
 
   /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
   /// no microphone and changes nothing about it, so it also works while muted. [sound] is
-  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1. The others see what it is
+  /// from [use].
   ///
   /// Call this only when the person asked for it. Throws a [CallException] if it can't.
-  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  });
   Future<void> stopSound();
 
   /// How much of the person's own sound the others have got, or null when none plays.
   Duration? get soundPosition;
+
+  /// What the person plays to the others now, or is about to. Null if that is nothing.
+  SentSound? get sentSound;
 
   /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
   Future<void> setSoundboardVolume(double volume);
@@ -171,6 +216,14 @@ abstract interface class CallService {
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);
 
+  /// Whether streams and the soundboard can have another speaker than the voices.
+  bool get canSplitSpeakers;
+
+  /// Plays streams and the soundboard there from now on, or where the voices play if
+  /// [device] is null.
+  Future<void> useStreamSpeaker(AudioDevice? device);
+  Future<StreamSpeakerState> lookAtStreamSpeaker();
+
   ShareSupport get shareSupport;
 
   /// The screens and windows to choose from. On some desktops this makes the
@@ -179,7 +232,7 @@ abstract interface class CallService {
 
   /// The encoders of the graphics card that work on this computer, the best first. Empty
   /// where a share can't use them.
-  Future<List<ShareEncoder>> shareEncoders();
+  Future<CardFormats> shareEncoders();
 
   /// Shares at most [height] lines, or the full size if that is null. With [width] too, the
   /// picture gets small enough to fit into both, and keeps its shape. Sends at most
@@ -192,6 +245,10 @@ abstract interface class CallService {
   ///
   /// [encoder] matters only where [shareEncoders] gives some. [CallState.shareEncoder] says
   /// what is really used.
+  ///
+  /// With [pickPart], viewers see only a part of a screen, and nothing before the person has
+  /// chosen it. Throws a [CallException] where that is not possible. It never shares the whole
+  /// screen instead.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
@@ -200,7 +257,15 @@ abstract interface class CallService {
     int? maxKbps,
     bool withSound = false,
     EncoderChoice encoder = const EncoderChoice(),
+    PickPart? pickPart,
   });
+
+  /// Lets the person see all of the screen [source] until [show] is done, before they share it.
+  /// Nothing of it leaves the device. False if that does not work.
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  );
 
   /// Waits for OBS on this computer, which has to know the [password], and then shares its
   /// stream with its sound. Completes once it has begun, with false if [stopShare] came
@@ -216,6 +281,28 @@ abstract interface class CallService {
   static const streamAddress = 'http://127.0.0.1:$streamPort/obs';
 
   Future<void> stopShare();
+
+  /// Shows viewers [cover] in place of what this person shares, or the screen again with
+  /// null. No new picture of the screen goes out from now on, but what is on its way still
+  /// arrives: [CallState.covering] says when viewers see nothing of it any more. The sound
+  /// of the computer stops too unless [Cover.keepsSound]. The microphone stays as it is.
+  ///
+  /// Every new share starts without a cover. Does nothing without a share, and for a
+  /// stream from OBS.
+  void cover(Cover? cover);
+
+  /// Shows viewers the part of this person's share around the mouse, twice as large, or all
+  /// of it again. Every new share starts without. Does nothing where [CallState.zooming]
+  /// says that it is impossible.
+  void zoom({required bool isOn});
+
+  /// The part of a screen that this person shares. Null while they share all of one, and while
+  /// they share nothing.
+  SharedPart? get sharedPart;
+
+  /// Whether a share from this computer can be enlarged. It can take a few seconds to find
+  /// out.
+  Future<bool> canZoom();
 
   /// Sets the server's limits, for this share and later ones.
   Future<void> limitShare(ShareLimits limits);
@@ -267,6 +354,9 @@ abstract interface class CallService {
 
   /// The cameras of the call, this person's own too.
   Cameras get cameras;
+
+  /// Makes this person louder while they talk softly, for this call only.
+  NightVoice get nightVoice;
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
@@ -323,7 +413,10 @@ enum MicrophoneProblem {
     'Null9 may not use your microphone. Allow it in the system settings.',
   ),
 
-  missing('No microphone', 'No microphone is connected.');
+  missing('No microphone', 'No microphone is connected.'),
+
+  /// The big screen on a TV never opens one.
+  listens('You only listen', 'Null9 uses no microphone on a TV.');
 
   const MicrophoneProblem(this.short, this.message);
 
@@ -364,7 +457,13 @@ class CallState {
     this.isSharingSound = false,
     this.isStreaming = false,
     this.shareEncoder,
+    this.shareFormat,
+    this.covering = Covering.off,
+    this.zooming = Zooming.impossible,
+    this.framing = Framing.whole,
     this.heardByViewers = const {},
+    this.isMoving = false,
+    this.wasLost = false,
     this.phone = const PhoneBreak(),
   });
 
@@ -378,6 +477,9 @@ class CallState {
 
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
+
+  /// Whether nobody offers this person to talk.
+  bool get isOnlyListening => microphoneProblem == MicrophoneProblem.listens;
 
   /// Why others may hear this person badly. Comes once in a call, and stays until
   /// [CallService.closeMicrophoneTrouble].
@@ -429,6 +531,12 @@ class CallState {
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
 
+  /// Whether the call is going over to another network now. It is still [CallPhase.inCall].
+  final bool isMoving;
+
+  /// Whether the call ended because the connection was lost.
+  final bool wasLost;
+
   /// Whether the call ended because the server took this person out.
   final bool wasTakenOut;
 
@@ -453,6 +561,18 @@ class CallState {
 
   /// What encodes the screen or window that this person shares, where they can choose that.
   final ShareEncoder? shareEncoder;
+
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? shareFormat;
+
+  /// How far the cover is that [CallService.cover] asked for.
+  final Covering covering;
+
+  /// Whether viewers see only a part of this person's share, as [CallService.zoom] asked.
+  final Zooming zooming;
+
+  /// How much of the screen viewers see of this person's share.
+  final Framing framing;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
@@ -506,6 +626,14 @@ enum PhoneMicrophone {
   openAgain,
 }
 
+enum PlacingProblem {
+  /// The speaker plays the same in both ears, as many headsets do in a call over Bluetooth.
+  oneChannel,
+
+  /// The voices came without room for sides.
+  failed,
+}
+
 @immutable
 class OwnRecording {
   const OwnRecording({
@@ -546,6 +674,7 @@ class CallPerson {
     this.deviceKey,
     this.isTalking = false,
     this.isPlayingSound = false,
+    this.isReadingOut = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -565,6 +694,10 @@ class CallPerson {
   /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
   /// or the media server could leave that out.
   final bool isPlayingSound;
+
+  /// Whether that sound is a line that they typed, in a computer's voice. This too is only
+  /// what their app and the media server say. It can never be true of a microphone.
+  final bool isReadingOut;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.
@@ -632,6 +765,15 @@ class AudioDevice {
 
   @override
   int get hashCode => Object.hash(id, name);
+}
+
+/// What someone plays into a call.
+enum SentSound {
+  /// From the soundboard.
+  board,
+
+  /// A typed line, in a computer's voice.
+  line,
 }
 
 enum ShareKind { screen, window, stream }

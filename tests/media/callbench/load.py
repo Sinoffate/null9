@@ -32,7 +32,10 @@ SHA256 = {
 LISTENERS = 24
 TALKERS = 5
 # The tool cannot send one 5 Mbps stream. These four add up to a little more than that.
+# One of them alone is a little more than a share in its small size.
 VIDEOS = 4
+# The tool lets nobody receive more videos than this.
+MOST_VIDEOS = 25
 
 METRICS_PORT = 6789
 METRICS_USER = "loadtest"
@@ -116,22 +119,43 @@ def config(shipped, address, password):
     return changed
 
 
-def senders(cameras):
-    """How many of the simulated people send. Those with a camera talk, too."""
-    return max(TALKERS, cameras)
+@dataclass(frozen=True)
+class Call:
+    """Who is in the call, and what they send."""
+
+    listeners: int = LISTENERS
+    cameras: int = 0
+    shares: int = 1
+    small_shares: int = 0
+
+    @property
+    def videos(self):
+        return self.cameras or self.shares * VIDEOS + self.small_shares
+
+    @property
+    def senders(self):
+        """Those who send video talk, too, as far as enough people talk."""
+        return max(TALKERS, self.videos)
+
+    @property
+    def options(self):
+        return [
+            "--listeners", str(self.listeners), "--cameras", str(self.cameras),
+            "--shares", str(self.shares), "--small-shares", str(self.small_shares),
+        ]
 
 
-def people(tool, address, seconds, cameras=0):
+def people(tool, address, seconds, call=Call()):
     # Cameras go out in three sizes, and everyone asks for the size of a small tile. One
-    # screen share goes out in one size, to everyone.
-    videos = ["--video-publishers", str(cameras), "--video-codec", "vp8", "--layout", "4x4"]
-    if not cameras:
-        videos = ["--video-publishers", str(VIDEOS), "--video-codec", "h264", "--no-simulcast"]
+    # share goes out in one size, to everyone.
+    kind = ["--video-codec", "h264", "--no-simulcast", "--layout", "5x5"]
+    if call.cameras:
+        kind = ["--video-codec", "vp8", "--layout", "4x4"]
     return [
         str(tool), "perf", "load-test", "--yes", "--url", f"ws://{address}:7880",
         "--room", "load", "--duration", f"{seconds}s", "--num-per-second", "10",
-        "--subscribers", str(LISTENERS), "--audio-publishers", str(TALKERS),
-        *videos,
+        "--subscribers", str(call.listeners), "--audio-publishers", str(TALKERS),
+        "--video-publishers", str(call.videos), *kind,
     ]
 
 
@@ -217,13 +241,18 @@ async def measure(meter, seconds, everyone):
     return samples
 
 
+def call_of(options):
+    return Call(options.listeners, options.cameras, options.shares, options.small_shares)
+
+
 async def run(options):
     keys = server.Keys.random()
     password = secrets.token_urlsafe(16)
     shipped = yaml.safe_load(server.SHIPPED_CONFIG.read_text(encoding="utf-8"))
     address = options.listen or "127.0.0.1"
     seconds = options.minutes * 60
-    everyone = LISTENERS + senders(options.cameras)
+    call = call_of(options)
+    everyone = call.listeners + call.senders
     # They stay a little longer than the measurement takes.
     stay = seconds + 60
     held_to = ["taskset", "--cpu-list", options.server_cores]
@@ -233,7 +262,7 @@ async def run(options):
             settings = " ".join(f"{name}={value}" for name, value in environment(keys).items())
             print("Run this on the other machine, in tests/media. Its keys only fit this test:")
             print(f"{settings} .venv/bin/python -m callbench.load --join {address} "
-                  f"--minutes {options.minutes} --cameras {options.cameras}", flush=True)
+                  f"--minutes {options.minutes} {' '.join(call.options)}", flush=True)
             await until(lambda: meter.people() >= everyone, 1800, "Nobody joined")
             return await measure(meter, seconds, everyone)
         with tool() as program:
@@ -242,7 +271,7 @@ async def run(options):
                 raise SystemExit("The people need processor cores of their own. Use --listen.")
             joined = await asyncio.create_subprocess_exec(
                 "taskset", "--cpu-list", ",".join(map(str, sorted(others))),
-                *people(program, address, stay, options.cameras),
+                *people(program, address, stay, call),
                 env={**os.environ, **environment(keys)},
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
@@ -275,6 +304,12 @@ def arguments():
                         help="how long to measure. Memory growth needs 70")
     parser.add_argument("--cameras", type=int, default=0, metavar="NUMBER",
                         help="this many people with a camera, in place of the screen share")
+    parser.add_argument("--shares", type=int, default=1, metavar="NUMBER",
+                        help="this many screen shares in their full size")
+    parser.add_argument("--small-shares", type=int, default=0, metavar="NUMBER",
+                        help="this many more in the small size that tiles get")
+    parser.add_argument("--listeners", type=int, default=LISTENERS, metavar="NUMBER",
+                        help="how many people receive everything")
     parser.add_argument("--server-cores", default="0,1", metavar="LIST",
                         help="processor cores that the server may use, such as 0,1")
     where = parser.add_mutually_exclusive_group()
@@ -287,6 +322,9 @@ def arguments():
 
 def main():
     options = arguments()
+    if call_of(options).videos > MOST_VIDEOS:
+        raise SystemExit(f"One person can receive {MOST_VIDEOS} videos at most, and a share in "
+                         f"its full size is {VIDEOS}.")
     if options.join:
         with tool() as program:
             return asyncio.run(_join(program, options))
@@ -303,7 +341,7 @@ def main():
 async def _join(program, options):
     # Its own table at the end shows the packets that each person lost.
     process = await asyncio.create_subprocess_exec(
-        *people(program, options.join, options.minutes * 60 + 60, options.cameras)
+        *people(program, options.join, options.minutes * 60 + 60, call_of(options))
     )
     return await process.wait()
 

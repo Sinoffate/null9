@@ -169,10 +169,8 @@ pub async fn vote(
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (message, access, poll) = lock(&mut tx, message_id, caller.user_id).await?;
-    if access.timed_out_until.is_some() && !body.answers.is_empty() {
-        return Err(Error::Forbidden("You can't vote during a timeout."));
-    }
     if !body.answers.is_empty() {
+        access.require_more_than_reading("You can't vote during a timeout.")?;
         access.require_not_read_only(message.channel_id)?;
     }
     if poll.ended {
@@ -222,6 +220,7 @@ pub async fn end(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the person who made a poll can end it."));
     }
+    access.require_not_over(message.channel_id)?;
     if !poll.ended {
         sqlx::query("UPDATE polls SET ends_at = clock_timestamp() WHERE message_id = $1")
             .bind(message_id)
@@ -252,12 +251,6 @@ pub async fn votes(app: State, caller: Caller, Path(message_id): Path<Uuid>) -> 
 /// Fails for a message with a poll, whose votes would otherwise stand for something else.
 pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.poll.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
-}
-
-/// Takes the poll away from a message, with every vote.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM polls WHERE message_id = $1").bind(message_id).execute(db).await?;
-    Ok(())
 }
 
 /// What it takes to bring a poll back after `remove`, without the votes: those name people, and

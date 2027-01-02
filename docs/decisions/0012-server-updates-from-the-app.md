@@ -122,6 +122,12 @@ Added on 2026-12-31. Going back worked, but everyone was sent away for it.
   not walls around it. So the script stays short, and any change to it needs a security review. The same goes for
   what it installs: a signed `compose.yaml` can ask Docker for anything.
 
+### In the package for new servers
+
+Added with `deploy/install.sh`, which [sets up a server](../self-hosting.md#set-it-up-with-one-command) from the same package. The package has a second
+folder, `first/`, with `app-updates.sh`, the helper's files and the public keys, because such a server has no source to take them from. Only
+`install.sh` uses it. The helper takes files from `deploy/` in the package alone, so an update still can't change the helper or its keys.
+
 ## What this does not stop
 
 - **A stolen signing key** can put harmful code on machines with the helper on, as root, once an

@@ -90,7 +90,10 @@ pub async fn list(
     Path(message_id): Path<Uuid>,
 ) -> Result<Json<Vec<Reaction>>> {
     let mut db = app.db.acquire().await?;
-    messages::find_visible(&mut db, message_id, caller.user_id).await?;
+    let (message, _) = messages::find_visible(&mut db, message_id, caller.user_id).await?;
+    if message.is_closed() {
+        return Ok(Json(vec![]));
+    }
     let mut found = load(&mut db, &[message_id], i32::MAX).await?;
     let mut reactions = found.remove(&message_id).unwrap_or_default();
     seen_by(&mut reactions, caller.user_id);

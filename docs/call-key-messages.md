@@ -149,6 +149,14 @@ It has 30 seconds before it is removed. The server answers with one of these:
 - `call_rejoin`, when the app cannot catch up.
 - `call_ended`.
 
+**After a move to another network,** the app drops its connection to the server at once and makes a new
+one. The call goes on with the same group and the same keys, but the app sends no sound and no picture
+until `call_resumed` has come and it uses the keys of the epoch named there. Nobody else can know sooner
+whether the keys changed during the gap. With a later epoch it changes over as soon as it has the commits,
+without the usual 2 seconds, because the others have had theirs for a while. A share and
+a whisper wait for the same answers as after any lost connection. If none comes for 30 seconds, the app
+joins again.
+
 After a restart of the server, `call_resumed` can take up to 10 seconds, and is limited to
 one missing commit. The app carries on with its current keys while it waits.
 
@@ -398,7 +406,8 @@ A device is written as `<user id>:<session id>`, as in its credential.
 | `type` | Carries | Who and when |
 | --- | --- | --- |
 | `watch_start` | `channel_id`, `group_info`, `without`?: user ids, `stream_id`?, `outside`?: boolean | The sharer made a group, alone in it. `without` has those whom the person took out of this share before. `stream_id` is the running stream of this device in that channel that this is the picture of |
-| `watch_ask` | `key_package` | Someone wants to watch, or can't follow the group any more. Always a new key package |
+| `watch_start_terminal` | `channel_id`, `group_info`, `without`? | The same for a [terminal](#sharing-a-terminal) |
+| `watch_ask` | `key_package`, `formats`?: a list | Someone wants to watch, or can't follow the group any more. Always a new key package. `formats` has what the app can play besides H.264 and VP8: `h265`, `av1` |
 | `watch_let_in` | `packages`: a list | The sharer's app checked these offered key packages |
 | `watch_take_out` | `user_id` | The person who shares takes someone out, with all their devices |
 | `watch_commit` | `epoch`, `commit`, `welcome`? | The sharer, when `commit_now` is `true` |
@@ -412,7 +421,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 | `type` | Carries | What the app does |
 | --- | --- | --- |
 | `watch_started` | | The sharer's group is in use |
-| `watch_offer` | `device`, `key_package` | The sharer's app checks it as `watch-keys.md` says, and then sends `watch_let_in` |
+| `watch_offer` | `device`, `key_package`, `formats`: a list | The sharer's app checks it as `watch-keys.md` says, and then sends `watch_let_in`. `formats` has the names from `watch_ask` that the server knows, and is empty for older apps |
 | `watch_offer_ended` | `device` | Stop asking the person about this device |
 | `watch_proposals` | `epoch`, `proposals`, `commit_now`, `taken_out` | Only for the sharer. See below |
 | `watch_commit` | `epoch`, `commit`, `proposals` | Take in the proposals, then the commit. The sharer gets its own back once it is accepted |
@@ -456,7 +465,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 | `full` | No place is free for someone outside the call, or in the group | Say so |
 | `taken_out` | The person who shares took this one out | Say so |
 | `removed` | To a viewer: they may not watch. To the sharer: they may not share there | Say so |
-| `not_in_call` | To the sharer: they are not in the call any more | Stop the share |
+| `not_in_call` | To the sharer: they are not in the call any more. To the viewer of a terminal: they are not in the call, or not in its group yet | Stop the share, or stop showing the terminal |
 
 `gone` is also the answer to asking for a share that does not exist, or that is in a channel
 the person can't see. The app treats a reason that it does not know as `removed`. It tries
@@ -467,7 +476,7 @@ for 10 seconds.
 
 | `code` | Meaning |
 | --- | --- |
-| `not_in_call` | To `watch_start`: this connection does not speak for a device in the group of that call |
+| `not_in_call` | To `watch_start` and `watch_start_terminal`: this connection does not speak for a device in the group of that call |
 | `forbidden` | No permission to share there, no such voice channel, or not a running stream of this device there |
 | `stale` | Made for an earlier epoch or list, or the sender has no such part in a group with that id |
 | `invalid`, `too_large`, `slow_down`, `unavailable` | As in a call |
@@ -478,6 +487,24 @@ for 10 seconds.
 The sizes under "Limits" apply. Besides those: one share for each device, 100 devices in a group
 with the sharer, and 4 shares that one device watches. The host sets how many devices outside
 the call may watch a share, with `max_viewers`. Those who still wait to be let in count too.
+
+### Sharing a terminal
+
+[Sharing a terminal](shared-terminal.md) uses a watch group too, with all the messages above. The
+differences:
+
+- **`watch_start_terminal` starts it,** not `watch_start`. A server from before doesn't know it and
+  gives no answer. So a terminal never becomes a picture there by mistake. The app says that the
+  server is too old if nothing came after 10 seconds.
+- **Only devices in the call can watch.** The server answers `watch_ask` with `watch_ended` and
+  `not_in_call` unless the call's group has the device. Whoever leaves the call, or is taken out, is
+  removed at once, with `taken_out` set to `true`. `max_viewers` doesn't count.
+- A device can share one terminal besides its screen, and `watch_start_terminal` ends only the
+  terminal from before. It counts as one of the 4 shares that a device watches.
+- The groups are in `terminals` in [`presence`](server-api.md#live-updates), and never in
+  `watch_groups`. They give no token for the media server.
+- There is no `watch_sending`, because there is no track to subscribe to.
+- What is on the screen goes over a [connection of its own](server-api.md#the-connection-of-a-terminal).
 
 ## Recording
 

@@ -1,5 +1,5 @@
 //! What the app and the share part say to each other: one line of JSON for each message. Only
-//! the pixels of a preview are no text.
+//! the pixels of a preview and of a cover are no text.
 //!
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::area::Area;
 use crate::previews::LONGEST;
 
 /// Longer than any real message. A token is the longest thing in one.
@@ -71,6 +72,19 @@ pub enum Command {
     /// Also give the app small pictures of what is captured, of at most this size, or stop
     /// that. Not for a stream, which OBS shows itself.
     Preview(Option<PreviewSize>),
+    /// Show this instead of the screen from now on, or the screen again. Not for a stream.
+    Cover(Option<Covering>),
+    /// Enlarge the part around the mouse from now on, or show everything again. It does nothing
+    /// without [`Settings::may_zoom`], where the share part can't know the mouse's place, and while
+    /// the processor encodes on Windows. Not for a stream.
+    Zoom(bool),
+    /// Let only this part of the screen out from now on. Only if the share began with
+    /// [`Settings::in_part`]. Another one may only come while the share is covered, so that viewers
+    /// never see the frame move.
+    Area(Area),
+    /// Make each preview of the whole screen, as it was captured, or of what viewers see again. The
+    /// person draws the frame on it. Only for a share in part.
+    Look(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -95,12 +109,15 @@ impl Command {
             Command::Connect { track, sound, .. } => {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
-            Command::Preview(Some(PreviewSize { width, height })) => {
-                (1..=LONGEST.0).contains(width) && (1..=LONGEST.1).contains(height)
-            }
+            Command::Preview(Some(size)) => size.makes_sense(),
+            Command::Area(area) => area.makes_sense(),
+            Command::Cover(Some(Covering { picture: Some(size), .. })) => size.makes_sense(),
             Command::Encoders
+            | Command::Cover(_)
             | Command::Format(_)
             | Command::Hold(_)
+            | Command::Zoom(_)
+            | Command::Look(_)
             | Command::Preview(None)
             | Command::Alive
             | Command::Stop => true,
@@ -130,6 +147,14 @@ pub struct Settings {
     /// app, which plays the call.
     #[serde(default)]
     pub sound_without: Option<NonZeroU32>,
+    /// Whether [`Command::Zoom`] may come. A desktop on Linux has to hear of it at the start, and
+    /// then leaves it to us to draw the mouse.
+    #[serde(default)]
+    pub may_zoom: bool,
+    /// The person wants to share only a part of the screen. Nothing of it goes out before
+    /// [`Command::Area`] says which.
+    #[serde(default)]
+    pub in_part: bool,
 }
 
 fn best_preset() -> u8 {
@@ -177,6 +202,27 @@ pub struct PreviewSize {
     pub height: u32,
 }
 
+impl PreviewSize {
+    fn makes_sense(self) -> bool {
+        (1..=LONGEST.0).contains(&self.width) && (1..=LONGEST.1).contains(&self.height)
+    }
+}
+
+/// What viewers see instead of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Covering {
+    /// Red, green and blue.
+    pub color: [u8; 3],
+    /// The size of a picture for the middle, if there is one. Right after this line come its
+    /// pixels, with four bytes for each: red, green, blue, and one that means nothing.
+    #[serde(default)]
+    pub picture: Option<PreviewSize>,
+    /// Viewers go on hearing the computer. Otherwise they hear nothing of it meanwhile.
+    #[serde(default)]
+    pub keeps_sound: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stream {
@@ -195,6 +241,19 @@ pub struct Limits {
     #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
     pub height: Option<u32>,
     pub kbps: u32,
+    /// Also send the picture in a smaller size, for viewers whose connection is slow. Only what
+    /// a graphics card encodes as H.264 goes out in two sizes.
+    #[serde(default)]
+    pub light: Option<Light>,
+}
+
+/// The smaller of two sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Light {
+    /// The most lines.
+    pub height: u32,
+    pub kbps: u32,
 }
 
 impl Limits {
@@ -203,6 +262,7 @@ impl Limits {
             && self.kbps > 0
             // An encoder can't make a picture smaller than this.
             && self.height.is_none_or(|height| height >= 16)
+            && self.light.is_none_or(|light| light.height >= 16 && light.kbps > 0)
     }
 }
 
@@ -289,8 +349,8 @@ pub enum Report {
     /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
     Problem { what: Problem },
     /// These encoders work, best first, and all of them make H.264. `newer` has each one again
-    /// with every other format that it can make.
-    Encoders { work: Vec<Encoder>, newer: Vec<(Encoder, Format)> },
+    /// with every other format that it can make. `zooms` says whether [`Command::Zoom`] can work here.
+    Encoders { work: Vec<Encoder>, newer: Vec<(Encoder, Format)>, zooms: bool },
     /// This encodes the pictures from now on. Before the first of these, it is the processor.
     /// The format is only there if it is newer than H.264.
     EncodedBy {
@@ -298,8 +358,12 @@ pub enum Report {
         #[serde(skip_serializing_if = "Option::is_none")]
         format: Option<Format>,
     },
-    /// The person chose something, or a stream has begun, and this is its size.
+    /// The person chose something, or a stream has begun, and this is its size. For a share in part,
+    /// it is the size of the whole screen.
     Chosen { width: u32, height: u32 },
+    /// The screen of a share in part has another size now. Nothing of it goes out before there is a
+    /// new [`Command::Area`].
+    Resized { width: u32, height: u32 },
     /// The recorded sound does not go along. The picture still does. If the recording failed,
     /// this comes before `Chosen`, and otherwise after `Connected`.
     NoSound { why: WhyNoSound },
@@ -307,6 +371,11 @@ pub enum Report {
     Connected,
     /// Pictures go out, encrypted with the key in use.
     Encrypted,
+    /// No picture of the screen waits for the media library's encoder any more. If the library does
+    /// not confirm it, this comes after a second anyway. What was encoded before can still wait to
+    /// be sent on a slow connection, or be on its way to the viewers. If it is uncovered or covered
+    /// anew before this, it is left out.
+    Covered,
     /// A small picture of what is captured. Right after this line come its pixels, with four
     /// bytes for each.
     Preview { width: u32, height: u32 },
@@ -391,7 +460,7 @@ mod tests {
 
     #[test]
     fn reads_every_command() {
-        let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000 };
+        let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000, light: None };
         let [limit, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
         assert_eq!(read(&limit), Ok(Command::Limit(limits)));
         let settings = Settings {
@@ -403,15 +472,19 @@ mod tests {
             preset: 5,
             format: Format::H264,
             sound_without: None,
+            may_zoom: false,
+            in_part: false,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true,"in_part":true"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
             preset: 3,
             format: Format::Av1,
             sound_without: NonZeroU32::new(77),
+            may_zoom: true,
+            in_part: true,
             ..settings
         };
         assert_eq!(
@@ -470,6 +543,17 @@ mod tests {
             Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"zoom":true}}"#), Ok(Command::Zoom(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"look":true}}"#), Ok(Command::Look(true)));
+        let area =
+            r#"{"n":1,"do":{"area":{"left":2,"top":4,"width":640,"height":360,"of":[1921,1080]}}}"#;
+        assert_eq!(
+            read(area),
+            Ok(Command::Area(Area { left: 2, top: 4, width: 640, height: 360, of: (1921, 1080) }))
+        );
+        for (from, to) in [("640", "641"), ("1921", "641"), (r#""left":2,"#, "")] {
+            assert_eq!(read(&area.replace(from, to)), Err(Refused), "{to}");
+        }
         assert_eq!(
             read(r#"{"n":1,"do":{"preview":{"width":1920,"height":1080}}}"#),
             Ok(Command::Preview(Some(PreviewSize { width: 1920, height: 1080 })))
@@ -480,6 +564,20 @@ mod tests {
                 format!(r#"{{"n":1,"do":{{"preview":{{"width":{width},"height":{height}}}}}}}"#);
             assert!(read(&line).is_err(), "{line}");
         }
+        assert_eq!(read(r#"{"n":1,"do":{"cover":null}}"#), Ok(Command::Cover(None)));
+        let mut covering = Covering { color: [255, 0, 7], picture: None, keeps_sound: false };
+        assert_eq!(
+            read(r#"{"n":1,"do":{"cover":{"color":[255,0,7]}}}"#),
+            Ok(Command::Cover(Some(covering)))
+        );
+        covering.picture = Some(PreviewSize { width: 1920, height: 1080 });
+        covering.keeps_sound = true;
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"cover":{"color":[255,0,7],"picture":{"width":1920,"height":1080},"keeps_sound":true}}}"#
+            ),
+            Ok(Command::Cover(Some(covering)))
+        );
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }
@@ -505,6 +603,11 @@ mod tests {
         for line in [
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":""}}}"#,
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
+            r#"{"n":1,"do":{"cover":{}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0]}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,256]}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,0],"picture":{"width":0,"height":1}}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,0],"picture":{"width":1920,"height":1081}}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
             r#"{"n":1,"do":{"open":{"port":47009,"password":"short"}}}"#,
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":""}}}"#,
@@ -593,12 +696,14 @@ mod tests {
             r#"{"is":"chosen","width":640,"height":360}"#
         );
         assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
+        assert_eq!(text(Report::Covered), r#"{"is":"covered"}"#);
         assert_eq!(
             text(Report::Encoders {
                 work: vec![Encoder::Nvenc, Encoder::Card],
                 newer: vec![(Encoder::Nvenc, Format::Av1)],
+                zooms: true,
             }),
-            r#"{"is":"encoders","work":["nvenc","card"],"newer":[["nvenc","av1"]]}"#
+            r#"{"is":"encoders","work":["nvenc","card"],"newer":[["nvenc","av1"]],"zooms":true}"#
         );
         assert_eq!(
             text(Report::EncodedBy { encoder: Encoder::Processor, format: None }),

@@ -76,6 +76,7 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 include(../native/fix_flutter_webrtc.cmake)
+add_subdirectory(../native/youtube youtube)
 
 
 # === Installation ===
@@ -107,12 +108,24 @@ install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../share_part/target/release/null9
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../words_part/target/release/null9-words"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
 
+# The program that runs a terminal to show to a call. See terminal_part/README.md. Without
+# it, the app offers no terminal.
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../terminal_part/target/release/null9-terminal"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime OPTIONAL)
+
 # For trays that can't read an SVG.
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/tray.png"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
+
+# The web view for YouTube. See native/youtube/README.md. Without it, or without WebKitGTK on
+# the computer, YouTube opens in the browser.
+if(TARGET null9_youtube)
+  install(FILES "$<TARGET_FILE:null9_youtube>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+endif()
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)

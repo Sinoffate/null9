@@ -7,9 +7,11 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{Access, require_changes},
+    ai,
     auth::Caller,
     away::{self, Away},
     cameras::CameraLimits,
+    celebrations,
     challenges::Purpose,
     channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
@@ -18,8 +20,9 @@ use crate::{
     lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
+    newcomers,
     permissions::Permissions,
-    reports,
+    quotes, reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -49,6 +52,8 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// Whether messages can have previews of links. Older servers know none.
+    link_previews: bool,
     /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
     /// no roles that are held in one place.
     temporary_role_id: Option<Uuid>,
@@ -109,6 +114,9 @@ pub struct Details {
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
+    /// How many seconds the caller can only read because they are new, or null. Not a time, so
+    /// that a wrong clock does no harm.
+    writes_in_seconds: Option<i64>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -121,18 +129,36 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// The same for the photo wall.
+    has_wall: bool,
     /// Always true, as above. Such servers pass on reactions to streams.
     has_stream_reactions: bool,
+    /// The same, for videos that people watch together.
+    has_videos: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
     /// The same, for streams that people plan.
     has_stream_plans: bool,
+    /// Tells the app that this server knows `bulk_delete`.
+    deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for the game shelf.
+    has_shelf: bool,
+    /// The same for shared save games.
+    has_shared_worlds: bool,
     /// The same for polls.
     has_polls: bool,
+    /// Whether a preview takes several roles, and a trial run says what some roles would see.
+    has_role_previews: bool,
+    /// Whether people can ask for players here. That also takes calls.
+    has_players: bool,
+    /// Whether asks for players and events can have spots.
+    has_spots: bool,
+    /// Whether people can vote on a game night here.
+    has_game_votes: bool,
     /// So that an app can tell that groups can lie in other groups.
     has_inner_groups: bool,
     /// The same for forms of a channel.
@@ -141,6 +167,10 @@ pub struct Details {
     has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for saving a copy of a channel.
+    has_copies: bool,
+    /// The same, for "Something broke".
+    has_incidents: bool,
     /// The same, for messages that are marked as decisions.
     has_decisions: bool,
     /// The same, for messages that someone keeps for later or marks as unread.
@@ -149,18 +179,42 @@ pub struct Details {
     has_dice: bool,
     /// The same for counters.
     has_counters: bool,
+    /// The same for game clubs.
+    has_clubs: bool,
+    /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
+    has_game_news: bool,
+    /// The same for days that people want celebrated.
+    has_celebrations: bool,
     /// The same for predictions.
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for the waiting list of a full team.
+    has_waiting_list: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
+    /// The same for lists of shared costs. Says nothing of whether there are any.
+    has_costs: bool,
+    /// The same for what members can help with.
+    has_can_help: bool,
+    /// The same for the history of a person.
+    has_history: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
+    /// Missing on servers without a quote book.
+    quotes: quotes::Summary,
+    /// So that an app can tell that it lists what was shared in a channel.
+    has_shared_list: bool,
+    /// The host's own AI, or null without a model.
+    ai: Option<ai::Seen>,
+    /// Whether files can be cleared here, for the same reason.
+    has_clearing: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
     lockdown: Option<Lockdown>,
+    /// What people have to do before they are in. Older servers ask nothing.
+    newcomer_checks: newcomers::Summary,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +231,7 @@ pub struct Update {
     screen_limits: Option<ScreenLimits>,
     recording_allowed: Option<bool>,
     max_viewers: Option<i32>,
+    link_previews: Option<bool>,
     /// Replaces both limits.
     camera_limits: Option<CameraLimits>,
     /// Left out: no change. Null: turn it off.
@@ -185,6 +240,9 @@ pub struct Update {
     /// The same.
     #[serde(default, deserialize_with = "present")]
     seerr_address: Option<Option<String>>,
+    /// The same.
+    #[serde(default, deserialize_with = "present")]
+    celebrations_channel_id: Option<Option<Uuid>>,
     /// The same.
     #[serde(default, deserialize_with = "present")]
     temporary_role_id: Option<Option<Uuid>>,
@@ -203,7 +261,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -270,18 +328,19 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let mut db = app.db.acquire().await?;
     // Read the event number first: anything that changes while the rest loads is
     // then delivered again as a live update instead of being missed.
-    let server: Server = sqlx::query_as(
+    let server: Option<Server> = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
     .bind(id)
     .bind(user_id)
-    .fetch_one(&mut *db)
+    .fetch_optional(&mut *db)
     .await?;
+    let Some(server) = server else { return Err(newcomers::refusal(&mut db, id, user_id).await?) };
     let access = Access::load(&mut db, id, user_id).await?;
     let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
@@ -294,11 +353,14 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let newcomer_checks = newcomers::summary(&mut db, id).await?;
+    let quotes = quotes::summary(&mut db, &access, &visible).await?;
     Ok(Details {
         server,
         permissions: access.server,
         limits: access.limits,
         timed_out_until: access.timed_out_until,
+        writes_in_seconds: access.writes_in(),
         roles,
         groups,
         channels,
@@ -306,26 +368,49 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_wall: true,
         has_stream_reactions: true,
+        has_videos: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
+        deletes_many: true,
         has_pins: true,
+        has_shared_list: true,
+        has_shelf: true,
+        has_shared_worlds: true,
         has_polls: true,
+        has_role_previews: true,
+        has_players: app.media.is_some(),
+        has_spots: true,
+        has_game_votes: true,
         has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
+        has_copies: true,
+        has_incidents: true,
         has_decisions: true,
         has_later: true,
         has_dice: true,
         has_counters: true,
+        has_clubs: true,
+        has_game_news: true,
+        has_celebrations: true,
         has_predictions: true,
         has_picks: true,
+        has_waiting_list: true,
         has_stand_ins: true,
+        has_costs: true,
+        has_can_help: true,
+        has_history: true,
         owner_change,
+        quotes,
+        ai: ai::seen(app),
+        has_clearing: true,
         away,
         lockdown,
+        newcomer_checks,
     })
 }
 
@@ -373,6 +458,10 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_previews: bool = sqlx::query_scalar("SELECT link_previews FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     let old_temporary_role: Option<Uuid> =
         sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
             .bind(id)
@@ -384,6 +473,9 @@ pub async fn update(
     let mut needed = Permissions::NONE;
     if name.as_ref().is_some_and(|name| *name != old_name)
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
+        // Also when it stays the same: the answer would tell about a channel that is hidden.
+        || body.celebrations_channel_id.is_some()
+        || body.link_previews.is_some_and(|is_on| is_on != old_previews)
         || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
@@ -460,6 +552,14 @@ pub async fn update(
             .execute(&mut *tx)
             .await?;
     }
+    if let Some(link_previews) = body.link_previews {
+        entry = entry.change("link_previews", old_previews, link_previews);
+        sqlx::query("UPDATE servers SET link_previews = $2 WHERE id = $1")
+            .bind(id)
+            .bind(link_previews)
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some(role_id) = new_temporary_role {
         entry = entry.change("temporary_role_id", old_temporary_role, role_id);
         sqlx::query("UPDATE servers SET temporary_role_id = $2 WHERE id = $1")
@@ -471,6 +571,9 @@ pub async fn update(
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {
         away::change(&mut tx, &access, away).await?;
+    }
+    if let Some(channel) = body.celebrations_channel_id {
+        celebrations::set_channel(&mut tx, &access, channel).await?;
     }
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;

@@ -2,7 +2,9 @@
 
 How a model on a machine of the host can answer questions in a channel, and what keeps it from doing or learning more. This is the
 security design for "Ask your own AI" in the [plan for the host and tools](plans/host-and-tools.md).
-**Nothing of it is built.** [Decision 0025](decisions/0025-own-ai-that-only-answers.md) has the choice behind it.
+**It is built,** with [its requests](server-api.md#the-hosts-own-ai) and
+[a guide for hosts](self-hosting.md#let-people-ask-your-own-ai). The app has it while "Try what comes after
+0.5.0" is on. [Decision 0025](decisions/0025-own-ai-that-only-answers.md) has the choice behind it.
 
 ## What people get
 

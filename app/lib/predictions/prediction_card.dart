@@ -30,6 +30,8 @@ class PredictionCard extends StatefulWidget {
     required this.mayGuess,
     required this.isConnected,
     this.mayCallOff = false,
+    this.isNamed = true,
+    this.button,
   });
 
   final Predictions predictions;
@@ -45,6 +47,12 @@ class PredictionCard extends StatefulWidget {
 
   /// Whether they may call off what someone else asked.
   final bool mayCallOff;
+
+  /// Whether the card says that it is a prediction. A window says it above.
+  final bool isNamed;
+
+  /// Stands at the end of the first line.
+  final Widget? button;
 
   @override
   State<PredictionCard> createState() => _PredictionCardState();
@@ -172,10 +180,10 @@ class _PredictionCardState extends State<PredictionCard> {
     now: widget.predictions.now,
     isOn: _now.result == null,
     onTick: _onTick,
-    builder: (context, time) => LayoutBuilder(
-      builder: (context, room) {
-        final best = _now.result?.best ?? const [];
-        final card = _Panel(children: _parts(time));
+    builder: (context, time) {
+      final best = _now.result?.best ?? const [];
+      final card = _Panel(children: _parts(time));
+      Widget build(double width) {
         if (best.isEmpty) {
           return Align(
             alignment: AlignmentDirectional.topStart,
@@ -191,8 +199,7 @@ class _PredictionCardState extends State<PredictionCard> {
           me: widget.me,
           nameOf: widget.nameOf,
         );
-        final isWide =
-            room.maxWidth >= _width + _listWidth && !hasLargeText(context);
+        final isWide = width >= _width + _listWidth && !hasLargeText(context);
         return isWide
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,8 +219,13 @@ class _PredictionCardState extends State<PredictionCard> {
                 spacing: 12,
                 children: [card, list],
               );
-      },
-    ),
+      }
+
+      // A window has no room beside the card, and asks how high this is.
+      return widget.isNamed
+          ? LayoutBuilder(builder: (context, room) => build(room.maxWidth))
+          : build(_width);
+    },
   );
 
   void _onTick(DateTime before, DateTime now) {
@@ -287,19 +299,20 @@ class _PredictionCardState extends State<PredictionCard> {
     return Row(
       spacing: 8,
       children: [
-        const Icon(predictionIcon, size: 20),
+        if (widget.isNamed) const Icon(predictionIcon, size: 20),
         Expanded(
           child: Wrap(
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Semantics(
-                header: true,
-                child: const Text(
-                  'Prediction',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              if (widget.isNamed)
+                Semantics(
+                  header: true,
+                  child: const Text(
+                    'Prediction',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
-              ),
               Muted(_words.state),
             ],
           ),
@@ -311,6 +324,7 @@ class _PredictionCardState extends State<PredictionCard> {
             onPressed: () => widget.predictions.putAway(_now),
             icon: const Icon(Icons.close),
           ),
+        ?widget.button,
       ],
     );
   }
@@ -353,7 +367,7 @@ class _PredictionCardState extends State<PredictionCard> {
       // The server names everyone who guessed to the others who did, and can read all of it.
       const Muted(
         'Everyone who takes part sees your name in “Best guesses this evening”, '
-        'with what you won or lost. Whoever runs the server can read your guess.',
+        'with what you won or lost. That can tell which answer you chose. Whoever runs the server can read your guess.',
       ),
       _Ends(
         text: available > 0
@@ -599,6 +613,16 @@ class _EachSecondState extends State<EachSecond> {
   Widget build(BuildContext context) => widget.builder(context, widget.now());
 }
 
+/// What matters most about one, such as how long it is still open.
+String? signOf(Prediction one, DateTime now) => switch (one) {
+  Prediction(result: PredictionResult()) => 'Over',
+  Prediction(isClosed: true) => 'Closed',
+  _ => switch (one.closesIn(now)) {
+    final left? => shortTime(left),
+    null => null,
+  },
+};
+
 /// A prediction in one line, beside something large. A press opens it.
 class PredictionSign extends StatelessWidget {
   const PredictionSign({
@@ -606,26 +630,22 @@ class PredictionSign extends StatelessWidget {
     required this.prediction,
     required this.now,
     required this.onPressed,
+    this.color,
   });
 
   final Prediction prediction;
   final DateTime Function() now;
   final VoidCallback onPressed;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => EachSecond(
     now: now,
     isOn: prediction.result == null,
     builder: (context, time) {
-      final text = switch (prediction) {
-        Prediction(result: PredictionResult()) => 'Over',
-        Prediction(isClosed: true) => 'Closed',
-        _ => switch (prediction.closesIn(time)) {
-          final left? => shortTime(left),
-          null => null,
-        },
-      };
+      final text = signOf(prediction, time);
       return TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: color),
         onPressed: onPressed,
         icon: const Icon(predictionIcon, size: 18),
         label: Text.rich(

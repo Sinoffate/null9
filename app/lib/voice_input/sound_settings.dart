@@ -8,6 +8,7 @@ import '../call/noise_removal.dart';
 import '../sounds/tone_player.dart';
 import '../sounds/tone_settings.dart';
 import '../ui/device_watch.dart';
+import 'voice_gate.dart';
 import 'voice_settings.dart';
 
 /// The microphone, the speaker, a test of both, and what opens the microphone.
@@ -18,20 +19,31 @@ class SoundSettings extends StatefulWidget {
     required this.onChanged,
     required this.microphones,
     required this.speakers,
+    this.canSplitSpeakers = false,
     required this.test,
     this.callLevel,
     this.check,
     this.isForMusic = false,
+    this.hasNightVoice = false,
     this.sounds,
     this.appSounds,
     this.usesButton = false,
     this.hasSigns = false,
+    this.timerSound,
+    this.onTimerSound,
   });
+
+  /// Whether the end of a timer makes a sound. Null where there are no timers.
+  final bool? timerSound;
+  final ValueChanged<bool>? onTimerSound;
 
   final VoiceSettings settings;
   final ValueChanged<VoiceSettings> onChanged;
   final Future<List<AudioDevice>> Function() microphones;
   final Future<List<AudioDevice>> Function() speakers;
+
+  /// Whether to offer a speaker for each kind of sound.
+  final bool canSplitSpeakers;
   final MicrophoneTest test;
 
   /// How loud the microphone is in the current call, or null outside a call. The
@@ -40,6 +52,9 @@ class SoundSettings extends StatefulWidget {
 
   /// Whether the channel of the current call is for music, so that no noise is taken out.
   final bool isForMusic;
+
+  /// Whether night voice is on, which removes less noise and opens at a quieter sound.
+  final bool hasNightVoice;
 
   /// Finds out why a call sounds bad: what the server is called, and what starts it.
   final (String, VoidCallback)? check;
@@ -116,6 +131,11 @@ class _SoundSettingsState extends State<SoundSettings> {
     }
     setState(() {});
   }
+
+  /// Whether night voice takes the place of the person's own choice.
+  bool get _isGentler =>
+      widget.hasNightVoice && widget.settings.noise == NoiseSuppression.strong;
+  double get _softPart => widget.hasNightVoice ? VoiceGate.softPart : 1;
 
   AudioDevice? _find(DeviceWatch<AudioDevice> watch, String? id) =>
       watch.devices.where((device) => device.id == id).firstOrNull;
@@ -207,6 +227,30 @@ class _SoundSettingsState extends State<SoundSettings> {
           chosen: settings.speakerId,
           onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
         ),
+        if (widget.canSplitSpeakers ||
+            settings.streamsSpeakerId != null ||
+            settings.soundsSpeakerId != null) ...[
+          _DeviceMenu(
+            label: 'Streams and the soundboard',
+            unchosen: _sameAsCall,
+            devices: _speakers.devices,
+            chosen: settings.streamsSpeakerId,
+            onChosen: (id) => _change(settings.withStreamsSpeaker(id)),
+          ),
+          _DeviceMenu(
+            label: "Null9's own sounds",
+            unchosen: _sameAsCall,
+            devices: _speakers.devices,
+            chosen: settings.soundsSpeakerId,
+            onChosen: (id) => _change(settings.withSoundsSpeaker(id)),
+          ),
+          Text(
+            "Null9's own sounds are those for muting, joining and leaving, for "
+            'recordings, and messages that are read out. When a stream begins, '
+            'others may hear a little of it from your speakers for some seconds.',
+            style: text.bodySmall,
+          ),
+        ],
         Text('Background noise', style: text.titleSmall),
         SegmentedButton<NoiseSuppression>(
           segments: const [
@@ -220,7 +264,7 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
             ButtonSegment(value: NoiseSuppression.off, label: Text('Keep')),
           ],
-          selected: {settings.noise},
+          selected: {_isGentler ? NoiseSuppression.builtIn : settings.noise},
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),
@@ -228,6 +272,11 @@ class _SoundSettingsState extends State<SoundSettings> {
           const Text(
             'Off in this call, because the channel is for music. Your choice '
             'counts again in other channels.',
+          )
+        else if (_isGentler)
+          const Text(
+            'Removes only some while night voice is on. Your own choice, to '
+            'remove most, comes back when you leave the call.',
           ),
         Text(
           'This happens on your device, before anything is sent. Removing most '
@@ -339,7 +388,7 @@ class _SoundSettingsState extends State<SoundSettings> {
           ValueListenableBuilder(
             valueListenable: _level,
             builder: (context, level, _) => Text(
-              level >= settings.threshold
+              level >= settings.threshold * _softPart
                   ? 'Open: others would hear this.'
                   : 'Closed. Move the slider left if this stays closed while '
                         'you speak.',
@@ -391,7 +440,7 @@ class _SoundSettingsState extends State<SoundSettings> {
               choices: settings.tones,
               onChanged: (tones) => _change(widget.settings.withTones(tones)),
               player: player,
-              speakerId: settings.speakerId,
+              speakerId: settings.soundsSpeakerId ?? settings.speakerId,
             ),
           Text('Sounds for joining and leaving', style: text.titleSmall),
           Text(
@@ -405,7 +454,7 @@ class _SoundSettingsState extends State<SoundSettings> {
             choices: settings.tones,
             onChanged: (tones) => _change(widget.settings.withTones(tones)),
             player: player,
-            speakerId: settings.speakerId,
+            speakerId: settings.soundsSpeakerId ?? settings.speakerId,
           ),
           if (widget.hasSigns) ...[
             Text('Sounds for raised hands', style: text.titleSmall),
@@ -422,6 +471,26 @@ class _SoundSettingsState extends State<SoundSettings> {
               speakerId: settings.speakerId,
             ),
           ],
+        ],
+        if (widget.timerSound case final playsTimer?) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play a sound when a timer ends'),
+            subtitle: const Text(
+              'Only you hear it. It also plays between the rounds of a timer, '
+              'and not while you are deafened.',
+            ),
+            value: playsTimer,
+            onChanged: widget.onTimerSound,
+          ),
+          if (widget.sounds case final player? when playsTimer)
+            ToneSettings(
+              groups: ToneSettings.timer,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.speakerId,
+            ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(
@@ -444,6 +513,8 @@ class _SoundSettingsState extends State<SoundSettings> {
   }
 }
 
+const _sameAsCall = 'The same as the call';
+
 String _inWords(double volume) =>
     volume == 0 ? 'Off' : '${(volume * 100).round()}%';
 
@@ -453,12 +524,16 @@ class _DeviceMenu extends StatelessWidget {
     required this.devices,
     required this.chosen,
     required this.onChosen,
+    this.unchosen = "The system's choice",
   });
 
   final String label;
   final List<AudioDevice> devices;
   final String? chosen;
   final ValueChanged<String?> onChosen;
+
+  /// What choosing none is called.
+  final String unchosen;
 
   @override
   Widget build(BuildContext context) {
@@ -474,7 +549,7 @@ class _DeviceMenu extends StatelessWidget {
       requestFocusOnTap: false,
       onSelected: onChosen,
       dropdownMenuEntries: [
-        const DropdownMenuEntry(value: null, label: "The system's choice"),
+        DropdownMenuEntry(value: null, label: unchosen),
         for (final device in devices)
           if (!device.isSystemChoice)
             DropdownMenuEntry(value: device.id, label: device.name),

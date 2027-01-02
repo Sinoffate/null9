@@ -34,6 +34,9 @@ abstract interface class KeyChannel {
   /// The name to show for someone, by their user id.
   String nameOf(String userId);
 
+  /// Fires when [nameOf] may answer something else.
+  Stream<void> get nameChanges;
+
   /// What this app knows about someone's device, by its public key as text.
   DeviceTrust trustOf(String userId, String deviceKey);
 
@@ -244,6 +247,7 @@ class CallKeyLink implements WhisperHost {
         whispers.callChanged();
       }),
       channel.whisperChanges.listen((_) => whispers.callChanged()),
+      channel.nameChanges.listen((_) => _onChanged()),
     ];
   }
 
@@ -325,9 +329,18 @@ class CallKeyLink implements WhisperHost {
     return _firstAnswer.future.timeout(_longestWait, onTimeout: () {});
   }
 
+  /// This device went to another network. Nothing is sent until the server has said which
+  /// keys are in use.
+  void networkChanged() => _keys.networkChanged();
+
+  /// Whether that is so now.
+  bool get isHeld => _keys.isHeld;
+
   void _changed() {
     // Before anything else, because the keys go as soon as this returns.
-    _encryption.hasKeys = phase == KeyPhase.ready;
+    _encryption
+      ..hasKeys = phase == KeyPhase.ready
+      ..isHeld = _keys.isHeld;
     if (phase != KeyPhase.joining && !_firstAnswer.isCompleted) {
       _firstAnswer.complete();
     }

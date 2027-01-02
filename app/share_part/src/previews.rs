@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 
+use crate::cover::Cover;
 use crate::protocol::PreviewSize;
 
 /// The largest that the app may ask for. small_picture.h has the same, and share_part.dart
@@ -17,11 +18,16 @@ pub const LONGEST: (u32, u32) = (1920, 1080);
 /// 30 in a second look smooth, and cost less than what goes out at 60.
 const EVERY: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
+/// How often there is one of the whole screen, for drawing a frame on it. It stands still so long that
+/// a picture of itself in it doesn't flicker.
+const EVERY_WHOLE: Duration = Duration::from_secs(1);
+
 /// How much too early one may be. Pictures are captured at times of their own, and waiting for
 /// the next one would often leave a gap twice as long.
 const SLACK: Duration = Duration::from_millis(5);
 
 /// A picture with four bytes for each pixel: red, green, blue, and one that is always 255.
+#[derive(Clone)]
 pub struct Small {
     pub width: u32,
     pub height: u32,
@@ -53,16 +59,35 @@ impl Small {
 }
 
 /// The size of the small picture of one with this size. It keeps the shape.
-fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
+pub fn fit((width, height): (u32, u32), most: PreviewSize) -> (u32, u32) {
     let (width, height) = (f64::from(width), f64::from(height));
     let scale = (f64::from(most.width) / width).min(f64::from(most.height) / height).min(1.0);
     let of = |length: f64| ((length * scale).round() as u32).max(1);
     (of(width), of(height))
 }
 
+/// The small picture of what covers the share. It stays the same, so it is only drawn once.
+#[derive(Default)]
+pub struct SmallCover(Option<(Arc<Cover>, (u32, u32), Small)>);
+
+impl SmallCover {
+    /// Of this cover, for a share with pictures of this size.
+    pub fn of(&mut self, cover: Arc<Cover>, captured: (u32, u32), most: PreviewSize) -> Small {
+        let size = fit(captured, most);
+        let is_right = |(before, at, _): &(_, _, _)| Arc::ptr_eq(before, &cover) && *at == size;
+        let last = self.0.take().filter(is_right).unwrap_or_else(|| {
+            let small = Small::of(&mut cover.draw(size), most);
+            (cover, size, small)
+        });
+        self.0.insert(last).2.clone()
+    }
+}
+
 #[derive(Default)]
 struct Wanted {
     size: Option<PreviewSize>,
+    /// Of the whole screen, and not of what viewers see.
+    is_whole: bool,
     next: Option<Instant>,
 }
 
@@ -92,21 +117,39 @@ impl Previews {
         self.wanted().size = size;
     }
 
+    /// Gives the whole screen as it was captured from now on, or what viewers see. The next one is
+    /// due at once.
+    pub fn look(&self, is_whole: bool) {
+        let mut wanted = self.wanted();
+        wanted.is_whole = is_whole;
+        wanted.next = None;
+    }
+
     pub fn is_on(&self) -> bool {
         self.wanted().size.is_some()
     }
 
-    /// How large one may be, if it is time to make one. Then the next is not due before some
-    /// time has passed.
+    /// How large one of what viewers see may be, if it is time to make one. Then the next is not due
+    /// before some time has passed.
     pub fn is_due(&self, now: Instant) -> Option<PreviewSize> {
+        self.is_any_due(false, now)
+    }
+
+    /// The same for one of the whole screen. Only whoever captures can make it.
+    pub fn is_whole_due(&self, now: Instant) -> Option<PreviewSize> {
+        self.is_any_due(true, now)
+    }
+
+    fn is_any_due(&self, is_whole: bool, now: Instant) -> Option<PreviewSize> {
         let mut wanted = self.wanted();
-        let size = wanted.size?;
+        let size = wanted.size.filter(|_| wanted.is_whole == is_whole)?;
+        let every = if is_whole { EVERY_WHOLE } else { EVERY };
         let next = wanted.next.unwrap_or(now);
         if now + SLACK < next {
             return None;
         }
         // After a pause, go on from now instead of catching up.
-        wanted.next = Some((next + EVERY).max(now + EVERY - SLACK));
+        wanted.next = Some((next + every).max(now + every - SLACK));
         Some(size)
     }
 
@@ -147,6 +190,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn draws_the_cover_again_only_for_a_change() {
+        let color = |small: &Small| [small.pixels[0], small.pixels[1], small.pixels[2]];
+        let [white, black] = [255, 0].map(|light| Arc::new(Cover::new([light; 3], None)));
+        let mut last = SmallCover::default();
+        let mut of = |cover: &Arc<Cover>, size, most| {
+            let small = last.of(cover.clone(), size, most);
+            (small.width, small.height, color(&small))
+        };
+        assert_eq!(of(&white, (1920, 1080), PANEL), (480, 270, [255; 3]));
+        assert_eq!(of(&white, (1920, 1080), PANEL), (480, 270, [255; 3]));
+        assert_eq!(of(&black, (1920, 1080), PANEL), (480, 270, [0; 3]));
+        assert_eq!(of(&black, (1080, 1920), PANEL), (152, 270, [0; 3]));
+        assert_eq!(of(&black, (1080, 1920), HD), (608, 1080, [0; 3]));
+        // The one from before is still there, unless something changed.
+        let kept = Arc::strong_count(&black);
+        assert_eq!((kept, Arc::strong_count(&white)), (2, 1));
+    }
+
     /// How many are due in two seconds of captures at this rate.
     fn due_at(rate: u32) -> usize {
         let start = Instant::now();
@@ -180,6 +242,23 @@ mod tests {
         assert_eq!(previews.is_due(after(1010)), None);
         previews.turn(None);
         assert_eq!(previews.is_due(after(2000)), None);
+    }
+
+    #[test]
+    fn is_of_the_whole_screen_only_when_asked_for() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let (previews, _pictures) = Previews::new();
+        previews.look(true);
+        assert_eq!(previews.is_whole_due(start), None);
+        previews.turn(Some(HD));
+        assert_eq!(previews.is_due(start), None);
+        assert_eq!(previews.is_whole_due(start), Some(HD));
+        assert_eq!(previews.is_whole_due(after(900)), None);
+        assert_eq!(previews.is_whole_due(after(1000)), Some(HD));
+        previews.look(false);
+        assert_eq!(previews.is_whole_due(after(1001)), None);
+        assert_eq!(previews.is_due(after(1001)), Some(HD));
     }
 
     #[test]
