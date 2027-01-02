@@ -82,7 +82,8 @@ impl Model {
 
     fn setup_at(&self, url: &str) -> Setup {
         let mut setup = Setup::new(url, "llama-test", None, Some(KEY.into()), true).unwrap();
-        setup.patience = Duration::from_secs(10);
+        // Longer than any test takes on a busy machine, or what waits is asked too early.
+        setup.patience = Duration::from_secs(60);
         setup
     }
 
@@ -1005,14 +1006,15 @@ async fn connect(person: &Client) -> Live {
     live
 }
 
-/// The next news about the line of questions, skipping messages.
+/// The next news about the line of questions, skipping messages and that someone follows the
+/// thread of an answer, which can come before or after.
 async fn next_line(live: &mut Live) -> Value {
     loop {
         let news = live.next().await;
         if news["type"] == "ai_questions" {
             return news;
         }
-        assert!(news["type"] == "event", "{news}");
+        assert!(news["type"] == "event" || news["type"] == "thread_followed", "{news}");
     }
 }
 
