@@ -12,7 +12,20 @@ namespace {
 
 // The numbers are the same in card.rs.
 enum Null9Encoder : int32_t { kNvenc = 1, kOtherCard = 2 };
+// As number_of in ../mod.rs.
+enum Null9Format : int32_t { kH264 = 0, kH265 = 1, kAv1 = 2 };
 enum Null9Answer : int32_t { kYes = 0, kNotNow = 1, kFailed = 2 };
+
+hw_share::Format FormatOf(int32_t format) {
+  switch (format) {
+    case kH265:
+      return hw_share::Format::kH265;
+    case kAv1:
+      return hw_share::Format::kAv1;
+    default:
+      return hw_share::Format::kH264;
+  }
+}
 
 template <typename Part>
 Null9Answer Try(Part part) {
@@ -35,6 +48,7 @@ struct Null9Wanted {
   int32_t kbps;
   // From 1 to 5, only for NVENC.
   int32_t preset;
+  int32_t format;
 };
 
 struct Null9Planes {
@@ -60,7 +74,7 @@ struct Null9Card {
 Null9Card* null9_card_open(const Null9Wanted* wanted) {
   try {
     const hw_share::Wanted size = {wanted->width, wanted->height, wanted->frame_rate,
-                                   wanted->kbps};
+                                   wanted->kbps, FormatOf(wanted->format)};
     hw_share::Failure failure = {};
     const int preset =
         std::clamp<int>(wanted->preset, hw_share::kFastestPreset, hw_share::kBestPreset);

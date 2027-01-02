@@ -19,8 +19,13 @@ class FileSettings extends InheritedNotifier<Settings> {
       context.dependOnInheritedWidgetOfExactType<FileSettings>()?.notifier;
 
   /// Whether pictures in the chat load by themselves.
-  static bool loadsPictures(BuildContext context) =>
-      of(context)?.choice<bool>(_loadsPictures) ?? true;
+  static bool loadsPictures(BuildContext context) => switch (of(context)) {
+    final settings? => loadsPicturesIn(settings),
+    null => true,
+  };
+
+  static bool loadsPicturesIn(Settings settings) =>
+      settings.choice<bool>(_loadsPictures) ?? true;
 
   /// Whether photos lose their place, time and camera before they are sent. For use
   /// when something happens, not while building.
@@ -30,6 +35,18 @@ class FileSettings extends InheritedNotifier<Settings> {
           ?.notifier
           ?.choice<bool>(_cleansPhotos) ??
       true;
+
+  /// Whether a long paste becomes a file. For use when something happens, not while building.
+  static bool takesPastes(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<FileSettings>()
+          ?.notifier
+          ?.triesLater ??
+      false;
+
+  /// Whether text files show what is in them.
+  static bool showsText(BuildContext context) =>
+      of(context)?.triesLater ?? false;
 }
 
 /// The page of the settings about files.
@@ -72,7 +89,10 @@ class FilesPage extends StatelessWidget {
                 title: 'Load pictures by themselves',
                 about:
                     'When this is off, each picture shows its name and size '
-                    'until you ask for it. So does each theme.',
+                    'until you ask for it. So does each theme'
+                    '${settings.triesLater ? ' and text file' : ''}.'
+                    '${settings.triesNext ? ' Previews of links that you send '
+                              'have no picture then.' : ''}',
               ),
               _choice(
                 context,

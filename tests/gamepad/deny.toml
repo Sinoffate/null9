@@ -1,0 +1,14 @@
+# Checked by cargo-deny: known vulnerabilities, licences and where crates come from.
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[licenses]
+allow = ["Apache-2.0", "MIT"]
+private = { ignore = true }
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

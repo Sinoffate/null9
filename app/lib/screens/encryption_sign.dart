@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../theme/palette.dart';
+import '../theme/sign_shapes.dart';
 
 /// A short line in the call panel that opens something.
 class SignButton extends StatelessWidget {
@@ -51,10 +52,18 @@ class SignButton extends StatelessWidget {
 /// How far the app is with checking the encryption of the call. This says nothing about who
 /// the others are.
 class EncryptionSign extends StatefulWidget {
-  const EncryptionSign({super.key, required this.state, required this.onTap});
+  const EncryptionSign({
+    super.key,
+    required this.state,
+    required this.onTap,
+    this.isSmall = false,
+  });
 
   final CallState state;
   final VoidCallback onTap;
+
+  /// Whether there is only room for its icon, which can't be pressed.
+  final bool isSmall;
 
   @override
   State<EncryptionSign> createState() => _EncryptionSignState();
@@ -82,27 +91,43 @@ class _EncryptionSignState extends State<EncryptionSign> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final status = EncryptionStatus.of(widget.state);
+    final hasShapes = SignShapes.hasSecondIn(context);
     final (icon, colour) = switch (status.step) {
       EncryptionStep.joining ||
       EncryptionStep.checking => (null, palette.listText),
-      EncryptionStep.reconnecting || EncryptionStep.testKey => (
-        Icons.warning_amber_rounded,
+      EncryptionStep.reconnecting => (
+        hasShapes ? Icons.sync_problem_outlined : Icons.warning_amber_rounded,
+        palette.listAccent,
+      ),
+      EncryptionStep.testKey => (
+        hasShapes ? Icons.key_off_outlined : Icons.warning_amber_rounded,
         palette.listAccent,
       ),
       EncryptionStep.failing => (
         Icons.warning_amber_rounded,
         palette.listDanger,
       ),
-      EncryptionStep.waiting ||
-      EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
+      EncryptionStep.waiting || EncryptionStep.ready => (
+        hasShapes ? Icons.lock_clock_outlined : Icons.lock_outline,
+        palette.listMuted,
+      ),
       EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
     };
+    Widget drawn(double size) => icon == null
+        ? CheckingRing(colour: colour, size: size)
+        : Icon(icon, size: size, color: colour);
+    if (widget.isSmall) {
+      return Semantics(
+        container: true,
+        liveRegion: !_wasSaid,
+        label: status.words,
+        child: drawn(18),
+      );
+    }
     return Semantics(
       liveRegion: !_wasSaid,
       child: SignButton(
-        icon: icon == null
-            ? CheckingRing(colour: colour, size: 16)
-            : Icon(icon, size: 16, color: colour),
+        icon: drawn(16),
         text: status.words,
         colour: colour,
         onTap: widget.onTap,

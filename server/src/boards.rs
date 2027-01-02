@@ -40,7 +40,7 @@ use crate::{
     extract::{Json, Path},
     files,
     limits::Limits,
-    live::{self, End, PING_EVERY, RESTARTING, SILENCE_LIMIT, TRY_AGAIN, Wire},
+    live::{self, End, LEFT, PING_EVERY, RESTARTING, SILENCE_LIMIT, SILENT, TRY_AGAIN, Wire},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -1112,6 +1112,7 @@ pub async fn connect(
 }
 
 async fn run(app: App, caller: Caller, board: Board, server_id: Uuid, socket: WebSocket) {
+    let opened = clock::Instant::now();
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let room = app.boards.enter(board.id);
@@ -1152,6 +1153,8 @@ async fn run(app: App, caller: Caller, board: Board, server_id: Uuid, socket: We
                         | Wake::Server(..)
                         | Wake::Personal(..)
                         | Wake::Direct(..)
+                        | Wake::Counters(..)
+                        | Wake::Picks(..)
                         | Wake::User(_),
                     ) => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
@@ -1172,7 +1175,7 @@ async fn run(app: App, caller: Caller, board: Board, server_id: Uuid, socket: We
                     Err(RecvError::Closed) => return Err(End::Close(TRY_AGAIN)),
                 },
                 frame = incoming.next() => match frame {
-                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
                     Some(Ok(frame)) => {
                         heard = clock::Instant::now();
                         if let Frame::Text(text) = frame {
@@ -1182,7 +1185,7 @@ async fn run(app: App, caller: Caller, board: Board, server_id: Uuid, socket: We
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
-                        return Err(End::Gone);
+                        return Err(SILENT);
                     }
                     viewer.wire.require_session().await?;
                     // A timeout ends without an event.
@@ -1193,6 +1196,9 @@ async fn run(app: App, caller: Caller, board: Board, server_id: Uuid, socket: We
         }
     };
     let ended: Result<(), End> = work.await;
+    if let Err(end) = &ended {
+        end.log("board", opened);
+    }
     let left = ToApp::Left { user_id: caller.user_id };
     let _ = viewer.room.tell(&left, Some(viewer.connection));
     if let Err(End::Close(reason)) = ended {
@@ -1433,11 +1439,17 @@ mod tests {
             calls: Some(calls),
             files: None,
             max_emoji_bytes: 0,
+            max_gif_bytes: 0,
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
             domain: None,
+            guests: true,
+            own_login: None,
+            machine: crate::health::Machine::real(None, None, None, None),
+            spare: None,
+            time_zone: "UTC".into(),
         };
         let app = App::new(db.clone(), config);
         // Those that are left, and whether they are open.

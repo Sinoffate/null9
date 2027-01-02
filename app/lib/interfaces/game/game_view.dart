@@ -5,15 +5,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/models.dart';
 import '../../call/call_service.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/call_bar.dart' show callControls;
+import '../../permissions/ranks.dart';
 import '../../screens/channel_list.dart' show channelSections;
 import '../../soundboard/board_sound.dart';
 import '../../soundboard/soundboard.dart';
 import '../../soundboard/soundboard_scope.dart';
+import '../../theme/reading.dart';
 import '../interface_host.dart';
 import '../scene_beat.dart';
 import '../scene_fonts.dart';
+import '../scene_theme.dart';
 import 'game_colours.dart';
 import 'game_parts.dart';
 import 'game_party.dart';
@@ -260,7 +264,7 @@ class _GameViewState extends State<GameView> {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: GameColours.theme,
+    data: SceneTheme.themeIn(context, GameColours.palette),
     child: Builder(
       builder: (context) => ColoredBox(
         color: GameColours.night,
@@ -273,7 +277,7 @@ class _GameViewState extends State<GameView> {
   /// the menu close to the thumb.
   Widget _small(BuildContext context, BoxConstraints box) {
     const gap = 6.0;
-    final text = MediaQuery.textScalerOf(context).scale(1);
+    final text = ReadingScope.room(context);
     final isWide = box.maxWidth >= 640 * text && box.maxWidth > box.maxHeight;
     final across = isWide || box.maxWidth >= 340 * text
         ? 3
@@ -399,7 +403,7 @@ class _GameViewState extends State<GameView> {
 
   Widget _layout(BuildContext context, BoxConstraints box) {
     const gap = 12.0;
-    final text = MediaQuery.textScalerOf(context).scale(1);
+    final text = ReadingScope.room(context);
     // On a very wide screen, windows further apart would only be harder to use.
     final width = min<double>(box.maxWidth, 1800), height = box.maxHeight;
     final isReading = _spot == _Spot.chat;
@@ -570,7 +574,7 @@ class _GameViewState extends State<GameView> {
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               color: GameColours.innerFrame,
             ),
-            _Grid(_callOptions()),
+            CallSpot(child: _Grid(_callOptions())),
           ],
         ),
       ),
@@ -765,7 +769,10 @@ class _GameViewState extends State<GameView> {
     if (_host.session.server case final server?)
       for (final section in channelSections(server))
         (
-          section.group?.name,
+          switch (section.group) {
+            final group? => _host.session.pathOf(group),
+            null => null,
+          },
           [
             for (final channel in section.channels)
               if (isHere(channel)) option(channel),
@@ -832,6 +839,9 @@ class _GameViewState extends State<GameView> {
           InterfacePage.threads,
         ),
         ('Streams', '', InterfacePage.streams),
+        if (_host.session.hasEventsPage) ('Events', '', InterfacePage.events),
+        if (_host.session.seerrAddress != null)
+          ('Requests on Plex', '', InterfacePage.requests),
         ('Server settings', '', InterfacePage.serverSettings),
         ('Settings', '', InterfacePage.settings),
       ])
@@ -979,7 +989,10 @@ class _Grid extends StatelessWidget {
       // Counting letters finds the widest one, or one close to it.
       final longest = names.reduce((a, b) => a.length >= b.length ? a : b);
       final painter = TextPainter(
-        text: TextSpan(text: longest, style: nameText()),
+        text: TextSpan(
+          text: longest,
+          style: ReadingScope.spaced(context, nameText()),
+        ),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout();

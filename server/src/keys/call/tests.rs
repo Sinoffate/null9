@@ -806,3 +806,109 @@ fn a_late_rejection_only_affects_whoever_sent_it() {
     assert!(room.call.turns().contains(&maker));
     assert_eq!(room.phones[who].rejoined, [Reason::Rejected]);
 }
+
+/// A device of a guest. Its ids sort before those of everyone else.
+fn guest(number: u128) -> Device {
+    Device { user: Uuid::from_u128(number), session: Uuid::from_u128(number) }
+}
+
+impl Room {
+    fn enter_as_guest(&mut self, number: u128, mood: Mood) -> usize {
+        let device = guest(number);
+        self.call.note_guest(device.user);
+        self.enter_with(device, mood)
+    }
+}
+
+#[test]
+fn a_guest_who_is_first_in_the_group_does_not_slow_down_a_change() {
+    let mut room = Room::new(0);
+    // The guest makes the first group, because nobody else is there yet.
+    let idle = room.enter_as_guest(1, Mood::Honest);
+    let (ann, bob) = (room.enter(), room.enter());
+    room.wait(5);
+    room.assert_together(&[idle, ann, bob]);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    assert_eq!(open.members()[0], room.phones[idle].device);
+    let turns = room.call.turns();
+    assert_eq!(turns.last(), Some(&room.phones[idle].device), "{turns:?}");
+
+    room.phones[idle].mood = Mood::Idle;
+    let epoch = open.group.epoch();
+    room.kick(&[bob]);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    // At once, and not after the guest had a turn.
+    assert_eq!(room.phones[ann].turn, Some(room.now));
+    assert_eq!(open.group.epoch(), epoch);
+    room.wait(1);
+    room.assert_together(&[idle, ann]);
+}
+
+#[test]
+fn a_member_makes_the_new_group_also_when_a_guest_comes_first() {
+    let mut room = Room::new(0);
+    let someone = room.enter_as_guest(1, Mood::Honest);
+    let (ann, bob) = (room.enter(), room.enter());
+    room.wait(5);
+    let group = room.group_id();
+    let first = room.call.turns()[0];
+    let bad = room.phones.iter().position(|phone| phone.device == first).unwrap();
+    room.phones[bad].mood = Mood::Breaks;
+    let new = room.enter();
+    room.wait(10);
+    assert_ne!(room.group_id(), group);
+    room.assert_together(&[ann, bob, someone, new]);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    assert_ne!(open.members()[0], room.phones[someone].device);
+}
+
+#[test]
+fn a_guest_who_rejects_everything_only_holds_up_themselves() {
+    let mut room = Room::new(1);
+    let bad = room.enter_as_guest(1, Mood::Honest);
+    room.wait(5);
+    let group = room.group_id();
+    room.phones[bad].mood = Mood::Rejects;
+    let bob = room.enter();
+    room.wait(1);
+    // Bob is in at once, in the same group, and nobody lost the job because of it.
+    assert_eq!(room.group_id(), group);
+    assert!(!room.phones[bob].stopped && !room.phones[0].stopped);
+    room.wait(12);
+    assert_eq!(room.group_id(), group);
+    assert!(room.call.strikes.is_empty());
+}
+
+#[test]
+fn someone_alone_who_lost_the_job_is_not_disturbed_by_a_guest() {
+    let mut room = Room::new(1);
+    let ann = room.phones[0].device.user;
+    let group = room.group_id();
+    for epoch in [98, 99] {
+        room.call.strike(ann, (group, epoch), None, false);
+    }
+    assert!(room.call.has_lost_the_job(ann));
+    let someone = room.enter_as_guest(1, Mood::Honest);
+    room.wait(5);
+    assert_eq!(room.group_id(), group);
+    room.assert_together(&[0, someone]);
+}
+
+#[test]
+fn guests_are_still_known_after_a_restart_and_forgotten_once_they_are_gone() {
+    let mut room = Room::new(0);
+    let someone = room.enter_as_guest(1, Mood::Honest);
+    let (ann, bob) = (room.enter(), room.enter());
+    room.wait(5);
+    room.restart();
+    for who in 0..3 {
+        room.reconnect(who);
+    }
+    room.wait(12);
+    let device = room.phones[someone].device;
+    assert_eq!(room.call.turns().last(), Some(&device));
+    room.kick(&[someone]);
+    room.wait(3);
+    room.assert_together(&[ann, bob]);
+    assert!(room.call.guests.is_empty());
+}

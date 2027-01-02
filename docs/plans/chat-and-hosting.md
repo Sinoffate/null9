@@ -1,6 +1,6 @@
 # Chat, new people and hosting
 
-Ten later picks are in [a second plan](host-and-tools.md).
+Ten later picks are in [a second plan](host-and-tools.md), eight more in [a third](everyday-tools-and-moving.md), and thirteen in [a fourth](newcomers-and-stepping-in.md).
 
 Twenty-two features that the project owner picked on 30 December 2026. The owner approved this plan the
 same day. **Nothing of it is built yet.** Work starts on everything that
@@ -23,7 +23,7 @@ planned is on [a page of its own](https://github.com/Sinoffate/null9/pull/562).
 | **Work together** | [Turn a message into a task](#turn-a-message-into-a-task), [#612](https://github.com/Sinoffate/null9/issues/612) | Medium | Nothing. Better after Catch up, which lists your tasks |
 | | [Screenshot and mark up](#screenshot-and-mark-up), [#613](https://github.com/Sinoffate/null9/issues/613) | Medium | Nothing |
 | | [Send huge files directly](#send-huge-files-directly) | Medium | [Direct connections](https://github.com/Sinoffate/null9/pull/516), built and tried on real networks |
-| | [Something broke](#something-broke) | Medium | Tasks, and times in everyone's own time zone |
+| | [Something broke](#something-broke), [#806](https://github.com/Sinoffate/null9/issues/806) and [#807](https://github.com/Sinoffate/null9/issues/807) | Medium | Tasks, and times in everyone's own time zone |
 | **New people** | [Move in](#move-in-from-teamspeak-or-discord), [#614](https://github.com/Sinoffate/null9/issues/614) | Medium | Nothing. Better after [finer permissions](finer-permissions.md), so that more of them have a match |
 | | [Guest pass](#guest-pass) | Medium to large | A security design |
 | | [Welcome page](#welcome-page), [#615](https://github.com/Sinoffate/null9/issues/615) | Medium | Nothing. Shares its screen with the [checks for new members](https://github.com/Sinoffate/null9/issues/520) |
@@ -75,9 +75,10 @@ opening each channel.
 
 - **What it does:** "Add a time" in the plus menu of the message box, or `/time`, picks a day and a time. Everyone reads it in
   their own time zone, with "in 3 hours" beside it. Hovering or holding shows the full date.
-- **How it is sent:** as text that says the time with its zone, plus the exact moment for the app. So an
-  older app still shows "30 December, 18:00 UTC". The exact form is chosen in the issue, with a test in the
-  app before this one.
+- **How it is sent:** as text that says the time with its zone, such as "30 December 2026, 18:00 UTC", so an
+  older app shows that. Two marks that nobody sees stand around it, U+2068 and U+2069. The app takes only text
+  in this exact form as a time, so words that someone typed stay words. There is no second copy of the moment
+  that could say something else than the text.
 - **The server learns nothing new,** and nobody sees anyone's time zone.
 - **Left out:** finding times by reading what people typed. "At 8" is often not a time of day.
 
@@ -409,8 +410,9 @@ From the project owner:
 1. Is an iPhone app worth 99 US dollars a year?
 2. For the spare server: is there a second machine, and does it stand in the same house?
 
-From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a security design. They are [written](https://github.com/Sinoffate/null9/pull/662) and wait for
-review. Where they say something else than this page, they count.
+From `security-engineer`, before the group in question is built: share a terminal, guest pass, linked servers and the spare server each need a security design. They are written:
+[guests](../guests.md), [linked servers](../linked-servers.md), [a spare server](../spare-server.md) and
+[sharing a terminal](../shared-terminal.md). Where they say something else than this page, they count.
 
 **Nothing was tried yet.** What this page says about Discord, TeamSpeak, Apple and PostgreSQL comes from the pages linked here, read on
 30 December 2026.

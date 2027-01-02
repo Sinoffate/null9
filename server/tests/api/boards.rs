@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{Client, Live, PASSWORD, TestServer, text};
+use crate::{
+    common::{Client, Live, PASSWORD, TestServer, text},
+    gifs,
+};
 
 /// The start of a real PNG is enough: only apps look at the rest.
 pub const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\nnot much of a picture";
@@ -821,6 +824,23 @@ async fn text_channels_have_none(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn only_moderators_draw_while_a_lockdown_keeps_others_from_writing(db: PgPool) {
+    let scene = Scene::start(db).await;
+    let board = open(&scene.bob, &scene.voice).await;
+    let mut anns = Viewer::new(&scene.ann, &board).await;
+    let mut bobs = Viewer::new(&scene.bob, &board).await;
+    bobs.write("before").await;
+    let lockdown = format!("/servers/{}/lockdown", scene.id);
+    scene.ann.post(&lockdown, json!({ "minutes": 60, "read_only": true })).await.ok(201);
+    bobs.is_refused(&add(&[dot(&new_id())]), "not_allowed").await;
+    let name = json!({ "name": "x" });
+    scene.bob.patch(&format!("/boards/{board}"), name).await.ok(403);
+    anns.write("quiet, please").await;
+    scene.ann.delete(&lockdown).await.ok(204);
+    bobs.write("after").await;
+}
+
+#[sqlx::test]
 async fn a_picture_can_lie_under_the_board(db: PgPool) {
     let scene = Scene::start(db.clone()).await;
     // Voice channels take files only for this.
@@ -840,6 +860,9 @@ async fn a_picture_can_lie_under_the_board(db: PgPool) {
     assert_eq!(answer.unwrap().bytes().await.unwrap(), PICTURE);
     // Its uploader can't take it from under the others, or send it in a message.
     scene.bob.delete(&format!("/files/{first}")).await.ok(404);
+    // Nor add words to it that a search would find.
+    let words = json!({ "words": "x" });
+    scene.bob.put(&format!("/files/{first}/words"), words).await.ok(404);
 
     // It stays for longer than a file that was never used.
     sqlx::query("UPDATE files SET created_at = now() - interval '2 days'")
@@ -862,6 +885,10 @@ async fn a_picture_can_lie_under_the_board(db: PgPool) {
     let waiting = scene.bob.announce(&scene.voice, "map.png", 5).await;
     scene.bob.put(&path, set(&waiting)).await.ok(400);
     scene.bob.put(&path, set(&new_id())).await.ok(400);
+    // A GIF of the server has no content of its own.
+    let wave = gifs::add(&scene.ann, &scene.id, "wave").await;
+    let wave = text(&gifs::choose(&scene.bob, &scene.voice, &wave).await.ok(201)["id"]);
+    scene.bob.put(&path, set(&wave)).await.ok(400);
 
     let cy = scene.server.join(&scene.ann, &scene.id, "cy").await;
     let theirs = scene.upload(&cy, PICTURE).await;
