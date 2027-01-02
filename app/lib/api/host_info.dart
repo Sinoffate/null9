@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../message_body/web_link.dart';
+import '../own_login/models.dart';
 import 'models.dart';
 
 /// Control characters, those that turn text around, and those without a picture. The
@@ -26,6 +27,7 @@ class HostInfo {
     this.youngestAge,
     this.privacy,
     this.needsSetup = false,
+    this.loginService,
   });
 
   /// Reads the server's answer, whatever it is.
@@ -46,6 +48,7 @@ class HostInfo {
         null => null,
       },
       needsSetup: answer['needs_setup'] == true,
+      loginService: LoginService.read(answer['login_service']),
     );
   }
 
@@ -65,6 +68,10 @@ class HostInfo {
   /// Whether nobody has an account there yet, so that whoever has its setup code can make
   /// the first.
   final bool needsSetup;
+
+  /// Where people can sign in with the login that they have for everything there. Null from a
+  /// server without one, or an older one.
+  final LoginService? loginService;
 
   bool get saysNothing =>
       name == null && contact == null && youngestAge == null && privacy == null;

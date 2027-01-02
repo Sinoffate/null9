@@ -62,26 +62,13 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
   Future<ImageInfo> _load() async {
     final read = await _unpack(picture.png);
     if (read == null) throw const FormatException('Not a picture of a theme');
-    final buffer = await ui.ImmutableBuffer.fromUint8List(read.pixels);
-    final descriptor = ui.ImageDescriptor.raw(
-      buffer,
-      width: read.width,
-      height: read.height,
-      pixelFormat: ui.PixelFormat.rgba8888,
-    );
     final longest = max(read.width, read.height);
-    final scale = isSmall ? min(1, smallSide / longest) : 1;
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: max(1, (read.width * scale).round()),
-      targetHeight: max(1, (read.height * scale).round()),
+    return ImageInfo(
+      image: await imageOfPixels(
+        read,
+        scale: isSmall ? min(1, smallSide / longest) : 1,
+      ),
     );
-    try {
-      return ImageInfo(image: (await codec.getNextFrame()).image);
-    } finally {
-      codec.dispose();
-      descriptor.dispose();
-      buffer.dispose();
-    }
   }
 
   /// Apart from [_load], so that the other thread gets nothing but the bytes.
@@ -97,4 +84,29 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
 
   @override
   int get hashCode => Object.hash(picture, isSmall);
+}
+
+/// Draws what [readBackdrop] unpacked.
+Future<ui.Image> imageOfPixels(
+  ({int width, int height, Uint8List pixels}) read, {
+  double scale = 1,
+}) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(read.pixels);
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: read.width,
+    height: read.height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec(
+    targetWidth: max(1, (read.width * scale).round()),
+    targetHeight: max(1, (read.height * scale).round()),
+  );
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+    descriptor.dispose();
+    buffer.dispose();
+  }
 }

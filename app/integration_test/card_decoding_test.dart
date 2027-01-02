@@ -1,5 +1,5 @@
-// Watches an H.264 stream of this computer's screen, and looks at who decodes it. Build it with
-// our own build of WebRTC, and with NULL9_TEST_DECODE_ON_PROCESSOR=1 where there is no graphics
+// Watches H.264 and AV1 streams of this computer's screen, and looks at who decodes them. Build it
+// with our own build of WebRTC, and with NULL9_TEST_DECODE_ON_PROCESSOR=1 where there is no graphics
 // card. native/hw_watch/README.md says more.
 import 'dart:io';
 
@@ -43,7 +43,7 @@ void main() {
     addTearDown(stream.dispose);
     final codecs = (await getRtpSenderCapabilities('video')).codecs!;
 
-    Future<RTCPeerConnection> watch() async {
+    Future<RTCPeerConnection> watch([String format = 'h264']) async {
       final sender = await createPeerConnection({});
       final receiver = await createPeerConnection({});
       addTearDown(sender.dispose);
@@ -56,7 +56,7 @@ void main() {
       );
       await transceiver.setCodecPreferences([
         for (final codec in codecs)
-          if (codec.mimeType.toLowerCase() == 'video/h264') codec,
+          if (codec.mimeType.toLowerCase() == 'video/$format') codec,
       ]);
       final offer = await sender.createOffer();
       await sender.setLocalDescription(offer);
@@ -118,6 +118,12 @@ void main() {
     // When the program ends in the middle of a stream, the processor goes on.
     await Process.run('taskkill', ['/f', '/im', 'null9-decode.exe']);
     await expectDecoder(again, isCard: false);
+
+    // Without a graphics card, the program can't decode AV1, and the processor does. With one,
+    // either may be right.
+    if (Platform.environment['NULL9_TEST_DECODE_ON_PROCESSOR'] == '1') {
+      await expectDecoder(await watch('av1'), isCard: false);
+    }
 
     for (final track in stream.getTracks()) {
       await track.stop();

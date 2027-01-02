@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'starter.dart';
@@ -38,11 +39,7 @@ class StartNote extends StatelessWidget {
                   },
                   child: const Text('Choose'),
                 ),
-              IconButton(
-                tooltip: 'Close this message',
-                onPressed: starter.dismiss,
-                icon: const Icon(Icons.close),
-              ),
+              CloseButtonOf(onPressed: starter.dismiss),
             ],
           ),
         ),

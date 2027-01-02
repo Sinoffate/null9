@@ -359,20 +359,15 @@ class _PlacePermissions extends StatelessWidget {
     );
   }
 
-  /// The people with a role only here, or in the group that the channel follows.
+  /// The people with a role only here, or in a group that it follows.
   List<Widget> _heldHere(
     BuildContext context,
     Widget Function(String text) heading,
   ) {
     final all = session.heldOnlyIn(place);
     final places = [
-      place,
-      if (session.channelOf(place.id) case Channel(
-        followsGroup: true,
-        :final groupId?,
-      ))
-        Place.group(groupId),
-    ].where(session.mayGiveSomeIn).toList();
+      ...session.placesCountingIn(place).where(session.mayGiveSomeIn),
+    ];
     return [
       const SizedBox(height: 18),
       heading('People with a role only here'),

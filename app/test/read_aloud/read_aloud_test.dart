@@ -12,6 +12,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:speech/speech.dart';
+import 'package:null9/game_news/game_news.dart';
 
 import '../direct/fake_direct.dart';
 import '../fake_call_service.dart';
@@ -87,8 +88,9 @@ void main() {
     String? root,
     Duration age = Duration.zero,
     NewPoll? poll,
+    GamePost? news,
   }) {
-    final message = api.post(channel, body, root: root, poll: poll);
+    final message = api.post(channel, body, root: root, poll: poll, news: news);
     live.push({
       'type': 'event',
       'server_id': 's1',
@@ -124,6 +126,12 @@ void main() {
     time.flushMicrotasks();
   }
 
+  run('has to know who is talking only while it is on', () {
+    expect(calls.followsVoices, isTrue);
+    reader.choices.isOn = false;
+    expect(calls.followsVoices, isFalse);
+  });
+
   run('reads who wrote what, one after the other', () {
     arrive('Watch the *door*');
     expect(speech.spoken, hasLength(1));
@@ -143,6 +151,22 @@ void main() {
   run('reads only the question of a poll', () {
     arrive('Tea?', poll: (answers: ['Yes', 'No'], several: false, minutes: 60));
     expect(speech.spoken.single, endsWith(' in releases: Tea?'));
+  });
+
+  run('reads news of a game as it was written', () {
+    arrive(
+      'News about a game: https://store.steampowered.com/news/app/1',
+      news: const GamePost(
+        appId: 1,
+        name: 'Rust',
+        title: 'A *new* <@tess> ||map||',
+        link: 'https://store.steampowered.com/news/app/1',
+      ),
+    );
+    expect(
+      speech.spoken.single,
+      'Game news in releases: Rust: A *new* <@tess> ||map||',
+    );
   });
 
   run('uses the choices about the voice', () {

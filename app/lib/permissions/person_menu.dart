@@ -4,10 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../badges/badge_parts.dart';
+import '../badges/give_badge.dart';
 import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
 import '../live_alerts/live_follows.dart';
 import '../pokes/poke_dialog.dart';
+import '../guests/guest_actions.dart';
+import '../guests/guest_mark.dart';
 import '../profiles/person_picture.dart';
 import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
@@ -22,6 +26,7 @@ import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'place_roles.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -36,6 +41,13 @@ List<Widget> personActions(
   String userId, {
   Channel? call,
 }) {
+  // A guest can do nothing about anyone but turn them down and compare codes.
+  if (session.isGuest) return const [];
+  if (session.guestSignOf(userId) != null) {
+    return call == null
+        ? const []
+        : guestActions(context, session, userId, call);
+  }
   final server = session.server;
   final member = session.memberOf(userId);
   if (server == null ||
@@ -45,6 +57,7 @@ List<Widget> personActions(
   }
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
+  final mayRemove = isBelow && session.mayAct(Act.remove, userId);
   // Only where these entries have a place to lead to.
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
@@ -126,19 +139,46 @@ List<Widget> personActions(
             ),
           ),
         ),
-      if (isBelow && may('time_out_members'))
+      if (session.triesLater &&
+          isBelow &&
+          may('turn_off_banners') &&
+          (member.banner != null || member.isBannerOff))
+        MenuRow(
+          icon: Icons.image_outlined,
+          text: member.isBannerOff
+              ? 'Turn their banner on again'
+              : 'Turn off their banner',
+          onPressed: () => unawaited(
+            _switchBanner(
+              ScaffoldMessenger.of(context),
+              session,
+              server: server,
+              member: member,
+              isOff: !member.isBannerOff,
+            ),
+          ),
+        ),
+      if (isBelow &&
+          may('time_out_members') &&
+          session.mayAct(Act.timeOut, userId))
         MenuRow(
           icon: Icons.schedule,
           text: 'Time out',
           onPressed: () => showTimeoutDialog(context, session, userId),
         ),
-      if (may('give_roles') && session.myRank > 1)
+      if (session.mayChangeRolesOf(userId))
         MenuRow(
           icon: Icons.shield_outlined,
           text: 'Roles',
           onPressed: () => showRolesDialog(context, session, userId),
         ),
-      if (call != null && session.mayGiveSomeIn(Place.channel(call.id)))
+      if (session.mayGiveBadges)
+        MenuRow(
+          icon: badgeIcon,
+          text: 'Give a badge…',
+          onPressed: () => unawaited(giveBadge(context, session, userId)),
+        ),
+      if (call != null && session.mayGiveSomeIn(Place.channel(call.id), userId))
         MenuRow(
           icon: Icons.add_moderator_outlined,
           text: 'Give a role in ${call.name}',
@@ -160,7 +200,7 @@ List<Widget> personActions(
         ),
     ],
     [
-      if (isBelow && may('kick_members'))
+      if (mayRemove && may('kick_members'))
         MenuRow(
           icon: Icons.person_remove_outlined,
           text: 'Remove from ${server.name}',
@@ -168,7 +208,7 @@ List<Widget> personActions(
           onPressed: () =>
               unawaited(showRemoveDialog(context, session, userId)),
         ),
-      if (isBelow && may('ban_members'))
+      if (mayRemove && may('ban_members'))
         MenuRow(
           icon: Icons.block,
           text: 'Ban from ${server.name}',
@@ -177,6 +217,48 @@ List<Widget> personActions(
         ),
     ],
   ]);
+}
+
+/// Turns someone's banner off or on again, and offers to undo that.
+Future<void> _switchBanner(
+  ScaffoldMessengerState messenger,
+  Session session, {
+  required ServerDetails server,
+  required Member member,
+  required bool isOff,
+}) async {
+  final isDone = await attemptWith(
+    messenger,
+    session,
+    () => session.api.permissions.setBannerOff(
+      server.id,
+      member.id,
+      isOff: isOff,
+    ),
+  );
+  if (!isDone) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        "${member.displayName}'s banner is ${isOff ? 'off' : 'on again'} "
+        'on ${server.name}.',
+      ),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => unawaited(
+          attemptWith(
+            messenger,
+            session,
+            () => session.api.permissions.setBannerOff(
+              server.id,
+              member.id,
+              isOff: !isOff,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A button with [personActions] behind it, or [child] with them. Without any, it shows
@@ -233,6 +315,11 @@ class PersonMenu extends StatelessWidget {
               ? null
               : '${listed(onlyHere)} in ${call!.name}',
         ),
+        if (GuestMark.of(session, userId) case final mark?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(40, 0, 10, 6),
+            child: mark,
+          ),
         const MenuLine(),
         ...items,
       ],
@@ -501,6 +588,24 @@ class _RolesDialogState extends State<_RolesDialog> {
       widget.session.memberOf(widget.userId)?.roleIds.contains(role.id) ??
       false;
 
+  /// Why this role can't be given or taken here, if so.
+  String? _lock(Role role) {
+    final session = widget.session, userId = widget.userId;
+    if (!session.outranks(Subject.role(role.id))) {
+      return 'Not below your highest role';
+    }
+    if (_has(role)
+        ? session.mayTake(role, userId)
+        : session.mayGive(role, userId)) {
+      return null;
+    }
+    return !session.mayGive(role)
+        ? 'You may not give this role'
+        : userId == session.account.id
+        ? 'You may give this to others, but not to yourself'
+        : 'You may only take this from people below you';
+  }
+
   Future<void> _save() async {
     final session = widget.session;
     try {
@@ -547,10 +652,11 @@ class _RolesDialogState extends State<_RolesDialog> {
                   contentPadding: EdgeInsets.zero,
                   value: _changes[role.id] ?? _has(role),
                   title: Text(role.name),
-                  subtitle: session.outranks(Subject.role(role.id))
-                      ? null
-                      : const Text('Not below your highest role'),
-                  onChanged: session.outranks(Subject.role(role.id))
+                  subtitle: switch (_lock(role)) {
+                    final lock? => Text(lock),
+                    null => null,
+                  },
+                  onChanged: _lock(role) == null
                       ? (value) => setState(() {
                           value == _has(role)
                               ? _changes.remove(role.id)

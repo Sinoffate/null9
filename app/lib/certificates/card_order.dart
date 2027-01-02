@@ -16,6 +16,11 @@ enum CardPurpose {
   add(3),
   updateServer(4),
   startOver(5),
+
+  /// A spare server takes over. The app has nothing for it yet.
+  takeOver(6),
+  deleteAccount(7),
+  tie(8),
   giveServer(9),
   deleteServer(10);
 

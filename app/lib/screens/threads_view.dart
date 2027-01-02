@@ -73,6 +73,7 @@ class _ThreadsViewState extends State<ThreadsView> {
         nameColour: palette.roleOnMain(
           _session.colourRoleOf(root.authorId)?.color,
         ),
+        news: _session.showsGameNews && !root.isDeleted ? root.news : null,
         time: root.createdAt,
         detail: 'in ${channel?.name ?? 'a channel that is gone'}',
         trailing: IconButton(

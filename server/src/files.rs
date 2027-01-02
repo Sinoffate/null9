@@ -21,8 +21,14 @@ use axum::{
 };
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
-use tokio::{fs, io::AsyncWriteExt, sync::Notify, time::timeout};
+use tokio::{
+    fs,
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Notify,
+    time::timeout,
+};
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
@@ -36,7 +42,7 @@ use crate::{
     extract::{Json, Path},
     permissions::Permissions,
     role_limits::Limit,
-    slow_mode, text,
+    shelf, slow_mode, text,
 };
 
 type State = axum::extract::State<App>;
@@ -64,8 +70,8 @@ pub struct File {
 
 #[derive(Deserialize)]
 pub struct Announce {
-    name: String,
-    size: i64,
+    pub name: String,
+    pub size: i64,
 }
 
 /// Where files are kept, and which are arriving at this moment.
@@ -172,7 +178,7 @@ impl Store {
     /// or nothing would ever remove it.
     pub async fn write(&self, id: Uuid, content: &[u8]) -> Result<()> {
         let partial = Partial(self.partial().join(id.to_string()));
-        receive(&partial.0, Body::from(content.to_vec()), content.len() as i64).await?;
+        receive(&partial.0, Body::from(content.to_vec()), content.len() as i64, None).await?;
         self.place(id, &partial).await
     }
 
@@ -191,9 +197,11 @@ pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -
     deletion::hold_off(db, user_id).await?;
     let access = access::for_channel(db, channel_id, user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
-    // `messages::create` checks that it goes into the chat of a stream.
+    // `messages::create` checks that it goes into the chat of a stream, and the only other
+    // use there is the picture under a whiteboard.
     let (holds_messages, slow_mode_seconds): (bool, i32) = sqlx::query_as(
-        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1),
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+                 OR EXISTS (SELECT FROM boards WHERE channel_id = $1 AND is_open),
              slow_mode_seconds
          FROM channels WHERE id = $1",
     )
@@ -201,7 +209,9 @@ pub async fn may_share(db: &mut PgConnection, channel_id: Uuid, user_id: Uuid) -
     .fetch_one(&mut *db)
     .await?;
     if !holds_messages {
-        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
+        return Err(Error::Forbidden(
+            "Voice channels only hold the chats of streams, and whiteboards.",
+        ));
     }
     // The message would be refused too, but only after the whole upload.
     slow_mode::require(db, &access, channel_id, slow_mode_seconds).await?;
@@ -216,6 +226,14 @@ pub enum Place {
     Conversation(Uuid),
     /// A sealed part of someone's locked backup, also without a name.
     Backup,
+    /// Of a server.
+    Shelf(Uuid),
+    /// A save for a world on the shelf of a server. What arrives has to have this checksum.
+    World {
+        server_id: Uuid,
+        world_id: Uuid,
+        sha256: [u8; 32],
+    },
 }
 
 /// Which files a request is for. The parts of a backup have addresses of their own.
@@ -240,23 +258,29 @@ pub async fn announce(
     access.limits.require(Limit::FileBytes, body.size, refusal)?;
     let place = Place::Channel(channel_id);
     let file = reserve(&app, &mut tx, caller, place, &name, body.size).await?;
-    if access.limits.get(Limit::AllFilesBytes).is_some() {
-        // A role counts in its own server, and so do the files there, with this one. `reserve`
-        // has locked the space, so two at once can't both be the last that fits.
-        let here: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(f.size), 0)::bigint
-             FROM files f JOIN channels c ON c.id = f.channel_id
-             WHERE f.uploader_id = $1 AND c.server_id = $2 AND f.gif_id IS NULL",
-        )
-        .bind(caller.user_id)
-        .bind(access.server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        let refusal = "You have used all the space that your roles give you for files here.";
-        access.limits.require(Limit::AllFilesBytes, here, refusal)?;
-    }
+    require_room(&mut tx, &access).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(file)))
+}
+
+/// Checks the space that someone's roles give them in a server. Call after `reserve`: it has
+/// locked the space, so two at once can't both be the last that fits.
+pub async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> {
+    if access.limits.get(Limit::AllFilesBytes).is_none() {
+        return Ok(());
+    }
+    let here: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(f.size), 0)::bigint
+         FROM files f LEFT JOIN channels c ON c.id = f.channel_id
+         WHERE f.uploader_id = $1 AND (c.server_id = $2 OR f.shelf_of = $2)
+             AND f.gif_id IS NULL",
+    )
+    .bind(access.user_id)
+    .bind(access.server_id)
+    .fetch_one(db)
+    .await?;
+    let refusal = "You have used all the space that your roles give you for files here.";
+    access.limits.require(Limit::AllFilesBytes, here, refusal)
 }
 
 /// One reservation at a time, or two could both take the last of the space. Lock the server or
@@ -280,10 +304,20 @@ pub async fn reserve(
     if size <= 0 {
         return invalid("The file is empty.");
     }
-    let (channel_id, conversation_id, most) = match place {
-        Place::Channel(id) => (Some(id), None, config.max_file_bytes),
-        Place::Conversation(id) => (None, Some(id), sealed_size(config.max_file_bytes)),
-        Place::Backup => (None, None, LARGEST_BACKUP_PART),
+    let (channel_id, conversation_id, shelf_of) = match place {
+        Place::Channel(id) => (Some(id), None, None),
+        Place::Conversation(id) => (None, Some(id), None),
+        Place::Shelf(id) | Place::World { server_id: id, .. } => (None, None, Some(id)),
+        Place::Backup => (None, None, None),
+    };
+    let (world_id, sha256) = match place {
+        Place::World { world_id, sha256, .. } => (Some(world_id), Some(sha256)),
+        _ => (None, None),
+    };
+    let most = match place {
+        Place::Channel(_) | Place::Shelf(_) | Place::World { .. } => config.max_file_bytes,
+        Place::Conversation(_) => sealed_size(config.max_file_bytes),
+        Place::Backup => LARGEST_BACKUP_PART,
     };
     text::at_most("The file size in bytes", size, most)?;
     deletion::hold_off(db, caller.user_id).await?;
@@ -299,7 +333,8 @@ pub async fn reserve(
              coalesce(sum(size) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
                  AND gif_id IS NULL), 0)::bigint,
              count(*) FILTER (WHERE uploader_id = $1 AND in_backup IS NULL
-                 AND message_id IS NULL AND NOT sent_direct)
+                 AND message_id IS NULL AND board_id IS NULL AND NOT sent_direct
+                 AND section_id IS NULL AND NOT is_save)
          FROM files",
     )
     .bind(caller.user_id)
@@ -327,19 +362,31 @@ pub async fn reserve(
         return Err(Error::Conflict("This server has no space left for files."));
     }
     let file = sqlx::query_as(
-        "INSERT INTO files (id, channel_id, conversation_id, uploader_id, name, size, in_backup)
-         VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN false END) RETURNING id, name, size",
+        "INSERT INTO files
+             (id, channel_id, conversation_id, shelf_of, uploader_id, name, size, in_backup,
+              world_id, sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN false END, $9, $10)
+         RETURNING id, name, size",
     )
     .bind(Uuid::now_v7())
     .bind(channel_id)
     .bind(conversation_id)
+    .bind(shelf_of)
     .bind(caller.user_id)
     .bind(name)
     .bind(size)
     .bind(is_part)
+    .bind(world_id)
+    .bind(sha256)
     .fetch_one(db)
-    .await?;
-    Ok(file)
+    .await;
+    match file {
+        // Someone deleted what it is for just now.
+        Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
+            Err(Error::NotFound)
+        }
+        file => Ok(file?),
+    }
 }
 
 /// How large a file of this size is once an app has sealed it: a byte for the version, and 16
@@ -366,29 +413,36 @@ pub async fn take(
     request: Request,
 ) -> Result<StatusCode> {
     let store = store(app)?;
-    let size: i64 = sqlx::query_scalar(
-        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
-             AND (in_backup IS NOT NULL) = $3",
+    let (size, sha256, is_over): (i64, Option<Vec<u8>>, bool) = sqlx::query_as(
+        "SELECT size, sha256, EXISTS (SELECT FROM incidents i WHERE i.channel_id = f.channel_id
+             AND i.ended_at IS NOT NULL)
+         FROM files f WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+             AND board_id IS NULL AND section_id IS NULL AND NOT is_save AND (in_backup IS NOT NULL) = $3",
     )
     .bind(id)
     .bind(caller.user_id)
     .bind(kind == Kind::BackupPart)
     .fetch_one(&app.db)
     .await?;
+    if is_over {
+        return Err(access::OVER);
+    }
     let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
     // Only looked up now, because an earlier upload may have just finished, and `announce`
     // may not have seen that this one was arriving when it was cancelled.
-    let uploaded: bool =
-        sqlx::query_scalar("SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL")
-            .bind(id)
-            .fetch_one(&app.db)
-            .await?;
+    let uploaded: bool = sqlx::query_scalar(
+        "SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL AND board_id IS NULL
+             AND section_id IS NULL AND NOT is_save",
+    )
+    .bind(id)
+    .fetch_one(&app.db)
+    .await?;
     if uploaded {
         // The app did not hear that it had worked, so it tried again.
         return Ok(StatusCode::NO_CONTENT);
     }
     let partial = Partial(store.partial().join(id.to_string()));
-    receive(&partial.0, request.into_body(), size).await?;
+    receive(&partial.0, request.into_body(), size, sha256.as_deref()).await?;
 
     // In a task of its own, so that an app that disconnects cannot stop it halfway.
     let (db, store) = (app.db.clone(), Arc::clone(store));
@@ -405,7 +459,8 @@ pub async fn take(
 async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result<()> {
     let mut tx = db.begin().await?;
     sqlx::query(
-        "SELECT FROM files WHERE id = $1 AND NOT uploaded AND message_id IS NULL FOR UPDATE",
+        "SELECT FROM files WHERE id = $1 AND NOT uploaded AND message_id IS NULL AND board_id IS NULL
+             FOR UPDATE",
     )
     .bind(id)
     .fetch_one(&mut *tx)
@@ -426,12 +481,13 @@ async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result
     Ok(())
 }
 
-/// Writes exactly `size` bytes to `path`.
-async fn receive(path: &FilePath, body: Body, size: i64) -> Result<()> {
+/// Writes exactly `size` bytes to `path`. They have to have this checksum, if there is one.
+async fn receive(path: &FilePath, body: Body, size: i64, sha256: Option<&[u8]>) -> Result<()> {
     const WRONG_SIZE: &str = "The upload is not the size that was announced.";
     let mut file = fs::File::create(path).await.map_err(disk_error)?;
     let mut body = body.into_data_stream();
     let mut left = size as usize;
+    let mut sum = sha256.map(|_| Sha256::new());
     loop {
         let chunk = timeout(STALLED, body.next())
             .await
@@ -439,10 +495,16 @@ async fn receive(path: &FilePath, body: Body, size: i64) -> Result<()> {
         let Some(chunk) = chunk else { break };
         let chunk = chunk.map_err(|_| Error::Invalid("The upload was cut off.".into()))?;
         left = left.checked_sub(chunk.len()).ok_or(Error::Invalid(WRONG_SIZE.into()))?;
+        if let Some(sum) = &mut sum {
+            sum.update(&chunk);
+        }
         file.write_all(&chunk).await.map_err(disk_error)?;
     }
     if left > 0 {
         return invalid(WRONG_SIZE);
+    }
+    if sum.is_some_and(|sum| Some(&sum.finalize()[..]) != sha256) {
+        return invalid("The file changed on its way. Send it again.");
     }
     file.sync_all().await.map_err(disk_error)
 }
@@ -480,7 +542,21 @@ impl Drop for Partial {
     }
 }
 
-/// Sends a file to anyone who can see the message it is in.
+#[derive(sqlx::FromRow)]
+struct Stored {
+    channel_id: Option<Uuid>,
+    conversation_id: Option<Uuid>,
+    shelf_of: Option<Uuid>,
+    section_id: Option<Uuid>,
+    world_id: Option<Uuid>,
+    /// What it is called on the disk: for a GIF of the server, the id of that.
+    content: Uuid,
+    name: String,
+    uploader_id: Uuid,
+    sent: bool,
+}
+
+/// Sends a file to anyone who can see the message, or the section or world of the shelf it is in.
 pub async fn download(
     app: State,
     caller: Caller,
@@ -488,34 +564,40 @@ pub async fn download(
     request: Request,
 ) -> Result<Response> {
     let mut db = app.db.acquire().await?;
-    let (channel_id, conversation_id, name, sent, uploader_id, content): (
-        Option<Uuid>,
-        Option<Uuid>,
-        String,
-        bool,
-        Uuid,
-        Uuid,
-    ) = sqlx::query_as(
-        "SELECT channel_id, conversation_id, name, message_id IS NOT NULL OR sent_direct,
-             uploader_id, coalesce(gif_id, id)
+    let file: Stored = sqlx::query_as(
+        "SELECT channel_id, conversation_id, shelf_of, section_id, world_id, name, uploader_id,
+             message_id IS NOT NULL OR board_id IS NOT NULL OR sent_direct
+                 OR section_id IS NOT NULL OR is_save AS sent,
+             coalesce(gif_id, id) AS content
          FROM files WHERE id = $1 AND uploaded AND in_backup IS NULL",
     )
     .bind(id)
     .fetch_one(&mut *db)
     .await?;
-    if !sent && uploader_id != caller.user_id {
+    if !file.sent && file.uploader_id != caller.user_id {
         return Err(Error::NotFound);
     }
-    if let Some(channel_id) = channel_id {
+    if let Some(channel_id) = file.channel_id {
         access::for_channel(&mut db, channel_id, caller.user_id).await?;
     }
-    if let Some(id) = conversation_id
+    if let Some(id) = file.conversation_id
         && !direct::may_load(&mut db, caller, id).await?
     {
         return Err(Error::NotFound);
     }
+    if let Some(server_id) = file.shelf_of {
+        let access = Access::load(&mut db, server_id, caller.user_id).await?;
+        if let Some(section_id) = file.section_id
+            && !shelf::may_load(&mut db, &access, id, section_id).await?
+        {
+            return Err(Error::NotFound);
+        }
+        if let Some(world_id) = file.world_id {
+            shelf::require_world(&mut db, &access, world_id).await?;
+        }
+    }
     drop(db);
-    serve(&app, content, &name, request).await
+    serve(&app, file.content, &file.name, request).await
 }
 
 /// Sends what is on the disk under this id, to be saved as `name`. Whether the person may have it
@@ -567,16 +649,28 @@ pub fn wake_remover(app: &App) {
     }
 }
 
+/// The same from a command, which can't wake the server. Otherwise a file would stay out of place
+/// until the regular check, and a backup would miss it.
+pub async fn remove_deleted_now(app: &App) -> Result<()> {
+    match &app.files {
+        Some(store) => remove_deleted_once(&app.db, store).await,
+        None => Ok(()),
+    }
+}
+
 /// Cancels a file that has not been sent. Deleting a message removes the files in it. This
 /// server can't tell which private message is gone, so there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
-    let cancelled =
-        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND in_backup IS NULL")
-            .bind(id)
-            .bind(caller.user_id)
-            .execute(&app.db)
-            .await?;
+    let cancelled = sqlx::query(
+        "DELETE FROM files
+         WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND board_id IS NULL
+             AND section_id IS NULL AND NOT is_save AND in_backup IS NULL",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .execute(&app.db)
+    .await?;
     if cancelled.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
@@ -595,7 +689,7 @@ pub async fn attach(
     let attached = sqlx::query(
         "UPDATE files SET message_id = $2, position = array_position($1, id)
          WHERE id = ANY($1) AND channel_id = $3 AND uploader_id = $4
-             AND uploaded AND message_id IS NULL",
+             AND uploaded AND message_id IS NULL AND board_id IS NULL",
     )
     .bind(ids)
     .bind(message_id)
@@ -607,6 +701,136 @@ pub async fn attach(
         return invalid("One of the files is not ready, or was already sent.");
     }
     Ok(())
+}
+
+const LARGEST_BACKGROUND: i64 = 10_000_000;
+const NOT_FOR_A_BOARD: &str = "That file is not ready, or was already used.";
+
+/// Refuses anything but a picture of the right size that this person has uploaded.
+pub async fn require_board_picture(app: &App, id: Uuid, uploader_id: Uuid) -> Result<()> {
+    let size: Option<i64> = sqlx::query_scalar(
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND uploaded
+             AND channel_id IS NOT NULL AND gif_id IS NULL",
+    )
+    .bind(id)
+    .bind(uploader_id)
+    .fetch_optional(&app.db)
+    .await?;
+    let Some(size) = size else {
+        return invalid(NOT_FOR_A_BOARD);
+    };
+    text::at_most("The size of the picture in bytes", size, LARGEST_BACKGROUND)?;
+    let mut start = Vec::new();
+    let file = fs::File::open(store(app)?.path(id)).await.map_err(disk_error)?;
+    file.take(12).read_to_end(&mut start).await.map_err(disk_error)?;
+    if !is_picture(&start) {
+        return invalid("The picture has to be a PNG, JPEG or WebP file.");
+    }
+    Ok(())
+}
+
+/// Puts a picture from [`require_board_picture`] under a whiteboard. After that it counts as
+/// sent.
+pub async fn put_under_board(
+    db: &mut PgConnection,
+    id: Uuid,
+    channel_id: Uuid,
+    uploader_id: Uuid,
+    board_id: Uuid,
+) -> Result<()> {
+    let put = sqlx::query(
+        "UPDATE files SET board_id = $4 WHERE id = $1 AND channel_id = $2 AND uploader_id = $3
+             AND uploaded AND message_id IS NULL AND board_id IS NULL AND gif_id IS NULL",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(uploader_id)
+    .bind(board_id)
+    .execute(db)
+    .await?;
+    if put.rows_affected() == 0 {
+        return invalid(NOT_FOR_A_BOARD);
+    }
+    Ok(())
+}
+
+/// Puts new files into a section of the shelf. Those that it had before can stay or come back,
+/// also when someone else uploaded them.
+pub async fn attach_to_section(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    section_id: Uuid,
+    server_id: Uuid,
+    caller: Caller,
+) -> Result<()> {
+    // Also touches those that are in it already, so that the clean-up leaves them alone.
+    let attached = sqlx::query(
+        "UPDATE files SET section_id = $2
+         WHERE id = ANY($1) AND shelf_of = $3 AND uploaded AND world_id IS NULL
+             AND (section_id = $2 OR section_id IS NULL AND uploader_id = $4)",
+    )
+    .bind(ids)
+    .bind(section_id)
+    .bind(server_id)
+    .bind(caller.user_id)
+    .execute(db)
+    .await?;
+    if attached.rows_affected() != ids.len() as u64 {
+        return invalid("One of the files is not ready, or belongs somewhere else.");
+    }
+    Ok(())
+}
+
+/// Opens a save that this person has sent for a world, to look at it before `put_in_world`. It
+/// never changes, but can be cancelled meanwhile.
+pub async fn open_save(
+    app: &App,
+    id: Uuid,
+    world_id: Uuid,
+    uploader_id: Uuid,
+) -> Result<std::fs::File> {
+    let is_there: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM files WHERE id = $1 AND world_id = $2 AND uploader_id = $3
+             AND uploaded AND NOT is_save)",
+    )
+    .bind(id)
+    .bind(world_id)
+    .bind(uploader_id)
+    .fetch_one(&app.db)
+    .await?;
+    if !is_there {
+        return invalid(NOT_A_SAVE);
+    }
+    let file = fs::File::open(store(app)?.path(id)).await;
+    Ok(file.map_err(disk_error)?.into_std().await)
+}
+
+const NOT_A_SAVE: &str = "That save is not ready, or was already used.";
+
+/// From then on, whoever sees the world can load it, and it stays until it is deleted.
+pub async fn put_in_world(
+    db: &mut PgConnection,
+    id: Uuid,
+    world_id: Uuid,
+    uploader_id: Uuid,
+) -> Result<()> {
+    let put = sqlx::query(
+        "UPDATE files SET is_save = true
+         WHERE id = $1 AND world_id = $2 AND uploader_id = $3 AND uploaded AND NOT is_save",
+    )
+    .bind(id)
+    .bind(world_id)
+    .bind(uploader_id)
+    .execute(db)
+    .await?;
+    if put.rows_affected() == 0 { invalid(NOT_A_SAVE) } else { Ok(()) }
+}
+
+/// From its first 12 bytes. Only apps read the rest.
+fn is_picture(start: &[u8]) -> bool {
+    start.starts_with(b"\x89PNG\r\n\x1a\n")
+        || start.starts_with(b"\xff\xd8\xff")
+        || start.starts_with(b"RIFF") && start.ends_with(b"WEBP")
 }
 
 /// Removes files from disk when their message, channel or server is deleted, for ever. Those that

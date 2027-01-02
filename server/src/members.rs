@@ -8,16 +8,21 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    game_votes, incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
     permissions::Permissions,
+    players,
     protection::{self, Act},
+    quotes,
     role_limits::Limit,
     stand_ins::{self, Going},
+    stats,
     statuses::Status,
     tasks, text,
 };
@@ -47,6 +52,8 @@ pub struct Member {
     status: Option<sqlx::types::Json<Status>>,
     #[serde(with = "time::serde::rfc3339")]
     joined_at: OffsetDateTime,
+    /// Whether others may save quotes of them here.
+    quotable: bool,
     role_ids: Vec<Uuid>,
 }
 
@@ -92,6 +99,7 @@ pub async fn list(
              CASE WHEN s.id IS NOT NULL AND NOT m.join_sound_off AND may_use_join_sound(m)
                  THEN s.id END AS join_sound,
              m.join_sound_off AND ($4 OR m.user_id = $5) AS join_sound_off, st.status,
+             m.quotable,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
@@ -324,6 +332,11 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // While they are still among those who are in.
+    players::forget_member(db, server_id, user_id).await?;
+    game_votes::forget_member(db, server_id, user_id).await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
         "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
     )
@@ -345,7 +358,10 @@ pub async fn remove_member(
         .execute(&mut *db)
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    quotes::forget_member(db, server_id, user_id).await?;
+    incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
+    stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     let highest_role = roles.first().map(|(id, _)| *id);
     let roles = roles.into_iter().map(|(_, name)| name).collect();

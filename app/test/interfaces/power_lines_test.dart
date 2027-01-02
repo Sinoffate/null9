@@ -114,6 +114,29 @@ void main() {
   });
 
   for (final size in sceneSizes) {
+    testDesktop('The light follows the day if the themes do at $size', (
+      tester,
+    ) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await it.open(tester, size: size);
+      StreetLook light() =>
+          tester.widget<StreetView>(find.byType(StreetView)).look;
+      expect(light(), StreetLook.night);
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true
+        ..followsDay = true;
+      await tester.pumpAndSettle();
+      expect(light(), StreetLook.day);
+      expect(find.byType(LightSwitch), findsNothing);
+      it.settings.followsDay = false;
+      await tester.pumpAndSettle();
+      expect(light(), StreetLook.night);
+    });
+  }
+
+  for (final size in sceneSizes) {
     testDesktop('A full call hides no warning at $size', (tester) async {
       await it.open(tester, size: size);
       await it.joinWorkshop(tester, {

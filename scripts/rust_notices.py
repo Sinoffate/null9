@@ -28,11 +28,13 @@ PHONES = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-andr
 LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
+    "app/packages/camera_background/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
     "app/packages/speech/rust": COMPUTERS,
     "app/packages/call_recorder/rust": COMPUTERS,
     "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
+    "app/terminal_part": COMPUTERS,
     "app/words_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
@@ -46,6 +48,7 @@ WITHOUT_A_LICENCE = {
     "bmrng": "bmrng",
     "dart-sys": "dart-sys",
     "device-info": "livekit",
+    "flatbuffers": "flatbuffers",
     "flutter_rust_bridge": "flutter_rust_bridge",
     "from_variants": "from_variants",
     "hpke-rs": "hpke-rs",
@@ -80,6 +83,7 @@ WITHOUT_A_LICENCE = {
     "str0m-proto": "str0m",
     "str0m-rust-crypto": "str0m",
     "tract-extra": "tract",
+    "tract-tflite": "tract",
     "tract-transformers": "tract",
 }
 

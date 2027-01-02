@@ -10,6 +10,10 @@ const trains = Game.inFolder('Tiny Trains', '/games/trains');
 class FakeGames {
   final door = FakeDoor();
   List<Game> installed = [trains, hills];
+  List<SteamGame> steam = [
+    (number: 1604030, name: 'Hollow Hills'),
+    (number: 252490, name: 'Rust'),
+  ];
   Map<int, String> programs = {};
   int looks = 0;
 
@@ -21,6 +25,7 @@ class FakeGames {
     door: door,
     clock: () => _now = _now.add(const Duration(seconds: 1)),
     findGames: () async => [...installed],
+    findSteamGames: () async => [...steam],
     findPrograms: () async {
       looks++;
       return {...programs};

@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../files/attach_files.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
+import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
@@ -65,7 +68,7 @@ class _CommandLineState extends State<CommandLine> {
   Said? _said;
 
   Session get _session => widget.session;
-  TextEditingController get _text => widget.writer.text;
+  MessageController get _text => widget.writer.text;
   FocusNode get _focus => widget.writer.focus;
 
   @override
@@ -357,6 +360,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
+    final mayAddTime = mayWrite && _session.triesLater;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -418,6 +422,8 @@ class _CommandLineState extends State<CommandLine> {
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
                           asText: pastes.asText,
+                          maxFileBytes: maxBytes,
+                          wordsFor: channel.name,
                         ),
                       ),
                     ),
@@ -449,7 +455,8 @@ class _CommandLineState extends State<CommandLine> {
                     (maxBytes != null ||
                         mayMakePolls ||
                         mayFindTimes ||
-                        hasTasks))
+                        hasTasks ||
+                        mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
                     maxFileBytes: maxBytes,
@@ -464,6 +471,9 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onAddTime: mayAddTime
+                        ? () => unawaited(addMoment(context, _text, _focus))
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)
@@ -533,7 +543,7 @@ class _CommandLineState extends State<CommandLine> {
             minLines: 1,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
-            inputFormatters: formatters,
+            inputFormatters: [..._text.formatters, ...formatters],
             style: const TextStyle(fontSize: 18),
             decoration: InputDecoration(
               filled: false,
@@ -674,6 +684,7 @@ class CallMeters extends StatelessWidget {
           for (final id in people)
             _Meter(
               name: nameOf(id),
+              guest: session.guestSignOf(id),
               colour:
                   palette.roleOnList(session.colourRoleOf(id)?.color) ??
                   palette.listText,
@@ -691,6 +702,7 @@ class CallMeters extends StatelessWidget {
 class _Meter extends StatelessWidget {
   const _Meter({
     required this.name,
+    required this.guest,
     required this.colour,
     required this.volume,
     required this.isTalking,
@@ -699,6 +711,9 @@ class _Meter extends StatelessWidget {
   });
 
   final String name;
+
+  /// Null for everyone who is no guest.
+  final GuestSign? guest;
   final Color colour;
   final double volume;
   final bool isTalking;
@@ -716,7 +731,7 @@ class _Meter extends StatelessWidget {
     };
     return Semantics(
       button: true,
-      label: [name, ?now, '$percent loud for you'].join(', '),
+      label: [name, ?guest?.inText, ?now, '$percent loud for you'].join(', '),
       hint: 'Change how loud',
       excludeSemantics: true,
       onTap: onTap,
@@ -756,6 +771,11 @@ class _Meter extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (guest case final guest?)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: GuestMark(guest, isOnList: true),
+                  ),
                 SizedBox(
                   height: 16,
                   child: CustomPaint(

@@ -15,8 +15,12 @@ use crate::{
 const CHANNEL: &str = "null9";
 pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
+pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const CLUB_CHANGED: &str = "club_changed";
+pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +36,8 @@ pub enum Wake {
     Picks(Uuid, Uuid),
     /// Something about private messages, for one person's devices that can take part.
     Direct(Uuid, News),
+    /// Something about a whiteboard changed, other than what is drawn on it.
+    Board(Uuid),
     /// This server now listens for changes. Look for any from just before.
     Everyone,
     /// The database connection was lost, and with it any changes sent meanwhile.
@@ -108,6 +114,12 @@ pub enum Personal {
     },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person ticked off something they missed, or took that back.
+    CatchUpChanged,
+    /// Someone put a picture of theirs on the wall, or they saw that on another device.
+    WallNews,
+    /// The person changed something in the app that is the same on all of their devices.
+    SettingsChanged,
     /// Someone else gave the person a task.
     TaskGiven {
         server_id: Uuid,
@@ -119,6 +131,17 @@ pub enum Personal {
     TaskSeen {
         task_id: Uuid,
     },
+    /// Something broke, and the person should know. Goes to whoever has the role or was put in
+    /// charge.
+    IncidentOpened {
+        server_id: Uuid,
+        channel_id: Uuid,
+        incident_id: Uuid,
+    },
+    /// Such news is not new to the person any more: they saw it, or it is over.
+    IncidentSeen {
+        incident_id: Uuid,
+    },
     /// A match of the person's can be played now.
     MatchReady {
         channel_id: Uuid,
@@ -129,12 +152,21 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events. The live connections take it from here,
-    /// and it never reaches an app: see `planned::tell_devices`.
+    /// There is something new to tell about events, votes on game nights, or games that the
+    /// person is in for. The live connections take it from here, and it never reaches an app: see
+    /// `planned::tell_devices`.
     EventNews,
     /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
     /// person may see it.
     EventNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a game that the person is in for.
+    PlayersNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a vote on a game night.
+    GameVoteNotice {
         notice_id: Uuid,
     },
     /// Something about a stand-in that concerns the person: see `stand_ins::show`.
@@ -151,6 +183,36 @@ pub enum Personal {
     BadgesChanged {
         server_id: Uuid,
     },
+    /// The person joined or left a game club, finished a part, or opened or closed a talk.
+    ClubMarked {
+        channel_id: Uuid,
+        club_id: Uuid,
+    },
+    /// Someone else saved something that the person said.
+    Quoted {
+        server_id: Uuid,
+        quote_id: Uuid,
+    },
+    /// Someone typed what the person said, and asks whether it may go into the quote book.
+    QuoteQuestion {
+        server_id: Uuid,
+        question_id: Uuid,
+    },
+    /// The person saw the message of the day of this server, or is done with its welcome page.
+    WelcomeSeen {
+        server_id: Uuid,
+    },
+    /// The person has seen the new quotes about them, answered a question about one, or changed
+    /// whether others may quote them.
+    QuotesChanged {
+        server_id: Uuid,
+    },
+    /// Something that they can see on the game shelf of this server.
+    ShelfChanged {
+        server_id: Uuid,
+    },
+    /// What the person has to hear about worlds that they had: see `shelf::world_notices`.
+    WorldNoticesChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -159,8 +221,13 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Like `ChannelsChanged`, for the pet of one channel. Only those who can see the channel
+    /// hear of it, because this can tell when people meet.
+    PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
+    /// The welcome page or the message of the day.
+    WelcomeChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
@@ -181,6 +248,11 @@ pub enum Event {
         channel: Uuid,
         task: Uuid,
     },
+    /// Its timeline, or who is in charge. Beginning and ending also change channels.
+    IncidentChanged {
+        channel: Uuid,
+        incident: Uuid,
+    },
     /// What counts as decided in this channel, or something about it. Says no more, so apps
     /// load the list again.
     DecisionsChanged {
@@ -196,6 +268,11 @@ pub enum Event {
     PlansChanged {
         channel: Uuid,
     },
+    /// Made, changed or ended, or what people see of each other in it.
+    ClubChanged {
+        channel: Uuid,
+        club: Uuid,
+    },
 }
 
 impl Event {
@@ -204,7 +281,9 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
+            Event::WelcomeChanged => ("welcome_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -216,11 +295,15 @@ impl Event {
                 ("message_updated", Some(channel), Some(message))
             }
             Event::TaskChanged { channel, task } => (TASK_CHANGED, Some(channel), Some(task)),
+            Event::IncidentChanged { channel, incident } => {
+                (INCIDENT_CHANGED, Some(channel), Some(incident))
+            }
             Event::DecisionsChanged { channel } => (DECISIONS_CHANGED, Some(channel), None),
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
-            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
+            Event::ClubChanged { channel, club } => (CLUB_CHANGED, Some(channel), Some(club)),
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }
@@ -243,17 +326,36 @@ pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
 /// an event, so without one they would keep sending messages from channels that are now
 /// hidden.
 pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
-    let (kind, channel_id, subject_id) = event.parts();
+    record(db, server_id, event.parts(), None).await
+}
+
+/// One event for many messages of a channel that were deleted together.
+pub async fn emit_deleted(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+    messages: &[Uuid],
+) -> Result<i64> {
+    record(db, server_id, (MESSAGES_DELETED, Some(channel_id), None), Some(messages)).await
+}
+
+async fn record(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    (kind, channel_id, subject_id): (&str, Option<Uuid>, Option<Uuid>),
+    subject_ids: Option<&[Uuid]>,
+) -> Result<i64> {
     let seq: i64 = sqlx::query_scalar(
         "WITH next AS (
              UPDATE servers SET last_event = last_event + 1 WHERE id = $1 RETURNING last_event)
-         INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
-         SELECT $1, last_event, $2, $3, $4 FROM next RETURNING seq",
+         INSERT INTO events (server_id, seq, kind, channel_id, subject_id, subject_ids)
+         SELECT $1, last_event, $2, $3, $4, $5 FROM next RETURNING seq",
     )
     .bind(server_id)
     .bind(kind)
     .bind(channel_id)
     .bind(subject_id)
+    .bind(subject_ids)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(Error::NotFound)?;
@@ -271,8 +373,11 @@ pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
 }
 
 pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal) -> Result<()> {
-    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
-    notify(db, format!("personal:{user_id}:{change}")).await
+    tell_people(db, &[user_id], change).await
+}
+
+pub async fn tell_people(db: &mut PgConnection, people: &[Uuid], change: Personal) -> Result<()> {
+    tell_each(db, "personal", people, change).await
 }
 
 /// Has connected apps get the counters of this channel. Like `Personal`, this is not stored,
@@ -291,14 +396,28 @@ pub async fn picks_changed(db: &mut PgConnection, server_id: Uuid, channel_id: U
 }
 
 pub async fn tell_direct(db: &mut PgConnection, people: &[Uuid], news: News) -> Result<()> {
+    tell_each(db, "direct", people, news).await
+}
+
+async fn tell_each(
+    db: &mut PgConnection,
+    kind: &str,
+    people: &[Uuid],
+    news: impl Serialize,
+) -> Result<()> {
     let news = serde_json::to_string(&news).map_err(|e| Error::Internal(e.to_string()))?;
-    sqlx::query("SELECT pg_notify($1, 'direct:' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
+    sqlx::query("SELECT pg_notify($1, $4 || ':' || id || ':' || $3) FROM unnest($2::uuid[]) AS id")
         .bind(CHANNEL)
         .bind(people)
         .bind(news)
+        .bind(kind)
         .execute(db)
         .await?;
     Ok(())
+}
+
+pub async fn wake_board(db: &mut PgConnection, board_id: Uuid) -> Result<()> {
+    notify(db, format!("board:{board_id}")).await
 }
 
 /// PostgreSQL sends this only once the transaction commits.
@@ -322,6 +441,7 @@ fn parse(payload: &str) -> Option<Wake> {
         ["direct", id, news] => {
             Some(Wake::Direct(id.parse().ok()?, serde_json::from_str(news).ok()?))
         }
+        ["board", id] => Some(Wake::Board(id.parse().ok()?)),
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
     }
@@ -394,8 +514,24 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        "DELETE FROM quote_questions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM quote_questions WHERE asked_at < now() - interval '30 days'
+             LIMIT 5000))",
+        // Longer than `bulk_delete` counts, so that one that goes on keeps its numbers.
+        "DELETE FROM deletions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM daily_messages WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM daily_messages WHERE ends_at < now() LIMIT 5000))",
+        "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_polls WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_polls WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_threads WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_threads WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_servers WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_servers WHERE at < now() - interval '30 days' LIMIT 5000))",
         // Closed ones as long as the log, and those that nobody closed for a year.
         "DELETE FROM reports WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
@@ -415,9 +551,30 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // Files that were announced or uploaded, but never sent. Also parts of a backup that no
         // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL AND NOT sent_direct
+             SELECT ctid FROM files WHERE message_id IS NULL AND board_id IS NULL
+                 AND NOT sent_direct
+                 AND section_id IS NULL AND NOT is_save
                  AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
              LIMIT 5000 FOR UPDATE SKIP LOCKED))",
+        // What was taken off the game shelf, and what it said before. The same 30 days as in
+        // `shelf::kept_for`.
+        "DELETE FROM shelf_games WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_games
+             WHERE deleted_at < now() - interval '30 days' LIMIT 100))",
+        "DELETE FROM shelf_sections WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_sections
+             WHERE deleted_at < now() - interval '30 days' LIMIT 500))",
+        "DELETE FROM shelf_versions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM shelf_versions
+             WHERE replaced_at < now() - interval '30 days' LIMIT 5000))",
+        // Files that no version has any more.
+        "DELETE FROM files WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM files f WHERE section_id IS NOT NULL AND NOT EXISTS (
+                 SELECT FROM shelf_versions v
+                 WHERE v.section_id = f.section_id AND f.id = ANY(v.file_ids)) LIMIT 500))",
+        // An app that was away for longer than this starts over.
+        "DELETE FROM board_changes WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM board_changes WHERE created_at < now() - interval '1 day' LIMIT 5000))",
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

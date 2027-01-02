@@ -15,6 +15,7 @@ import 'names.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
+import 'terminals.dart';
 import 'updates.dart';
 import 'whispers.dart';
 
@@ -294,6 +295,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredNews dco_decode_box_autoadd_stored_news(dynamic raw);
 
   @protected
+  TerminalPicture dco_decode_box_autoadd_terminal_picture(dynamic raw);
+
+  @protected
+  TerminalPlace dco_decode_box_autoadd_terminal_place(dynamic raw);
+
+  @protected
   WrittenText dco_decode_box_autoadd_written_text(dynamic raw);
 
   @protected
@@ -333,6 +340,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  KnownFile dco_decode_known_file(dynamic raw);
+
+  @protected
   LineEntry dco_decode_line_entry(dynamic raw);
 
   @protected
@@ -366,6 +376,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<HistoryCopy> dco_decode_list_history_copy(dynamic raw);
 
   @protected
+  List<KnownFile> dco_decode_list_known_file(dynamic raw);
+
+  @protected
   List<LineEntry> dco_decode_list_line_entry(dynamic raw);
 
   @protected
@@ -373,6 +386,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<List<TerminalRun>> dco_decode_list_list_terminal_run(dynamic raw);
 
   @protected
   List<LoadedPart> dco_decode_list_loaded_part(dynamic raw);
@@ -406,6 +422,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<StoredReaction> dco_decode_list_stored_reaction(dynamic raw);
+
+  @protected
+  List<TerminalRow> dco_decode_list_terminal_row(dynamic raw);
+
+  @protected
+  List<TerminalRun> dco_decode_list_terminal_run(dynamic raw);
 
   @protected
   List<VerifiedKey> dco_decode_list_verified_key(dynamic raw);
@@ -452,6 +474,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredNews? dco_decode_opt_box_autoadd_stored_news(dynamic raw);
 
   @protected
+  TerminalPicture? dco_decode_opt_box_autoadd_terminal_picture(dynamic raw);
+
+  @protected
+  TerminalPlace? dco_decode_opt_box_autoadd_terminal_place(dynamic raw);
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -459,6 +487,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReceivedWelcome dco_decode_received_welcome(dynamic raw);
+
+  @protected
+  (int, int) dco_decode_record_u_32_u_32(dynamic raw);
 
   @protected
   SealedFile dco_decode_sealed_file(dynamic raw);
@@ -492,6 +523,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TakenBack dco_decode_taken_back(dynamic raw);
+
+  @protected
+  TerminalLeft dco_decode_terminal_left(dynamic raw);
+
+  @protected
+  TerminalNews dco_decode_terminal_news(dynamic raw);
+
+  @protected
+  TerminalNewsKind dco_decode_terminal_news_kind(dynamic raw);
+
+  @protected
+  TerminalPicture dco_decode_terminal_picture(dynamic raw);
+
+  @protected
+  TerminalPlace dco_decode_terminal_place(dynamic raw);
+
+  @protected
+  TerminalRow dco_decode_terminal_row(dynamic raw);
+
+  @protected
+  TerminalRun dco_decode_terminal_run(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -757,6 +812,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredNews sse_decode_box_autoadd_stored_news(SseDeserializer deserializer);
 
   @protected
+  TerminalPicture sse_decode_box_autoadd_terminal_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TerminalPlace sse_decode_box_autoadd_terminal_place(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   WrittenText sse_decode_box_autoadd_written_text(SseDeserializer deserializer);
 
   @protected
@@ -798,6 +863,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  KnownFile sse_decode_known_file(SseDeserializer deserializer);
+
+  @protected
   LineEntry sse_decode_line_entry(SseDeserializer deserializer);
 
   @protected
@@ -835,6 +903,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<HistoryCopy> sse_decode_list_history_copy(SseDeserializer deserializer);
 
   @protected
+  List<KnownFile> sse_decode_list_known_file(SseDeserializer deserializer);
+
+  @protected
   List<LineEntry> sse_decode_list_line_entry(SseDeserializer deserializer);
 
   @protected
@@ -842,6 +913,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<List<TerminalRun>> sse_decode_list_list_terminal_run(
     SseDeserializer deserializer,
   );
 
@@ -887,6 +963,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StoredReaction> sse_decode_list_stored_reaction(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<TerminalRow> sse_decode_list_terminal_row(SseDeserializer deserializer);
+
+  @protected
+  List<TerminalRun> sse_decode_list_terminal_run(SseDeserializer deserializer);
 
   @protected
   List<VerifiedKey> sse_decode_list_verified_key(SseDeserializer deserializer);
@@ -939,6 +1021,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TerminalPicture? sse_decode_opt_box_autoadd_terminal_picture(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TerminalPlace? sse_decode_opt_box_autoadd_terminal_place(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -946,6 +1038,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReceivedWelcome sse_decode_received_welcome(SseDeserializer deserializer);
+
+  @protected
+  (int, int) sse_decode_record_u_32_u_32(SseDeserializer deserializer);
 
   @protected
   SealedFile sse_decode_sealed_file(SseDeserializer deserializer);
@@ -981,6 +1076,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TakenBack sse_decode_taken_back(SseDeserializer deserializer);
+
+  @protected
+  TerminalLeft sse_decode_terminal_left(SseDeserializer deserializer);
+
+  @protected
+  TerminalNews sse_decode_terminal_news(SseDeserializer deserializer);
+
+  @protected
+  TerminalNewsKind sse_decode_terminal_news_kind(SseDeserializer deserializer);
+
+  @protected
+  TerminalPicture sse_decode_terminal_picture(SseDeserializer deserializer);
+
+  @protected
+  TerminalPlace sse_decode_terminal_place(SseDeserializer deserializer);
+
+  @protected
+  TerminalRow sse_decode_terminal_row(SseDeserializer deserializer);
+
+  @protected
+  TerminalRun sse_decode_terminal_run(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -1292,6 +1411,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_terminal_picture(
+    TerminalPicture self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_terminal_place(
+    TerminalPlace self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_written_text(
     WrittenText self,
     SseSerializer serializer,
@@ -1346,6 +1477,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_known_file(KnownFile self, SseSerializer serializer);
+
+  @protected
   void sse_encode_line_entry(LineEntry self, SseSerializer serializer);
 
   @protected
@@ -1397,6 +1531,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_known_file(
+    List<KnownFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_line_entry(
     List<LineEntry> self,
     SseSerializer serializer,
@@ -1411,6 +1551,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_list_prim_u_8_strict(
     List<Uint8List> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_list_terminal_run(
+    List<List<TerminalRun>> self,
     SseSerializer serializer,
   );
 
@@ -1478,6 +1624,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_terminal_row(
+    List<TerminalRow> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_terminal_run(
+    List<TerminalRun> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_verified_key(
     List<VerifiedKey> self,
     SseSerializer serializer,
@@ -1538,6 +1696,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_terminal_picture(
+    TerminalPicture? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_terminal_place(
+    TerminalPlace? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
@@ -1551,6 +1721,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ReceivedWelcome self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_record_u_32_u_32((int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_sealed_file(SealedFile self, SseSerializer serializer);
@@ -1593,6 +1766,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_taken_back(TakenBack self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terminal_left(TerminalLeft self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terminal_news(TerminalNews self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terminal_news_kind(
+    TerminalNewsKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_terminal_picture(
+    TerminalPicture self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_terminal_place(TerminalPlace self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terminal_row(TerminalRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_terminal_run(TerminalRun self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

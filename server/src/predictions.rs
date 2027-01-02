@@ -25,6 +25,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    clock,
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
@@ -255,22 +256,14 @@ pub async fn watch(app: App) {
 
 /// When the next day begins: at 6 in the morning, so that a long evening is one evening.
 async fn evening_ends(db: &PgPool, time_zone: &str) -> Result<OffsetDateTime> {
-    let ask = |zone: String| {
-        sqlx::query_scalar(
-            "SELECT (date_trunc('day', now() AT TIME ZONE $1 - interval '6 hours')
-                 + interval '1 day 6 hours') AT TIME ZONE $1",
-        )
-        .bind(zone)
-        .fetch_one(db)
-    };
-    match ask(time_zone.to_owned()).await {
-        // PostgreSQL's code for a value that it can't use.
-        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("22023") => {
-            tracing::error!("NULL9_TIME_ZONE is not a known time zone, so this server uses UTC");
-            Ok(ask("UTC".into()).await?)
-        }
-        other => Ok(other?),
-    }
+    let ends = sqlx::query_scalar(
+        "SELECT (date_trunc('day', now() AT TIME ZONE $1 - interval '6 hours')
+             + interval '1 day 6 hours') AT TIME ZONE $1",
+    )
+    .bind(clock::zone(db, time_zone).await?)
+    .fetch_one(db)
+    .await?;
+    Ok(ends)
 }
 
 async fn find_access(app: &App, caller: &Caller, channel_id: Uuid) -> Result<Access> {
