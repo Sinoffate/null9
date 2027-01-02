@@ -16,12 +16,12 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::File,
-    free_times,
+    free_times, game_votes, incidents,
     log::{self, Entry},
     messages::{self, Message},
     overrides::{self, Place},
     permissions::Permissions,
-    picture_words, polls, text, wall,
+    picture_words, players, polls, text, wall,
 };
 
 type State = axum::extract::State<App>;
@@ -477,7 +477,7 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
 }
 
 /// Deletes a message, but keeps what it takes to bring it back. Its reactions,
-/// votes, answers and pin are gone for good.
+/// votes, answers, pin, quote and previews of links are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,
@@ -486,12 +486,14 @@ async fn put_away(
 ) -> Result<()> {
     let poll = polls::put_away(db, message.id).await?;
     let question = free_times::put_away(db, message.id).await?;
+    let players = players::put_away(db, message.id).await?;
+    let game_vote = game_votes::put_away(db, message.id).await?;
     let wall = wall::put_away(db, message.id).await?;
     // The report's own copy may be from before the last edit.
     sqlx::query(
         "INSERT INTO hidden_messages (message_id, report_id, body, emoji, roll, form, poll, free_times,
-             wall, files)
-         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4, $5,
+             players, game_vote, wall, files)
+         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4, $5, $6, $7,
              coalesce((SELECT jsonb_agg(to_jsonb(f) || jsonb_build_object('words', w.words))
                  FROM files f LEFT JOIN picture_words w ON w.file_id = f.id
                  WHERE f.message_id = m.id), '[]')
@@ -501,6 +503,8 @@ async fn put_away(
     .bind(report_id)
     .bind(poll)
     .bind(question)
+    .bind(players)
+    .bind(game_vote)
     .bind(wall)
     .execute(&mut *db)
     .await?;
@@ -551,6 +555,8 @@ struct Kept {
     form: Option<JsonValue>,
     poll: Option<JsonValue>,
     free_times: Option<JsonValue>,
+    players: Option<JsonValue>,
+    game_vote: Option<JsonValue>,
     wall: Option<JsonValue>,
     files: JsonValue,
 }
@@ -564,7 +570,8 @@ pub(super) async fn bring_back(
 ) -> Result<()> {
     let found: Option<Kept> = sqlx::query_as(
         "DELETE FROM hidden_messages WHERE report_id = $1
-         RETURNING message_id, body, emoji, roll, form, poll, free_times, wall, files",
+         RETURNING message_id, body, emoji, roll, form, poll, free_times, players, game_vote,
+             wall, files",
     )
     .bind(report_id)
     .fetch_optional(&mut *db)
@@ -589,6 +596,12 @@ pub(super) async fn bring_back(
     }
     if let Some(question) = kept.free_times {
         free_times::bring_back(db, message_id, question).await?;
+    }
+    if let Some(ask) = kept.players {
+        players::bring_back(db, message_id, ask).await?;
+    }
+    if let Some(vote) = kept.game_vote {
+        game_votes::bring_back(db, message_id, vote).await?;
     }
     let files: Vec<(Uuid, bool)> = sqlx::query_as(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
@@ -616,6 +629,7 @@ pub(super) async fn bring_back(
     if let Some(wall) = kept.wall {
         wall::bring_back(db, &all, wall).await?;
     }
+    incidents::message_changed(db, server_id, message_id).await?;
     let event = Event::MessageUpdated { channel: channel_id, message: message_id };
     events::emit(db, server_id, event).await?;
     Ok(())
@@ -623,9 +637,12 @@ pub(super) async fn bring_back(
 
 /// From here on, the message is a deleted one.
 async fn drop_hidden(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM hidden_messages WHERE report_id = $1")
-        .bind(report_id)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "WITH gone AS (DELETE FROM hidden_messages WHERE report_id = $1 RETURNING message_id)
+         DELETE FROM refused_quotes WHERE message_id IN (SELECT message_id FROM gone)",
+    )
+    .bind(report_id)
+    .execute(db)
+    .await?;
     Ok(())
 }

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/tabletop/dice.dart';
+import 'package:null9/tabletop/turns.dart';
 import 'package:null9/files/file_source.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
@@ -10,9 +12,12 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
+import 'package:null9/files/shared_filter.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
@@ -23,13 +28,18 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/teams/team_models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
+import 'badges/fake_badge_api.dart';
+import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
+import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
 
@@ -103,6 +113,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+  @override
+  late final FakeGuestApi guests = FakeGuestApi(this);
+
+  @override
+  late final FakeBadgeApi badges = FakeBadgeApi(this);
 
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
@@ -124,6 +139,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeGameNewsApi gameNews = FakeGameNewsApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -155,6 +173,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasDice: true,
       hasStreamReactions: true,
       hasPredictions: true,
       channels: [
@@ -243,9 +262,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    DiceRoll? roll,
     NewPoll? poll,
+    List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    GamePost? news,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -262,16 +284,21 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       id: 'm${++seq}',
       channelId: channelId,
       seq: seq,
-      authorId: by,
-      authorName: memberList.firstWhere((m) => m.id == by).displayName,
+      authorId: news == null ? by : deletedAccountId,
+      authorName: news == null
+          ? memberList.firstWhere((m) => m.id == by).displayName
+          : 'Game news',
       body: body,
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      roll: roll,
+      previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      news: news,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -715,6 +742,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return _changeMe(picture: account.picture, joinSound: () => null);
   }
 
+  /// The files behind the ids of banners.
+  final Map<String, Uint8List> banners = {};
+
+  @override
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  }) async {
+    _check('set look $nameEffect, $frame');
+    return _changeMe(picture: account.picture, look: () => (nameEffect, frame));
+  }
+
+  @override
+  Future<Account> setBanner(Uint8List banner) async {
+    _check('set banner');
+    final id = 'banner-${banners.length}';
+    banners[id] = banner;
+    return _changeMe(picture: account.picture, banner: () => id);
+  }
+
+  @override
+  Future<Account> removeBanner() async {
+    _check('remove banner');
+    return _changeMe(picture: account.picture, banner: () => null);
+  }
+
+  @override
+  Future<Uint8List> readBanner(String bannerId) async {
+    _check('banner $bannerId');
+    return banners[bannerId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
   @override
   Future<Uint8List> readJoinSound(String soundId) async {
     _check('join sound $soundId');
@@ -728,6 +788,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? picture,
     String? Function()? joinSound,
     PersonStatus? status,
+    (String?, String?) Function()? look,
+    String? Function()? banner,
+    bool? sharesGames,
   }) => account = Account(
     id: account.id,
     username: account.username,
@@ -739,6 +802,11 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
+    nameEffect: look == null ? account.nameEffect : look().$1,
+    frame: look == null ? account.frame : look().$2,
+    banner: banner == null ? account.banner : banner(),
+    hasLooks: account.hasLooks,
+    sharesGames: sharesGames ?? account.sharesGames,
   );
 
   /// Every status that was sent, in order.
@@ -749,6 +817,69 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     _check('set status');
     statuses.add(status);
     return _changeMe(picture: account.picture, status: status);
+  }
+
+  /// What each person shares, by their id. Someone without any shares nothing.
+  final Map<String, List<SharedGame>> gamesOf = {};
+
+  @override
+  Future<List<SharedGame>> myGames() async {
+    _check('my games');
+    return [...?gamesOf[account.id]];
+  }
+
+  @override
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  }) async {
+    final (names, removed) = (add.map((game) => game.name), remove);
+    _check('share games +${names.join(',')} -${removed.join(',')}');
+    gamesOf[account.id] = [
+      for (final game in gamesOf[account.id] ?? const <SharedGame>[])
+        if (!remove.contains(game.name)) game,
+      ...add,
+    ];
+    _changeMe(
+      picture: account.picture,
+      sharesGames: gamesOf[account.id]!.isNotEmpty,
+    );
+  }
+
+  @override
+  Future<void> stopSharingGames() async {
+    _check('stop sharing games');
+    gamesOf.remove(account.id);
+    _changeMe(picture: account.picture, sharesGames: false);
+  }
+
+  @override
+  Future<GameComparison> compareGames(
+    String serverId,
+    Set<String> userIds,
+  ) async {
+    _check('compare games with ${userIds.join(',')} on $serverId');
+    final people = {account.id, ...userIds};
+    bool shares(String id) => gamesOf[id]?.isNotEmpty ?? false;
+    if (!shares(account.id)) {
+      throw const ApiException(
+        ApiProblem.conflict,
+        'Share your own games first.',
+      );
+    }
+    final owners = <String, Set<String>>{};
+    for (final id in people) {
+      for (final game in gamesOf[id] ?? const <SharedGame>[]) {
+        (owners[game.name] ??= {}).add(id);
+      }
+    }
+    return GameComparison(
+      games: [
+        for (final MapEntry(key: name, value: userIds) in owners.entries)
+          if (userIds.length > 1) (name: name, userIds: userIds),
+      ],
+      notSharing: {...people.where((id) => !shares(id))},
+    );
   }
 
   @override
@@ -1219,11 +1350,20 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     final all = posted.where(
       (m) => m.channelId == channelId && m.threadRootId == null,
     );
-    return _page(limit == null ? all : all.take(limit), before, after);
+    return _page(
+      limit == null || after != null ? all : all.take(limit),
+      before,
+      after,
+    );
   }
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before, int? after}) async {
+  Future<MessagePage> replies(
+    String rootId, {
+    int? before,
+    int? after,
+    int? limit,
+  }) async {
     _check('replies $rootId');
     return _page(posted.where((m) => m.threadRootId == rootId), before, after);
   }
@@ -1313,10 +1453,91 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
 
+  /// By channel.
+  final counterLists = <String, List<Counter>>{};
+
+  /// Holds the answer to the next questions for counters back.
+  Completer<void>? countersWait;
+
+  @override
+  Future<List<Counter>> counters(String channelId) async {
+    _check('counters $channelId');
+    final answer = counterLists[channelId] ?? const [];
+    await countersWait?.future;
+    return answer;
+  }
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) async {
+    _check('add counter $name $number in $channelId');
+    return Counter(id: 'counter-$name', name: name, number: number);
+  }
+
+  @override
+  Future<void> count(String counterId, CounterStep step) async =>
+      _check('count $counterId ${step.name}');
+
+  @override
+  Future<void> changeCounter(
+    String counterId, {
+    String? name,
+    int? number,
+  }) async => _check('change counter $counterId $name $number');
+
+  @override
+  Future<void> removeCounter(String counterId) async =>
+      _check('remove counter $counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) async {
+    _check('show $counterId on $streamId ${corner.name}');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
+  @override
+  Future<Message> hideCounter(String streamId) async {
+    _check('hide the counter on $streamId');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');
     isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  /// What the app added, in order.
+  final addedPreviews = <(String, String, FoundPreview)>[];
+
+  @override
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  ) async {
+    _check('preview of $url for $messageId');
+    addedPreviews.add((messageId, url, preview));
+  }
+
+  @override
+  Future<void> removeLinkPreview(String messageId, String previewId) async =>
+      _check('remove preview $previewId of $messageId');
+
+  final linkPictures = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> readLinkPicture(String previewId) async {
+    _check('link picture $previewId');
+    return linkPictures[previewId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
   @override
@@ -1736,6 +1957,29 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return closePoll(messageId);
   }
 
+  final List<String> rollNonces = [];
+
+  @override
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  }) async {
+    rollNonces.add(nonce);
+    _check('send roll $dice');
+    final roll = nextRoll!;
+    final words = [roll.dice, if (roll.whatFor.isNotEmpty) roll.whatFor];
+    return post(
+      channelId,
+      'Rolled ${words.join(' ')}: ${roll.total}',
+      by: account.id,
+      nonce: nonce,
+      root: threadRootId,
+      roll: roll,
+    );
+  }
+
   /// Who reacted with what to each message.
   final Map<String, Map<String, List<Member>>> _reacted = {};
 
@@ -1818,6 +2062,73 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return setPinned(messageId, account.id, isPinned: pinned);
   }
 
+  /// What stops the channel from being told of a copy.
+  ApiException? copyFailure;
+
+  @override
+  Future<CopySize> copySize(
+    String channelId, {
+    DateTime? since,
+    DateTime? until,
+    int? largest,
+  }) async {
+    _check('copy size $channelId');
+    final roots = [
+      for (final m in posted)
+        if (m.channelId == channelId &&
+            m.threadRootId == null &&
+            !(since != null && m.createdAt.isBefore(since)) &&
+            !(until != null && !m.createdAt.isBefore(until)))
+          m,
+    ];
+    final ids = {for (final m in roots) m.id};
+    final all = [
+      ...roots,
+      for (final m in posted)
+        if (ids.contains(m.threadRootId)) m,
+    ];
+    final files = [for (final m in all) ...m.files];
+    final fit = files.where((f) => largest == null || f.size <= largest);
+    final pictures = fit.where((f) => f.name.endsWith('.png'));
+    return CopySize(
+      messages: all.where((m) => !m.isDeleted).length,
+      pictures: pictures.length,
+      others: fit.length - pictures.length,
+      bytes: fit.fold(0, (sum, f) => sum + f.size),
+      leftOut: files.length - fit.length,
+      leftOutBytes: files
+          .where((f) => !fit.contains(f))
+          .fold(0, (sum, f) => sum + f.size),
+      firstSeq: roots.firstOrNull?.seq,
+      lastSeq: roots.lastOrNull?.seq,
+    );
+  }
+
+  @override
+  Future<Message> announceCopy(
+    String channelId, {
+    required String nonce,
+  }) async {
+    _check('announce copy $channelId');
+    if (copyFailure case final failure?) throw failure;
+    if (posted.where((m) => m.nonce == nonce).firstOrNull case final told?) {
+      return told;
+    }
+    final line = Message(
+      id: 'copy$nonce',
+      channelId: channelId,
+      seq: posted.fold(100, (most, m) => m.seq > most ? m.seq : most) + 1,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: 'Saved a copy of this channel',
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isSavedCopy: true,
+    );
+    posted.add(line);
+    return line;
+  }
+
   @override
   Future<List<Pin>> pins(String channelId) async {
     _check('pins $channelId');
@@ -1833,6 +2144,55 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     ];
     await holdPins?.future;
     return now;
+  }
+
+  /// How many messages a page of shared files and links holds.
+  int sharedPageSize = 50;
+
+  @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) async {
+    _check(
+      [
+        'shared $channelId',
+        ?kind?.id,
+        ?authorId,
+        if (name != '') name,
+      ].join(' '),
+    );
+    final filter = SharedFilter(kind: kind, authorId: authorId, name: name);
+    final all = [
+      for (final message in posted.reversed)
+        if (message.channelId == channelId) ?filter.entryOf(message),
+    ];
+    final from = before == null
+        ? 0
+        : all.indexWhere((entry) => entry.message.id == before) + 1;
+    final page = all.skip(from).take(sharedPageSize).toList();
+    final isEnd = from + page.length >= all.length;
+    return SharedPage(page, next: isEnd ? null : page.last.message.id);
+  }
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) async {
+    _check('shared by $channelId');
+    return [
+      for (final id in {
+        for (final message in posted)
+          if (message.channelId == channelId &&
+              const SharedFilter().entryOf(message) != null)
+            message.authorId,
+      })
+        SharedBy(
+          id: id,
+          name: posted.lastWhere((m) => m.authorId == id).authorName,
+        ),
+    ];
   }
 
   /// What was decided, the newest first.
@@ -2134,9 +2494,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
 
+  /// What the content of files waits for.
+  Completer<void>? holdFiles;
+
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async {
     _check('read $fileId');
+    await holdFiles?.future;
     final content = contents[fileId];
     if (content == null) {
       throw const ApiException(ApiProblem.notFound, 'Not found.');
@@ -2152,9 +2516,120 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return grant;
   }
 
+  /// What comes of moving people into teams or back. Whoever is not in it was moved.
+  Map<String, MoveResult> moveResults = {};
+
+  @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) async {
+    _check('split $channelId ${teams.join('; ')}');
+    return {
+      for (final team in teams)
+        for (final id in team.people) id: moveResults[id] ?? MoveResult.moved,
+    };
+  }
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) async {
+    _check('end teams $channelId');
+    return moveResults;
+  }
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) async =>
+      _check('answer teams $channelId $go');
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) async =>
+      _check('show teams $channelId ${teams.join('; ')}');
+
+  @override
+  Future<void> hideTeams(String channelId) async =>
+      _check('hide teams $channelId');
+
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
+
+  /// What there is of the table of any call.
+  TableDetails tableNow = (
+    gameMaster: null,
+    turns: const TurnList(),
+    rolls: const [],
+  );
+
+  /// How often the table can't be loaded.
+  int tableFailures = 0;
+
+  /// Holds back the table until it completes.
+  Completer<void>? holdTable;
+
+  /// What the server rolls next.
+  DiceRoll? nextRoll;
+
+  /// Whether someone else changed the list of turns meanwhile.
+  bool turnsClash = false;
+
+  @override
+  Future<TableDetails> table(String channelId) async {
+    _check('table $channelId');
+    if (tableFailures > 0) {
+      tableFailures--;
+      throw ApiException.offline;
+    }
+    final now = tableNow;
+    await holdTable?.future;
+    return now;
+  }
+
+  @override
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  }) async {
+    _check('roll $channelId $dice${hidden ? ' hidden' : ''}');
+    return nextRoll!;
+  }
+
+  @override
+  Future<void> setGameMaster(String channelId, {required bool on}) async =>
+      _check('game master $channelId $on');
+
+  @override
+  Future<TurnList> setTurns(String channelId, TurnList turns) async {
+    // A star is for whoever has the turn.
+    final names = [
+      for (final turn in turns.turns)
+        '${turn.name}${turn.id == turns.currentId ? '*' : ''}',
+    ].join(', ');
+    _check('turns $channelId ${turns.revision} $names');
+    if (turnsClash) throw _clash;
+    return TurnList.fromJson({
+      ...turns.toJson(),
+      'revision': turns.revision + 1,
+    });
+  }
+
+  static const _clash = ApiException(
+    ApiProblem.conflict,
+    'Someone else just changed the turns. Look at them again.',
+  );
+
+  /// What [nextTurn] answers with.
+  TurnList turnsAfter = const TurnList();
+
+  @override
+  Future<TurnList> nextTurn(String channelId, {required int revision}) async {
+    _check('next $channelId $revision');
+    if (turnsClash) throw _clash;
+    return TurnList.fromJson({
+      ...turnsAfter.toJson(),
+      'revision': revision + 1,
+    });
+  }
 
   @override
   Future<void> setHand(String channelId, {required bool isUp}) async =>
@@ -2167,6 +2642,75 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// What answers about the line on a voice channel are instead of success.
+  ApiException? lineFailure;
+
+  void _checkLine(String what) {
+    _check(what);
+    if (lineFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> setCallLine(String channelId, String text) async =>
+      _checkLine('line $channelId $text');
+
+  @override
+  Future<void> removeCallLine(String channelId) async =>
+      _checkLine('remove line $channelId');
+
+  /// By the server's clock.
+  int Function() clock = () => 1767000000000;
+
+  @override
+  Future<int> serverTime() async {
+    if (failure case final failure?) throw failure;
+    return clock();
+  }
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) async =>
+      _check('timer $channelId ${plan.toJson()}');
+
+  @override
+  Future<void> stopTimer(String channelId) async =>
+      _check('stop timer $channelId');
+
+  /// What the next answer about knocking is instead of success.
+  ApiException? knockFailure;
+
+  /// Where the own knock stands. Null once it is over.
+  OwnKnockNews? ownKnockNow;
+  List<Knock> knocking = [];
+
+  void _checkKnock(String what) {
+    _check(what);
+    if (knockFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> knock(String channelId, {String message = ''}) async =>
+      _checkKnock('knock $channelId $message');
+
+  @override
+  Future<void> takeKnockBack(String channelId) async =>
+      _checkKnock('take knock back $channelId');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    _check('own knock $channelId');
+    return ownKnockNow;
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) async {
+    _check('knocks $channelId');
+    return knocking;
+  }
+
+  @override
+  Future<void> letIn(String channelId, String userId) async =>
+      _checkKnock('let in $channelId $userId');
 
   @override
   Future<void> poke(

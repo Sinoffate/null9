@@ -514,6 +514,11 @@ other screens, and the full call screen has a large hold-to-talk button.
   ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
+- On Windows and Linux, "Microphone" on the page of the call also has the switch "Night voice", below the
+  microphones, for who tries what comes after 0.5.0. While it is on, the call panel says "Night voice is on" with
+  "Turn off", or "Night voice did not start"
+  or "Night voice stopped" with "Try again". Its rules are in
+  [voice-settings.md](../voice-settings.md#night-voice).
 
 ### The buttons of a call for one thumb
 
@@ -992,6 +997,13 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app/test/interfaces/every_interface_test.dart` then run for it too. If it has colours of its
 own, give it `pages`, a `PageLook` for the pages that the app draws. The tests in
 `page_look_test.dart` check that their text is easy to read.
+
+One of them is for a TV and a gamepad: the
+[big screen mode](big-screen-and-control-pad.md#big-screen-mode). It differs from the others. It
+draws every message and warning itself, in a large form, and `BigShell` keeps the panel of the call
+beside every window. A new message goes into `_noticeList` of the main screen, and with it into
+`app/test/big_screen/big_notices_test.dart`, which checks that it can be read and closed with four
+directions, "select" and "back".
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to

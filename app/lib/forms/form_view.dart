@@ -29,6 +29,7 @@ class FormView extends StatelessWidget {
     text: answer.text,
     mentionName: session.nameOf,
     emoji: emojiOfMessage(session, message),
+    hasMoments: session.triesLater,
   );
 
   Widget _value(BuildContext context, FormAnswer answer) {

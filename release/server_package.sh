@@ -23,7 +23,8 @@ docker save -o "$pack/image.tar" "null9-server:$version"
 git log -1 --format=%ct > "$pack/made"
 # Without app-updates.sh and its helper, which an update must never change.
 for file in Caddyfile backup.sh backups.sh check.sh clear-files.sh compose.yaml compose.machine.yaml compose.spare.yaml \
-    database-setup.sh invite.html livekit.yaml machine.sh move.sh restore.sh setup.sh spare.sh spare-parts.sh spares.sql try-update.sh; do
+    database-setup.sh game-servers.Dockerfile game-servers-restart.sh game-servers.sh game-servers.yaml invite.html \
+    livekit.yaml machine.sh move.sh restore.sh setup.sh spare.sh spare-parts.sh spares.sql try-update.sh; do
     cp "deploy/$file" "$pack/deploy/"
 done
 # For deploy/install.sh alone, which sets up a new server: the helper and what it is built from, in

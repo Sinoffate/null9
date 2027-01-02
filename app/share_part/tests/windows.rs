@@ -14,6 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit::track::VideoQuality;
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -27,7 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::w;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, limits, room};
+use common::{App, FIRST, NAME, SECOND, Viewer, limits, room, two_sizes};
 
 /// A window of one color, which the viewers know.
 struct Window(isize);
@@ -111,9 +112,14 @@ impl Window {
 
 /// Runs the share part as the app does, which passes on nothing else of its environment.
 fn run() -> App {
+    App::run(&mut command())
+}
+
+fn command() -> Command {
     let root = std::env::var_os("SystemRoot").unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_null9-share"));
-    App::run(command.env_clear().env("SystemRoot", root))
+    command.env_clear().env("SystemRoot", root);
+    command
 }
 
 fn start(window: &Window, encoder: &str) -> App {
@@ -179,6 +185,12 @@ async fn shares_a_window_that_the_card_encodes() {
     // Nothing moves in the window. Whoever comes now needs a key frame.
     let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
     late.sees_more().await;
+    // Much fewer than the 30 in a second that it could be.
+    app.wait(1).await;
+    let before = friend.right();
+    app.wait(3).await;
+    let count = friend.right() - before;
+    assert!((15..=45).contains(&count), "{count} pictures in 3 seconds");
 
     let previews = app.look(1920, 1080).await;
     assert!(previews.len() >= 10, "{} in a second", previews.len());
@@ -187,6 +199,23 @@ async fn shares_a_window_that_the_card_encodes() {
         // The window is yellow.
         assert_eq!(preview.color(), [200, 200, 0, 255]);
     }
+
+    // The card draws what covers the share, and the app sees it too. The window has a U of 40.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    let (right, wrong) = (friend.right(), friend.wrong.load(Relaxed));
+    let previews = app.look(1920, 1080).await;
+    assert!(previews.len() >= 10, "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    assert_eq!(friend.right(), right);
+    // The cover does not move, so it comes only 10 times in a second.
+    assert!(friend.wrong.load(Relaxed) > wrong + 5);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
 
     app.say(json!({ "limit": limits(90) }));
     app.wait(2).await;
@@ -203,6 +232,33 @@ async fn shares_a_window_that_the_card_encodes() {
     app.expect(json!({ "is": "ended", "why": "capture_ended" }));
     app.end();
     friend.sees_it_leave().await;
+}
+
+/// A game can fill the memory of the graphics card. The picture stops while the share is covered, and
+/// must come back afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_after_a_cover_that_the_card_can_not_draw() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let window = Window::open();
+    let mut app = App::run(command().env("DRAWS_NO_COVER", "1"));
+    app.say(start_with(json!({ "window": window.0 }), "card"));
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    // What was sent before can still be on its way.
+    app.wait(1).await;
+    let seen = || (friend.right(), friend.wrong.load(Relaxed));
+    let before = seen();
+    // Longer than the capture may fail before the share ends.
+    app.wait(5).await;
+    assert_eq!(seen(), before);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -233,6 +289,70 @@ async fn shows_a_moving_window_without_pauses() {
     println!("pictures in each second: {counts:?}");
     // GitHub's machine has other work too. Without a pause, it gets close to 60.
     assert!(counts.iter().sum::<u32>() > 8 * 45, "{counts:?}");
+}
+
+/// As for viewers with a slow connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_a_window_in_two_sizes() {
+    let room = room();
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let viewers = [
+        Viewer::join(&room, "a", &[(0, FIRST)]).await,
+        Viewer::join(&room, "b", &[(0, FIRST)]).await,
+    ];
+    let window = Window::open();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flickers = window.flicker(stop.clone());
+    let mut app = run();
+    let mut command = start_with(json!({ "window": window.0 }), "card");
+    command["start"]["limits"] = two_sizes();
+    app.say(command);
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    for (viewer, (quality, height)) in
+        viewers.iter().zip([(VideoQuality::High, 360), (VideoQuality::Low, 180)])
+    {
+        viewer.sees_more().await;
+        viewer.wants(quality, height).await;
+    }
+    let before = viewers.each_ref().map(Viewer::right);
+    app.wait(3).await;
+    for (viewer, before) in viewers.iter().zip(before) {
+        let count = viewer.right() - before;
+        assert!(count > 60, "{count} of 90 pictures with {} lines", viewer.size.load(Relaxed));
+    }
+
+    // Once nothing moves, both get fewer, and both sizes go on.
+    stop.store(true, Relaxed);
+    flickers.join().unwrap();
+    app.wait(2).await;
+    let before = viewers.each_ref().map(Viewer::right);
+    app.wait(21).await;
+    for (viewer, (before, height)) in viewers.iter().zip(before.into_iter().zip([360, 180])) {
+        let count = viewer.right() - before;
+        assert!((105..=300).contains(&count), "{count} pictures in 21 seconds");
+        assert_eq!(viewer.size.load(Relaxed), height);
+    }
+
+    // Both show the cover, and nothing else. The window has a U of 40.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    let seen = || viewers.each_ref().map(|viewer| (viewer.right(), viewer.wrong.load(Relaxed)));
+    let before = seen();
+    app.wait(1).await;
+    for (before, after) in before.into_iter().zip(seen()) {
+        assert_eq!(after.0, before.0);
+        assert!(after.1 > before.1 + 5);
+    }
+    app.say(json!({ "cover": null }));
+    for (viewer, height) in viewers.iter().zip([360, 180]) {
+        viewer.sees_more().await;
+        assert_eq!(viewer.size.load(Relaxed), height);
+    }
+    assert_eq!(stranger.right(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

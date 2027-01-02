@@ -30,8 +30,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **Saving one** works from the menu of your own message or in the settings, under "You". Typing `/` shows yours below Null9's own commands.
 - **Null9's own commands win.** A word that Null9 uses can't be taken. If a later version brings a command with the same word, yours stays and gets a mark that asks for a new word.
 - **A place for the cursor:** one mark in the text says where you go on typing, such as after "Hello".
-- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there. **Not yet:**
-  they stay on one device until [settings are shared](https://github.com/Sinoffate/null9/pull/556).
+- **On all your devices,** through the [settings that they share](../security-model.md#settings-on-all-devices). So the host could read them, and the app says to keep no passwords there. If a new
+  device has the same word with another text, both stay, such as `/rules` and `/rules-2`.
 - **Up to 50,** each as long as a message. In a channel the usual rules count, so a text can't mention anyone whom you couldn't mention yourself.
 - **From the menu of a private message** nothing can be saved, because the host could read it then.
 - **Left out:** commands that everyone on a server shares, and ones that do something, such as giving a role.
@@ -237,7 +237,7 @@ The [security design](../stepping-in.md) has the details. Where it says more tha
 
 1. Votes in a suggestion box show who voted, as polls do.
 2. Earlier texts of a message are on at first, a host can turn them off, and authors can take one out.
-3. Short commands are for oneself. Nobody shares them with the server.
+3. Short commands are for oneself. Nobody shares them with others on the server.
 4. Working without the internet is off at first, because members learn the server's address in the home network.
 5. A stand-in waits at least 30 days and then 14 more, and the old owner has 30 days to take it back.
 6. Stepping in covers the server in Null9, and a printed page covers the machine.

@@ -30,7 +30,8 @@ well it works is in the [trial](../tests/blur/README.md). `app/packages/camera_b
 ## What is sent
 
 Each camera goes out in up to three sizes at once, as VP8. The app asks for the smallest one that
-fills a tile, and for nothing while the tile is off the screen.
+fills a tile, and for nothing while the tile is off the screen. On a phone, that is also while the screen
+is off or another app is in front.
 
 | Size | Pictures a second, at most | Bitrate, at most |
 | --- | --- | --- |

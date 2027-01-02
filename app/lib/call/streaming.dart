@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart' show Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
+import 'cover.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
 import 'watch_agreement.dart';
@@ -44,6 +45,9 @@ abstract interface class Streaming {
 
   Future<void> stop();
 
+  /// The same as [CallService.cover], for the stream.
+  void cover(Cover? cover);
+
   /// The same as [CallService.preview], for the stream.
   Widget? get preview;
 
@@ -79,6 +83,7 @@ class StreamState {
     this.encoder,
     this.format,
     this.isHeld = false,
+    this.covering = Covering.off,
   });
 
   final StreamPhase phase;
@@ -111,6 +116,9 @@ class StreamState {
   /// [CallService.makeWay].
   final bool isHeld;
 
+  /// How far the cover is that [Streaming.cover] asked for.
+  final Covering covering;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -124,6 +132,7 @@ class StreamState {
     encoder,
     format,
     isHeld,
+    covering,
   ];
   @override
   bool operator ==(Object other) =>

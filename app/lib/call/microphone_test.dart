@@ -3,6 +3,7 @@ import 'package:livekit_client/livekit_client.dart'
     show AudioCaptureOptions, LocalAudioTrack;
 
 import 'call_service.dart';
+import 'microphone_access.dart';
 import 'microphone_use.dart';
 import 'noise_removal.dart';
 import 'own_loop.dart';
@@ -34,11 +35,15 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
   LoopbackMicrophoneTest({
     SystemMicrophone? systemMicrophone,
     MicrophoneUse? use,
+    this._access,
   }) : _system = systemMicrophone ?? SystemMicrophone.ofThisSystem(),
        _use = use ?? MicrophoneUse.shared;
 
   final SystemMicrophone _system;
   final MicrophoneUse _use;
+
+  /// Asked first. Null where opening the microphone is the question.
+  final MicrophoneAccess? _access;
   late final _noise = NoiseRemoval(VoiceCleaner(), use: _use);
   _Loop? _loop;
 
@@ -57,18 +62,23 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
     try {
       await old?.close();
       if (!identical(_loop, loop)) return;
+      if (await _access?.ask() case final problem?) {
+        throw CallException(problem.message);
+      }
+      if (!identical(_loop, loop)) return;
       _noise
         ..choice = noise
         ..start();
       final opened = microphone ?? await _system.toOpen();
       if (!identical(_loop, loop)) return;
       await loop.open(opened, speaker, _noise.isBuiltIn);
-    } on Object {
+    } on Object catch (error) {
       await loop.close();
       // Stopping tears down the connection on purpose, which is not a failure.
       if (!identical(_loop, loop)) return;
       _loop = null;
       _noise.stop();
+      if (error is CallException) rethrow;
       throw const CallException('Could not test the microphone.');
     } finally {
       _use.remove(opening);
