@@ -450,6 +450,7 @@ class MessageContent extends StatelessWidget {
     required this.session,
     required this.message,
     this.foundInPictures = const {},
+    this.serverId,
   });
 
   final Session session;
@@ -457,6 +458,9 @@ class MessageContent extends StatelessWidget {
 
   /// The files whose words a search found.
   final Set<String> foundInPictures;
+
+  /// Null for the server on screen.
+  final String? serverId;
 
   /// Those that do not stand among the answers of a form.
   List<SharedFile> get _files {
@@ -466,6 +470,8 @@ class MessageContent extends StatelessWidget {
         if (!(inForm?.contains(file.id) ?? false)) file,
     ];
   }
+
+  String _nameOf(String userId) => session.nameOf(userId, serverId: serverId);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -487,7 +493,7 @@ class MessageContent extends StatelessWidget {
         ReadableWidth(
           child: MessageBody(
             text: message.body,
-            mentionName: session.nameOf,
+            mentionName: _nameOf,
             emoji: emojiOfMessage(session, message),
           ),
         ),
@@ -495,7 +501,7 @@ class MessageContent extends StatelessWidget {
         FileList(
           api: session.api,
           files: files,
-          author: session.nameOf(message.authorId),
+          author: _nameOf(message.authorId),
           linkTo: (file, line) => LineLink(
             server: session.address.authority,
             messageId: message.id,

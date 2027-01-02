@@ -76,6 +76,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Chat
 
+- **Catch up.** The tray at the top shows what was meant for you on all your servers since you last
+  looked: mentions, replies in your threads and in those you follow, and polls that you have not
+  answered. A press on one opens the message.
+- Tick off what you have seen, one by one or with "All seen". You can undo it, your channels stay
+  unread, and your other devices follow. The page goes back 30 days.
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off

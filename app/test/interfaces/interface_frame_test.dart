@@ -39,9 +39,15 @@ void main() {
   });
 
   testDesktop('Pages open in the normal view, and lead back', (tester) async {
+    it.api.missed = [];
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true
+      ..triesLater = true;
     await it.open(tester);
     expect(scene, findsOne);
     for (final page in [
+      InterfacePage.catchUp,
       InterfacePage.search,
       InterfacePage.threads,
       InterfacePage.streams,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../files/file_source.dart';
+import '../catch_up/models.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
@@ -1632,6 +1633,41 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setWhispersBlocked(String userId, {required bool blocked}) =>
       _ask(blocked ? 'PUT' : 'DELETE', '/me/whispers/blocked/$userId');
+
+  @override
+  Future<CatchUpPage> catchUp({String? before}) => readAnswer(
+    _ask('GET', '/me/catch-up', query: {'limit': '100', 'before': ?before}),
+    CatchUpPage.fromJson,
+  );
+
+  @override
+  Future<void> seeMention(String messageId, {required bool seen}) =>
+      _ask('PUT', '/me/catch-up/mentions/$messageId', body: {'seen': seen});
+
+  @override
+  Future<void> seePoll(String messageId, {required bool seen}) =>
+      _ask('PUT', '/me/catch-up/polls/$messageId', body: {'seen': seen});
+
+  static Json _seenTo(SeenTo to) => {
+    'seq': to.seq,
+    'instead_of': ?to.insteadOf,
+  };
+
+  @override
+  Future<void> seeThread(String rootId, SeenTo to) =>
+      _ask('PUT', '/me/catch-up/threads/$rootId', body: _seenTo(to));
+
+  @override
+  Future<void> seeServers(Map<String, SeenTo> servers) => _ask(
+    'PUT',
+    '/me/catch-up/servers',
+    body: {
+      'servers': {
+        for (final MapEntry(key: id, value: to) in servers.entries)
+          id: _seenTo(to),
+      },
+    },
+  );
 
   @override
   Future<FriendLists> friends() =>
