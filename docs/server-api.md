@@ -604,8 +604,9 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
+- What others typed that the person said, and what they asked others about, goes from the [quote book](#quotes) at the same time.
 - Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions, the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions, quotes from messages, the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -656,7 +657,7 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
 `has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
-there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
+there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
@@ -984,6 +985,7 @@ or name of a person.
 | `guest_muted`, `guest_unmuted` | `pass_id` |
 | `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `quote_removed` | `message_id`, if it was from a message. `user_id` is who was quoted. Only when a moderator removes it |
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
@@ -1813,7 +1815,10 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+- **Quotes.** `quote_id` is set while the message is in the [quote book](#quotes). `quotable` is
+  `false` once its author has taken it out of there, and in a
+  message that has no words of its own, such as a poll.
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, quote, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
   Its pictures go off the [wall](#photo-wall).
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
@@ -2250,6 +2255,71 @@ A closed report is erased after 90 days, and one that nobody closed after a year
 deletes their account, reports about them lose the name, text, files, words and note. Those for
 whoever runs the machine stay whole until their end date.
 
+### Quotes
+
+Each server has a quote book, for things that its members said.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/quotes?before=&before_id=&limit=&only_new=` | | Membership |
+| `GET /servers/{server}/quotes/random?except=` | | Membership |
+| `PUT /messages/{message}/quote` | | `send_messages` in its channel |
+| `POST /servers/{server}/quotes` | `user_id`, `body`, `said_at`? | `send_messages` for the server |
+| `GET /servers/{server}/quotes/questions` | | Membership |
+| `PUT /quotes/{question}/answer` | `yes` | Being the one who is asked |
+| `DELETE /quotes/{quote}` | | Being quoted, having saved it, or `manage_messages`. For a question, having asked it |
+| `PUT /servers/{server}/quotes/seen` | | Membership |
+| `PUT /servers/{server}/quotes/about-me` | `allowed` | Membership |
+
+- **From a message.** `PUT` saves a message with 1 to 300 characters. The book only points to it,
+  so an edit changes the quote. Deleting the message removes it, and so does an edit that makes it
+  longer than 300 characters. Only people who can see
+  its channel see the quote. Repeating `PUT` gives the same quote. It arrives live as
+  `message_updated`, for the change in `quote_id`.
+- **Typed.** `POST` takes what someone said out loud, up to 300 characters in up to 10 lines. `user_id`
+  must be a member, because nobody else could be asked. `said_at` can't be in the future or before 1900,
+  and is now if it is left out. The caller's own words are in the book at once, for all members, and come back as `quote`.
+- **Questions.** What someone else said waits for that person's yes. The answer then has a `question_id`
+  instead of a `quote`. Only the person asked gets the question, in `questions`, with `id`, `body`, `said_at`,
+  `asked_at`, `asked_by`, `username` and `asked_by_name`. A yes puts the quote into the book, with the same id.
+  `server_updated` announces a typed quote that came into the book or left it.
+  - After a no, the server deletes the words. It never tells whoever asked: taking the question back
+    with `DELETE` answers `204` in the same way as before.
+  - A question ends after 30 days, when one of the two leaves the server, and when the person turns off being quoted.
+  - Nobody can ask the same person more than three times in 24 hours, in all servers together, whatever the
+    answers were. The next one answers `409`. One that is taken back within 10 seconds does not count.
+  - A question from someone whom the person [blocked](#whispers) never reaches them. Whoever asked gets the same
+    answers as always. If someone who is blocked saves a message of theirs, no `quoted` comes for it either.
+- **A quote** has `id`, `server_id`, `message_id` and `channel_id` (`null` for a typed one), `user_id`,
+  `username` and `user_name` of who said it, `body`, `said_at`, `saved_by`, `saved_by_name`, `saved_at` and
+  `is_new`. One from a message also has the `emoji` of the message, if it has any. If whoever saved it deleted their account, `saved_by` is
+  `00000000-0000-0000-0000-000000000000`.
+- **The list** has `quotes` and `has_more`. What was said last comes first. For the next ones, pass the
+  `said_at` and `id` of the last one as `before` and `before_id`. Nothing in it says that there are quotes
+  from channels that the caller can't see.
+- **A random one** comes as `quote`, which is `null` if there is none. `except` leaves out the one that is
+  showing.
+- **The person quoted is told** with `quoted` or `quote_question`, 10 seconds after someone else saved
+  or typed it, so that a slip can be undone first. For someone who was away, `quotes` in
+  `GET /servers/{server}` has the number of `questions`, and as `new` how many quotes from their messages
+  they have not seen. In the list those have `is_new`. `seen` clears both, for all their devices.
+  With `only_new=true`, the list has nothing else. `any` in the server is `false` while the book has nothing that the person can see.
+- **Taking it out.** If the person quoted removes it, that message can't be saved again by anyone, and
+  `PUT` answers `409`. If someone else does, it can, and also if they undo within 20 seconds what they
+  saved themselves. A typed quote can be typed again, because the
+  server keeps nothing of it.
+- **Not wanting to be quoted.** With `allowed` set to `false`, others can't save quotes of this person in
+  that server, and get `409`. What others typed about them leaves the book, and does not come back with
+  `true`. Quotes from their messages stay until someone removes them.
+  `quotes.others_may_quote_me` says how it is set. For everyone else, `quotable` in the list of members
+  has it, and `member_updated` announces a change.
+- **Leaving the server** removes what others typed about the person, because they could no longer take it
+  out. Quotes from their messages stay, like the messages, but nobody can save new ones.
+- **Hiding a message** because of a [report](#reports) takes its quote out. Shown again, the message can be saved
+  again, unless the person quoted had taken it out.
+- A [lockdown](#lockdown) that stops writing also stops saving and typing quotes, and saying yes.
+- A server holds 5,000 quotes. Another one answers `409`.
+
 ## Files
 
 | Request | Body | Needs |
@@ -2431,7 +2501,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [quotes](#quotes), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -3867,6 +3937,9 @@ start from now. The server then sends:
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
+| `quoted` | Someone else saved the quote `quote_id`, about this person, in `server_id` | Tell them. See [Quotes](#quotes) |
+| `quote_question` | Someone typed what this person said in `server_id`. The question has the id `question_id` | Ask them. See [Quotes](#quotes) |
+| `quotes_changed` | Another device showed the new quotes in `server_id`, answered a question about one, or changed whether others may quote the person. Or a question was taken back | Load the server again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
 
@@ -4176,6 +4249,7 @@ nobody else, not even the person themselves:
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
+| Quotes saved or typed by one person, together | 10, then 1 every 20 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
 | Answers to rounds, spins, moves in games, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |

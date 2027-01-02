@@ -107,6 +107,7 @@ mod profiles;
 mod protection;
 mod quality;
 mod quiz;
+mod quotes;
 mod reactions;
 pub mod reports;
 mod role_givers;
@@ -697,6 +698,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/messages/{message}/quote", put(quotes::save))
+        .route("/servers/{server}/quotes", get(quotes::list).post(quotes::create))
+        .route("/servers/{server}/quotes/random", get(quotes::random))
+        .route("/servers/{server}/quotes/seen", put(quotes::mark_seen))
+        .route("/servers/{server}/quotes/about-me", put(quotes::set_about_me))
+        .route("/servers/{server}/quotes/questions", get(quotes::questions))
+        .route("/quotes/{quote}", delete(quotes::remove))
+        .route("/quotes/{quote}/answer", put(quotes::answer))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))

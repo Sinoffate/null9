@@ -466,6 +466,11 @@ impl Access {
         if self.keeps_quiet(self.without_lockdown(channel_id)) { Err(READ_ONLY) } else { Ok(()) }
     }
 
+    /// The same for what the whole server sees.
+    pub fn require_server_not_read_only(&self) -> Result<()> {
+        if self.keeps_quiet(self.from_roles) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
     fn layers(&self, place: Uuid) -> Layers {
         self.overrides.get(&place).copied().unwrap_or(self.no_overrides)
     }

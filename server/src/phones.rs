@@ -340,6 +340,9 @@ impl Phone {
             | Personal::FriendsChanged
             | Personal::CatchUpChanged
             | Personal::WallNews
+            | Personal::Quoted { .. }
+            | Personal::QuoteQuestion { .. }
+            | Personal::QuotesChanged { .. }
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }

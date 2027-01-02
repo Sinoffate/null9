@@ -61,6 +61,7 @@ mod private_calls;
 mod profiles;
 mod protection;
 mod quality;
+mod quotes;
 mod reactions;
 mod recording;
 mod reports;

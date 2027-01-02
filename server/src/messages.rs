@@ -23,7 +23,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    picture_words, pins, polls,
+    picture_words, pins, polls, quotes,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
     wall::Picture,
@@ -81,6 +81,11 @@ pub struct Message {
     /// The same for a question about when people are free.
     #[sqlx(skip)]
     pub free_times: Option<FreeTimes>,
+    /// Set while it is in the server's quote book.
+    pub quote_id: Option<Uuid>,
+    /// False once the author has taken it out of there, and for what has no words of its own: in
+    /// a poll and the like, `body` is only for older apps.
+    pub quotable: bool,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -147,6 +152,12 @@ macro_rules! select_messages {
                      WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
+                 (SELECT q.id FROM quotes q WHERE q.message_id = m.id) AS quote_id,
+                 m.roll IS NULL AND m.form IS NULL
+                     AND NOT EXISTS (SELECT FROM refused_quotes q WHERE q.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM polls po WHERE po.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id)
+                     AS quotable,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -568,6 +579,9 @@ pub async fn update(
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
+    if !quotes::fits(&new) {
+        quotes::forget_message(&mut tx, message_id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
@@ -581,7 +595,7 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
+/// Erases the text, form, files, reactions, pin, quote, poll and question about free times at once, and
 /// what tasks and decisions copied from it. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
@@ -603,6 +617,11 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     let deleted = erase(&mut tx, access.server_id, &message).await?;
+    // `erase` leaves this, because a hidden message can come back.
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = $1")
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
     if deleted && message.author_id != caller.user_id {
         deletion_entry(&message).add(&mut tx, &access).await?;
     }
@@ -648,6 +667,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     pins::remove(db, message.id).await?;
     polls::remove(db, message.id).await?;
     free_times::remove(db, message.id).await?;
+    quotes::forget_message(db, message.id).await?;
     for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
         events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
     }

@@ -157,6 +157,21 @@ pub enum Personal {
     BadgesChanged {
         server_id: Uuid,
     },
+    /// Someone else saved something that the person said.
+    Quoted {
+        server_id: Uuid,
+        quote_id: Uuid,
+    },
+    /// Someone typed what the person said, and asks whether it may go into the quote book.
+    QuoteQuestion {
+        server_id: Uuid,
+        question_id: Uuid,
+    },
+    /// The person has seen the new quotes about them, answered a question about one, or changed
+    /// whether others may quote them.
+    QuotesChanged {
+        server_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -404,6 +419,9 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        "DELETE FROM quote_questions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM quote_questions WHERE asked_at < now() - interval '30 days'
+             LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(

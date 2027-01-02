@@ -19,7 +19,7 @@ use crate::{
     log::Entry,
     move_in::MoveIn,
     permissions::Permissions,
-    reports,
+    quotes, reports,
     role_limits::{Limit, Limits},
     roles::{self, Role},
     seerr,
@@ -157,6 +157,8 @@ pub struct Details {
     has_stand_ins: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
+    /// Missing on servers without a quote book.
+    quotes: quotes::Summary,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
@@ -294,6 +296,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let quotes = quotes::summary(&mut db, &access, &visible).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -324,6 +327,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_picks: true,
         has_stand_ins: true,
         owner_change,
+        quotes,
         away,
         lockdown,
     })

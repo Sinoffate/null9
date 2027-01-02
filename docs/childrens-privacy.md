@@ -48,6 +48,10 @@ before opening a server to the public.
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| What others typed that they said, for the [quote book](server-api.md#quotes). It shows there only after their yes, and they can turn it off for a server | They, whoever typed it or a moderator take it out, they turn off being quoted, they leave the server, or their account is deleted. Without a yes, the words go once they say no, and after 30 days at the latest |
+| Whom they asked about a quote, and when, so that nobody is asked too often | 30 days, or one of the two accounts is deleted |
+| Which quotes they saved, and when. A quote from a message keeps no copy of it | The quote is taken out, its message is deleted, or their account is deleted. A quote of someone else then stays without their name |
+| Which of their messages they took out of the quote book, so that nobody saves them again | The message or their account is deleted |
 | Which messages they marked as decisions, when, and the line they wrote about each | They or a moderator take the mark off, or the channel or their account is deleted. After their account is deleted, the decision stays without their name and line. A line with words from a message goes with that message |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
@@ -55,7 +59,7 @@ before opening a server to the public.
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
-| Memberships, roles and notification settings | Leaving that server |
+| Memberships, roles, notification settings and whether others may quote them | Leaving that server |
 | How they set up the app, such as its look and which channel groups they closed, so that [all their devices are alike](security-model.md#settings-on-all-devices). Only they can see it | Their account is deleted. Turning it off on a device leaves what is there |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | What they ticked off in the list of what they missed | 30 days after the tick. Sooner if the message or their account is deleted, or if they stop following the thread. "All seen" is also forgotten when they leave the server |

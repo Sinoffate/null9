@@ -111,6 +111,12 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("gifs.added_by", "goes with the row, and the picture with it"),
     ("gifs.name", "goes with the row"),
+    ("quote_questions.asked_by", "goes with the row"),
+    ("quote_questions.body", "goes with the row"),
+    ("quote_questions.user_id", "goes with the row"),
+    ("quotes.body", "goes with the row, when it is about them"),
+    ("quotes.saved_by", "emptied"),
+    ("quotes.user_id", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -244,7 +250,7 @@ const OTHERS: &str = "
     log: id server_id created_at action role_id channel_id group_id was_open by_server
         report_id role_name place_name
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off quotable banner_off
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
         emoji
@@ -263,8 +269,11 @@ const OTHERS: &str = "
     poll_votes: message_id position created_at
     polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
+    quote_questions: id server_id said_at asked_at
+    quotes: id server_id message_id said_at saved_at seen
     read_markers: channel_id seq
     recovery_codes: code_hash
+    refused_quotes: message_id
     removed_files: id
     report_files: report_id file_id position size kept
     report_openings: report_id opened_at what
@@ -461,6 +470,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{voice}/picks/me"), Value::Null).await.ok(200);
     picks::choose(zan, &voice, "Zanzibar's film").await.ok(200);
+    // What they said, by hand and from a message, and what they saved about someone else.
+    let quotes = format!("/servers/{id}/quotes");
+    let typed = json!({ "user_id": zan.id, "body": "I am Zanzibar" });
+    zan.post(&quotes, typed.clone()).await.ok(201);
+    ann.post(&quotes, typed).await.ok(201);
+    ann.put(&format!("/messages/{root}/quote"), Value::Null).await.ok(200);
+    zan.put(&format!("/messages/{theirs}/quote"), Value::Null).await.ok(200);
+    let typed = json!({ "user_id": ann.id, "body": "typed" });
+    let question = zan.post(&quotes, typed.clone()).await.ok(201)["question_id"].clone();
+    zan.post(&quotes, typed).await.ok(201);
+    sqlx::query("UPDATE quote_questions SET asked_at = asked_at - interval '10 seconds'")
+        .execute(&server.db)
+        .await
+        .unwrap();
+    ann.put(&format!("/quotes/{}/answer", text(&question)), json!({ "yes": true })).await.ok(204);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -700,6 +724,14 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!((on_wall.len(), on_wall[0].0), (1, None));
     ann.delete(&format!("/messages/{}", on_wall[0].1)).await.ok(204);
     wait_until_empty(&server.files).await;
+    let page = ann.get(&format!("/servers/{id}/quotes")).await.ok(200);
+    let quotes = page["quotes"].as_array().unwrap();
+    let left: Vec<&Value> = quotes.iter().map(|quote| &quote["body"]).collect();
+    assert_eq!(left, ["typed", "a thread"]);
+    for quote in quotes {
+        assert_eq!(quote["saved_by"], json!(Uuid::nil()));
+        assert_eq!(quote["saved_by_name"], "Deleted account");
+    }
 
     // Theirs is gone, and the one that they called off stays that way.
     let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);
