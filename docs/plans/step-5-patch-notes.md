@@ -24,6 +24,14 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Add, rename and remove a server's emoji in Server settings, under Emoji and GIFs. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
+- Find a game that all of you have: "Games in common" above the channels compares your games with those
+  of the people in your call, or of anyone you pick. It also shows games that only one of you lacks.
+- Choose which games you share in "My games". Null9 finds what Steam and Epic Games installed on your
+  computer, and you can add others by name. Nothing is shared until you say so, and only people who
+  share theirs can compare. The person who runs the server has to update it first.
+- Connect Steam with a key of your own to find every game on your account. The key stays on your
+  device, and is sent only to Steam.
+- The settings page "Activity" is now called "Games".
 - Servers can keep GIFs that everyone there can send: press GIFs in the
   window of the emoji button. Private messages can have GIFs of every server you are on. Whoever
   may manage emoji adds, renames and removes them in Server settings, under Emoji and GIFs. Moderators can now do that too. The person who runs the server has to
@@ -35,6 +43,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Make a poll with the plus in the message box. It has 2 to 10 answers and runs for an hour to
   14 days. Everyone who can read the channel can vote, and see who chose what. You can end
   your own poll early.
+- Links show the title, a few words and a picture of their page. The device of whoever sends the link
+  looks at the page, so people who only read it contact nobody. Take a preview away with its cross, or turn them all off
+  in the settings under Look.
+- If you run a server, you can turn previews of links off for everyone in the server's settings. The person who runs the
+  server has to update it first.
 - Private messages with one person or a group of up to 10. Start one from someone's profile,
   their menu, or the plus beside "Direct messages".
 - You choose who may write to you, under "Direct messages" in the settings. At first, messages

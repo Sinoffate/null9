@@ -63,7 +63,10 @@ class EdgeFace extends StatelessWidget {
                 size: 20,
               ),
             ),
-          Align(alignment: Alignment.bottomCenter, child: CallerSigns(caller)),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: CallerSigns(caller, isNarrow: true),
+          ),
         ],
       ),
     );

@@ -218,6 +218,11 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how voices are placed
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/placed_voice_test.cpp -o "$RUNNER_TEMP/placed_voice_test"
+          "$RUNNER_TEMP/placed_voice_test"
       - name: Test how the command for scripts reads its arguments
         if: matrix.name == 'Linux'
         run: |
@@ -236,6 +241,11 @@ jobs:
         working-directory: app/packages/global_keys
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
+        run: dart test
+      # It asks for no real screen.
+      - name: Test the cutting and covering of screenshots
+        if: matrix.name == 'Linux'
+        working-directory: app/packages/screenshot
         run: dart test
       # The build checks its hash. Without it, the build downloads it.
       - name: Keep the noise model

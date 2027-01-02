@@ -59,6 +59,9 @@ tests/front-window/desktop.sh gnome
   && cargo test --locked && cargo deny check)
 # After a change in tests/voices/. Set up first, as its README says.
 (cd tests/voices && .venv/bin/python -m unittest)
+# After a change in tests/saved-pages/, or to the rule or style in
+# app/lib/channel_copy/page_text.dart. Needs Chrome, Edge or Firefox.
+python3 -I tests/saved-pages/trial.py <browser>
 # After a change in tests/jam/. Set up tests/media/ first. The whole trial is in its README.
 (cd tests/jam && PYTHONPATH=../media ../media/.venv/bin/python -m unittest)
 # After a change in tests/jam/homes/. Build it first, as its README says.
@@ -135,4 +138,6 @@ flutter test
 (cd packages/voice_effects && flutter test)
 # After a change in packages/voice_messages/.
 (cd packages/voice_messages && flutter test)
+# After a change in packages/screenshot/.
+(cd packages/screenshot && dart test)
 ```

@@ -23,6 +23,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
+import 'package:null9/screens/home_screen.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/typing_sign.dart';
@@ -38,6 +39,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
@@ -202,6 +204,28 @@ void main() {
   }
 
   Finder message(String text) => find.text(text, findRichText: true);
+
+  testWidgets('has the theme for the time of day', (tester) async {
+    final now = DateTime.now();
+    final minute = now.hour * 60 + now.minute;
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..dayFollowsSystem = false
+      ..setDayTimes(day: (minute + 720) % 1440, night: (minute + 1380) % 1440)
+      ..followsDay = true;
+    await open(tester);
+    Color background() => tester.element(find.byType(HomeScreen)).palette.main;
+    expect(background(), Look.standard.background);
+    settings.setDayTimes(
+      day: (minute + 1380) % 1440,
+      night: (minute + 720) % 1440,
+    );
+    await tester.pump();
+    expect(background(), Look.light.background);
+    // Stops the timer for the next change.
+    await tester.pumpWidget(const SizedBox());
+  });
 
   group('signing in', () {
     testWidgets('is not needed to get an update', (tester) async {

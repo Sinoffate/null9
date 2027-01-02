@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::body::Bytes as Sealed;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
@@ -46,7 +47,8 @@ use crate::{
 };
 
 pub use self::{
-    group::ServerKey,
+    group::{ServerKey, sealed_epoch},
+    watch::Part,
     wire::{Bytes, Room},
 };
 
@@ -212,6 +214,36 @@ impl Calls {
     /// The channel, user and watch group of everyone who shares a screen.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).shares()).unwrap_or_default()
+    }
+
+    /// The same for terminals.
+    pub fn terminals(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.watching.as_ref().map(|all| lock(all).terminals()).unwrap_or_default()
+    }
+
+    /// `None` unless this device shares or watches that terminal. The other half gives its
+    /// messages, and ends when the device has no part in it any more.
+    pub fn open_terminal(
+        &self,
+        (user, session): (Uuid, Uuid),
+        group_id: Uuid,
+    ) -> Option<(Part, mpsc::Receiver<Sealed>)> {
+        let device = Device { user, session };
+        self.watching.as_ref().and_then(|all| lock(all).open_terminal(device, group_id))
+    }
+
+    /// Passes on a message that this device sealed for `epoch` of its terminal.
+    pub fn pass_on(
+        &self,
+        (user, session): (Uuid, Uuid),
+        group_id: Uuid,
+        epoch: u64,
+        message: &Sealed,
+    ) {
+        let device = Device { user, session };
+        if let Some(all) = &self.watching {
+            lock(all).pass_on(device, group_id, epoch, message);
+        }
     }
 
     /// True if this device is not a member of that call. False while that is not known,
@@ -533,18 +565,19 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
     let WatchFromApp { group_id, ask } = message;
     let (from, device, now) = (line.id, line.device, Instant::now());
     app.limits.watch_message(device.session).map_err(|_| Code::SlowDown)?;
-    if matches!(ask, WatchAsk::WatchStart { .. } | WatchAsk::WatchAsk { .. }) {
+    if matches!(
+        ask,
+        WatchAsk::WatchStart { .. }
+            | WatchAsk::WatchStartTerminal { .. }
+            | WatchAsk::WatchAsk { .. }
+    ) {
         // These make others do work.
         app.limits.watch_change(device.session).map_err(|_| Code::SlowDown)?;
     }
     let keys = &app.keys;
     let done = match ask {
         WatchAsk::WatchStart { room, group_info, without, stream_id, outside } => {
-            let rights = find_rights(app, room, &[device]).await.map_err(unavailable)?;
-            let own = rights.and_then(|rights| rights.of(device));
-            if !own.is_some_and(|own| own.contains(to_share(stream_id.is_some()))) {
-                return Err(Code::Forbidden);
-            }
+            require_sharing(app, room, device, stream_id.is_some()).await?;
             if outside && stream_id.is_none() {
                 return Err(Code::Invalid);
             }
@@ -556,7 +589,23 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
                 return Err(Code::Forbidden);
             }
             let info = &group_info;
-            let new = Start { group_id, room, info, taken_out: without, stream_id, outside };
+            let taken_out = without;
+            let is_terminal = false;
+            let new = Start { group_id, room, info, taken_out, stream_id, outside, is_terminal };
+            keys.watch(|all| all.start(from, device, new, now))
+        }
+        WatchAsk::WatchStartTerminal { channel_id, group_info, without } => {
+            let room = Room::Channel(channel_id);
+            require_sharing(app, room, device, false).await?;
+            let new = Start {
+                group_id,
+                room,
+                info: &group_info,
+                taken_out: without,
+                stream_id: None,
+                outside: false,
+                is_terminal: true,
+            };
             keys.watch(|all| all.start(from, device, new, now))
         }
         WatchAsk::WatchAsk { key_package, formats } => {
@@ -627,6 +676,21 @@ async fn ask_to_watch(
     let say = WatchSay::WatchEnded { reason };
     app.keys.send_any(line.id, &WatchToApp { group_id, say });
     Ok(())
+}
+
+async fn require_sharing(
+    app: &App,
+    room: Room,
+    device: Device,
+    is_stream: bool,
+) -> Result<(), Code> {
+    let rights = find_rights(app, room, &[device]).await.map_err(unavailable)?;
+    let own = rights.and_then(|rights| rights.of(device));
+    if own.is_some_and(|own| own.contains(to_share(is_stream))) {
+        Ok(())
+    } else {
+        Err(Code::Forbidden)
+    }
 }
 
 fn to_share(is_stream: bool) -> Permissions {
@@ -727,7 +791,14 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
         // Like those who don't accept it, so that the speaker is not told who they are.
         let people: Vec<Uuid> = question.people.iter().copied().collect();
-        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        let out = protection::out_of_reach(
+            &mut db,
+            speaker,
+            &people,
+            protection::Act::Whisper,
+            question.channel_id,
+        )
+        .await?;
         for listener in out {
             answers.accepts.remove(&(question.group_id, listener));
         }
@@ -1132,6 +1203,7 @@ mod tests {
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             own_login: None,

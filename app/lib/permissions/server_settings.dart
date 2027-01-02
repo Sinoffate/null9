@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../badges/badge_parts.dart';
+import '../badges/badges_page.dart';
 import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
@@ -35,6 +37,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
       ('Roles', Icons.shield_outlined, RolesPlace()),
       ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
       ('Invites', Icons.person_add_alt, InvitesPlace()),
+      ('Badges', badgeIcon, BadgesPlace()),
     ],
   ),
   (
@@ -193,6 +196,7 @@ class ServerSettingsView extends StatelessWidget {
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiAndGifsPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
+              BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
               HealthPlace(:final showsWeek) => HealthPage(

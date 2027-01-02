@@ -328,6 +328,7 @@ pub async fn update(
         && title.is_none()
         && due.is_none()
         && body.done.is_none();
+    access.require_not_over(channel_id)?;
     if !only_hands_back {
         access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
     }
@@ -548,7 +549,7 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
 }
 
 /// Whether someone can see each of these channels, given with their servers.
-async fn which_visible(
+pub async fn which_visible(
     db: &mut PgConnection,
     user_id: Uuid,
     places: &[(Uuid, Uuid)],
