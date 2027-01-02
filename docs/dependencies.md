@@ -180,6 +180,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
   share part makes the certificate itself with `rcgen`.
+- **Our change to one file of WebRTC.** `shared_screencast_stream.cc` takes shared screens from the desktop under
+  Wayland. The share part builds it with [our patch](../app/share_part/patches/screencast.patch), because a hidden mouse
+  stayed in the picture, and red and blue were swapped in it. The rest comes from WebRTC's library as before, so the
+  file must be from the same WebRTC version. It is under WebRTC's BSD licence, which the app shows already.
+  The patches of `webrtc-sys` and `libwebrtc` also give us the mouse's place from there, for the
+  [zoom](../app/share_part/README.md#the-zoom).
 - **New versions for the share part.** Dependabot can't follow them, so
   [look by hand](../app/share_part/README.md#look-for-new-versions).
 - **New versions of Tesseract and Leptonica.** Dependabot doesn't follow them, so

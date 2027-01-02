@@ -344,6 +344,25 @@ async fn shows_nothing_while_the_card_changes() {
     }
 }
 
+/// The person holds the key for the zoom, and goes on pressing it. A made-up graphics card knows no
+/// zoom, so src/capture/linux/mod.rs and tests/windows.rs try that.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_nothing_of_an_enlarged_screen() {
+    let (mut sharer, watcher) = Sharer::start(Way::Processor).await;
+    for _ in 0..2 {
+        sharer.app.say(json!({ "zoom": true }));
+        sleep(Duration::from_millis(600)).await;
+        let last = *watcher.seen().last().unwrap();
+        assert!(last.shows_the_screen() && last.number.is_none(), "not enlarged: {last:?}");
+        let covered = sharer.cover(&watcher).await;
+        for is_wanted in [false, true, false, true, false] {
+            sharer.app.say(json!({ "zoom": is_wanted }));
+            sleep(Duration::from_millis(200)).await;
+        }
+        assert_none(&sharer.uncover_later(covered, &[&watcher]).await, Way::Processor);
+    }
+}
+
 /// It gives pictures from a second ago, so those from before the share was covered come after.
 #[tokio::test(flavor = "multi_thread")]
 async fn shows_nothing_of_a_slow_capture() {

@@ -79,6 +79,7 @@ fn build_card(native: &Path) {
     for library in [
         "d3d11",
         "d3dcompiler",
+        "dwmapi",
         "dxgi",
         "mfplat",
         "mfuuid",

@@ -139,8 +139,9 @@ impl Session {
                     let (work, newer): (Vec<_>, Vec<_>) = capture::encoders()
                         .into_iter()
                         .partition(|(_, format)| *format == Format::H264);
-                    let work = work.into_iter().map(|(encoder, _)| encoder).collect();
-                    self.tell(&Report::Encoders { work, newer });
+                    let work = work.into_iter().map(|(encoder, _)| encoder).collect::<Vec<_>>();
+                    let zooms = capture::zooms(&work);
+                    self.tell(&Report::Encoders { work, newer, zooms });
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
@@ -165,6 +166,9 @@ impl Session {
                 }
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
+                }
+                (Command::Zoom(is_wanted), Some(share)) if !share.is_stream() => {
+                    share.zoom(is_wanted);
                 }
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {

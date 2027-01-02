@@ -10,11 +10,12 @@ mod common;
 use std::process::Command;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit::track::VideoQuality;
+use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -22,9 +23,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
-    RegisterClassW, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos, WM_CLOSE, WNDCLASSW, WS_POPUP,
-    WS_VISIBLE,
+    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorInfo,
+    GetMessageW, MSG, PostMessageW, RegisterClassW, SWP_NOMOVE, SWP_NOZORDER, SetCursorPos,
+    SetWindowPos, WM_CLOSE, WNDCLASSW, WS_POPUP, WS_VISIBLE,
 };
 use windows_sys::w;
 
@@ -104,6 +105,21 @@ impl Window {
         })
     }
 
+    /// Paints a part of it, and everything else blue.
+    fn show_only(&self, part: RECT) {
+        let whole = RECT { left: 0, top: 0, right: 640, bottom: 360 };
+        // SAFETY: the window is open, and what this makes it also gives back.
+        unsafe {
+            let paper = GetDC(self.0 as HWND);
+            for (place, color) in [(whole, 0x00c8_0000), (part, 0x0000_c8c8)] {
+                let brush = CreateSolidBrush(color);
+                FillRect(paper, &raw const place, brush);
+                DeleteObject(brush);
+            }
+            ReleaseDC(self.0 as HWND, paper);
+        }
+    }
+
     fn close(&self) {
         // SAFETY: the window is open. Its own thread closes it.
         assert_ne!(unsafe { PostMessageW(self.0 as HWND, WM_CLOSE, 0, 0) }, 0);
@@ -137,7 +153,7 @@ fn start_with(what: Value, encoder: &str) -> Value {
 fn knows_which_encoders_work() {
     let mut app = run();
     app.write(json!("encoders"));
-    app.expect(json!({ "is": "encoders", "work": ["card"], "newer": [] }));
+    app.expect(json!({ "is": "encoders", "work": ["card"], "newer": [], "zooms": true }));
     app.expect(json!({ "is": "done", "n": 1 }));
     app.expect(json!({ "is": "ended", "why": "stopped" }));
     app.end();
@@ -353,6 +369,71 @@ async fn shares_a_window_in_two_sizes() {
         assert_eq!(viewer.size.load(Relaxed), height);
     }
     assert_eq!(stranger.right(), 0);
+}
+
+/// Zooming shows the part around the mouse, in the picture and in the preview.
+#[tokio::test(flavor = "multi_thread")]
+async fn enlarges_the_part_around_the_mouse() {
+    let room = room();
+    // How bright the four corners are, for each picture.
+    let corners = Arc::new(Mutex::new([0; 4]));
+    let keeps = corners.clone();
+    let look = move |picture: &I420Buffer| {
+        let (width, height) = (picture.width(), picture.height());
+        let (y, _, _) = picture.data();
+        let at = |x: u32, line: u32| y[(line * picture.strides().0 + x) as usize];
+        let (right, bottom) = (width - 9, height - 9);
+        *keeps.lock().unwrap() = [at(8, 8), at(right, 8), at(8, bottom), at(right, bottom)];
+    };
+    let _friend = Viewer::join_and_look(&room, "friend", &[(0, FIRST)], look).await;
+    let window = Window::open();
+    // Three quarters across and one quarter down. GitHub's machine may have no mouse, and then it is
+    // the middle.
+    let mut mouse = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..CURSORINFO::default() };
+    // SAFETY: it knows its size.
+    let is_there = unsafe {
+        SetCursorPos(50 + 480, 50 + 90);
+        GetCursorInfo(&raw mut mouse) != 0 && mouse.flags == CURSOR_SHOWING
+    };
+    println!("there is a mouse: {is_there}");
+    let (left, top) = if is_there { (240, 45) } else { (160, 90) };
+    window.show_only(RECT { left, top, right: left + 320, bottom: top + 180 });
+
+    let mut app = start(&window, "card");
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    app.wait(2).await;
+    let yellow = [200, 200, 0, 255];
+    for is_zoomed in [false, true, false] {
+        app.say(json!({ "zoom": is_zoomed }));
+        app.wait(1).await;
+        // Nothing moves in the window, but viewers must see it at once.
+        let now = *corners.lock().unwrap();
+        assert!(now.iter().all(|light| (*light > 120) == is_zoomed), "{is_zoomed}: {now:?}");
+        let previews = app.look(640, 360).await;
+        assert!(previews.len() >= 10, "{} in a second", previews.len());
+        for preview in previews.iter().skip(1) {
+            assert_eq!((preview.width, preview.height), (640, 360));
+            let color = preview.color();
+            let is_yellow = color.iter().zip(yellow).all(|(one, other)| one.abs_diff(other) < 3);
+            assert_eq!(is_yellow, is_zoomed, "{color:?}");
+        }
+    }
+
+    // The cover is shown whole, and the zoom goes on behind it.
+    app.say(json!({ "zoom": true }));
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    for preview in app.look(640, 360).await.iter().skip(1) {
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    app.say(json!({ "cover": null }));
+    app.wait(1).await;
+    assert!(corners.lock().unwrap().iter().all(|light| *light > 120));
 }
 
 #[tokio::test(flavor = "multi_thread")]

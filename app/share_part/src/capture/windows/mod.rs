@@ -13,6 +13,7 @@ use crate::cover::Mark;
 use crate::previews::{LONGEST, Previews, Small, fit};
 use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
 use crate::rebuild::Rebuilder;
+use crate::zoom::{Part, Zoom};
 
 // As in card.h.
 const PROCESSOR: i32 = 0;
@@ -49,6 +50,9 @@ struct RawWanted {
     light_height: i32,
     light_kbps: i32,
     light_key_frame: bool,
+    part_left: f32,
+    part_top: f32,
+    part_size: f32,
     wait_us: i64,
 }
 
@@ -85,6 +89,7 @@ unsafe extern "C" {
         take: Take,
         context: *mut c_void,
     ) -> i32;
+    fn null9_capture_mouse(capture: *const RawCapture, across: *mut f64, down: *mut f64) -> bool;
     fn null9_capture_close(capture: *mut RawCapture);
     fn null9_encoder_works(encoder: i32, format: i32) -> bool;
 }
@@ -125,6 +130,15 @@ impl Capture {
         NonNull::new(unsafe { null9_capture_open(&raw const source) }).map(Self)
     }
 
+    /// Where the mouse is in what is captured, from 0 to 1 across and down.
+    fn mouse(&self) -> Option<(f64, f64)> {
+        let (mut across, mut down) = (0.0, 0.0);
+        // SAFETY: the capture is open, and both are there until it returns.
+        let is_there =
+            unsafe { null9_capture_mouse(self.0.as_ptr(), &raw mut across, &raw mut down) };
+        is_there.then_some((across, down))
+    }
+
     /// Gives what there is to the taker, and waits for it until `due`. Until there is a `cover`, the
     /// pictures are marked as the screen, even if the share wants one.
     fn next(
@@ -132,6 +146,7 @@ impl Capture {
         wanted: &Wanted,
         small: Option<PreviewSize>,
         cover: Option<&Drawn>,
+        part: Part,
         due: Instant,
         taker: &mut Taker,
     ) -> Went {
@@ -152,6 +167,9 @@ impl Capture {
             light_height: wanted.light.map_or(0, |light| number(light.height)),
             light_kbps: wanted.light.map_or(0, |light| number(light.kbps)),
             light_key_frame: wanted.light.is_some_and(|light| light.key_frame),
+            part_left: part.left as f32,
+            part_top: part.top as f32,
+            part_size: part.size as f32,
             wait_us: wait.as_micros().try_into().unwrap_or(i64::MAX),
         };
         let context = std::ptr::from_mut(taker).cast();
@@ -345,6 +363,7 @@ impl super::Source for super::Desktop {
             is_encoded: false,
         };
         let mut drawn = None;
+        let mut zoom = Zoom::default();
         let mut next = Instant::now();
         loop {
             let mut wanted = taker.wanted.clone();
@@ -353,9 +372,12 @@ impl super::Source for super::Desktop {
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
             drawn = Drawn::next(drawn, &wanted, taker.captured);
+            // Nobody needs to know where the mouse is at other times.
+            let mouse = if wanted.zoom { capture.mouse() } else { None };
+            let part = zoom.next(wanted.zoom, mouse, Instant::now());
             let interval = Duration::from_secs(1) / wanted.frame_rate;
             next += interval;
-            let went = capture.next(&wanted, small, drawn.as_ref(), next, &mut taker);
+            let went = capture.next(&wanted, small, drawn.as_ref(), part, next, &mut taker);
             if went == Went::Ended {
                 return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
             }

@@ -50,7 +50,7 @@ moves, and in brackets what 95 of 100 stay under. No move was lost.
 ## What the app has to do
 
 **Ask for it, and check that it comes.** An app names one of three ways when it asks to share:
-no mouse, the mouse drawn into the picture, which Null9 asks for today, or the mouse beside the
+no mouse, the mouse drawn into the picture, or the mouse beside the
 picture. So:
 
 - **Look at `AvailableCursorModes` first.** A desktop may refuse a way that it doesn't offer. The media
@@ -84,7 +84,8 @@ compared both in GNOME and KDE.
 **The media library has most of this,** in `DesktopAndCursorComposer`, and its
 `SharedScreenCastStream` can be asked for the place. But we read three things in
 [its source](https://github.com/webrtc-sdk/webrtc/blob/m150_release/modules/desktop_capture/linux/wayland/shared_screencast_stream.cc)
-that the builder has to look at. We didn't try them:
+that the builder has to look at. The share part has since been built with all three solved, as
+[its README](../../app/share_part/README.md#the-zoom) says:
 
 - It takes the mouse's `RGBA` as `BGRA`, so a colored mouse would have red and blue swapped.
 - It passes over a picture of the mouse without a size, so a mouse that is hidden that way, as
@@ -113,8 +114,9 @@ that the builder has to look at. We didn't try them:
   and the mouse the same way as here.
 - **Real games,** screens at 125% or 150%, two screens, HDR, and a mouse in color.
 - **Hyprland, COSMIC and niri.** They wouldn't start here or aren't in Ubuntu, so the table says what their source says.
-- **The app itself.** The trial asks the desktop and reads PipeWire in the same way as the media library, but
-  without it.
+- **The app itself.** This trial asks the desktop and reads PipeWire in the same way as the media library, but
+  without it. We ran the finished share part in the same containers by hand, on GNOME 46, GNOME 50 and Plasma 5.27.
+  Viewers would see the enlarged part in less than 0.2 seconds, and a hidden mouse was not in the picture.
 
 ## Run it
 
