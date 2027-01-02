@@ -435,7 +435,7 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft, Factorio and Terraria. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft, Factorio, Terraria and Valheim. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
 - **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
@@ -445,10 +445,14 @@ app treats each one as a hostile file:
   file, and refuses a name that is there twice, passwords, and a file that is not where the
   list says. It never looks into a zip file inside of another.
 - **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
-  512 MB for everything that is read and unpacked. In Steam's workshop, it looks into 10,000
-  folders, and never in circles. Over a limit, the list says that it is not complete.
+  512 MB for everything that is read and unpacked. In Steam's workshop and in the folder for
+  Valheim, it looks into 10,000 folders, and never in circles. Over a limit, or if a folder can't be read, the list says that it is not complete.
+- **Links are followed,** because people and mod managers keep mods in other places with them. Only
+  names and versions of mods come out of such a place.
 - **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
   that could not be read.
+- **Mods for Valheim are programs.** The app reads the tables in them that describe a program for .NET, and
+  takes only what the mod tells BepInEx about itself. It never runs or loads one.
 - **A broken file is skipped** and named, and the others are still read.
 - **Checksums are not checked.** A damaged file can show a wrong name, and nothing else follows from it.
 
@@ -744,8 +748,8 @@ this already. The app gets its part later. [Asking your own AI](own-ai.md) has t
 ## News of games
 
 A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
-at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
-server has this already. The app gets its part later.
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. In the
+app this is still behind a switch, "Try what comes after 0.5.0", which only test versions have.
 
 - **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
   Never anything about people, the server's name or its version. It asks about each game at most
@@ -785,9 +789,8 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
 
 ## Game servers
 
-A host can let a server show the group's own game servers. It is off by default.
-[Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works. Restarting them is
-not built.
+A host can let a server show the group's own game servers, and let people restart them. Both are off by
+default. [Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works.
 
 - **The Null9 server contacts no game server.** A program of its own asks those that the host listed in a
   file on the machine. Nobody can add an address in the app, so a stolen account can't use this to
@@ -795,12 +798,19 @@ not built.
 - That program reads what strangers may send. So it has no secret, no database and no control over
   Docker, and can't reach what listens only for the machine itself. It can reach the host's network
   and the internet, as any program in Docker can.
-- Both programs cut and clean the words that a game server sends. A game server can still lie about
+- That program and the Null9 server both cut and clean the words that a game server sends. A game server can still lie about
   itself.
 - **Names of players** stay out unless the host turns them on for that game server. What was asked
   is replaced twice a minute, and is not logged or stored in the database.
 - The address to join is visible to all members of a server that shows it. The address where the
   program asks is not.
+- **Restarting is a second program, with Docker's socket,** so it is as powerful as root. It has no
+  network. The Null9 server can only leave it an empty file with the id of a game server.
+- It goes through the host's own list, restarts only a container that runs and is listed, and never one
+  of Null9's own. **Someone who took over the Null9 server can restart the listed game servers, each
+  once in 10 minutes, and nothing else.** That program keeps those times where the Null9 server can't write.
+- It takes the permission `restart_game_servers`, which only the owner and administrators have at first.
+  The server's log says who did it, and members who see the game server see who was last.
 
 ## Cameras
 
@@ -1061,6 +1071,9 @@ A game that they add by hand counts as picked.
 - Games say this over the local connection that they use for Discord's app. The app answers
   there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
+- Someone who chooses a game for the news in a channel gets a list of the Steam games on their computer, whether
+  they share what they play or not. The app reads Steam's own files for it when that window opens. The
+  server learns only the game that they choose.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the
   secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns
@@ -1230,6 +1243,8 @@ hold the microphone open.
   another program comes to the front. What is held when Null9 comes back doesn't count. With a mouse or a
   finger it also ends when the call has to reconnect, or when something opens over the button.
 - **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
+- **On a TV nobody is heard.** While the big screen is chosen there, Null9 neither asks for the microphone nor
+  opens it, also for a voice message or to test it. Choosing the big screen in a call closes it at once. Someone who then chooses the normal view in a call stays muted until they unmute.
 - Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
   buttons.
 
@@ -1239,7 +1254,8 @@ These have a security design. Nothing of them is built yet, except where it says
 
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
-- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into. It is built, and
+  test versions can turn it on
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

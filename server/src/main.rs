@@ -78,6 +78,7 @@ Usage: null9-server [command]
                               After a move, go back to this machine
   check-game-servers <file>   Ask the game servers in the host's list once, and say what
                               members would see
+  list-game-containers <file> List the containers in it that people can restart
   ask-game-servers <file> <folder>
                               Go on asking them, and leave the answers in the folder
   healthcheck                 Exit with 0 if the server on this machine is healthy
@@ -140,6 +141,7 @@ async fn main() -> ExitCode {
         ["take-back"] => take_back(false).await,
         ["take-back", "--new-was-opened"] => take_back(true).await,
         ["check-game-servers", list] => check_game_servers(list).await,
+        ["list-game-containers", list] => list_game_containers(list),
         ["ask-game-servers", list, folder] => ask_game_servers(list, folder).await,
         ["healthcheck"] => healthcheck().await,
         ["check-backups"] => check_backups().await,
@@ -465,6 +467,16 @@ fn game_servers(file: &str) -> Result<Vec<Listed>, String> {
 async fn check_game_servers(file: &str) -> Result<(), String> {
     for shown in ask::once(&game_servers(file)?).await {
         println!("{shown}");
+    }
+    Ok(())
+}
+
+/// For game-servers.sh. An id and a container's name hold no spaces.
+fn list_game_containers(file: &str) -> Result<(), String> {
+    for listed in game_servers(file)? {
+        if let Some(container) = listed.container {
+            println!("{} {container}", listed.id);
+        }
     }
     Ok(())
 }

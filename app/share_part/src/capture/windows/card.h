@@ -52,6 +52,14 @@ struct Null9Wanted {
   const uint8_t* cover;
   int32_t cover_width;
   int32_t cover_height;
+  // Encode every picture in a second size too, with at most so many lines, unless this is 0. If
+  // the card can't do both, only the larger one goes on.
+  int32_t light_height;
+  int32_t light_kbps;
+  bool light_key_frame;
+  // In microseconds, until the next call is due. Waits about so long for a new picture and for the
+  // encoder, so that each picture goes out as soon as it is done.
+  int64_t wait_us;
 };
 
 struct Null9Picture {
@@ -74,6 +82,8 @@ struct Null9Picture {
   // The turn that was wanted when the picture went into the encoder, and whether it is the cover.
   uint64_t turn;
   bool is_cover;
+  // Whether it is the smaller of two sizes.
+  bool is_light;
 };
 
 enum Null9State : int32_t {
@@ -81,6 +91,8 @@ enum Null9State : int32_t {
   kGoesOn = 0,
   // The window was closed, or Windows does not let us capture this.
   kEnded = 1,
+  // It goes on too, but nothing went into the encoder, because nothing changed.
+  kSameAsBefore = 2,
 };
 
 struct Null9Capture;

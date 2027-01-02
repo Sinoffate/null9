@@ -212,6 +212,7 @@ class StreamSender implements Streaming {
         sourceHeight: source?.height,
         height: stream.linesOf(source),
         mostKbps: stream.wish.maxKbps,
+        format: stream.part?.sentAs ?? ShareFormat.h264,
       );
 
   ShareEncoding _encodingFor(_Stream stream, PictureSize? size) {
@@ -733,6 +734,8 @@ String? whyStreamEnded(OwnShareEnd end) => switch (end) {
     'Your stream ended, because you may not stream there any more.',
   OwnShareEnd.notPrivate =>
     'Your stream ended, because the server broke a rule that keeps it private.',
+  // Only a terminal ends for want of an answer.
+  OwnShareEnd.noAnswer ||
   OwnShareEnd.failed => 'Your stream ended, because it could not get its keys.',
 };
 

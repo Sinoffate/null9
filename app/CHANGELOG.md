@@ -275,6 +275,8 @@ The first version of the app, for testing calls between a few people.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
+- On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
+  moves on your screen, it also takes less data and less work from the card.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
@@ -314,7 +316,8 @@ The first version of the app, for testing calls between a few people.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
-  Windows and Linux, the strong noise removal rests while your microphone is closed.
+  Windows and Linux, the strong noise removal rests while your microphone is closed. On Linux,
+  the line around the window no longer doubles the work of drawing.
 - Use Null9 as a command line. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.

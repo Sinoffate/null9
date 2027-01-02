@@ -598,6 +598,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/game-servers", get(game_servers::show))
         .route(
+            "/servers/{server}/game-servers/{game}/restart",
+            post(game_servers::restart::restart),
+        )
+        .route(
             "/servers/{server}/game-servers/choices",
             get(game_servers::choices).put(game_servers::choose),
         )

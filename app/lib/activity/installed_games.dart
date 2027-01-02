@@ -72,6 +72,27 @@ String? _realFolder(String path) {
   }
 }
 
+/// A game by its number at Steam.
+typedef SteamGame = ({int number, String name});
+
+/// The games that Steam says it installed, by name. Reads only its files on this computer.
+/// Slow enough to run outside the main isolate.
+List<SteamGame> findSteamGames() => steamGamesIn(_steamFolders());
+
+/// The games of the Steam in each of [folders].
+@visibleForTesting
+List<SteamGame> steamGamesIn(Iterable<String> folders) {
+  final names = {
+    for (final folder in folders)
+      for (final game in gamesOfSteam(folder))
+        if (game.steamApp case final number? when number > 0) number: game.name,
+  };
+  return [
+    for (final MapEntry(key: number, value: name) in names.entries)
+      (number: number, name: name),
+  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+}
+
 /// These come with Steam or run beside games, and are no games.
 const _notGames = {
   '228980', // Steamworks Common Redistributables

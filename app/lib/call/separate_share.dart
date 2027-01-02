@@ -91,6 +91,9 @@ class SeparateShare {
       ? null
       : (now: _part.format, wish: _wish, isForViewers: _format != _wish);
 
+  /// What the pictures go out as now. H.264 for a stream, which has no other.
+  ShareFormat get sentAs => format?.now ?? ShareFormat.h264;
+
   /// Whether pictures go out, encrypted. The program has seen that itself.
   bool get isEncrypted {
     final keys = _keys;

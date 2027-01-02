@@ -32,7 +32,7 @@ INTERFACE = "null9-private"
 # What setup.sh gets on the other machines.
 PUBLIC = "203.0.113.5"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "spare", "move", ".env")
+LEFT = ("secrets", "files", "nightly", "update", "spare", "move", "games", "game-servers.conf", ".env")
 GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
