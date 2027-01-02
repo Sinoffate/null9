@@ -46,6 +46,9 @@ const logActions = {
   'board_deleted': 'Whiteboards deleted',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
+  'game_news_added': 'Games chosen for news',
+  'game_news_changed': 'Game news changed',
+  'game_news_removed': 'Games taken off the news',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -197,6 +200,14 @@ String logText(Session session, LogEntry entry) {
     'theme_removed' => 'took out a theme that $whom shared',
     'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
+    'game_news_added' =>
+      'chose ${text('name') ?? 'a game'} for game news in $place',
+    'game_news_changed' => switch (_change(details, 'name')) {
+      (_, final name) => 'changed the game news of $name in $place',
+      null => 'changed the news of a game in $place',
+    },
+    'game_news_removed' =>
+      'took ${text('name') ?? 'a game'} off the game news in $place',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role$onlyIn',

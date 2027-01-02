@@ -17,6 +17,7 @@ import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
@@ -1644,6 +1645,70 @@ void main() {
     });
   });
 
+  test('reads and changes the games with news', () async {
+    const game = {
+      'id': 'g1',
+      'app_id': 252490,
+      'name': 'Rust',
+      'channel_id': 'c1',
+      'only_updates': true,
+      'works': null,
+    };
+    answer = (request, _) => switch (request.method) {
+      'GET' => reply(request, 200, {
+        'is_on': true,
+        'games': [
+          game,
+          {...game, 'id': 'g2', 'works': false},
+        ],
+      }),
+      'DELETE' => reply(request, 204),
+      _ => reply(request, request.method == 'POST' ? 201 : 200, game),
+    };
+    final list = await api.gameNews.list('s1');
+    expect(list.isOn, isTrue);
+    expect([for (final one in list.games) one.works], [null, false]);
+    expect(list.games.first.name, 'Rust');
+    await api.gameNews.add(
+      's1',
+      appId: 252490,
+      name: 'Rust',
+      channelId: 'c1',
+      onlyUpdates: false,
+    );
+    await api.gameNews.change(
+      'g1',
+      name: 'Rust 2',
+      channelId: 'c2',
+      onlyUpdates: true,
+    );
+    await api.gameNews.remove('g1');
+    expect(
+      [
+        for (final (method, path, body, _) in requests) [method, path, body],
+      ],
+      [
+        ['GET', '/api/v1/servers/s1/game-news', null],
+        [
+          'POST',
+          '/api/v1/servers/s1/game-news',
+          {
+            'app_id': 252490,
+            'name': 'Rust',
+            'channel_id': 'c1',
+            'only_updates': false,
+          },
+        ],
+        [
+          'PATCH',
+          '/api/v1/game-news/g1',
+          {'name': 'Rust 2', 'channel_id': 'c2', 'only_updates': true},
+        ],
+        ['DELETE', '/api/v1/game-news/g1', null],
+      ],
+    );
+  });
+
   test('reads and changes tournaments', () async {
     const base = '/api/v1/tournaments/t1';
     final about = {
@@ -2380,6 +2445,37 @@ void main() {
       [for (final (method, path, _, _) in requests) (method, path)],
       [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
     );
+  });
+
+  test('asks for the time, and starts and stops a timer', () async {
+    answer = (request, _) => request.uri.path.endsWith('/clock')
+        ? reply(request, 200, {'now': 1767000000123})
+        : reply(request, 204);
+    expect(await api.serverTime(), 1767000000123);
+    await api.startTimer(
+      'c1',
+      const TimerPlan(
+        round: Duration(minutes: 25),
+        pause: Duration(minutes: 5),
+        rounds: 4,
+        name: 'Chess',
+      ),
+    );
+    await api.stopTimer('c1');
+    expect(
+      [for (final (method, path, _, _) in requests) '$method $path'],
+      [
+        'GET /api/v1/clock',
+        'PUT /api/v1/channels/c1/timer',
+        'DELETE /api/v1/channels/c1/timer',
+      ],
+    );
+    expect(requests[1].$3, {
+      'round_seconds': 1500,
+      'break_seconds': 300,
+      'rounds': 4,
+      'name': 'Chess',
+    });
   });
 
   test('says who was in the way of a change', () async {

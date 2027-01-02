@@ -12,6 +12,7 @@ import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -28,6 +29,7 @@ import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../timer/call_timer.dart';
 import '../watch_together/shared_video.dart';
 import 'models.dart';
 
@@ -42,6 +44,7 @@ abstract interface class Null9Api implements FileSource {
   PermissionApi get permissions;
   BadgeApi get badges;
   TournamentApi get tournaments;
+  GameNewsApi get gameNews;
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;
@@ -721,6 +724,13 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// The time by the server's clock, in milliseconds since 1970.
+  Future<int> serverTime();
+
+  /// Starts a timer for everyone in a call that this device is in.
+  Future<void> startTimer(String channelId, TimerPlan plan);
+  Future<void> stopTimer(String channelId);
 
   /// Asks the people in a call to let this person in. They read [message].
   Future<void> knock(String channelId, {String message = ''});

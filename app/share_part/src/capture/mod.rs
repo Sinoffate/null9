@@ -41,6 +41,8 @@ pub enum Picture {
         /// Whether this is the smaller of two sizes. Each one comes on its own.
         is_light: bool,
     },
+    /// Nothing changed since the last encoded one, so that none was made this time.
+    SameAsBefore,
 }
 
 /// What a source should capture and encode.

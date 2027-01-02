@@ -31,6 +31,7 @@ import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
+import 'debug_log/card_pictures.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
@@ -129,6 +130,7 @@ Future<void> main(List<String> arguments) async {
     isGamingMode: isSteamGamingMode(),
   );
   CardDecoding.here?.follow(settings);
+  CardPictures.here?.follow(debugLog);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
   await frame?.follow(
@@ -202,6 +204,7 @@ Future<void> main(List<String> arguments) async {
     player: tones,
     headsetPlayer:
         tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
+    playOnPhone: phone == null ? null : playOnPhone,
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -286,6 +289,7 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    playTimerSound: sounds.timer,
     sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android

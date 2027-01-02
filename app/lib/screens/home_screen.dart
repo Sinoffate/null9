@@ -16,6 +16,7 @@ import '../api/null9_api.dart';
 import '../big_screen/big_parts.dart';
 import '../big_screen/big_screen.dart';
 import '../big_screen/pick.dart';
+import '../big_screen/big_watch.dart' show isPlaying;
 import '../call/card_decoding.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
@@ -117,6 +118,7 @@ import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import '../ui/phone_sheet.dart';
 import '../ui/tray.dart';
+import '../ui/tv.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_choices.dart';
 import '../cameras/camera_signs.dart';
@@ -130,6 +132,9 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
 import 'bar_tab.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../timer/call_timers.dart';
+import '../timer/timer_sign.dart';
 import 'beside.dart';
 import 'call_bar.dart';
 import '../voice_widgets/voice_widgets.dart';
@@ -252,6 +257,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
+
+  var _keepsOn = false;
+
+  /// A TV stays on for a stream, in every view. A call alone lets it go dark, because nobody
+  /// looks at it.
+  void _keepScreenOn() {
+    final settings = widget.settings;
+    if (!settings.isTv || !settings.triesLater) return;
+    final isOn = _watching.state.value.watched.any(isPlaying);
+    if (isOn == _keepsOn) return;
+    _keepsOn = isOn;
+    unawaited(keepScreenOn(isOn));
+  }
+
   Hotkeys? get _hotkeys => widget.app.hotkeys;
   late final Starter _starter = widget.app.starter;
 
@@ -276,6 +295,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
   late final StreamSubscription<String> _toChannels;
   final _pokes = ReceivedPokes();
@@ -424,6 +444,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
+    _fromTimer = _session.timer.news.listen(_onTimer);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
       ..isHeldBack = widget.app.streamerMode.holdsBack
@@ -436,6 +457,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
+    _keepScreenOn();
     _watching.terminals.addListener(_onTerminals);
     _volumes = CallVolumes(
       _session.calls,
@@ -750,6 +772,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _open(channel);
   }
 
+  void _onTimer(TimerNews news) {
+    final timers = _session.timer;
+    final plan = timers.timer!.plan;
+    final mode = widget.app.streamerMode;
+    // Others may hear a screen reader too.
+    String safe(String text) =>
+        mode.hidesDetails ? mode.withoutInvites(text) : text;
+    _say(switch (news) {
+      TimerNews.started =>
+        '${timers.starter} started a timer, ${minutesText(plan.round.inMinutes)}'
+            '${plan.rounds == 1 ? '' : ', ${plan.rounds} rounds'}',
+      TimerNews.tenSecondsLeft => '10 seconds left',
+      TimerNews.roundOver when plan.pause > Duration.zero => 'Break',
+      TimerNews.roundOver ||
+      TimerNews.pauseOver => safe(plan.titleOf(timers.moment.value!.number)),
+      TimerNews.timeUp => 'Time is up',
+      TimerNews.stopped => '${timers.stopper} stopped the timer',
+    });
+    final tone = switch (news) {
+      TimerNews.roundOver || TimerNews.timeUp => Tone.timeUp,
+      TimerNews.pauseOver => Tone.breakOver,
+      _ => null,
+    };
+    if (tone != null && playsTimerSound(widget.settings)) {
+      widget.app.playTimerSound?.call(tone);
+    }
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -953,6 +1003,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.settings.removeListener(_onSettings);
     _session.removeListener(_onTeams);
     _watching.state.removeListener(_onWatching);
+    if (_keepsOn) unawaited(keepScreenOn(false));
     _watching.terminals.removeListener(_onTerminals);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
@@ -977,6 +1028,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromTimer.cancel());
     unawaited(_fromKnocks.cancel());
     unawaited(_toChannels.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
@@ -1100,6 +1152,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.events && !_session.hasEventsPage) {
       setState(() => _pane = _Pane.channel);
     }
+    // The switch for it can change at any time.
+    _session.timer.refresh();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
@@ -1110,6 +1164,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The last share is closed, so there is something else to look at again.
   void _onWatching() {
     if (_session.isCallElsewhere) return;
+    _keepScreenOn();
     final hasSome = _watching.state.value.watched.isNotEmpty;
     if (_pane == _Pane.watching) {
       setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);

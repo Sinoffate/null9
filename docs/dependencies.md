@@ -156,8 +156,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again),
   adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share), and hands the
   sound of a track to a [recording](call-keys.md#recording-a-call). On Windows
-  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
-  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  it also handles [HDR screens](../app/native/hdr_share/README.md), keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call), and
+  [shows video with the graphics card](../app/native/hw_show/README.md). The builds stop
   when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent, sound has keys of its own, only Opus is offered for it, and all its packets have

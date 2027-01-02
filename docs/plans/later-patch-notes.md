@@ -94,7 +94,7 @@ without the switch "Try what comes after 0.5.0", which
   send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
   game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
   An Android TV starts in it, with a sign-in page for the remote. There you only listen, and the screen stays on
-  while you watch a stream.
+  while you watch a stream. Nobody has tried this on a real TV yet, so please tell us how it goes.
 
 ## Streams
 
@@ -170,6 +170,11 @@ without the switch "Try what comes after 0.5.0", which
   and "Bring everyone back" ends it. This needs the permission to move people.
 - Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
 - Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -191,6 +196,9 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+- **Game news.** When a game gets an update on Steam, a post in a channel says so, with a button to read it in
+  your browser. Whoever manages the server chooses the games and their channels under "Game news" in its
+  settings. The app offers the Steam games on your computer, and only the one that you choose leaves it.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
@@ -272,6 +280,8 @@ without the switch "Try what comes after 0.5.0", which
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
 - The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
   when there was no good backup for 3 days.
+- News of games is off until you turn it on at the machine. "Health" says how, and what Steam then sees: the
+  internet address of your server and the chosen games, and nothing about people.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as

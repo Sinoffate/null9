@@ -12,6 +12,8 @@ import '../free_times/free_view.dart';
 import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
 import '../forms/form_view.dart';
+import '../game_news/game_news.dart';
+import '../game_news/news_post.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
@@ -25,6 +27,7 @@ import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../tabletop/roll_card.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
@@ -62,6 +65,7 @@ class MessageTile extends StatefulWidget {
     this.onMakeTask,
     this.onShowTask,
     this.onSaveCommand,
+    this.onChangeNews,
     this.onDelete,
   });
 
@@ -103,6 +107,9 @@ class MessageTile extends StatefulWidget {
 
   /// Saves the text as a short command of this person.
   final VoidCallback? onSaveCommand;
+
+  /// Opens the list of games with news.
+  final VoidCallback? onChangeNews;
   final VoidCallback? onDelete;
 
   @override
@@ -234,6 +241,7 @@ class _MessageTileState extends State<MessageTile> {
           onPressed: save,
         ),
     ];
+    final news = session.showsGameNews ? message.news : null;
     final items = menuGroups([
       [
         if (widget.mayReact && !message.isDeleted)
@@ -256,7 +264,13 @@ class _MessageTileState extends State<MessageTile> {
             text: 'Reply in a thread',
             onPressed: () => session.openThread(message),
           ),
-        if (message.body.isNotEmpty)
+        if (news?.page case final page?)
+          MenuRow(
+            icon: Icons.copy_outlined,
+            text: 'Copy the address',
+            onPressed: () => Clipboard.setData(ClipboardData(text: '$page')),
+          ),
+        if (message.body.isNotEmpty && news == null)
           MenuRow(
             icon: Icons.copy_outlined,
             text: 'Copy text',
@@ -321,6 +335,12 @@ class _MessageTileState extends State<MessageTile> {
           ),
       ],
       [
+        if (widget.onChangeNews case final change? when news != null)
+          MenuRow(
+            icon: Icons.settings_outlined,
+            text: 'Change game news…',
+            onPressed: change,
+          ),
         if (widget.onDelete case final delete? when !message.isDeleted)
           MenuRow(
             icon: Icons.delete_outline,
@@ -408,6 +428,7 @@ class _MessageTileState extends State<MessageTile> {
           nameColour: palette.roleOnMain(
             session.colourRoleOf(message.authorId)?.color,
           ),
+          news: session.showsGameNews ? message.news : null,
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
           isPinned: message.isPinned && PinsScope.of(context) != null,
@@ -507,6 +528,8 @@ class MessageContent extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 420),
           child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
         )
+      else if (message.news case final news? when session.showsGameNews)
+        NewsPost(news)
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
@@ -565,6 +588,7 @@ class MessageFrame extends StatelessWidget {
     required this.authorId,
     required this.name,
     this.nameColour,
+    this.news,
     required this.time,
     this.detail,
     this.isPinned = false,
@@ -578,6 +602,9 @@ class MessageFrame extends StatelessWidget {
 
   /// Null for the usual one.
   final Color? nameColour;
+
+  /// Set for news of a game, which nobody wrote. It has a sign in place of a picture.
+  final GamePost? news;
   final DateTime time;
   final String? detail;
 
@@ -589,6 +616,9 @@ class MessageFrame extends StatelessWidget {
   /// gets [name] and [time] then.
   final bool follows;
   final List<Widget> children;
+
+  /// Whether the name is one that says nothing about anyone.
+  bool get _isNobody => authorId == deletedAccountId && news == null;
 
   bool get _hasSigns => detail != null || isPinned;
 
@@ -622,14 +652,24 @@ class MessageFrame extends StatelessWidget {
           SizedBox(width: palette.picture)
         else
           SelectionContainer.disabled(
-            child: PersonPicture(
-              id: authorId,
-              name: name,
-              size: palette.picture,
-              opensProfile: true,
-              // The list of people leads there too.
-              takesFocus: false,
-            ),
+            child: news == null
+                ? PersonPicture(
+                    id: authorId,
+                    name: name,
+                    size: palette.picture,
+                    opensProfile: true,
+                    // The list of people leads there too.
+                    takesFocus: false,
+                  )
+                : Container(
+                    width: palette.picture,
+                    height: palette.picture,
+                    decoration: BoxDecoration(
+                      color: palette.selection,
+                      borderRadius: palette.corners,
+                    ),
+                    child: Icon(newsIcon, size: palette.picture * 0.55),
+                  ),
           ),
         const SizedBox(width: 12),
         Expanded(
@@ -638,26 +678,27 @@ class MessageFrame extends StatelessWidget {
             spacing: palette.nameGap,
             children: [
               if (!follows)
-                Wrap(
-                  spacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  children: [
-                    PersonName(
-                      name,
-                      id: authorId,
-                      style:
-                          PeopleLook.of(context)?.name ??
-                          const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                      roleColour: authorId == deletedAccountId
-                          ? palette.muted
-                          : nameColour,
-                    ),
-                    Text(timeOf(context, time), style: small),
-                    ..._signs(small),
-                  ],
+                ExcludeSemantics(
+                  excluding: news != null,
+                  child: Wrap(
+                    spacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    children: [
+                      PersonName(
+                        name,
+                        id: authorId,
+                        style:
+                            PeopleLook.of(context)?.name ??
+                            const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                        roleColour: _isNobody ? palette.muted : nameColour,
+                      ),
+                      Text(timeOf(context, time), style: small),
+                      ..._signs(small),
+                    ],
+                  ),
                 ),
               ...children,
               if (follows && _hasSigns)
@@ -668,15 +709,25 @@ class MessageFrame extends StatelessWidget {
         ?trailing,
       ],
     );
-    return follows
+    return follows || news != null
         ? Semantics(
             container: true,
             explicitChildNodes: true,
-            label: '$name, ${timeOf(context, time)}',
+            label: _spoken(context),
             child: row,
           )
         : row;
   }
+
+  /// What a screen reader says in place of the name and the time, and of what [NewsPost] shows.
+  String _spoken(BuildContext context) => [
+    name,
+    if (news case final news?) ...[
+      StreamerScope.safeText(context, news.name),
+      StreamerScope.safeText(context, news.title),
+    ],
+    timeOf(context, time),
+  ].join(', ');
 
   /// The time, the name and what was written, in columns.
   Widget _line(BuildContext context, TextStyle small) {
@@ -691,7 +742,7 @@ class MessageFrame extends StatelessWidget {
         fontWeight: FontWeight.bold,
         color: palette.warning,
       ),
-      roleColour: authorId == deletedAccountId ? palette.muted : nameColour,
+      roleColour: _isNobody ? palette.muted : nameColour,
       maxLines: maxLines,
       overflow: overflow,
     );
@@ -715,13 +766,16 @@ class MessageFrame extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!follows)
-                  Wrap(
-                    spacing: 10,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(when, style: small),
-                      who(),
-                    ],
+                  ExcludeSemantics(
+                    excluding: news != null,
+                    child: Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(when, style: small),
+                        who(),
+                      ],
+                    ),
                   ),
                 said,
               ],
@@ -735,14 +789,25 @@ class MessageFrame extends StatelessWidget {
               padding: const EdgeInsets.only(top: 3),
               child: follows
                   ? null
-                  : Text(when, maxLines: 1, softWrap: false, style: small),
+                  : ExcludeSemantics(
+                      excluding: news != null,
+                      child: Text(
+                        when,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: small,
+                      ),
+                    ),
             ),
           ),
           SizedBox(
             width: scaler.scale(96),
             child: follows
                 ? null
-                : who(maxLines: 1, overflow: TextOverflow.ellipsis),
+                : ExcludeSemantics(
+                    excluding: news != null,
+                    child: who(maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
           ),
           Expanded(child: said),
         ],
@@ -752,7 +817,7 @@ class MessageFrame extends StatelessWidget {
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      label: follows ? '$name, $when' : null,
+      label: follows || news != null ? _spoken(context) : null,
       child: row,
     );
   }
