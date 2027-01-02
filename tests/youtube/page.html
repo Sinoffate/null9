@@ -8,8 +8,9 @@
 <div id="player"></div>
 <script>
 'use strict';
-// A video of YouTube's own developer team, which their guide uses too.
-const VIDEO = 'M7lc1UVf-VE';
+// One of YouTube's own developer team, which their guide uses too, and the free film
+// "Big Buck Bunny" in case YouTube refuses the first.
+const VIDEOS = ['M7lc1UVf-VE', 'aqz-KE-bpKQ'];
 const began = performance.now();
 const tell = (text) => {
   const line = `${((performance.now() - began) / 1000).toFixed(2)} s  ${text}`;
@@ -55,7 +56,14 @@ async function drift(seconds) {
 async function test() {
   tell(`browser: ${navigator.userAgent}`);
   tell(`size: ${innerWidth} x ${innerHeight}, seen: ${document.visibilityState}`);
-  if (!await timed('starts at 60 s', () => player.loadVideoById({ videoId: VIDEO, startSeconds: 60 }), 1)) {
+  let works = false;
+  for (const videoId of VIDEOS) {
+    works = await timed(`starts ${videoId} at 60 s`, () => player.loadVideoById({ videoId, startSeconds: 60 }), 1);
+    if (works) break;
+  }
+  if (!works) {
+    // So that whoever watches can read what the player says.
+    await wait(5000);
     tell('test ended early');
     return;
   }
@@ -104,7 +112,10 @@ function onYouTubeIframeAPIReady() {
         tell(`state ${data}`);
         waiting = waiting.filter((one) => one.state !== data || one.done(true));
       },
-      onError: ({ data }) => tell(`FAIL error ${data}`),
+      onError: ({ data }) => {
+        tell(`FAIL error ${data}`);
+        waiting.splice(0).forEach((one) => one.done(false));
+      },
       onAutoplayBlocked: () => tell('FAIL the browser blocked the start'),
     },
   });

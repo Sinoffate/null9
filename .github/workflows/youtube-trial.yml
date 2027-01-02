@@ -2,7 +2,7 @@ name: YouTube trial
 
 on:
   pull_request:
-    paths: ["tests/youtube/**", ".github/workflows/youtube-trial.yml"]
+    paths: ["tests/youtube/**", ".github/workflows/youtube-trial.yml", "scripts/scan_for_viruses.ps1"]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,8 @@ jobs:
           rc /nologo /fo %RUNNER_TEMP%\windows.res tests\youtube\windows.rc || exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /external:W0 /external:I webview2\build\native\include tests\youtube\windows.cpp %RUNNER_TEMP%\windows.res /Fe:out\youtube-trial.exe /Fo:%RUNNER_TEMP%\ webview2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib shlwapi.lib advapi32.lib version.lib || exit /b 1
           copy webview2\LICENSE.txt out\WebView2-LICENSE.txt
+      - name: Scan for viruses
+        run: scripts/scan_for_viruses.ps1 out/youtube-trial.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: youtube-trial-windows
@@ -70,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb gstreamer1.0-libav gstreamer1.0-plugins-good
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb gstreamer1.0-libav gstreamer1.0-plugins-good imagemagick tesseract-ocr
       - name: Build
         working-directory: tests/youtube
         run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -o youtube-trial linux.cpp $(pkg-config --cflags --libs webkit2gtk-4.1)
@@ -78,9 +80,15 @@ jobs:
       - name: Test without YouTube
         working-directory: tests/youtube
         run: xvfb-run -a ./youtube-trial --no-sandbox --quit --fake fake.js page.html
+      # The player says only on the screen why it refuses a video, and a page can't read that.
       - name: Try it with YouTube
         working-directory: tests/youtube
-        run: xvfb-run -a ./youtube-trial --no-sandbox --quit page.html || echo "Exit code $?"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" bash -c '
+            ./youtube-trial --no-sandbox --quit page.html &
+            sleep 6
+            import -window root screen.png && tesseract screen.png - 2>/dev/null | sed "/^ *$/d; s/^/on the screen: /"
+            wait $!' || echo "Exit code $?"
 
   android:
     runs-on: ubuntu-24.04
