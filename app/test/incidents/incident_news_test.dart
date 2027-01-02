@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -157,6 +158,21 @@ void main() {
     expect(system.visible, isEmpty);
     live = FakeLive();
     await start();
+    expect(cards(), isEmpty);
+  });
+
+  test('a refusal is not asked about again and again', () async {
+    await start();
+    api.failures['incident i1'] = const ApiException(
+      ApiProblem.forbidden,
+      'No.',
+    );
+    await breaks();
+    for (var i = 0; i < 3; i++) {
+      notifications.incidentNews!.look();
+      await pumpEventQueue();
+    }
+    expect(api.log.where((line) => line == 'incident i1'), hasLength(1));
     expect(cards(), isEmpty);
   });
 

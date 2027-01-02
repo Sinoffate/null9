@@ -43,6 +43,9 @@ class IncidentNews extends ChangeNotifier {
 
   /// Those that the app asks the server about.
   final Set<String> _asking = {};
+
+  /// Those that the server tells this person nothing about.
+  final Set<String> _refused = {};
   bool _isDisposed = false;
 
   /// What to show in the app, the newest last.
@@ -58,9 +61,12 @@ class IncidentNews extends ChangeNotifier {
     final news = _session.newIncidents;
     final ids = {for (final (_, channel) in news) channel.incident!.id};
     _dropWhere((one) => !ids.contains(one.id));
+    _refused.retainAll(ids);
     for (final (server, channel) in news) {
       final id = channel.incident!.id;
-      if (_told.contains(id) || _asking.contains(id)) continue;
+      if ({..._asking, ..._refused}.contains(id) || _told.contains(id)) {
+        continue;
+      }
       if (_isWanted(server, channel)) unawaited(_tell(server, channel, id));
     }
   }
@@ -77,7 +83,10 @@ class IncidentNews extends ChangeNotifier {
           ?.addedByName;
     } on ApiException catch (error) {
       // It is too important to leave out for a name.
-      if (!error.isPassing) return;
+      if (!error.isPassing) {
+        _refused.add(id);
+        return;
+      }
     } finally {
       _asking.remove(id);
     }

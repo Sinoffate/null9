@@ -22,7 +22,7 @@ Future<void> addEntry(
 ) => showCallWindow<void>(
   context,
   _EntryWindow(session: session, incident: incident),
-  closesBeside: false,
+  keepsCall: true,
 );
 
 /// The same for an [entry] that they typed before.
@@ -34,8 +34,15 @@ Future<void> correctEntry(
 ) => showCallWindow<void>(
   context,
   _EntryWindow(session: session, incident: incident, entry: entry),
-  closesBeside: false,
+  keepsCall: true,
 );
+
+/// The moment to send for a clock that showed [opened] and that nobody touched. Null for now.
+DateTime? shownMoment(DateTime opened, {required DateTime now}) =>
+    now.difference(opened) < const Duration(minutes: 1) &&
+        now.minute == opened.minute
+    ? null
+    : opened;
 
 class _EntryWindow extends StatefulWidget {
   const _EntryWindow({
@@ -62,6 +69,10 @@ class _EntryWindowState extends State<_EntryWindow> {
     _ => null,
   };
   late final String _firstClock;
+  final _openedAt = DateTime.now();
+
+  /// The entries from before a try whose answer got lost. Null if there was none.
+  Set<String>? _before;
   bool _isReadyToShow = false;
   bool _isBusy = false;
 
@@ -77,7 +88,7 @@ class _EntryWindowState extends State<_EntryWindow> {
     if (_isReadyToShow) return;
     _isReadyToShow = true;
     _clock.text = _firstClock = clockOf(
-      widget.entry?.at ?? DateTime.now(),
+      widget.entry?.at ?? _openedAt,
       has24Hours: _has24Hours,
     );
   }
@@ -131,13 +142,22 @@ class _EntryWindowState extends State<_EntryWindow> {
     final old = widget.entry;
     try {
       // The server has no way to change one, and this order loses nothing.
+      if (!_isAdded) _isAdded = await _isThereAlready();
       if (!_isAdded) {
-        await incidents.addWords(
-          id,
-          _words.text.trim(),
-          // To the second, unless someone wrote another time.
-          at: _isChanged ? _at : old?.at,
-        );
+        final before = {...?incidents.of(id)?.entries.map((one) => one.id)};
+        try {
+          await incidents.addWords(
+            id,
+            _words.text.trim(),
+            // To the second, unless someone wrote another time.
+            at: _isChanged
+                ? _at
+                : old?.at ?? shownMoment(_openedAt, now: DateTime.now()),
+          );
+        } on ApiException catch (error) {
+          if (error.problem == ApiProblem.offline) _before = before;
+          rethrow;
+        }
         _isAdded = true;
       }
       if (old != null) await incidents.removeEntry(id, old.id);
@@ -149,6 +169,23 @@ class _EntryWindowState extends State<_EntryWindow> {
         _problem = error.message;
       });
     }
+  }
+
+  /// Whether the last try worked after all, and only its answer got lost.
+  Future<bool> _isThereAlready() async {
+    final before = _before;
+    if (before == null) return false;
+    final session = widget.session;
+    final (incident: _, :entries) = await session.api.incidents.show(
+      widget.incident.id,
+    );
+    _before = null;
+    return entries.any(
+      (one) =>
+          !before.contains(one.id) &&
+          one.addedBy == session.account.id &&
+          one.words == _words.text.trim(),
+    );
   }
 
   Future<void> _pick() async {

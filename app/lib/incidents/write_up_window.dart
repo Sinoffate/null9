@@ -38,7 +38,7 @@ Future<void> writeItUp(
     incident: incident,
     saver: saver,
   ),
-  closesBeside: false,
+  keepsCall: true,
 );
 
 class _WriteUpWindow extends StatefulWidget {
@@ -181,7 +181,12 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
     } on WriteUpProblem catch (error) {
       problem = error;
     }
-    if (isDone) _session.incidents.drafts.remove(widget.incident.id);
+    final isTooLate = problem?.step == WriteUpStep.over;
+    if (isTooLate) _session.incidents.changed(widget.incident.id);
+    // Nothing is left to do with it then, also if this breaks once more.
+    if (isDone || isTooLate && _draft.isPosted) {
+      _session.incidents.drafts.remove(widget.incident.id);
+    }
     if (!mounted) return;
     if (isDone) return Navigator.pop(context);
     setState(() {
@@ -214,7 +219,7 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
     final task = await showCallWindow<LeftTask>(
       context,
       _TaskWindow(session: _session, channel: _target),
-      closesBeside: false,
+      keepsCall: true,
     );
     if (task != null && mounted) setState(() => _draft.tasks.add(task));
   }
@@ -289,6 +294,21 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
     required VoidCallback? again,
     required VoidCallback? save,
   }) {
+    if (problem.step == WriteUpStep.over) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: StateCard(
+          icon: brokenIcon,
+          title: problem.message,
+          text: _draft.isPosted
+              ? 'Yours is posted too, so there are two write-ups now.'
+              : _draft.isSettled
+              ? 'Yours may be posted too, because the connection broke off.'
+              : 'Nothing was posted. You can still save yours as a file.',
+          isLive: true,
+        ),
+      );
+    }
     final (title, more) = switch (problem.step) {
       WriteUpStep.message => (
         'The write-up was not posted',
@@ -305,6 +325,7 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
             : 'The file is saved, but this is still open',
         '',
       ),
+      WriteUpStep.over => (problem.message, ''),
     };
     return Padding(
       padding: const EdgeInsets.only(top: 14),
@@ -339,19 +360,31 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
     final target = _target;
     final inCharge = (timeline?.incident ?? incident).inChargeName;
     final now = DateTime.now();
+    final isOver = timeline?.incident.isOver ?? false;
+    // Someone else can be faster while this one still writes.
+    final other = timeline == null || _isBusy || _draft.isSettled
+        ? null
+        : _session.endedByOther(timeline);
+    final problem = other == null
+        ? _problem
+        : WriteUpProblem(
+            WriteUpStep.over,
+            '$other already said that it works again',
+          );
     final isReady =
         !_isBusy &&
+        !(isOver && problem?.step == WriteUpStep.over) &&
         target != null &&
         (_newReaders(target) != null || _hasFailed(target));
     final post = isReady ? () => unawaited(_post(target)) : null;
     final save = _isBusy || timeline == null
         ? null
         : () => unawaited(_save(timeline));
-    final again = switch (_problem?.step) {
+    final again = switch (problem?.step) {
       WriteUpStep.file => save,
-      WriteUpStep.end when !_isBusy => () => unawaited(
+      WriteUpStep.end when !_isBusy && !_draft.isPosted => () => unawaited(
         _do(() async {
-          await _draft.end(_session, incident);
+          await _draft.endSaved(_session, incident);
           return true;
         }),
       ),
@@ -389,7 +422,7 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
                   Icons.schedule,
                   spanText(
                     incident.beganAt,
-                    _draft.endedAt ?? now,
+                    timeline?.incident.endedAt ?? now,
                     now: now,
                     saysToday: false,
                     has24Hours: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -444,6 +477,7 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
                                 channel: widget.channel,
                                 incidentId: incident.id,
                               ),
+                              keepsCall: true,
                             ),
                           ),
                     child: const Text('Change'),
@@ -476,8 +510,7 @@ class _WriteUpWindowState extends State<_WriteUpWindow> {
               ],
             ),
             if (target != null) ?_readers(target),
-            if (_problem case final problem?)
-              _wentWrong(problem, again: again, save: save),
+            if (problem != null) _wentWrong(problem, again: again, save: save),
           ],
         ),
       ],

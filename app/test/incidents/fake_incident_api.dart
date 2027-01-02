@@ -58,6 +58,9 @@ class FakeIncidentApi implements IncidentApi {
   /// Makes the next change work, and then loses its answer.
   bool losesNextAnswer = false;
 
+  /// What happens just before the next one ends.
+  void Function()? beforeEnd;
+
   /// Tells the app of a message that changed, as the server does.
   void Function(Message message)? onMessage;
   int _count = 0;
@@ -140,6 +143,13 @@ class FakeIncidentApi implements IncidentApi {
     inChargeName: one.inCharge == null ? null : _nameOf(one.inCharge!),
     isNew: one.isNew,
   );
+
+  /// Someone else says that it works again.
+  void endedBy(FakeIncident one, String by) {
+    one.endedAt = DateTime.now();
+    note(one, EntryKind.ended, by: by, at: one.endedAt);
+    tellChannels();
+  }
 
   /// Puts the channels of everything that broke behind the others, as they are now.
   void tellChannels() {
@@ -304,6 +314,9 @@ class FakeIncidentApi implements IncidentApi {
   Future<Incident> end(String id, {String? writeUpId}) async {
     _note('end $id${writeUpId == null ? '' : ' with $writeUpId'}');
     final one = _find(id);
+    final before = beforeEnd;
+    beforeEnd = null;
+    before?.call();
     if (one.endedAt != null) {
       throw const ApiException(ApiProblem.conflict, 'This is over already.');
     }

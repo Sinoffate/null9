@@ -694,7 +694,6 @@ class Session extends ChangeNotifier {
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
-  final _incidentNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -850,9 +849,6 @@ class Session extends ChangeNotifier {
 
   /// Each [LiveTaskGiven] and [LiveTaskSeen].
   Stream<LiveUpdate> get taskNews => _taskNews.stream;
-
-  /// Each [LiveIncidentOpened] and [LiveIncidentSeen].
-  Stream<LiveUpdate> get incidentNews => _incidentNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1712,12 +1708,10 @@ class Session extends ChangeNotifier {
         tasks.wasSeen(taskId);
         _taskNews.add(update);
       case LiveIncidentOpened():
-        if (triesLater && _cursors.containsKey(update.serverId)) {
-          _incidentNews.add(update);
-        }
+        // The channel comes with an event of its own, and `IncidentNews` waits for that.
+        break;
       case LiveIncidentSeen(:final incidentId):
         _wasSeen(incidentId);
-        _incidentNews.add(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2400,17 +2394,31 @@ class Session extends ChangeNotifier {
   }
 
   /// Says that something works again, which closes its text channel. [writeUpId] is the
-  /// message that tells how it went. Throws an [ApiException].
-  Future<void> endIncident(String id, {String? writeUpId}) async {
+  /// message that tells how it went. Null if that worked, or the name of someone else who
+  /// was faster. Throws an [ApiException].
+  Future<String?> endIncident(String id, {String? writeUpId}) async {
+    String? other;
     try {
       await api.incidents.end(id, writeUpId: writeUpId);
     } on ApiException catch (error) {
       if (error.problem != ApiProblem.conflict) rethrow;
       // It may have worked the first time, and only the answer got lost.
-      final (:incident, entries: _) = await api.incidents.show(id);
-      if (!incident.isOver) rethrow;
+      final timeline = await api.incidents.show(id);
+      if (!timeline.incident.isOver) rethrow;
+      other = endedByOther(timeline);
     }
     await _reloadIncident(id);
+    return other;
+  }
+
+  /// The name of whoever said that it works again. Null while it is broken, or if this person
+  /// did.
+  String? endedByOther(IncidentTimeline timeline) {
+    if (!timeline.incident.isOver) return null;
+    final end = timeline.entries
+        .where((entry) => entry.kind == EntryKind.ended)
+        .lastOrNull;
+    return end?.addedBy == account.id ? null : end?.addedByName ?? 'Someone';
   }
 
   /// Throws an [ApiException].
@@ -2451,7 +2459,6 @@ class Session extends ChangeNotifier {
     final incident = id == null ? null : channelOfIncident(id)?.incident;
     if (incident == null || !incident.isNew) return;
     _wasSeen(incident.id);
-    _incidentNews.add(LiveIncidentSeen(incident.id));
     try {
       await api.incidents.seen(incident.id);
     } on ApiException {
@@ -3953,7 +3960,6 @@ class Session extends ChangeNotifier {
       _eventNotices,
       _reads,
       _taskNews,
-      _incidentNews,
       _deletions,
       _messageChanges,
       _lostChannels,

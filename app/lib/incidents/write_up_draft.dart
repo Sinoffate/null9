@@ -24,7 +24,7 @@ class LeftTask {
 }
 
 /// What did not work out.
-enum WriteUpStep { message, tasks, file, end }
+enum WriteUpStep { message, tasks, file, end, over }
 
 class WriteUpProblem implements Exception {
   const WriteUpProblem(this.step, this.message);
@@ -35,14 +35,14 @@ class WriteUpProblem implements Exception {
 
 /// A write-up that is not done yet, and how far it came. It is only on this device.
 class WriteUpDraft {
-  final _nonce = randomId();
+  var _nonce = randomId();
   String text = '';
 
   /// Where it goes. Null until someone picks a channel.
   String? channelId;
   final List<LeftTask> tasks = [];
 
-  /// When it worked again. It stays the same from the first try on.
+  /// When it worked again, as the last try said.
   DateTime? endedAt;
   Message? _posted;
 
@@ -58,15 +58,52 @@ class WriteUpDraft {
   bool get isSettled => isPosted || _mayBePosted;
 
   /// Posts it, makes the tasks, and ends [incident] last. Each step that worked is not done
-  /// again the next time. Throws a [WriteUpProblem].
+  /// again the next time. Posts nothing if someone else ended it. Throws a [WriteUpProblem].
   Future<void> post(Session session, Channel channel, Incident incident) async {
     final to = channelId!;
+    final look = isPosted ? WriteUpStep.end : WriteUpStep.message;
+    final isOver = await _try(look, () async {
+      final timeline = await session.api.incidents.show(incident.id);
+      final other = session.endedByOther(timeline);
+      // Another device of this person may have done it too.
+      if (other != null || timeline.incident.isOver && !isPosted) {
+        throw _tooLate(other);
+      }
+      if (timeline.incident.isOver) return true;
+      await _forgetDeleted(session);
+      return false;
+    });
     final message = await _try(
       WriteUpStep.message,
-      () => _send(session, to, channel.topic, incident),
+      () async =>
+          isOver ? _posted! : await _send(session, to, channel.topic, incident),
     );
     await _try(WriteUpStep.tasks, () => _makeTasks(session, to, message.id));
-    await end(session, incident);
+    if (!isOver) await end(session, incident);
+  }
+
+  WriteUpProblem _tooLate(String? other) => WriteUpProblem(
+    WriteUpStep.over,
+    '${other ?? 'You'} already said that it works again',
+  );
+
+  /// A moderator can delete the message between two tries.
+  Future<void> _forgetDeleted(Session session) async {
+    final message = _posted;
+    if (message == null) return;
+    try {
+      if (!(await session.api.message(message.id)).isDeleted) return;
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.notFound) rethrow;
+    }
+    _startOver();
+  }
+
+  void _startOver() {
+    _posted = null;
+    _mayBePosted = false;
+    // The old one would bring the deleted message back to us.
+    _nonce = randomId();
   }
 
   Future<Message> _send(
@@ -78,13 +115,17 @@ class WriteUpDraft {
     final body = writeUpBody(
       line: line,
       beganAt: incident.beganAt,
-      endedAt: endedAt ??= DateTime.now(),
+      endedAt: endedAt = DateTime.now(),
       text: text.trim(),
     );
     var message = _posted;
     if (message == null) {
       try {
         message = await session.api.send(to, body: body, nonce: _nonce);
+        if (message.isDeleted) {
+          _startOver();
+          message = await session.api.send(to, body: body, nonce: _nonce);
+        }
       } on ApiException catch (error) {
         _mayBePosted = error.problem == ApiProblem.offline;
         rethrow;
@@ -139,7 +180,7 @@ class WriteUpDraft {
     final file = writeUpFile(
       line: line,
       beganAt: incident.beganAt,
-      endedAt: endedAt ?? DateTime.now(),
+      endedAt: incident.endedAt ?? DateTime.now(),
       inCharge: incident.inChargeName,
       text: text.trim(),
       entries: entries,
@@ -163,12 +204,23 @@ class WriteUpDraft {
       );
     }
     isSaved = true;
-    await end(session, incident);
+    await endSaved(session, incident);
     return true;
   }
 
   /// Ends [incident], with the message if it was posted. Throws a [WriteUpProblem].
-  Future<void> end(Session session, Incident incident) => _try(
+  Future<void> end(Session session, Incident incident) async {
+    final other = await _end(session, incident);
+    if (other != null) throw _tooLate(other);
+  }
+
+  /// The same once there is a file. It does no harm if someone else was faster.
+  Future<void> endSaved(Session session, Incident incident) async {
+    await _try(WriteUpStep.end, () => _forgetDeleted(session));
+    await _end(session, incident);
+  }
+
+  Future<String?> _end(Session session, Incident incident) => _try(
     WriteUpStep.end,
     () => session.endIncident(incident.id, writeUpId: _posted?.id),
   );

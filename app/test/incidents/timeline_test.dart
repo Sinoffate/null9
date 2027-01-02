@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/incidents/incident.dart';
+import 'package:null9/incidents/entry_window.dart';
 import 'package:null9/incidents/timeline_tab.dart';
 import 'package:null9/screens/message_tile.dart';
 
@@ -252,6 +253,40 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(opened.api.incidents.times, [null]);
+  });
+
+  testDesktop('an entry is not added twice after a lost answer', (
+    tester,
+  ) async {
+    opened.api.incidents.note(
+      broken,
+      EntryKind.words,
+      by: 'ann',
+      words: 'It starts again',
+    );
+    await openIt(tester);
+    await tapOn(tester, inTab(find.text('Add an entry')));
+    await tester.enterText(
+      inWindow(find.byType(TextField)).first,
+      'It starts again',
+    );
+    await tester.pump();
+    opened.api.incidents.losesNextAnswer = true;
+    await tapOn(tester, find.text('Add it'));
+    expect(find.byType(Dialog), findsOneWidget);
+    await tapOn(tester, find.text('Add it'));
+    expect(find.byType(Dialog), findsNothing);
+    // The one from before, and the new one.
+    expect(
+      broken.entries.where((one) => one.words == 'It starts again'),
+      hasLength(2),
+    );
+  });
+
+  test('the time is the one that the clock showed', () {
+    final opened = DateTime(2027, 1, 2, 14, 5, 20);
+    expect(shownMoment(opened, now: DateTime(2027, 1, 2, 14, 5, 50)), isNull);
+    expect(shownMoment(opened, now: DateTime(2027, 1, 2, 14, 8)), opened);
   });
 
   testDesktop('what was typed stays when it can not be added', (tester) async {

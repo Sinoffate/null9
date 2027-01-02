@@ -10,7 +10,9 @@ import 'package:null9/incidents/incident.dart';
 import 'package:null9/incidents/timeline_tab.dart';
 import 'package:null9/incidents/write_up.dart';
 import 'package:null9/incidents/write_up_window.dart';
+import 'package:null9/screens/call_places.dart';
 import 'package:null9/tasks/task_fields.dart';
+import 'package:null9/ui/in_reach.dart';
 
 import '../permissions/open_app.dart';
 import 'fake_incident_api.dart';
@@ -271,16 +273,142 @@ void main() {
     await openIt(tester);
     await addTask(tester, 'One');
     await pick(tester, 'raids');
-    opened.api.incidents.failure = ApiException.offline;
+    opened.api.incidents.beforeEnd = () => throw ApiException.offline;
     await tapOn(tester, find.text('Post it'));
     expect(
       find.text('The write-up is posted, but this is still open'),
       findsOneWidget,
     );
-    opened.api.incidents.failure = null;
     opened.api.log.clear();
     await tapOn(tester, find.text('Try again'));
     expect(changes(), ['end i1 with ${opened.api.posted.last.id}']);
+  });
+
+  testDesktop('there is no second write-up when someone was faster', (
+    tester,
+  ) async {
+    await openIt(tester);
+    await tester.enterText(whatHappened(), 'The disk was full.');
+    await addTask(tester, 'One');
+    await pick(tester, 'raids');
+    // Nothing told the app yet.
+    opened.api.incidents.endedBy(broken, 'mako');
+    await tapOn(tester, find.text('Post it'));
+    expect(find.text('Mako already said that it works again'), findsOneWidget);
+    expect(find.textContaining('Nothing was posted'), findsOneWidget);
+    expect(find.text('The disk was full.'), findsOneWidget);
+    expect(changes(), isEmpty);
+    expect(isEnabled(tester, 'Post it'), isFalse);
+    expect(isEnabled(tester, 'Save as a file'), isTrue);
+  });
+
+  testDesktop('says so as soon as someone else ends it', (tester) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.endedBy(broken, 'mako');
+    opened.session.incidents.changed('i1');
+    await tester.pumpAndSettle();
+    expect(find.text('Mako already said that it works again'), findsOneWidget);
+    expect(isEnabled(tester, 'Post it'), isFalse);
+  });
+
+  testDesktop('says so when two people post at the same moment', (
+    tester,
+  ) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.beforeEnd = () =>
+        opened.api.incidents.endedBy(broken, 'mako');
+    await tapOn(tester, find.text('Post it'));
+    expect(find.text('Mako already said that it works again'), findsOneWidget);
+    expect(find.textContaining('Yours is posted too'), findsOneWidget);
+    expect(isEnabled(tester, 'Post it'), isFalse);
+  });
+
+  testDesktop('an end whose answer got lost is no one else', (tester) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.losesNextAnswer = true;
+    await tapOn(tester, find.text('Post it'));
+    expect(
+      find.text('The write-up is posted, but this is still open'),
+      findsOneWidget,
+    );
+    opened.api.log.clear();
+    await tapOn(tester, find.text('Try again'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(changes(), isEmpty);
+  });
+
+  testDesktop('without a connection it still says what is posted', (
+    tester,
+  ) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.beforeEnd = () => throw ApiException.offline;
+    await tapOn(tester, find.text('Post it'));
+    opened.api.incidents.failure = ApiException.offline;
+    await tapOn(tester, find.text('Try again'));
+    expect(
+      find.text('The write-up is posted, but this is still open'),
+      findsOneWidget,
+    );
+  });
+
+  testDesktop('posts again after someone deleted the message', (tester) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.beforeEnd = () => throw ApiException.offline;
+    await tapOn(tester, find.text('Post it'));
+    final first = opened.api.posted.last;
+    await opened.api.delete(first.id);
+    await tapOn(tester, find.text('Try again'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(opened.api.posted.last.id, isNot(first.id));
+    expect(opened.api.incidents.writeUps['i1'], opened.api.posted.last.id);
+  });
+
+  testDesktop('a file does not need the message that someone deleted', (
+    tester,
+  ) async {
+    await openWithSaver(tester);
+    await pick(tester, 'raids');
+    opened.api.incidents.beforeEnd = () => throw ApiException.offline;
+    await tapOn(tester, find.text('Post it'));
+    await opened.api.delete(opened.api.posted.last.id);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save as a file').first);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(changes().last, 'end i1');
+  });
+
+  testDesktop('the time is the one of the last try', (tester) async {
+    await openIt(tester);
+    await pick(tester, 'raids');
+    final draft = opened.session.incidents.drafts['i1']!;
+    opened.api.failure = ApiException.offline;
+    await tapOn(tester, find.text('Post it'));
+    // As if that was an hour ago.
+    draft.endedAt = DateTime.now().subtract(const Duration(minutes: 20));
+    opened.api.failure = null;
+    await tapOn(tester, find.text('Try again'));
+    expect(opened.api.posted.last.body, contains('26 minutes'));
+  });
+
+  testDesktop('the call stays within reach meanwhile', (tester) async {
+    bool isInReach() =>
+        ModalRoute.of(tester.element(find.byType(CallWindow).last))
+            is InReachRoute;
+    await openIt(tester);
+    expect(isInReach(), isTrue);
+    await tapOn(tester, inWindow(find.text('Change')));
+    expect(isInReach(), isTrue);
+    await tapOn(tester, find.text('Close'));
+    await tapOn(tester, inWindow(find.text('Add a task')));
+    expect(isInReach(), isTrue);
   });
 
   testDesktop('a channel that refuses can be changed', (tester) async {
