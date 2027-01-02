@@ -30,6 +30,12 @@ env:
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
   WEBRTC_RELEASE: webrtc-m150.7871.10-4
+  # Where the build hooks and the parts next to the app compile their Rust.
+  COMPILED: |
+    call-keys/target
+    app/packages/*/rust/target
+    app/share_part/target
+    app/words_part/target
 
 defaults:
   run:
@@ -173,6 +179,33 @@ jobs:
       - name: Get packages
         working-directory: app
         run: flutter pub get --enforce-lockfile
+      # Most of the time here goes into compiling Rust, which few pull requests change. So they
+      # take what main compiled from the very same files. Test versions and releases never do:
+      # their event is "push", and they compile everything themselves.
+      # scripts/check_caches.py holds every workflow to that.
+      - name: Name the compiled Rust after everything it is made of
+        if: matrix.name != 'Android'
+        id: compiled
+        env:
+          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
+        run: echo "key=$KEY" | tee -a "$GITHUB_OUTPUT"
+      - name: Take the Rust that main compiled
+        if: matrix.name != 'Android' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
+      - name: Get the foreign parts of the share part
+        if: matrix.name != 'Android'
+        working-directory: app/share_part
+        run: python3 -I prepare_kit.py
+      # Cargo compiles again what is newer than its last build, and a fresh checkout is. The key
+      # says that the files are the same.
+      - name: Date the Rust sources before what main compiled
+        if: matrix.name != 'Android'
+        run: |
+          find call-keys app/packages/*/rust app/packages/*/native app/native app/share_part app/words_part \
+            -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
         if: matrix.name == 'Linux'
         working-directory: app
@@ -308,7 +341,6 @@ jobs:
             ./install_build_tools.sh
             export CC=clang-21 CXX=clang++-21
           fi
-          python3 -I prepare_kit.py
           cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
@@ -433,7 +465,22 @@ jobs:
           name: null9-${{ matrix.name }}
           path: ${{ matrix.output }}
           if-no-files-found: error
-          retention-days: 14
+          # Those of a pull request are only for the signing script below.
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
+      - name: See if what main compiled is there already
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
+          lookup-only: true
+      - name: Keep the compiled Rust for pull requests
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
 
   # For updates from the app, which docs/decisions/0012 describes. "Server package" packs every
   # change of the server the same way, so pull requests need this only for the signing script.
