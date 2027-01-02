@@ -245,10 +245,14 @@ forget() {
 SET client_min_messages = error;
 UPDATE machines SET removed_at = now() WHERE number = :number AND removed_at IS NULL;
 SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles WHERE rolname = 'null9_copy_' || :number \gexec
-SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number AND active;
-SELECT pg_terminate_backend(pid) FROM pg_stat_replication WHERE usename = 'null9_copy_' || :number;
-SELECT pg_sleep(0.5);
+-- spare-beat drops places that belong to no spare, and two can't drop the same one at once. It
+-- reads this list first, so it waits here.
+BEGIN;
+LOCK TABLE machines;
+SELECT pg_terminate_backend(active_pid, 10000) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number AND active;
+SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_replication WHERE usename = 'null9_copy_' || :number;
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'machine_' || :number;
+COMMIT;
 SELECT format('DROP ROLE IF EXISTS %I', 'null9_copy_' || :number) \gexec
 EOF
 }
@@ -604,9 +608,12 @@ in the list of ./spare.sh status there? To try again: $0 copy"
     echo "next minutes. Look now and then: $0 status"
 }
 
-# Not whether it runs: a copy that lost its place runs on and looks fine.
+# Not whether it runs: a copy that lost its place runs on and looks fine. Every few seconds it also
+# says "streaming" for a moment, until the main refuses it. The two times are the same until the
+# main has sent something.
 follows() {
-    [ "$(postgres -d postgres -c "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming' AND pg_is_in_recovery()" < /dev/null 2> /dev/null)" = 1 ]
+    [ "$(postgres -d postgres -c "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming' AND
+        last_msg_send_time <> last_msg_receipt_time AND pg_is_in_recovery()" < /dev/null 2> /dev/null)" = 1 ]
 }
 
 take_over() {
