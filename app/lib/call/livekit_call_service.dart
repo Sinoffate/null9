@@ -1748,6 +1748,7 @@ class LiveKitCallService implements CallService {
     PartSource source,
     EncoderChoice encoder, {
     required bool withSound,
+    PickPart? pickPart,
   }) async {
     SeparateShare? share;
     final bool hasBegun;
@@ -1760,6 +1761,7 @@ class LiveKitCallService implements CallService {
             _partLimits(started),
             source: source,
             encoder: encoder,
+            pickPart: pickPart,
           );
         },
       );
@@ -1792,6 +1794,7 @@ class LiveKitCallService implements CallService {
     int? maxKbps,
     bool withSound = false,
     EncoderChoice encoder = const EncoderChoice(),
+    PickPart? pickPart,
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return;
@@ -1820,15 +1823,27 @@ class LiveKitCallService implements CallService {
     if (shareSupport.desktopOffers) {
       final hasBegun = await _startSeparateShare(
         room,
-        begin: (share) => share.start(_partLimits(share), encoder: encoder),
+        begin: (share) => share.start(
+          _partLimits(share),
+          encoder: encoder,
+          pickPart: pickPart,
+        ),
       );
       if (withSound && hasBegun) await _startShareSound(room);
       return;
     }
     if (onCard != null &&
-        await _shareOnCard(room, onCard, encoder, withSound: withSound)) {
+        await _shareOnCard(
+          room,
+          onCard,
+          encoder,
+          withSound: withSound,
+          pickPart: pickPart,
+        )) {
       return;
     }
+    // The kit knows nothing of parts.
+    if (pickPart != null) throw const CallException(noPartOfScreen);
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
@@ -2015,6 +2030,15 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<bool> canZoom() => _encoders.canZoom();
+
+  @override
+  SharedPart? get sharedPart => _separateShare?.sharedPart;
+
+  @override
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  ) => _encoders.lookAt(source, show);
 
   Covering get _covering => switch ((_cover, _separateShare, _share)) {
     (null, _, _) || (_, null, null) => Covering.off,
@@ -3171,6 +3195,7 @@ class LiveKitCallService implements CallService {
       shareFormat: _separateShare?.format,
       covering: _covering,
       zooming: _separateShare?.zooming ?? Zooming.impossible,
+      framing: _separateShare?.framing ?? Framing.whole,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),

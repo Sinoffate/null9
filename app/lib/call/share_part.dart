@@ -9,6 +9,7 @@ import '../debug_log/debug_log.dart';
 import 'cover.dart';
 import 'media_keys.dart';
 import 'picture_sizes.dart';
+import 'screen_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
 
@@ -98,6 +99,10 @@ enum ShareReport {
 
   /// Viewers get the newest [SharePart.cover], and nothing else.
   covered,
+
+  /// The screen has another size than [ScreenPart.of]. Nothing of it goes out before there is
+  /// another part. See [SharePart.screen].
+  resized,
 }
 
 /// Why the sound of a share does not go along.
@@ -280,6 +285,28 @@ class SharePart implements KeyHolder {
     'preview': {'width': _previewSize.width, 'height': _previewSize.height},
   });
 
+  /// The same pictures of the whole screen, one each second, where [place] says what viewers
+  /// see of it. Meanwhile [previews] show the whole screen too.
+  Stream<PreviewPicture> get looks => _looks.stream;
+  late final _looks = StreamController<PreviewPicture>.broadcast(
+    onListen: _startLooking,
+    onCancel: _stopLooking,
+  );
+  StreamSubscription<PreviewPicture>? _looking;
+
+  Future<void> _startLooking() async {
+    final looking = _looking = previews.listen(null);
+    await _say({'look': true});
+    // Those from before show only the part.
+    if (_looking == looking) looking.onData(_looks.add);
+  }
+
+  void _stopLooking() {
+    unawaited(_looking?.cancel());
+    _looking = null;
+    unawaited(_say({'look': false}));
+  }
+
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
@@ -293,13 +320,15 @@ class SharePart implements KeyHolder {
   /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
   /// share. Gives its width and height, or null if there is nothing to share.
   /// [name] is what the media server must call it. With [withSound], it also records what
-  /// the source plays, or the whole computer, but never what this app plays.
+  /// the source plays, or the whole computer, but never what this app plays. With [isInPart],
+  /// nothing of the source goes out before [place].
   Future<(int, int)?> choose(
     String name,
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
     bool withSound = false,
+    bool isInPart = false,
   }) {
     _say({
       'start': {
@@ -315,6 +344,7 @@ class SharePart implements KeyHolder {
           if (encoder.mayZoom) 'may_zoom': true,
         },
         if (withSound) 'sound_without': pid,
+        if (isInPart) 'in_part': true,
       },
     });
     return _chosen.future;
@@ -415,6 +445,14 @@ class SharePart implements KeyHolder {
   /// Enlarges the part around the mouse for all viewers, or shows everything again. Where it
   /// can't work, the program passes over it. Not for [receive].
   Future<void> zoom({required bool isOn}) => _say({'zoom': isOn});
+
+  /// Lets only [part] of the screen out from now on. Needs [choose] with a part. If there was
+  /// one before, the share has to be covered, or the program ends.
+  Future<void> place(ScreenPart part) => _say({'area': part});
+
+  /// The size of the whole screen, as [ShareReport.resized] said last.
+  (int, int)? get screen => _screen;
+  (int, int)? _screen;
 
   /// The number of the command for the cover that is wanted now.
   int? _cover;
@@ -557,6 +595,14 @@ class SharePart implements KeyHolder {
           Uint8List(width * height * 4),
         );
         _arrived = 0;
+      case {
+            'is': 'resized',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 && height > 0:
+        _screen = (width, height);
+        _reports.add(ShareReport.resized);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:

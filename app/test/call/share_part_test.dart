@@ -551,13 +551,15 @@ void main() {
         ..say({'is': 'problem', 'what': 'settings'})
         ..say({'is': 'problem', 'what': 'key_frames'})
         ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
-        ..say({'is': 'no_sound', 'why': 'is_ours'});
+        ..say({'is': 'no_sound', 'why': 'is_ours'})
+        ..say({'is': 'resized', 'width': 800, 'height': 600});
       time.flushMicrotasks();
       expect(reports, [
         for (final report in ShareReport.values)
           if (report != ShareReport.covered) report,
       ]);
       expect(part.whyNoSound, WhyNoSound.isOurs);
+      expect(part.screen, (800, 600));
     });
   });
 
