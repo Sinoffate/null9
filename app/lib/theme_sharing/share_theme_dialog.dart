@@ -22,18 +22,18 @@ List<Channel> channelsForFiles(ServerDetails? server) => [
         channel,
 ];
 
-/// Posts [file] in [channel], and says how that went. [what] is what it is called.
+/// Posts [words], [file] or both in [channel], and says how that went. [what] is what it is called.
 void postInChannel(
   ScaffoldMessengerState messenger,
   Session session,
   Channel channel,
-  OutgoingFile file, {
+  OutgoingFile? file, {
   required String what,
   String words = '',
 }) {
   final timeline = session.timelineOf(channel);
   final before = timeline.pending.toSet();
-  final sending = timeline.send(words, files: [file]);
+  final sending = timeline.send(words, files: [?file]);
   final message = timeline.pending.firstWhere((m) => !before.contains(m));
   final name = channel.name;
   unawaited(

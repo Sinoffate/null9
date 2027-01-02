@@ -210,7 +210,7 @@ enum RunHotkey implements HotkeyUse {
   @override
   final String title;
   @override
-  HotkeyReach get reach => HotkeyReach.call;
+  HotkeyReach get reach => HotkeyReach.signedIn;
   @override
   String get id => '$_prefix$name';
   @override

@@ -142,6 +142,11 @@ without the switch "Try what comes after 0.5.0", which
   you agreed to load it: YouTube sees your internet address and may show its own ads. On Linux this needs
   WebKitGTK 4.1. Without it, the video opens in your browser. Everyone who can see the channel can read the
   chat, and the server knows which video it is. The person who runs the server has to update it first.
+- **A timer for your runs.** In a call, open "Activities" and then "Run timer". Name your run and its
+  splits, and the timer shows how far ahead of your best you are, or behind. Hotkeys for start, split,
+  undo and stop work while your game is in front, also without a call. On Windows and Linux it can open
+  a small window with a green background, which OBS can take in. Your best times stay on your device, and
+  you can post a run in a channel. For now, only you see the timer.
 
 ## Chat
 

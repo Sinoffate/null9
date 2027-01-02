@@ -289,7 +289,7 @@ class _EditSoundState extends State<_EditSound> {
               hotkeys: hotkeys,
               system: KeySystem.current,
               sounds: hotkeysOn(widget.board),
-              only: SoundHotkey(widget.sound.id, title: widget.sound.name),
+              only: [SoundHotkey(widget.sound.id, title: widget.sound.name)],
             ),
           TextButton.icon(
             onPressed: _remove,

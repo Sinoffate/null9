@@ -151,6 +151,8 @@ class _GuestRoomState extends State<GuestRoom> {
           openCall: _openCall,
           openVerified: _openCall,
           sleepTimer: _call.sleepTimer,
+          openRun: null,
+          hotkeys: null,
           table: _call.table,
           watch: _watch,
           openWatched: _openWatched,
