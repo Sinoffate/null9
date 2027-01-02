@@ -2219,6 +2219,7 @@ class ListButton extends StatelessWidget {
     this.trailing,
     this.sign,
     this.mayCut = false,
+    this.isStruck = false,
     this.tip,
     this.menu = const [],
     this.deleter,
@@ -2234,6 +2235,9 @@ class ListButton extends StatelessWidget {
   /// Whether [text] keeps to one line also where the whole app has more space in text, as
   /// the name of a channel does.
   final bool mayCut;
+
+  /// Whether there is a line through [text]. Then [label] says what it means.
+  final bool isStruck;
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
@@ -2280,6 +2284,7 @@ class ListButton extends StatelessWidget {
         fontSize: 16,
         color: colour,
         fontWeight: isBold ? FontWeight.bold : null,
+        decoration: isStruck ? TextDecoration.lineThrough : null,
       ),
     );
     Widget words = sign == null

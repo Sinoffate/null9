@@ -9,6 +9,8 @@ import 'parts.dart';
 import 'permission_search.dart';
 import 'ranks.dart';
 import 'reason_text.dart';
+import 'role_look.dart';
+import 'role_look_view.dart';
 import 'role_says.dart';
 
 /// What one role or person is allowed and denied in one place.
@@ -101,6 +103,29 @@ class _OverrideEditorState extends State<OverrideEditor> {
       _changes.clear();
     }
     if (mounted) setState(() => _isBusy = false);
+  }
+
+  LookFrom _lookFrom() {
+    final api = _session.api.permissions;
+    final serverId = _session.serverId!;
+    final hasChanges = _lock == null && _changes.keys.any(_isChanged);
+    return LookFrom(
+      roleId: _subject.id,
+      channelId: _place.isGroup ? null : _place.id,
+      hasChanges: hasChanges,
+      load: (roleIds) async {
+        if (!hasChanges) {
+          return Compared.unchanged(await api.previewRoles(serverId, roleIds));
+        }
+        final effect = await api.tryOverride(
+          serverId,
+          _place,
+          _saved.withChanges(_changes),
+          seeAs: roleIds,
+        );
+        return effect.seen ?? (throw ApiException.notNull9);
+      },
+    );
   }
 
   /// A channel where the answer is the same as in this place.
@@ -287,6 +312,8 @@ class _OverrideEditorState extends State<OverrideEditor> {
                     : () => _save(PermissionOverride(_subject)),
                 child: const Text('Remove this exception'),
               ),
+            if (!_subject.isPerson && _session.mayLookAs(_subject.id))
+              SeeItLikeThis(from: _isBusy ? null : _lookFrom),
             if (lock == null)
               FilledButton(
                 onPressed: _isBusy || !_changes.keys.any(_isChanged)

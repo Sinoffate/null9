@@ -111,7 +111,9 @@ What the app says about the ports for voice, seen from outside:
 - **Several roles** can be ticked from the name in the yellow line. Roles at or above one's own are missing there.
 - **A call that needs an answer** ends it, and the page with the changes is there again afterwards.
 - **If someone else changed the permissions** in the meantime, it says so without a name, and loads again only after a press.
-- **"Preview as Visitor"** goes once the server has this, and stays on an older one.
+- **"Preview as Visitor"** goes once the server has this, and stays on an older one. With it goes "As if held only in one place" for roles.
+- **"The whole server"** is the first row of the list. It has what counts nowhere in particular, such as removing people.
+- **"Changed"** marks a channel that the role sees before and after, where it can do something else with the changes.
 
 ## Works in the home network
 
@@ -148,7 +150,7 @@ that the call can stutter. The line about the home network stands above the chan
 - **The check** reads out each result once as it comes, in one sentence: "Voice and video, port 7882, broken". At the end, the focus goes to the sentence at the top only
   if it is still on "Stop".
 - **The lists of channels and roles** are ticks with a name. F2 renames, as elsewhere.
-- **Looking as a role** starts on "Back". "New" and "Gone" are read with the name of the channel. Ctrl+K and the other hotkeys rest, apart from those for mute, deafen and talking.
+- **Looking as a role** starts on "Back". "New" and "Gone" are read with the name of the channel. Ctrl+K and the other hotkeys that open something rest. Those for the call go on, such as mute, leave and stop sharing.
 - **The notices** take no focus. A screen reader reads each once, and F6 goes to it.
 - **Signs and words** carry the meaning, never color alone.
 
@@ -173,3 +175,4 @@ All four open in the normal view, as settings do. The line about the home networ
 4. **A channel whose role was unticked** stays closed.
 5. **Channels that a role would lose** stay in the list with "Gone".
 6. **Escape** ends looking as a role.
+7. **"The whole server" and "Changed"** in the list of a role, which came while it was built. Without them, some changes would show nowhere.

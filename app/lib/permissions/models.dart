@@ -269,6 +269,7 @@ class Effect {
     this.people = const [],
     this.hasMorePeople = false,
     required this.check,
+    this.seen,
   });
 
   Effect.fromJson(Json json)
@@ -278,7 +279,8 @@ class Effect {
       ],
       people = listOf(json['people'], AffectedPerson.fromJson),
       hasMorePeople = json['more_people'] as bool,
-      check = json['check'] as String;
+      check = json['check'] as String,
+      seen = Compared.maybe(json['seen']);
 
   final List<String> channels;
 
@@ -289,6 +291,9 @@ class Effect {
 
   /// Stands for this result, so that nothing else gets saved.
   final String check;
+
+  /// What the roles that the trial was asked about see. Null if it was asked about none.
+  final Compared? seen;
 }
 
 class AffectedPerson {
@@ -318,6 +323,7 @@ class RoleEffect {
     this.handedOut = const {},
     this.handedOutBy = const [],
     this.stopped = const {},
+    this.seen,
   });
 
   RoleEffect.fromJson(Json json)
@@ -334,7 +340,8 @@ class RoleEffect {
               case {'stopped': final List<Object?> people}
               when people.isNotEmpty)
             act: [..._idsIn(people)],
-      };
+      },
+      seen = Compared.maybe(json['seen']);
 
   /// Those that someone could not see before.
   final List<String> openedChannels;
@@ -347,6 +354,9 @@ class RoleEffect {
 
   /// Who may no longer do something to the people of this role.
   final Map<Act, List<String>> stopped;
+
+  /// As in [Effect].
+  final Compared? seen;
 }
 
 /// What a role says, all together.
@@ -485,6 +495,36 @@ class Preview {
 
   /// The roles that they may give because a role of theirs is named for it.
   final Set<String> handsOut;
+
+  /// Whether they see the same channels and may do the same as in [other].
+  bool isSameAs(Preview other) =>
+      setEquals(permissions, other.permissions) &&
+      channels.length == other.channels.length &&
+      channels.entries.every(
+        (channel) => setEquals(channel.value, other.channels[channel.key]),
+      );
+}
+
+/// What someone with some roles sees before a change and after it.
+class Compared {
+  const Compared({required this.before, required this.after});
+
+  /// Without a change.
+  const Compared.unchanged(Preview now) : before = now, after = now;
+
+  static Compared? maybe(Object? json) => switch (json) {
+    {'before': final Json before, 'after': final Json after} => Compared(
+      before: Preview.fromJson(before),
+      after: Preview.fromJson(after),
+    ),
+    _ => null,
+  };
+
+  final Preview before;
+  final Preview after;
+
+  bool isSameAs(Compared other) =>
+      before.isSameAs(other.before) && after.isSameAs(other.after);
 }
 
 /// A new spacer, or an edit to one. What is left out stays as it is.

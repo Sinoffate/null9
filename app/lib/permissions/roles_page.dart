@@ -17,6 +17,8 @@ import 'ranks.dart';
 import 'role_change.dart';
 import 'role_colour.dart';
 import 'role_in_list.dart';
+import 'role_look.dart';
+import 'role_look_view.dart';
 import 'role_people.dart';
 import 'role_says.dart';
 
@@ -267,16 +269,15 @@ class _RoleEditorState extends State<_RoleEditor> {
       !setEquals(_givers, _role.givers) ||
       _newProtection.isNotEmpty;
 
-  Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _isBusy = true);
-    final name = _name.text.trim();
-    // The page follows changes by others, so this may be newer than when it opened.
-    final loaded = _role;
-    final changes = {
-      for (final MapEntry(:key, :value) in _changes.entries)
-        if (value != loaded.says(key)) key: value,
-    };
+  /// The permissions about which something else was chosen.
+  Map<String, RoleSays> get _newSays => {
+    for (final MapEntry(:key, :value) in _changes.entries)
+      if (value != _role.says(key)) key: value,
+  };
+
+  /// What the role would say with what was changed.
+  RoleRules get _newRules {
+    final changes = _newSays;
     // Also what this app has no words for, as it was.
     Set<String> among(Set<String> old, bool Function(RoleSays says) test) => {
       for (final permission in old)
@@ -287,20 +288,53 @@ class _RoleEditorState extends State<_RoleEditor> {
     // What is no longer allowed leaves this list by itself.
     final keepsBack = !setEquals(
       _ownOnly,
-      loaded.ownOnly.intersection(_permissions),
+      _role.ownOnly.intersection(_permissions),
     );
-    final namesGivers = !setEquals(_givers, loaded.givers);
-    final protection = _newProtection;
-    final ownOnly = _ownOnly;
+    return RoleRules(
+      permissions: among(_role.permissions, (says) => says.isAllowed),
+      always: among(_role.always, (says) => says == RoleSays.always),
+      never: among(_role.never ?? const {}, (says) => says == RoleSays.never),
+      ownOnly: keepsBack ? _ownOnly : null,
+      givers: setEquals(_givers, _role.givers) ? null : _givers,
+      protection: _newProtection,
+    );
+  }
+
+  LookFrom _lookFrom() {
+    final api = _session.api.permissions;
+    final serverId = _session.serverId!;
+    // Nothing else changes what its people see and do.
+    final hasChanges = _newSays.isNotEmpty;
+    return LookFrom(
+      roleId: _role.id,
+      hasChanges: hasChanges,
+      load: (roleIds) async {
+        if (!hasChanges) {
+          return Compared.unchanged(await api.previewRoles(serverId, roleIds));
+        }
+        final effect = await api.tryRole(
+          serverId,
+          _role.id,
+          _newRules,
+          seeAs: roleIds,
+        );
+        return effect.seen ?? (throw ApiException.notNull9);
+      },
+    );
+  }
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isBusy = true);
+    final name = _name.text.trim();
+    // The page follows changes by others, so this may be newer than when it opened.
+    final loaded = _role;
+    final changes = _newSays;
+    final rules = _newRules;
+    final keepsBack = rules.ownOnly != null;
+    final namesGivers = rules.givers != null;
+    final protection = rules.protection;
     final givers = _givers;
-    final rules = RoleRules(
-      permissions: among(loaded.permissions, (says) => says.isAllowed),
-      always: among(loaded.always, (says) => says == RoleSays.always),
-      never: among(loaded.never ?? const {}, (says) => says == RoleSays.never),
-      ownOnly: keepsBack ? ownOnly : null,
-      givers: namesGivers ? givers : null,
-      protection: protection,
-    );
     final isConfirmed = await confirmRoleChange(
       context,
       _session,
@@ -832,7 +866,9 @@ class _RoleEditorState extends State<_RoleEditor> {
                   onPressed: _isBusy ? null : _delete,
                   child: const Text('Delete role'),
                 ),
-              if (_session.mayOpen(PreviewPlace(Subject.role(_role.id))))
+              if (_session.mayLookAs(_role.id))
+                SeeItLikeThis(from: _isBusy ? null : _lookFrom)
+              else if (_session.mayOpen(PreviewPlace(Subject.role(_role.id))))
                 OutlinedButton(
                   onPressed: () => ServerNavigation.of(context)(
                     PreviewPlace(Subject.role(_role.id)),

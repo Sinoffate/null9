@@ -360,6 +360,10 @@ without the switch "Try what comes after 0.5.0", which
   server settings, for whoever may delete messages. It lists the files before anything goes, leaves out
   pinned ones and the photo wall, and can bring files back for 7 days. The messages stay. "Health" shows how much each
   server on the machine takes, without the names of files.
+- **See your server as a role sees it, before you save.** "See it like this" stands beside "Save" on the page
+  of a role and in the permissions of a channel or group. It shows which channels people with the role would
+  see and what they could do in each, and marks what your changes add and take away. Tick several roles to look as someone
+  who has all of them. Channels that you can't see yourself are left out. The server has to be updated first.
 
 ## Memories
 

@@ -139,15 +139,18 @@ class FakePermissionApi implements PermissionApi {
   Future<RoleEffect> tryRole(
     String serverId,
     String roleId,
-    RoleRules rules,
-  ) async {
+    RoleRules rules, {
+    Set<String> seeAs = const {},
+  }) async {
+    _failIfAsked(seeAs);
     _note(
       'try role $roleId, may ${_sorted(rules.permissions)}, '
       'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}'
       '${rules.givers == null ? '' : ', givers ${_sorted(rules.givers!)}'}'
-      '${rules.protection.isEmpty ? '' : ', protection ${_acts(rules.protection)}'}',
+      '${rules.protection.isEmpty ? '' : ', protection ${_acts(rules.protection)}'}'
+      '${_as(seeAs)}',
     );
-    return roleEffect;
+    return seeAs.isEmpty ? roleEffect : RoleEffect(seen: compared);
   }
 
   @override
@@ -214,10 +217,12 @@ class FakePermissionApi implements PermissionApi {
   Future<Effect> tryOverride(
     String serverId,
     Place place,
-    PermissionOverride change,
-  ) async {
-    _note('try ${_of(place)} ${jsonEncode(change)}');
-    return effect;
+    PermissionOverride change, {
+    Set<String> seeAs = const {},
+  }) async {
+    _failIfAsked(seeAs);
+    _note('try ${_of(place)} ${jsonEncode(change)}${_as(seeAs)}');
+    return seeAs.isEmpty ? effect : Effect(check: '', seen: compared);
   }
 
   @override
@@ -348,6 +353,26 @@ class FakePermissionApi implements PermissionApi {
       '${heldIn == null ? '' : ' only in ${_of(heldIn)}'}',
     );
     return seen;
+  }
+
+  /// What roles see, before a change and after it.
+  Compared compared = const Compared.unchanged(Preview());
+
+  /// Thrown when the app asks what roles see.
+  ApiException? lookProblem;
+
+  void _failIfAsked(Set<String> seeAs) {
+    if (lookProblem case final problem? when seeAs.isNotEmpty) throw problem;
+  }
+
+  static String _as(Set<String> roleIds) =>
+      roleIds.isEmpty ? '' : ', seen as ${_sorted(roleIds)}';
+
+  @override
+  Future<Preview> previewRoles(String serverId, Set<String> roleIds) async {
+    _failIfAsked(roleIds);
+    _note('preview${_as(roleIds)}');
+    return compared.before;
   }
 
   List<Timeout> timedOut = [];

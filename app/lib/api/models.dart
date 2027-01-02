@@ -241,6 +241,7 @@ class ServerDetails extends ServerSummary {
     this.hasGameVotes = false,
     this.hasForms = false,
     this.hasInnerGroups = false,
+    this.hasRolePreviews = false,
     this.cameraLimits,
     this.hasTasks = false,
     this.hasSharedList = false,
@@ -297,6 +298,7 @@ class ServerDetails extends ServerSummary {
       hasGameVotes = json['has_game_votes'] as bool? ?? false,
       hasForms = json['has_forms'] as bool? ?? false,
       hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
+      hasRolePreviews = json['has_role_previews'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
         final Json limits => CameraLimits.fromJson(limits),
         _ => null,
@@ -416,6 +418,10 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for groups in groups.
   final bool hasInnerGroups;
+
+  /// Whether the server is new enough to show what several roles would see, also before a
+  /// change is saved.
+  final bool hasRolePreviews;
 
   /// Null if this server is too old for cameras.
   final CameraLimits? cameraLimits;
@@ -557,6 +563,7 @@ class ServerDetails extends ServerSummary {
     hasGameVotes: hasGameVotes,
     hasForms: hasForms,
     hasInnerGroups: hasInnerGroups,
+    hasRolePreviews: hasRolePreviews,
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,

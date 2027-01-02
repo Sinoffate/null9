@@ -129,7 +129,9 @@ ServerDetails serverWith({
   bool hasCelebrations = false,
   bool hasShelf = false,
   bool hasPredictions = false,
+  bool hasRolePreviews = false,
 }) => ServerDetails(
+  hasRolePreviews: hasRolePreviews,
   hasClearing: hasClearing,
   hasShelf: hasShelf,
   hasPredictions: hasPredictions,

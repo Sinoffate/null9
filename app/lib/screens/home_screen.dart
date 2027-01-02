@@ -64,6 +64,8 @@ import '../notifications/notice_text.dart';
 import '../own_login/paused_cover.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
+import '../permissions/role_look.dart';
+import '../permissions/role_look_view.dart';
 import '../permissions/server_settings.dart';
 import '../badges/offer_notice.dart';
 import '../badges/offer_window.dart';
@@ -236,6 +238,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Whether it was opened from the list of channels, which stays then.
   bool _isTool = false;
+
+  /// The server as a role sees it, over the page of its settings that it was opened from.
+  RoleLook? _look;
+  FocusNode? _focusBeforeLook;
 
   /// The stream on screen, as it was when it was opened. Null for the list of them.
   Message? _openedStream;
@@ -1074,6 +1080,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pokes.dispose();
     unawaited(_fromOffers.cancel());
     _offers.dispose();
+    final look = _look;
+    _look = null;
+    look?.end();
     _away?.dispose();
     unawaited(_fromSleepNotice.cancel());
     _sleepTimer.dispose();
@@ -1251,6 +1260,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     HotkeyAction.search,
   };
 
+  static const _opensSomething = <HotkeyUse>{
+    HotkeyAction.search,
+    HotkeyAction.soundboard,
+    HotkeyAction.typeToTalk,
+  };
+
   /// Kept, so that a newer screen's are not taken away.
   late final HeadsetActions _headsetActions = (
     mute: () => _callActions.mute,
@@ -1281,6 +1296,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     // The run timer hears about its own.
     if (use is RunHotkey) return;
+    // Nothing else opens while the person looks as a role.
+    if (_shownLook != null && _opensSomething.contains(use)) return;
     switch (use as HotkeyAction) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -2016,6 +2033,84 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ? _openedStream
       : _session.streams.find(_shownShare?.streamId ?? '');
 
+  /// Null while it is not on screen.
+  RoleLook? get _shownLook => switch (_look) {
+    final look?
+        when !look.isEnded &&
+            _pane == _Pane.server &&
+            _session.server != null &&
+            _session.serverId == look.serverId =>
+      look,
+    _ => null,
+  };
+
+  RoleLook _lookAs(LookFrom from) {
+    _look?.end();
+    final look = RoleLook(_session, from);
+    look.addListener(() {
+      if (!mounted || _look != look) return;
+      if (look.isEnded) {
+        _look = null;
+        final focus = _focusBeforeLook;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (focus?.context?.mounted ?? false) focus!.requestFocus();
+        });
+      }
+      setState(() {});
+    });
+    setState(() {
+      _focusBeforeLook = FocusManager.instance.primaryFocus;
+      _look = look;
+    });
+    return look;
+  }
+
+  /// Keeps [page] with what was changed on it behind what a role sees.
+  Widget _behindLook(Widget page, {required bool isPhone}) {
+    final look = _shownLook;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Visibility(visible: look == null, maintainState: true, child: page),
+        if (look != null)
+          if (isPhone && look.openId == null)
+            ColoredBox(
+              color: context.palette.list,
+              child: LookedChannels(look: look, isPhone: true),
+            )
+          else
+            LookedPage(
+              look: look,
+              onBack: isPhone ? () => look.open(null) : null,
+            ),
+      ],
+    );
+  }
+
+  /// Escape ends looking as a role.
+  KeyEventResult _onEscape(FocusNode _, KeyEvent event) {
+    final look = _shownLook;
+    if (look == null ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    look.end();
+    return KeyEventResult.handled;
+  }
+
+  /// The bar on top does nothing while the person looks as a role.
+  Widget _restingInLook(Widget bar) {
+    final rests = _shownLook != null;
+    return IgnorePointer(
+      ignoring: rests,
+      child: ExcludeFocus(
+        excluding: rests,
+        child: ExcludeSemantics(excluding: rests, child: bar),
+      ),
+    );
+  }
+
   void _openServer(ServerPlace? place) => _normally(
     () => setState(() {
       _isTool = _isTool && _pane == _Pane.server && place != null;
@@ -2381,7 +2476,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_pane == _Pane.direct && _chat != null && _chatSide != ChatSide.none) {
+    if (_shownLook case final look?) {
+      look.openId == null ? look.end() : look.open(null);
+    } else if (_pane == _Pane.direct &&
+        _chat != null &&
+        _chatSide != ChatSide.none) {
       setState(
         () => _chatSide = _chatSide == ChatSide.files
             ? ChatSide.details
@@ -3227,8 +3326,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : null;
     Widget page;
     if (_pane != _Pane.channel) {
+      final view = _paneView(isPhone: true);
       page =
-          _paneView(isPhone: true) ??
+          (_pane == _Pane.server && view != null
+              ? _behindLook(view, isPhone: true)
+              : view) ??
           ColoredBox(
             color: palette.list,
             child: Column(
@@ -3350,6 +3452,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
+          if (_shownLook case final look?)
+            LookBar(look: look, onBack: look.end),
           if (isList && phone == null && strip == null)
             if (chosenInterface(widget.settings) case final chosen?
                 when chosen == _broken || isTooLarge && !_isKeyboardOpen)
@@ -3718,7 +3822,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   );
 
   Widget _desktop(Palette palette, double width) {
-    final pane = _paneView(isPhone: false);
+    final look = _shownLook;
+    final page = _paneView(isPhone: false);
+    final pane = _pane == _Pane.server && page != null
+        ? _behindLook(page, isPhone: false)
+        : page;
     final hasSide = _hasSide && pane == null;
     final mayWiden = _session.hasRoomForThread;
     final isSideBeside = mayWiden && !(_isKeptWide && _pinsChannel != null);
@@ -3761,7 +3869,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             Expanded(
-              child: _pane == _Pane.server && !_isTool
+              child: look != null
+                  ? LookedChannels(look: look)
+                  : _pane == _Pane.server && !_isTool
                   ? ServerSettingsList(session: _session, open: _serverPlace)
                   : _pane == _Pane.settings
                   ? SettingsList(
@@ -3840,24 +3950,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     return Column(
       children: [
-        _TopBar(
-          app: widget.app,
-          session: _session,
-          onSettings: _pane == _Pane.settings
-              ? _closePane
-              : () => _openSettings(isPhone: false),
-          onStreamerMode: () => _showSettings(streamerPage),
-          areSettingsOpen: _pane == _Pane.settings,
-          onSearch: () => _search(isQuick: false),
-          // The button looks for messages, and the key for places.
-          switcherKey: _switcherKey,
-          onServerSettings: () => _openServerSettings(isPhone: false),
-          onServer: _closePane,
-          onPeople: mayHavePeople
-              ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
-              : () => _showPeople(of: _peopleChannel),
-          arePeopleOpen: hasPeople,
+        _restingInLook(
+          _TopBar(
+            app: widget.app,
+            session: _session,
+            onSettings: _pane == _Pane.settings
+                ? _closePane
+                : () => _openSettings(isPhone: false),
+            onStreamerMode: () => _showSettings(streamerPage),
+            areSettingsOpen: _pane == _Pane.settings,
+            onSearch: () => _search(isQuick: false),
+            // The button looks for messages, and the key for places.
+            switcherKey: _switcherKey,
+            onServerSettings: () => _openServerSettings(isPhone: false),
+            onServer: _closePane,
+            onPeople: mayHavePeople
+                ? () =>
+                      PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
+                : () => _showPeople(of: _peopleChannel),
+            arePeopleOpen: hasPeople,
+          ),
         ),
+        if (look != null) LookBar(look: look, onBack: look.end),
         Expanded(
           child: _withBoard(
             palette,
@@ -3966,7 +4080,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     child: ListenableBuilder(
       listenable: Listenable.merge([_session, widget.settings]),
       builder: (context, child) => _withTour(child!),
-      child: _page(context),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        // It is about keys alone, and would put all of the app under one name for screen readers.
+        includeSemantics: false,
+        onKeyEvent: _onEscape,
+        child: _page(context),
+      ),
     ),
   );
 
@@ -3994,6 +4115,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               openMessage: _openMessage,
               openShortCommands: () => _showSettings(shortCommandsPage),
               openOwnDays: () => _showSettings(profilePage),
+              look: _lookAs,
               child: TasksScope(
                 show: _showTasks,
                 child: PinsScope(

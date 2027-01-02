@@ -63,8 +63,14 @@ abstract interface class PermissionApi {
     Map<Act, Set<String>?> expectedProtection,
   });
 
-  /// What it would do if the role said this. Saves nothing.
-  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules);
+  /// What it would do if the role said this. Saves nothing. With [seeAs], the answer also says
+  /// what someone with these roles would see.
+  Future<RoleEffect> tryRole(
+    String serverId,
+    String roleId,
+    RoleRules rules, {
+    Set<String> seeAs,
+  });
   Future<void> deleteRole(String serverId, String roleId);
   Future<void> setMemberRole(
     String serverId, {
@@ -91,12 +97,13 @@ abstract interface class PermissionApi {
 
   Future<List<PermissionOverride>> overrides(String serverId, Place place);
 
-  /// What saving [change] would do. Saves nothing.
+  /// What saving [change] would do. Saves nothing. [seeAs] is as in [tryRole].
   Future<Effect> tryOverride(
     String serverId,
     Place place,
-    PermissionOverride change,
-  );
+    PermissionOverride change, {
+    Set<String> seeAs,
+  });
 
   /// Fails with a conflict if it would no longer do what [check] stands for.
   Future<void> saveOverride(
@@ -158,6 +165,9 @@ abstract interface class PermissionApi {
 
   /// [heldIn] is for a role: as if someone held it only there.
   Future<Preview> preview(String serverId, Subject subject, {Place? heldIn});
+
+  /// What someone with all of these roles sees. Only for a server with role previews.
+  Future<Preview> previewRoles(String serverId, Set<String> roleIds);
 
   Future<List<Timeout>> timeouts(String serverId);
   Future<void> timeOut(
