@@ -17,6 +17,7 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -58,6 +59,8 @@ import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
+import '../game_servers/game_server_watch.dart';
+import '../game_servers/game_server_words.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -150,7 +153,7 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
-  /// Opens the games in common with the people of this person's call.
+  /// Opens the page "Games".
   final VoidCallback onGames;
 
   /// The same with the people in the call of a channel.
@@ -1179,15 +1182,6 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
-          ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
-            isBold: widget.isInGames,
-            isSelected: widget.isInGames,
-            colour: widget.isInGames ? palette.listText : palette.listMuted,
-            onTap: widget.onGames,
-          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1215,6 +1209,45 @@ class _ChannelListState extends State<ChannelList> {
                         ),
                       ),
                 onTap: widget.onEvents,
+              );
+            },
+          ),
+        if (session.triesLater || session.gamesPage != null)
+          GameServerWatch(
+            all: session.gameServers,
+            serverId: server.id,
+            every: const Duration(minutes: 2),
+            builder: (context) {
+              final title = session.gamesPage;
+              if (title == null) return const SizedBox.shrink();
+              final all = session.gameServers;
+              final playing = switch (all.of(server.id)) {
+                final panel?
+                    when session.hasGameServers &&
+                        !isOldNews(panel, all.clockOf(server.id)) =>
+                  playingText(panel.gameServers),
+                _ => null,
+              };
+              return ListButton(
+                icon: gamesIcon,
+                text: title,
+                label: [
+                  title,
+                  if (playing != null) '$playing on the game servers',
+                ].join(', '),
+                isBold: widget.isInGames,
+                isSelected: widget.isInGames,
+                colour: widget.isInGames ? palette.listText : palette.listMuted,
+                trailing: playing == null
+                    ? null
+                    : Text(
+                        playing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onGames,
               );
             },
           ),
@@ -2055,7 +2088,9 @@ class ActionMenu extends StatelessWidget {
 
   /// A route of its own, because menus of the list and of its rows would lie inside each
   /// other, and stay open together.
-  Future<void> _openAt(BuildContext context, Offset? position) async {
+  ///
+  /// Without a [position], it opens below [context].
+  Future<void> openAt(BuildContext context, [Offset? position]) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final box = context.findRenderObject()! as RenderBox;
@@ -2091,7 +2126,7 @@ class ActionMenu extends StatelessWidget {
       return builder(context);
     }
     final child = MenuGestures(
-      onOpen: (position) => _openAt(context, position),
+      onOpen: (position) => openAt(context, position),
       child: builder(context),
     );
     if (!hasKeys) return child;
@@ -2101,7 +2136,7 @@ class ActionMenu extends StatelessWidget {
           SingleActivator(LogicalKeyboardKey.contextMenu),
           SingleActivator(LogicalKeyboardKey.f10, shift: true),
         ])
-          key: () => _openAt(context, null),
+          key: () => openAt(context),
       },
       child: child,
     );

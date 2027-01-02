@@ -237,8 +237,8 @@ def main():
                         help="seconds in which the Wi-Fi loses everything before it is gone")
     parser.add_argument("--whispers", action="store_true", help="whisper instead of talking")
     parser.add_argument("--untold", action="store_true", help="the system names no network")
-    parser.add_argument("--at-once", action="store_true",
-                        help="connect again as soon as the system names the new network")
+    parser.add_argument("--wait", action="store_true",
+                        help="wait until the old connection fails, as Null9 did at first")
     parser.add_argument("--no-delay", action="store_true",
                         help="for a kernel that can't make a network slower")
     parser.add_argument("--phone", metavar="ADDRESS",
@@ -266,7 +266,7 @@ def main():
                     start_new_session=True))
                 moves = App("moves", system.open(
                     {**plan, "others": stays.wait("others"), "whispers": options.whispers,
-                     "atOnce": options.at_once}, environment_for(folder, "moves")))
+                     "wait": options.wait}, environment_for(folder, "moves")))
                 try:
                     stays.wait("whisper" if options.whispers else "voice")
                     moves.wait("voice")

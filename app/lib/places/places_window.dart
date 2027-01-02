@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
@@ -165,11 +166,13 @@ class _PlacesWindowState extends State<_PlacesWindow> {
           ),
         ),
         if (hasNoSides)
-          const Note(
+          Note(
             icon: Icons.info_outline,
-            text:
-                'Your headset plays the same in both ears now, so there are no '
-                'sides.',
+            text: defaultTargetPlatform == TargetPlatform.android
+                ? 'You hear the call in one channel now, so there are no sides. '
+                      'Headphones with a cable have them.'
+                : 'Your headset plays the same in both ears now, so there are no '
+                      'sides.',
           ),
       ],
     );

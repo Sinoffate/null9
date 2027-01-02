@@ -63,7 +63,7 @@ void main() {
   testWidgets('opens the licences of what the app is made of', (tester) async {
     await open(tester);
     final button = find.text('Licences of the parts in Null9');
-    // It stands below the patch notes, which grow with each change.
+    // It is below all patch notes, which grow with every version.
     await tester.scrollUntilVisible(button, 300, maxScrolls: 1000);
     // Only its first line may be there yet.
     await tester.ensureVisible(button);

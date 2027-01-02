@@ -73,12 +73,16 @@ pub async fn size(
         "WITH found AS (
              SELECT m.id, root.seq, m.deleted_at IS NOT NULL AS deleted
              FROM messages m JOIN messages root ON root.id = coalesce(m.thread_root_id, m.id)
-             WHERE m.channel_id = $1 AND ($2::timestamptz IS NULL OR root.created_at >= $2)
+             -- The app leaves out the talks of game clubs, which can be closed for the person.
+             WHERE m.channel_id = $1
+                 AND NOT EXISTS (SELECT FROM club_parts p WHERE p.root_id = root.id)
+                 AND ($2::timestamptz IS NULL OR root.created_at >= $2)
                  AND ($3::timestamptz IS NULL OR root.created_at < $3)),
          shared AS (
              SELECT f.size, $4::bigint IS NULL OR f.size <= $4 AS fits,
                  f.name ~* '\\.(jpe?g|png|gif|webp)$' AS is_picture
-             FROM files f JOIN found ON found.id = f.message_id)
+             FROM files f JOIN found ON found.id = f.message_id
+             WHERE f.clearing_id IS NULL)
          SELECT m.*, f.* FROM
              (SELECT count(*) FILTER (WHERE NOT deleted) AS messages,
                  min(seq) FILTER (WHERE NOT deleted) AS first_seq,

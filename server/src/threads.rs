@@ -236,7 +236,8 @@ pub async fn follow_after_reply(
     mentioned: Vec<Uuid>,
 ) -> Result<()> {
     // The person who started the thread, on its first reply only: after that they may
-    // have stopped following it. Nobody did if the server wrote its first message.
+    // have stopped following it. Nobody did if the server wrote its first message, or for the
+    // talk of a game club.
     let starter: Option<Uuid> = sqlx::query_scalar(
         "SELECT root.author_id FROM messages root
          WHERE root.id = $1 AND root.author_id IS NOT NULL AND NOT EXISTS (

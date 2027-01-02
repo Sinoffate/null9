@@ -25,7 +25,7 @@ before opening a server to the public.
 | Signed-in devices, with the name each one gave, and whether its app ever said that someone uses it | Signing out, or 30 days without use |
 | If the account is tied to [the host's own login service](own-login.md): the service's fixed id for them, and for each device a sealed token to ask whether they may still be here. Never their name or email address there | The tie or the account goes, and a token with its session |
 | That a login service, or tying the account, ended a sign-in, without whose it was | 90 days |
-| Messages, filled in forms, files, voice messages and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Messages, filled in forms, files, voice messages and reactions | Someone deletes them. Of a file that was cleared to save space, the name and size stay with the message. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | The [words in pictures](server-api.md#words-in-pictures) they sent in channels, if their app read them. People who can read the channel find the picture by them | The picture, its message or the account is deleted |
 | The title, a few words and a small picture of pages that they sent a link to, unless they turn that off | The message or the preview is deleted, the link is edited out, or their account is deleted |
 | Private conversations: who is in them, whether they accepted, how far they have read, and whom they asked. Never what they wrote | They leave, or their account is deleted |
@@ -47,10 +47,14 @@ before opening a server to the public.
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | The games they share, to find one to play together. It is optional. People who share a server with them, and share their own games, see which ones they have in common | They take the game out or stop sharing, or the account is deleted |
 | Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
+| When they asked for players for a game, and which games they said they are in for. Everyone who can read the channel sees it | They take it back before it starts, the message is deleted, they leave the server, or their account is deleted. Leaving the server does not remove the message in which they asked |
+| Votes on a game night that they made, and which games and times they chose, which everyone who can read the channel sees | The message is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |
 | Messages in which they asked when people are free, and at which hours they said that they are free, which everyone who can read the channel sees | The message or their account is deleted. What they said also goes when they take it back, when they leave the server, and a week after the last day it was about |
 | Events and streams they planned, and to which events they come: they said yes, or had marked its time as free. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server, and a planned stream when they leave |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
+| If they joined in the [stats of a group](security-model.md#stats-of-a-group): that they did, their hours in calls for each month, and their name on the longest calls. Only they see their own hours. Others who joined in and can see the channel see the names on a call | They leave the stats or the server, or their account is deleted. Otherwise a year after the month |
+| Which games they played this month, if they joined in the stats and also show their games. It has no hours, and nobody in the app sees it | The month ends, they leave the stats or the server, or their account is deleted. Only a total for each game, of everyone together, stays for a year |
 | That they saved a copy of a channel, and when. Everyone who can read the channel sees it | The channel or their account is deleted |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | A message of the day that they wrote | Its last day, someone with permission replaces or removes it, or their account is deleted |
@@ -64,9 +68,12 @@ before opening a server to the public.
 | When [something broke](server-api.md#something-broke): that they opened it, were in charge, took over, ended it or opened it again, with the time. Lines they typed into its timeline, and which messages they added. Whoever can see the channel can see it | The channel is deleted. Their account is deleted: the entries stay without them, and their lines are emptied. They or a moderator take out what they added. The line that says what is wrong becomes the name and topic of the channel, and stays with it |
 | That they were told that something broke and have not seen it | They see it, it is over, they leave the server, or the channel or their account is deleted |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
+| [Game clubs](server-api.md#game-clubs) that they play along in, which parts they have finished, and which closed talks they opened. Others see which parts only if the person shares them. Otherwise a bar can show how far the people who don't share are together | They leave the club or the server, the club ends, or their account is deleted. An opened talk of a club that ended stays stored until they close it, leave the server or delete their account |
+| Titles and part names of game clubs that they typed | They or a moderator change them or end the club, the channel is deleted, or their account is deleted. After a club ended, its title and names stay until a moderator deletes the messages that start its talks |
 | That they asked [the host's own AI](own-ai.md) something, the answers, and which messages each answer was given | The question, the answer or one of those messages is deleted, or the account of whoever wrote one is |
 | That they allowed the AI in a channel or turned it off there | The channel or their account is deleted. The line in the channel then stays without their name |
 | That they put themselves on the list of [who picks next](server-api.md#who-picks-next) in a voice channel, their place on it, the day of their last turn and what they chose then. Only the last turn is kept, and whoever can see the channel can see it | They take themselves off or leave the server, a moderator takes them off, or the channel or their account is deleted |
+| Which files they cleared to save space, and when | 7 days, or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
@@ -132,7 +139,9 @@ someone deletes later stays in that copy, and the app says so before it saves.
   because a fault rarely waits until someone turns a log on. It shares nothing: it stays on the
   device, holds no names or messages, and its page says that it is on and how to turn it off.
   [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
-  starts turned off, each game has to be picked, and the server keeps nothing of it either. So does
+  starts turned off, each game has to be picked, and the server keeps nothing of it unless the
+  person also joined in the [stats of a group](security-model.md#stats-of-a-group). Those start turned off too,
+  for each person and server. So does
   [being shown as away](security-model.md#a-status) when someone uses none of their devices.
 - **Direct messages** let people choose who may write to them and block someone, from the first
   version. At the start, others have to ask, and only people who share a server can. Someone can

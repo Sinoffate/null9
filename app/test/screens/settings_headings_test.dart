@@ -159,9 +159,10 @@ void main() {
         ..triesNext = true
         ..triesLater = true;
       expect(await open(tester), {
-        'Server': ['Server', 'Emoji and GIFs'],
+        'Server': ['Server', 'Welcome', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
+        'Connections': ['Game servers'],
         'This machine': ['Accounts', 'Health', 'Updates'],
       });
     });

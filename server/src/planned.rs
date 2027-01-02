@@ -27,7 +27,7 @@ use crate::{
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal, Wake},
     extract::{Json, Path, present},
-    free_times, log,
+    free_times, game_votes, log,
     overrides::Place,
     permissions::Permissions,
     slow_mode, text,
@@ -40,7 +40,7 @@ const TITLE_CHARS: usize = 100;
 const MOST: i64 = 100;
 /// Planned streams of one person in one server.
 const MOST_STREAMS: i64 = 5;
-const FURTHEST: time::Duration = time::Duration::days(366);
+pub const FURTHEST: time::Duration = time::Duration::days(366);
 const LONGEST: time::Duration = time::Duration::days(7);
 /// How often to look for people to remind.
 const EVERY: Duration = Duration::from_secs(5);
@@ -465,6 +465,64 @@ pub async fn create(
     Ok((StatusCode::CREATED, shown))
 }
 
+async fn require_room(db: &mut PgConnection, access: &Access) -> Result<()> {
+    // Says nothing about whether there are hidden ones, because it counts only what they see.
+    let channels = access.visible_channels(db).await?;
+    let count: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM planned_events e
+         WHERE channel_id = ANY($1) AND called_off_at IS NULL AND streamer_id IS NULL
+             AND NOT ",
+        is_over!(),
+    ))
+    .bind(channels)
+    .fetch_one(db)
+    .await?;
+    if count >= MOST {
+        return Err(Error::Conflict("This server has too many events."));
+    }
+    Ok(())
+}
+
+/// Whether someone could plan an event in this channel now.
+pub async fn check_may_plan(
+    db: &mut PgConnection,
+    access: &Access,
+    channel_id: Uuid,
+) -> Result<()> {
+    access.require(Permissions::MAKE_EVENTS)?;
+    check_channel(db, access, channel_id).await
+}
+
+/// Plans what won a vote, for whoever made the vote. Nobody comes yet. The time has to be later
+/// than now. Lock the server first. Everything that can be refused is, before anything is written.
+pub async fn from_vote(
+    db: &mut PgConnection,
+    access: &Access,
+    channel_id: Uuid,
+    title: &str,
+    starts_at: OffsetDateTime,
+) -> Result<Uuid> {
+    check_may_plan(db, access, channel_id).await?;
+    require_room(db, access).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO planned_events
+             (id, server_id, channel_id, made_by, nonce, title, words, starts_at)
+         VALUES ($1, $2, $3, $4, $5, $6, '', $7)",
+    )
+    .bind(id)
+    .bind(access.server_id)
+    .bind(channel_id)
+    .bind(access.user_id)
+    .bind(Uuid::new_v4())
+    .bind(title)
+    .bind(starts_at)
+    .execute(&mut *db)
+    .await?;
+    events::emit(db, access.server_id, Event::PlansChanged { channel: channel_id }).await?;
+    Ok(id)
+}
+
 /// Replaces everything that was planned.
 pub async fn update(
     app: State,
@@ -536,6 +594,7 @@ pub async fn update(
     if plan.channel_id != old.channel_id {
         let there = Event::PlansChanged { channel: plan.channel_id };
         events::emit(&mut tx, old.server_id, there).await?;
+        game_votes::event_moved(&mut tx, old.server_id, id).await?;
     }
     let shown = show_one(&mut tx, &access, id).await?;
     tx.commit().await?;

@@ -19,3 +19,4 @@ mod recorder;
 pub mod run;
 pub mod share;
 mod two_sizes;
+pub mod zoom;

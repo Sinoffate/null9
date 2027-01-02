@@ -30,6 +30,9 @@ object AppEngine {
     var starts: StartChannel? = null
         private set
 
+    var youtube: YoutubeWindow? = null
+        private set
+
     var screen: MainActivity? = null
 
     /** Whether the screen stays on, for a stream on a TV. */
@@ -68,6 +71,7 @@ object AppEngine {
         val headset = HeadsetButtons(context, messenger)
         val phone = PhoneWatch(context, messenger)
         val speech = SpeechChannel(context, messenger)
+        val places = PlacedVoices(context, messenger)
         val madeWidgets = WidgetChannel(context, messenger)
         engine = made
         notices = madeNotices
@@ -79,10 +83,12 @@ object AppEngine {
         InstalledByChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
+        CallNetwork(messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)
         VoiceChannel(messenger)
+        youtube = YoutubeWindow(messenger)
         MethodChannel(messenger, "null9/device").setMethodCallHandler { call, result ->
             when (call.method) {
                 "isTv" -> result.success(
@@ -107,6 +113,7 @@ object AppEngine {
                     headset.close()
                     phone.close()
                     speech.close()
+                    places.close()
                     madeWidgets.close()
                     engine = null
                     keepsScreenOn = false
@@ -116,6 +123,7 @@ object AppEngine {
                     links = null
                     widgets = null
                     starts = null
+                    youtube = null
                 }
             },
         )

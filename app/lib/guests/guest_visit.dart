@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/live_updates.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../call/network_changes.dart';
 import '../call/call_key_link.dart';
 import '../terminal/terminal_socket.dart';
 import '../voice_input/voice_input.dart';
@@ -113,6 +114,7 @@ class VisitTools {
     required this.store,
     required this.makeRoom,
     this.connectTerminal,
+    this.networks,
     this.now = DateTime.now,
   });
 
@@ -134,6 +136,9 @@ class VisitTools {
     String groupId,
   )?
   connectTerminal;
+
+  /// Says when this device went to another network. Null where nothing looks.
+  final NetworkChanges? networks;
   final DateTime Function() now;
 }
 
@@ -375,6 +380,7 @@ class GuestVisit extends ChangeNotifier {
           _tools.connectTerminal?.call(stay.address, stay.token, groupId),
       address: stay.address,
       voice: _tools.voice,
+      networks: _tools.networks,
       deviceKey: _StayKey(this),
       onPassEnded: () => _finish(_whyEnded()),
       onLeft: () => _finish(VisitEnd.left),

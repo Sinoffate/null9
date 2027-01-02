@@ -49,7 +49,10 @@ class EncryptionStatus {
     }
     // The media server fills a muted person's sound with silence that nobody can decrypt.
     // The call keeps that closed, whatever the server says about them.
-    final heard = state.people.where((person) => !person.isMuted);
+    // While the call goes over to another network, our own sound waits for a moment.
+    final heard = state.people.where(
+      (person) => !person.isMuted && !(state.isMoving && person.isMe),
+    );
     final blocked = [
       for (final person in heard)
         if (state.overdue.contains(person.id))
@@ -67,7 +70,9 @@ class EncryptionStatus {
       return EncryptionStatus._(EncryptionStep.failing, blocked);
     }
     if (!heard.every((person) => person.isEncrypted || person.isSilent) ||
-        !state.shares.every((share) => share.isEncrypted)) {
+        !state.shares.every(
+          (share) => share.isEncrypted || state.isMoving && share.isMine,
+        )) {
       return const EncryptionStatus._(EncryptionStep.checking);
     }
     if (!heard.every((person) => person.isEncrypted)) {

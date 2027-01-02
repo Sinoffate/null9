@@ -48,6 +48,9 @@ abstract interface class Streaming {
   /// The same as [CallService.cover], for the stream.
   void cover(Cover? cover);
 
+  /// The same as [CallService.zoom], for the stream.
+  void zoom({required bool isOn});
+
   /// The same as [CallService.preview], for the stream.
   Widget? get preview;
 
@@ -84,6 +87,7 @@ class StreamState {
     this.format,
     this.isHeld = false,
     this.covering = Covering.off,
+    this.zooming = Zooming.impossible,
   });
 
   final StreamPhase phase;
@@ -119,6 +123,9 @@ class StreamState {
   /// How far the cover is that [Streaming.cover] asked for.
   final Covering covering;
 
+  /// Whether viewers see only a part of it, as [Streaming.zoom] asked.
+  final Zooming zooming;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -133,6 +140,7 @@ class StreamState {
     format,
     isHeld,
     covering,
+    zooming,
   ];
   @override
   bool operator ==(Object other) =>

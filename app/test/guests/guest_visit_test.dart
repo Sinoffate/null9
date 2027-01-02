@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
@@ -10,6 +11,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/guests/guest_visit.dart';
 import 'package:null9/guests/models.dart';
 
+import '../fake_networks.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -35,6 +37,7 @@ void main() {
   )!;
 
   late VisitTools tools;
+  late FakeNetworks networks;
 
   /// Runs [body] in time that only passes when it says so.
   void run(String what, void Function() body) => test(what, () {
@@ -59,6 +62,7 @@ void main() {
         voice: voiceFor(calls),
         store: store,
         makeRoom: () async => madeRoom.add('room'),
+        networks: networks = FakeNetworks(),
         now: () => begin.add(async.elapsed),
       );
       visit = GuestVisit(link, tools);
@@ -171,6 +175,15 @@ void main() {
     expect(session.callChannel!.may('speak'), isTrue);
     people({'ann': ann, _me: me}, maySpeak: false);
     expect(session.callChannel!.may('speak'), isFalse);
+  });
+
+  run('takes the call along to another network', () {
+    enter();
+    final before = live.attempts;
+    networks.controller.add(NetworkKind.mobile);
+    settle();
+    expect(calls.moves, [NetworkKind.mobile]);
+    expect(live.attempts, before + 1);
   });
 
   run('says nothing to the server that no guest may say', () {

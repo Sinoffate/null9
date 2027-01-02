@@ -76,6 +76,7 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 include(../native/fix_flutter_webrtc.cmake)
+add_subdirectory(../native/youtube youtube)
 
 
 # === Installation ===
@@ -118,6 +119,13 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/tray.png"
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
+
+# The web view for YouTube. See native/youtube/README.md. Without it, or without WebKitGTK on
+# the computer, YouTube opens in the browser.
+if(TARGET null9_youtube)
+  install(FILES "$<TARGET_FILE:null9_youtube>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+endif()
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)

@@ -53,6 +53,7 @@ mod certificates;
 mod challenges;
 mod channels;
 pub mod clock;
+mod clubs;
 mod color;
 pub mod config;
 mod copies;
@@ -72,6 +73,7 @@ mod free_times;
 mod friends;
 pub mod game_news;
 pub mod game_servers;
+mod game_votes;
 mod gif;
 mod gifs;
 mod guests;
@@ -109,6 +111,7 @@ mod pins;
 mod place_roles;
 mod places;
 mod planned;
+mod players;
 mod png;
 mod pokes;
 mod polls;
@@ -140,9 +143,11 @@ mod slow_mode;
 mod sound;
 mod sound_check;
 mod sound_packs;
+mod space;
 mod spacers;
 pub mod spare;
 pub mod stand_ins;
+mod stats;
 mod statuses;
 mod stream_follows;
 mod stream_reactions;
@@ -369,10 +374,13 @@ pub async fn serve(
     background.spawn(videos::watch(app.clone()));
     background.spawn(videos::tell(app.clone()));
     background.spawn(direct::watch(app.clone()));
+    background.spawn(stats::watch(app.clone()));
     background.spawn(statuses::watch(app.clone()));
     background.spawn(rounds::watch(app.clone()));
     background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
+    background.spawn(players::watch(app.clone()));
+    background.spawn(game_votes::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
@@ -548,6 +556,12 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/space", get(space::on_machine))
+        .route("/space/free", post(space::free))
+        .route("/servers/{server}/space", get(space::show))
+        .route("/servers/{server}/space/files", post(space::find))
+        .route("/servers/{server}/space/clearings", post(space::clear))
+        .route("/servers/{server}/space/clearings/{clearing}", delete(space::bring_back))
         .route("/servers/{server}/reports", get(handling::list).post(reports::send))
         .route("/servers/{server}/reports/sent", get(reports::list_sent))
         .route("/servers/{server}/reports/readers", get(reports::readers))
@@ -790,6 +804,12 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/vote", put(polls::vote))
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
+        .route("/messages/{message}/players", put(players::answer))
+        .route("/messages/{message}/players/start", post(players::start))
+        .route("/messages/{message}/players/take-back", post(players::take_back))
+        .route("/messages/{message}/game-vote", put(game_votes::choose).get(game_votes::votes))
+        .route("/messages/{message}/game-vote/end", post(game_votes::end))
+        .route("/messages/{message}/game-vote/decide", post(game_votes::decide))
         .route("/channels/{channel}/copy", get(copies::size).post(copies::announce))
         .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
         .route("/channels/{channel}/decisions", get(decisions::list))
@@ -819,6 +839,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/stats", get(stats::show))
+        .route("/servers/{server}/stats/me", put(stats::join).delete(stats::leave))
         .route("/servers/{server}/celebrations", get(celebrations::list))
         .route("/servers/{server}/celebrations/days", post(celebrations::add))
         .route("/servers/{server}/celebrations/days/{day}", delete(celebrations::remove))
@@ -834,6 +856,12 @@ fn router(app: App) -> Router {
         .route("/events/{event}/reminder", put(planned::set_reminder))
         .route("/channels/{channel}/streams", post(streams::create))
         .route("/streams/{stream}/end", post(streams::end))
+        .route("/servers/{server}/clubs", get(clubs::list))
+        .route("/channels/{channel}/clubs", post(clubs::create))
+        .route("/clubs/{club}", get(clubs::show).put(clubs::update).delete(clubs::end))
+        .route("/clubs/{club}/me", put(clubs::join).delete(clubs::leave))
+        .route("/club-parts/{part}/finished", put(clubs::finish))
+        .route("/messages/{message}/talk", put(clubs::open))
         .route("/channels/{channel}/videos", post(videos::create))
         .route("/videos/{video}", get(videos::show))
         .route("/videos/{video}/playback", put(videos::set_playback))

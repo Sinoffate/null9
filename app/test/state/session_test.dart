@@ -8,6 +8,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/state/closed.dart';
 import 'package:null9/state/known_devices.dart';
@@ -15,6 +16,7 @@ import 'package:null9/state/session.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
+import '../fake_networks.dart';
 import '../fake_null9_api.dart';
 import '../fake_secret_store.dart';
 import '../fake_voice.dart';
@@ -29,13 +31,21 @@ void main() {
   late Session session;
   final ended = <SessionEnd>[];
 
-  Session make({SecretStore? deviceKey, SecretStore? list}) => Session(
+  Session make({
+    SecretStore? deviceKey,
+    SecretStore? list,
+    NetworkChanges? networks,
+    String address = 'voice.example.org',
+    bool Function()? isCallElsewhere,
+  }) => Session(
+    networks: networks,
+    isCallElsewhere: isCallElsewhere,
     knownDevices: KnownDevices(
       list ?? FakeSecretStore(),
       shapesOf: (name) => {name},
     ),
     deviceKey: deviceKey,
-    address: ServerAddress.parse('voice.example.org'),
+    address: ServerAddress.parse(address),
     api: api,
     account: FakeNull9Api.ann,
     connectLive: live.connect,
@@ -1563,6 +1573,93 @@ void main() {
       expect(session.failedCall?.trouble, CallTrouble.brokenRule);
       session.dismissCallNotice();
       expect(session.callToRetry, isNull);
+    });
+
+    group('in another network', () {
+      late FakeNetworks networks;
+
+      Future<void> startAt(String address) async {
+        networks = FakeNetworks();
+        session.dispose();
+        session = make(networks: networks, address: address);
+        await start();
+        expect(networks.isUrgent, isFalse);
+        await session.joinCall(channel('workshop'));
+        expect(networks.isUrgent, isTrue);
+      }
+
+      Future<void> lose() async {
+        calls.state.value = const CallState(
+          notice: 'The connection was lost.',
+          wasLost: true,
+        );
+        await pumpEventQueue();
+      }
+
+      test('go over at once, and the messages after them', () async {
+        await startAt('192.168.1.2');
+        final before = live.attempts;
+        var wasConnected = false;
+        calls.onMove = () =>
+            wasConnected = session.liveStatus.value.isConnected;
+        networks.controller.add(NetworkKind.mobile);
+        expect(calls.moves, [NetworkKind.mobile]);
+        expect(wasConnected, isTrue);
+        expect(session.liveStatus.value.isConnected, isFalse);
+        await pumpEventQueue();
+        expect(live.attempts, before + 1);
+        expect(session.callChannel?.id, 'workshop');
+      });
+
+      test('say that the server only works at home', () async {
+        await startAt('192.168.1.2');
+        networks.controller.add(NetworkKind.mobile);
+        await lose();
+        expect(session.homeCall, HomeCall.away);
+        expect(session.callToRetry, isNull);
+        expect(networks.isUrgent, isTrue);
+        session.dismissCallNotice();
+        expect(session.homeCall, isNull);
+        expect(networks.isUrgent, isFalse);
+        await session.joinCall(channel('workshop'));
+        networks.controller.add(NetworkKind.mobile);
+        await lose();
+        networks.controller.add(NetworkKind.mobile);
+        expect(session.homeCall, HomeCall.away);
+        networks.controller.add(NetworkKind.wifi);
+        expect(session.homeCall, HomeCall.back);
+        expect(networks.isUrgent, isFalse);
+        expect(session.callToRetry?.id, 'workshop');
+        await session.retryCall();
+        expect(session.homeCall, isNull);
+        // The same at home is an ordinary cut.
+        await lose();
+        expect(session.homeCall, isNull);
+        expect(session.callToRetry?.id, 'workshop');
+      });
+
+      test(
+        'leave the call of a guest to the connection of the guest',
+        () async {
+          networks = FakeNetworks();
+          session.dispose();
+          session = make(networks: networks, isCallElsewhere: () => true);
+          await start();
+          final before = live.attempts;
+          networks.controller.add(NetworkKind.mobile);
+          await pumpEventQueue();
+          expect(calls.moves, isEmpty);
+          expect(live.attempts, before + 1);
+        },
+      );
+
+      test('say nothing of home for any other server', () async {
+        await startAt('192.0.2.2');
+        networks.controller.add(NetworkKind.mobile);
+        await lose();
+        expect(session.homeCall, isNull);
+        expect(session.callNotice, 'The connection was lost.');
+      });
     });
 
     test('stay muted when they are joined again', () async {

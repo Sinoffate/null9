@@ -75,6 +75,8 @@ would warn us.
 | DotGothic16 and Zen Old Mincho | From the npm packages @fontsource/dotgothic16 6.0.1 and @fontsource/zen-old-mincho 6.0.1 | SIL OFL 1.1 | Not applicable | The letters of the power lines. `scripts/interface_fonts.py` checks the hashes of the packages and makes our files. Only European letters, 124 KB in place of 7.6 MB with the Japanese ones, which their licences allow under the same names. Read only when that interface is chosen |
 | Chakra Petch | From the npm package `@fontsource/chakra-petch` 6.0.2 | SIL OFL 1.1 | Not applicable | The letters of the starship bridge. The licence reserves no font name. The same script checks the hash of the package and makes our file, 51 KB. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
+| WebView2 SDK | 1.0.4443.33, from NuGet | BSD 3-Clause | Not in a database we could reach | Opens the WebView2 that Windows brings, for [YouTube's player](../app/native/youtube/README.md). The build checks its hash. Only its small loader is in the app. WebView2 itself is not shipped, and Windows updates it |
+| WebKitGTK | 4.1, the system's own | LGPL 2.1 and BSD 2-Clause | The system updates it | Shows YouTube's player under Linux. Not shipped: a small library of ours loads it only where it is installed, and only when someone watches |
 | Grenze and Grenze Gotisch | From Google Fonts, 2026-12-30 | SIL OFL 1.1, no reserved name | Not applicable | The lettering of the [Grim Engine](design/main-screens.md#the-grim-engine), 120 KB for both. Only the letters of European languages and the weights it uses. Loaded once someone opens it. `scripts/interface_fonts.py` checks the hash of the originals and makes our files |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | libfido2 | The system's own, `libfido2.so.1` | BSD 2-Clause | Not in a database we could reach | Talks to security keys under Linux. By Yubico, for keys of any maker. Not shipped: it is loaded only where it is installed. OpenSSH brings it to Ubuntu |
@@ -86,6 +88,7 @@ would warn us.
 | crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update, and makes the hash that a security key signs under Linux or a smart card signs on any system |
 | minisign | 0.11 or newer | ISC | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. [Signs releases](releasing.md) |
 | minisign, in the update helper | 0.12 | ISC | Not in a database we could reach | Checks who signed an update of the server. Its own ready-made program, with a fixed hash. Only for hosts who turn on [updates from the app](self-hosting.md#update-from-the-app) |
+| minisign, in `install.sh` | 0.12 | ISC | Not in a database we could reach | The same file with the same hash, for [setting up a server](self-hosting.md#set-it-up-with-one-command). It is deleted once the server's signature was checked |
 | jq, in the update helper | 1.8.1 | MIT | Not in a database we could reach | Reads the list of versions there, and the signed list after its signature was checked. Its own ready-made program, with a fixed hash |
 | Docker's command-line image, for the update helper | 29, by hash | Apache 2.0 | Not in a database we could reach | What the helper is built on. It gives orders to the Docker that is already on the machine |
 | Ghostunnel | 1.12.1, its own image by hash | Apache 2.0 | None found for it and the 68 Go modules it names, 2026-12-30. `govulncheck` looks again on every change and every week | The tunnel between a server and [its spare](spare-server.md). Runs only for hosts who add one. Its programs and Go's own library do the encryption, and we only give it the keys to accept. The image also has Alpine's shell, whose `nc` carries the bytes from the private address to it |
@@ -147,8 +150,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   against `built.json` and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at the unpacked folder.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
-  [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
-  microphone closes while another one records. The Windows and Linux builds compile
+  [#199](https://github.com/Sinoffate/null9/issues/199)) or, on Linux, when the app stops
+  showing a stream or camera, and freeze when a microphone closes while another one
+  records. The Windows and Linux builds compile
   changed copies of some of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
   sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again),
@@ -172,11 +176,18 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   The same patch, and [one of `libwebrtc`](../app/share_part/patches/libwebrtc-0.5.2.patch) above
   it, take a picture that is encoded already in
   [two sizes](../app/share_part/README.md#two-sizes). Check whether LiveKit's kit can do that
-  itself.
+  itself. [Our patch to the kit](../app/share_part/patches/livekit-0.15.0.patch) also keeps the two
+  sizes of AV1 in streams of their own.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
   share part makes the certificate itself with `rcgen`.
+- **Our change to one file of WebRTC.** `shared_screencast_stream.cc` takes shared screens from the desktop under
+  Wayland. The share part builds it with [our patch](../app/share_part/patches/screencast.patch), because a hidden mouse
+  stayed in the picture, and red and blue were swapped in it. The rest comes from WebRTC's library as before, so the
+  file must be from the same WebRTC version. It is under WebRTC's BSD licence, which the app shows already.
+  The patches of `webrtc-sys` and `libwebrtc` also give us the mouse's place from there, for the
+  [zoom](../app/share_part/README.md#the-zoom).
 - **New versions for the share part.** Dependabot can't follow them, so
   [look by hand](../app/share_part/README.md#look-for-new-versions).
 - **New versions of Tesseract and Leptonica.** Dependabot doesn't follow them, so

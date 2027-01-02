@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     direct::{self, News},
     error::{Error, Result},
+    space,
 };
 
 const CHANNEL: &str = "null9";
@@ -17,7 +18,9 @@ pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
 pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const CLUB_CHANGED: &str = "club_changed";
 pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
@@ -150,12 +153,21 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events. The live connections take it from here,
-    /// and it never reaches an app: see `planned::tell_devices`.
+    /// There is something new to tell about events, votes on game nights, or games that the
+    /// person is in for. The live connections take it from here, and it never reaches an app: see
+    /// `planned::tell_devices`.
     EventNews,
     /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
     /// person may see it.
     EventNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a game that the person is in for.
+    PlayersNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a vote on a game night.
+    GameVoteNotice {
         notice_id: Uuid,
     },
     /// Something about a stand-in that concerns the person: see `stand_ins::show`.
@@ -171,6 +183,11 @@ pub enum Personal {
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
         server_id: Uuid,
+    },
+    /// The person joined or left a game club, finished a part, or opened or closed a talk.
+    ClubMarked {
+        channel_id: Uuid,
+        club_id: Uuid,
     },
     /// Someone else saved something that the person said.
     Quoted {
@@ -250,6 +267,11 @@ pub enum Event {
     PlansChanged {
         channel: Uuid,
     },
+    /// Made, changed or ended, or what people see of each other in it.
+    ClubChanged {
+        channel: Uuid,
+        club: Uuid,
+    },
 }
 
 impl Event {
@@ -279,7 +301,8 @@ impl Event {
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
-            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
+            Event::ClubChanged { channel, club } => (CLUB_CHANGED, Some(channel), Some(club)),
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }
@@ -337,6 +360,35 @@ async fn record(
     .ok_or(Error::NotFound)?;
     notify(db, format!("server:{server_id}:{seq}")).await?;
     Ok(seq)
+}
+
+/// The same for many messages at once, each with its channel first.
+pub async fn emit_messages_updated(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    messages: impl IntoIterator<Item = (Uuid, Uuid)>,
+) -> Result<()> {
+    let (channels, messages): (Vec<Uuid>, Vec<Uuid>) = messages.into_iter().unzip();
+    let last: Option<i64> = sqlx::query_scalar(
+        "WITH next AS (
+             UPDATE servers SET last_event = last_event + cardinality($2)
+             WHERE id = $1 RETURNING last_event - cardinality($2) AS before),
+         added AS (
+             INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
+             SELECT $1, before + number, 'message_updated', channel, message
+             FROM next, unnest($2, $3) WITH ORDINALITY AS m (channel, message, number)
+             RETURNING seq)
+         SELECT max(seq) FROM added",
+    )
+    .bind(server_id)
+    .bind(channels)
+    .bind(messages)
+    .fetch_one(&mut *db)
+    .await?;
+    match last {
+        Some(seq) => notify(db, format!("server:{server_id}:{seq}")).await,
+        None => Ok(()),
+    }
 }
 
 /// For a server that was deleted, and so cannot have events of its own.
@@ -551,6 +603,8 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // An app that was away for longer than this starts over.
         "DELETE FROM board_changes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM board_changes WHERE created_at < now() - interval '1 day' LIMIT 5000))",
+        space::CLEAN_UP[0],
+        space::CLEAN_UP[1],
         // Removed ones whose name no reaction needs any more.
         "DELETE FROM emoji WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM emoji e WHERE image IS NULL

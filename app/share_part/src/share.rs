@@ -111,6 +111,8 @@ struct State {
     covered: Option<Covered>,
     /// Counts how often it was covered or uncovered.
     turn: u64,
+    /// Whether the part around the mouse is enlarged.
+    is_zoomed: bool,
     /// The size of the last picture that was not encoded.
     plain_size: Option<(u32, u32)>,
 }
@@ -333,9 +335,17 @@ impl State {
         let Limits { frame_rate, height, kbps, .. } = self.limits;
         let format = self.ruled.instead_of(self.format);
         let cover = self.covered.as_ref().and_then(|covered| covered.cover.clone());
-        let turn = self.turn;
-        let mut wanted =
-            Wanted { frame_rate, height, kbps, key_frame: false, format, turn, cover, light: None };
+        let mut wanted = Wanted {
+            frame_rate,
+            height,
+            kbps,
+            key_frame: false,
+            format,
+            turn: self.turn,
+            cover,
+            zoom: self.is_zoomed,
+            light: None,
+        };
         let open = self.open().map(|outlet| (outlet.source.clone(), outlet.light));
         let (Some((source, light)), Some(encoded)) = (open, &mut self.encoded) else {
             return wanted;
@@ -393,6 +403,7 @@ impl Share {
             sound: with_sound.then(Sound::default),
             covered: None,
             turn: 0,
+            is_zoomed: false,
             plain_size: None,
         };
         Self { name, keys, report, state: Mutex::new(state) }
@@ -622,6 +633,11 @@ impl Share {
             }
         }
         state.turn
+    }
+
+    /// Enlarges the part around the mouse from now on, or not any more.
+    pub fn zoom(&self, is_wanted: bool) {
+        self.state().is_zoomed = is_wanted;
     }
 
     /// Shows the screen again.
@@ -900,7 +916,7 @@ impl Share {
         // Only what we have the card encode twice. OBS sends one size, and the processor has
         // enough to do with one.
         let light = light_of(limits, (width, height))
-            .filter(|_| format == Some(Format::H264) && !is_stream);
+            .filter(|_| matches!(format, Some(Format::H264 | Format::Av1)) && !is_stream);
         let source = if is_encoded {
             NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
         } else {

@@ -22,6 +22,7 @@ abstract interface class PermissionApi {
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
+    (String?,)? celebrationsChannelId,
   });
 
   Future<void> createRole(

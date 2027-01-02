@@ -66,7 +66,8 @@ void main() {
         ..isOn = false
         ..games = [];
       expect(await entry(tester), findsNothing);
-      expect(find.text('Connections'), findsNothing);
+      // The heading stays for the other page below it.
+      expect(find.text('Game servers'), findsOneWidget);
     });
 
     testDesktop('is missing on an older server', (tester) async {
