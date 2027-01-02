@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 
 /// Whether [CallLineRow] has anything to show.
@@ -148,7 +149,10 @@ class _CallLineRowState extends State<CallLineRow> {
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(line.text, style: const TextStyle(fontSize: 16)),
+              Text(
+                StreamerScope.safeText(context, line.text),
+                style: const TextStyle(fontSize: 16),
+              ),
               Muted(_session.nameIn(_channel.id, line.userId)),
             ],
           ),
@@ -178,8 +182,8 @@ class _CallLineRowState extends State<CallLineRow> {
     final about = switch (_problem) {
       final problem? => Problem(problem),
       null => Muted(
-        'Everyone who sees ${_channel.name} can read it. It goes when the call '
-        'ends.',
+        'Everyone who sees ${_channel.name} can read it, and whoever runs this '
+        'server. It goes when the call ends.',
       ),
     };
     return CallbackShortcuts(

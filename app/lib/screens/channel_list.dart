@@ -36,6 +36,7 @@ import '../state/closed.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -1464,6 +1465,10 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final words = switch (line) {
+      null => null,
+      final line => StreamerScope.safeText(context, line.text),
+    };
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
     return ListButton(
@@ -1473,10 +1478,10 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
-      detail: line?.text,
+      detail: words,
       fullDetail: switch (line) {
         null => null,
-        (:final text, :final userId) => '$text (${nameOf(userId)})',
+        final line => '$words (${nameOf(line.userId)})',
       },
       mayCut: true,
       sign: temporary != null
@@ -1491,7 +1496,7 @@ class _ChannelRow extends StatelessWidget {
           '${channel.name}, temporary $kind channel',
           ?temporary.placesText(people),
         ],
-        ?line?.text,
+        ?words,
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (hasVoiceDraft) 'a voice message waits to be sent',

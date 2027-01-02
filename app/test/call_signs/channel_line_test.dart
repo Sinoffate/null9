@@ -142,7 +142,8 @@ void main() {
     await tapOn(tester, write);
     expect(
       find.text(
-        'Everyone who sees Workshop can read it. It goes when the call ends.',
+        'Everyone who sees Workshop can read it, and whoever runs this server. '
+        'It goes when the call ends.',
       ),
       findsOne,
     );
@@ -265,6 +266,34 @@ void main() {
     await join(tester);
     await tell(tester, line: 'Last round', isIn: true);
     expect(onPage(find.text('Last round')), findsOne);
+  });
+
+  testDesktop('an invite in it is hidden in streamer mode', (tester) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await join(tester);
+    const line = 'Join play.example.org/#Ab3dEf9h now';
+    const hidden = 'Join (invite hidden) now';
+    await tell(tester, line: line, isIn: true);
+    expect(inList(find.text(hidden)), findsOne);
+    expect(onPage(find.text(hidden)), findsOne);
+    expect(find.textContaining('play.example.org'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp('Workshop, .*${RegExp.escape(hidden)}')),
+      findsOne,
+    );
+    expect(find.bySemanticsLabel(RegExp('play.example.org')), findsNothing);
+    final tips = [
+      for (final tip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
+        ?tip.message,
+    ];
+    expect(tips, contains(endsWith('\n$hidden (Mako)')));
+    expect(tips, isNot(contains(contains('play.example.org'))));
+
+    // Without it, the real words are there.
+    StreamerMode.setUse(it.settings, StreamerModeUse.never);
+    await tester.pumpAndSettle();
+    expect(inList(find.text(line)), findsOne);
+    expect(onPage(find.text(line)), findsOne);
   });
 
   testWidgets('there is room to write on a phone, above the keyboard', (
