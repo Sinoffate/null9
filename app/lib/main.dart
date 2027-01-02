@@ -14,6 +14,7 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
 import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
@@ -57,6 +58,7 @@ import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
+import 'link_previews/link_fetcher.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
@@ -66,6 +68,7 @@ import 'stream_windows/window_system.dart';
 import 'theme/reading.dart';
 import 'updates/installed_by.dart';
 import 'updates/make_updater.dart';
+import 'screenshots/screen_camera.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'ui/tv.dart';
@@ -186,10 +189,18 @@ Future<void> main(List<String> arguments) async {
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
+    steamKey: SystemSecret.steamKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
+    findPreview: (link) => const LinkFetcher().find(
+      link,
+      // Whoever does not load pictures does not want them for others either.
+      withPicture: FileSettings.loadsPicturesIn(settings),
+    ),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
@@ -232,6 +243,7 @@ Future<void> main(List<String> arguments) async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    screenCamera: ScreenCamera.forThisSystem(),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(

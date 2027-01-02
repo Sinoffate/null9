@@ -1,8 +1,8 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
-# what the soundboard, recording and a second sound device need, and shows video with less work
-# on Windows.
+# what the soundboard, recording, placing people and a second sound device need, and shows video
+# with less work on Windows.
 #
 # This compiles changed copies of four files, or seven on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
@@ -406,6 +406,7 @@ if(WIN32)
 ]] [[
     if (device_id != "" && device_id == cur_device_id) {
       null9::has_chosen_speaker = true;
+      null9::SetCurrentSpeaker(device_id);
       base_->audio_device_->SetPlayoutDevice(i);
 ]])
 endif()
@@ -459,6 +460,58 @@ class RecordedTrack : public AudioTrackSink {
   // Asking the track itself would wait for another thread.
   std::atomic<bool> is_on_;
 };
+
+// Placing people. placed_voice.h changes a voice in the media library's own memory, before
+// its volume and the mix. The library does not promise that this works, so
+// integration_test/placed_voice_test.dart checks it.
+class PlacedTrack : public AudioTrackSink {
+ public:
+  // Runs on WebRTC's threads.
+  void OnData(const void* audio_data,
+              int bits_per_sample,
+              int sample_rate,
+              size_t number_of_channels,
+              size_t number_of_frames) override {
+    channels_ = static_cast<int>(number_of_channels);
+    if (bits_per_sample == 16 && number_of_channels == 2)
+      voice_.Change(static_cast<int16_t*>(const_cast<void*>(audio_data)),
+                    number_of_frames, sample_rate);
+  }
+
+  null9::PlacedVoice voice_;
+
+  // 0 until something was played.
+  std::atomic<int> channels_{0};
+};
+
+struct Placed {
+  scoped_refptr<RTCMediaTrack> track;
+  PlacedTrack* sink;
+};
+
+// By track id. Only the main thread uses this.
+auto& placed_tracks = *new std::map<std::string, Placed>();
+
+// Each of a track's sinks hears what those before it left. A recording has its own volume
+// for each voice, but no sides, so it has to come first.
+void PlaceLast(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  auto* track = static_cast<RTCAudioTrack*>(it->second.track.get());
+  track->RemoveSink(it->second.sink);
+  track->AddSink(it->second.sink);
+}
+
+void ForgetPlace(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  // Never freed, as below.
+  static_cast<RTCAudioTrack*>(it->second.track.get())
+      ->RemoveSink(it->second.sink);
+  placed_tracks.erase(it);
+}
 
 struct Recorded {
   scoped_refptr<RTCMediaTrack> track;
@@ -549,6 +602,17 @@ void MoveBack(const std::string& track_id) {
 }
 
 }  // namespace
+
+// lib/call/placed_tracks.dart calls this. It can take a while, so never on the app's main
+// thread. 0 if nobody knows.
+#ifdef _WIN32
+extern "C" __declspec(dllexport)
+#else
+extern "C" __attribute__((visibility("default"), used))
+#endif
+int32_t null9_speaker_channels() {
+  return null9::SpeakerChannels();
+}
 ]])
 
 replace_code([[
@@ -556,7 +620,9 @@ namespace flutter_webrtc_plugin {
 ]] [[
 #include <atomic>
 
+#include "placed_voice.h"
 #include "second_device.h"
+#include "speaker_channels.h"
 #include "track_sound.h"
 
 namespace flutter_webrtc_plugin {
@@ -581,6 +647,39 @@ replace_code([[
         static_cast<uint64_t>(findLongInt(params, "source")), track->enabled());
     recorded_tracks[track_id] = {track, sink};
     static_cast<RTCAudioTrack*>(track.get())->AddSink(sink);
+    PlaceLast(track_id);
+    result->Success();
+  } else if (method_call.method_name().compare("null9PlaceTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string track_id = findString(params, "trackId");
+    scoped_refptr<RTCMediaTrack> track = MediaTrackForId(track_id);
+    if (track.get() == nullptr || track->kind().std_string() != "audio") {
+      ForgetPlace(track_id);
+      result->Error("No such track");
+      return;
+    }
+    // A new track can have the name of one that is gone.
+    auto known = placed_tracks.find(track_id);
+    if (known != placed_tracks.end() &&
+        known->second.track.get() != track.get())
+      ForgetPlace(track_id);
+    Placed& placed = placed_tracks[track_id];
+    const bool is_new = placed.sink == nullptr;
+    if (is_new)
+      placed = {track, new PlacedTrack()};
+    const EncodableValue degrees = findEncodableValue(params, "degrees");
+    if (TypeIs<double>(degrees))
+      placed.sink->voice_.Place(static_cast<float>(GetValue<double>(degrees)));
+    else
+      placed.sink->voice_.Stop();
+    if (is_new)
+      static_cast<RTCAudioTrack*>(track.get())->AddSink(placed.sink);
+    result->Success(EncodableValue(placed.sink->channels_.load()));
+  } else if (method_call.method_name().compare("null9ForgetPlace") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    ForgetPlace(findString(params, "trackId"));
     result->Success();
   } else if (method_call.method_name().compare("null9StopRecordingTrack") ==
              0) {

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:call_recorder/call_recorder.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -39,6 +40,7 @@ import 'microphone_level.dart';
 import 'microphone_trouble.dart';
 import 'microphone_use.dart';
 import 'system_microphone.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
@@ -49,6 +51,7 @@ import 'received_cameras.dart';
 import 'received_shares.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
+import 'placed_tracks.dart';
 import 'recorded_tracks.dart';
 import 'recording_agreement.dart';
 import 'separate_share.dart';
@@ -82,6 +85,7 @@ class LiveKitCallService implements CallService {
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
     VoiceCleaner? cleaner,
+    this._lift,
     this._sharePart,
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
@@ -166,6 +170,17 @@ class LiveKitCallService implements CallService {
     watching: watching,
     source: _VoiceForViewers(this),
   );
+
+  @override
+  late final nightVoice = NightVoice(
+    onChanged: () {
+      final before = noiseRemoval.inUse;
+      noiseRemoval.isForSoftVoice = nightVoice.isOn;
+      if (noiseRemoval.inUse != before) unawaited(_changeNoiseRemoval());
+    },
+    lift: _lift,
+  );
+  final VoiceLift? _lift;
 
   @override
   late final CheckMicrophone check = _MicrophoneForCheck(this);
@@ -260,6 +275,10 @@ class LiveKitCallService implements CallService {
     wants: (wants) => MicrophoneUse.shared.wantsTrouble = wants,
     heard: () => MicrophoneUse.trouble.heard,
   );
+
+  /// Where this person put others, by user id. Null while that is off.
+  Map<String, double>? _places;
+  final _placed = PlacedTracks();
 
   VoiceSound _sound = const VoiceSound();
 
@@ -443,7 +462,10 @@ class LiveKitCallService implements CallService {
         connections,
         isForMusic: () => _sound.isForMusic,
       );
-      connections.isStereo = (track) => isShareSoundIn(room!, track);
+      // The server sees this, so it must not tell anyone who has a place.
+      final areVoicesStereo = preparesPlaces && canPlacePeople;
+      connections.isStereo = (track) =>
+          areVoicesStereo || isShareSoundIn(room!, track);
       connections.isWatched = (track) => encryption.isWatched(room!, track);
       connections.setNewer = encryption.setNewer;
       await encryption.takeOver(room);
@@ -508,6 +530,7 @@ class LiveKitCallService implements CallService {
       _applyBitrate();
       _lookAtMicrophone();
       _lookAtRecording();
+      if (_places != null) unawaited(lookAtPlaces());
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
       if (_overdue.isWaiting) _refresh();
@@ -664,6 +687,8 @@ class LiveKitCallService implements CallService {
     _priorityMoves = null;
     _trouble.stop();
     _room = null;
+    nightVoice.turnOff();
+    _applyPlaces();
     _callChannelId = null;
     _forgetConnection();
     _events = null;
@@ -1310,8 +1335,12 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+  Future<void> setNoiseSuppression(NoiseSuppression choice) {
     noiseRemoval.choice = choice;
+    return _changeNoiseRemoval();
+  }
+
+  Future<void> _changeNoiseRemoval() async {
     // Someone who is still joining may have started it already.
     if (_room == null && !viewerVoice.isOn) return;
     noiseRemoval.start();
@@ -2455,9 +2484,43 @@ class LiveKitCallService implements CallService {
       _played.remove(id);
       StreamSpeaker.shared.forget(id).ignore();
     }
+    _applyPlaces();
     _record();
     await changes.wait;
   }
+
+  @override
+  bool get canPlacePeople => PlacedTracks.isSupported;
+
+  @override
+  bool preparesPlaces = false;
+
+  @override
+  Future<void> setPlaces(Map<String, double>? places) async {
+    final wasOff = _places == null;
+    _places = places;
+    _applyPlaces();
+    if (wasOff && places != null && _room != null) await lookAtPlaces();
+  }
+
+  @override
+  ValueListenable<PlacingProblem?> get placingProblem => _placed.problem;
+
+  @override
+  Future<void> lookAtPlaces() async {
+    await _placed.look();
+    _applyPlaces();
+  }
+
+  /// Only voices have a place, whispers too. Sounds stay in the middle.
+  void _applyPlaces() => _placed.place({
+    for (final person
+        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[])
+      for (final publication in person.audioTrackPublications)
+        if (!_isSoundboard(publication) && !_isShareSound(publication))
+          ?publication.track?.mediaStreamTrack.id:
+              _places?[_speakerOf(person, publication).split(':').first],
+  });
 
   Future<void> _play(
     rtc.MediaStreamTrack track,
@@ -2585,7 +2648,8 @@ class LiveKitCallService implements CallService {
               publication.track?.mediaStreamTrack.id: _isDeafened
                   ? 0.0
                   // The level that the library reports is a moment old.
-                  : _volumeOf(person, publication, others: _priority.recent),
+                  : _volumeOf(person, publication, others: _priority.recent) *
+                        _placed.louder(publication.track?.mediaStreamTrack.id),
       };
       final isChanged = _talking.hear(
         reports,

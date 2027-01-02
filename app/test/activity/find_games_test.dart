@@ -60,8 +60,8 @@ void main() {
     expect(
       gamesOfSteam('${folder.path}/steam'),
       unorderedEquals([
-        Game.inFolder('Hollow "Hills"™', hills),
-        Game.inFolder('Tiny Trains', trains),
+        Game.inFolder('Hollow "Hills"™', hills, steamApp: 1),
+        Game.inFolder('Tiny Trains', trains, steamApp: 2),
       ]),
     );
     expect(gamesOfSteam('${folder.path}/nowhere'), isEmpty);

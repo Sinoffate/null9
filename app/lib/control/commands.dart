@@ -113,7 +113,9 @@ class CommandRunner {
   static const _noCall = CommandRefused('you are in no call');
 
   CallService get _calls => _session.calls;
-  CallState get _state => _calls.state.value;
+
+  /// Nothing while this person is a guest in a call on another server.
+  CallState get _state => _session.callState.value;
   bool get _maySpeak =>
       _state.maySpeak && !(_session.callChannel?.isMutedHere ?? false);
 

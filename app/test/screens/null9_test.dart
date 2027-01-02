@@ -23,6 +23,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
+import 'package:null9/screens/home_screen.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/typing_sign.dart';
@@ -38,6 +39,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
@@ -202,6 +204,28 @@ void main() {
   }
 
   Finder message(String text) => find.text(text, findRichText: true);
+
+  testWidgets('has the theme for the time of day', (tester) async {
+    final now = DateTime.now();
+    final minute = now.hour * 60 + now.minute;
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..dayFollowsSystem = false
+      ..setDayTimes(day: (minute + 720) % 1440, night: (minute + 1380) % 1440)
+      ..followsDay = true;
+    await open(tester);
+    Color background() => tester.element(find.byType(HomeScreen)).palette.main;
+    expect(background(), Look.standard.background);
+    settings.setDayTimes(
+      day: (minute + 1380) % 1440,
+      night: (minute + 720) % 1440,
+    );
+    await tester.pump();
+    expect(background(), Look.light.background);
+    // Stops the timer for the next change.
+    await tester.pumpWidget(const SizedBox());
+  });
 
   group('signing in', () {
     testWidgets('is not needed to get an update', (tester) async {
@@ -1314,6 +1338,61 @@ void main() {
       await tapOn(tester, button('Look at it'));
       expect(calls.microphoneTrouble, isNull);
       expect(find.text('Even out voices'), findsOneWidget);
+    });
+
+    _testDesktop('have night voice beside the microphone', (tester) async {
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      await open(tester);
+      await join(tester);
+      await calls.setMuted(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice is on'), findsNothing);
+      await tapOn(tester, button('Microphone'));
+      await tapOn(tester, find.text('Night voice'));
+      expect(calls.nightVoice.isOn, isTrue);
+      expect(calls.state.value.isMuted, isTrue);
+      expect(find.text('Night voice is on'), findsOneWidget);
+      expect(find.textContaining('Your room is not quiet'), findsNothing);
+      calls.voiceLift.isRoomLoud = true;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Your room is not quiet'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Your room is not quiet'), findsNothing);
+
+      await tapOn(tester, find.text('Turn off'));
+      expect(calls.nightVoice.isOn, isFalse);
+      expect(find.text('Night voice is on'), findsNothing);
+
+      calls.voiceLift.works = false;
+      calls.nightVoice.turnOn();
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice did not start'), findsOneWidget);
+      calls.voiceLift.works = true;
+      await tapOn(tester, find.text('Try again'));
+      expect(find.text('Night voice is on'), findsOneWidget);
+      calls.voiceLift.hasFailed = true;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice stopped'), findsOneWidget);
+      calls.nightVoice.turnOff();
+    });
+
+    _testDesktop('offer no night voice before its version, or where it can not '
+        'run', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Microphone'));
+      expect(find.text('Night voice'), findsNothing);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      calls.voiceLift.isSupported = false;
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice'), findsNothing);
     });
 
     _testDesktop('put a problem with encryption before the microphone', (
@@ -4584,13 +4663,24 @@ void main() {
       await open(tester, size: _phone);
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
-      final last = find.text('Paste a theme');
-      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
+      final page = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      // Down to the end, however long the page gets. The limit only ends a test gone wrong.
+      for (var n = 0; n < 500 && page.extentAfter > 0; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
-      expect(last, findsOneWidget);
+      expect(page.extentAfter, 0);
+      expect(find.text('Paste a theme'), findsOneWidget);
     });
 
     for (final size in [_desktop, _phone]) {

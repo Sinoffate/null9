@@ -265,6 +265,7 @@ pub async fn update(
     let (old, access) = lock(&mut tx, id, caller.user_id).await?;
     let channel_id = old.channel_id;
     access.require_in(channel_id, Permissions::MANAGE_MESSAGES)?;
+    access.require_open(channel_id)?;
     let new = Stored {
         name: name.unwrap_or_else(|| old.name.clone()),
         number: number.unwrap_or(old.number),
@@ -479,6 +480,10 @@ async fn lock_stream(db: &mut PgConnection, id: Uuid, user_id: Uuid) -> Result<(
     }
     if stream.author_id != user_id {
         return Err(Error::Forbidden("Only the person who streams can do that."));
+    }
+    // YouTube allows nothing in front of its player.
+    if stream.video_from.is_some() {
+        return Err(Error::Conflict("A video that people watch together shows no counter."));
     }
     // Read again now that nothing can change, because it may have just ended.
     let is_running: bool = sqlx::query_scalar(

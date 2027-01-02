@@ -514,6 +514,11 @@ other screens, and the full call screen has a large hold-to-talk button.
   ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
+- On Windows and Linux, "Microphone" on the page of the call also has the switch "Night voice", below the
+  microphones, for who tries what comes after 0.5.0. While it is on, the call panel says "Night voice is on" with
+  "Turn off", or "Night voice did not start"
+  or "Night voice stopped" with "Try again". Its rules are in
+  [voice-settings.md](../voice-settings.md#night-voice).
 
 ### The buttons of a call for one thumb
 

@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStreamTrack;
 import 'package:livekit_client/livekit_client.dart' show RemoteTrack;
 import 'package:livekit_client/src/audio/audio_frame_capture.dart';
 
@@ -58,7 +59,10 @@ Future<void> play(
 }
 
 /// How loud some tones are on each side of what arrives on a track in one second.
-Future<Map<int, (double, double)>> tonesOf(RemoteTrack track) async {
+Future<Map<int, (double, double)>> tonesOf(RemoteTrack track) =>
+    tonesIn(track.mediaStreamTrack);
+
+Future<Map<int, (double, double)>> tonesIn(MediaStreamTrack track) async {
   final capture = createAudioFrameCapture();
   final sound = <int>[];
   var channels = 0;
@@ -68,7 +72,7 @@ Future<Map<int, (double, double)>> tonesOf(RemoteTrack track) async {
     sound.addAll(data.buffer.asInt16List(0, data.length ~/ 2));
   });
   final isStarted = await capture.start(
-    track: track.mediaStreamTrack,
+    track: track,
     rendererId: 'test${DateTime.now().microsecondsSinceEpoch}',
     sampleRate: 48000,
     channels: 2,

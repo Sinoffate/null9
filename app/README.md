@@ -87,7 +87,8 @@ lifts, the call reconnects, or anything else takes its place.
 | Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
 
 `lib/game_settings/` can use another talk key, way of talking and volumes while a game runs. It
-has [rules](../docs/security-model.md#settings-for-each-game) and tests, but no screens yet.
+has [rules](../docs/security-model.md#settings-for-each-game). It stands on the
+page "Games", with the switch "Try what comes after 0.5.0".
 
 What does not work, and what to do instead:
 
@@ -116,6 +117,8 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 
 - Mute, deafen, leave and share work during a call, also while another app is in front. They
   have no key in a new app. Changing the channel and search work only in Null9.
+- The key for a [screenshot](#screenshots) also works without a call. Null9 watches it only once
+  someone chose one, and then does nothing for the other keys outside a call.
 - Starting to share brings Null9 to the front, where the person picks what to share. A system
   can refuse that, and then only marks Null9 in its list of windows.
 - A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
@@ -134,6 +137,40 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
 The package never listens to typing. On Windows and X11 it asks about the chosen keys 100
 times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
+
+### Screenshots
+
+A key, or "Take a screenshot" in the plus beside a message, freezes all screens, and the person
+drags over a part. A window opens where they draw on
+it, cover what nobody should see, and send it to a channel or save it. This is only there with
+the switch "Try what comes after 0.5.0" on. `lib/screenshots/` has all of it, and any picture
+that waits in a message can be marked up with the same tools, on Android too.
+
+- Nothing is sent or saved before the person presses a button for it. Until then the picture is
+  in memory only.
+- The window sends to channels only. Private conversations don't offer it, and after the key in
+  one of them no channel is chosen beforehand.
+- What someone covers is painted over in the pixels before the file is made. The file holds
+  nothing of what was there, and no blur or mosaic, which can be undone.
+- `screen_camera.dart` takes the picture:
+
+| System | How | Null9's own windows |
+| --- | --- | --- |
+| Windows | `native/screenshot/`, also with the right colors on HDR screens | Can be left out |
+| Linux, X11 | `linux/runner/screenshots.cc` | Can be left out, except on a desktop without window effects |
+| Linux, Wayland | The desktop's own window, where the person also picks the part | The person picks |
+| Android | Not there. Phones have a key of their own for it | |
+
+- The key also closes the frozen picture, as Escape does. If another program keeps the mouse or
+  the keyboard for about 2 seconds, it closes by itself, and the app says why. On Windows, Null9
+  shares the input of the program in front for a moment (`AttachThreadInput`), because Windows
+  lets no other program take the keyboard. It reads nothing of what is typed there.
+- On Windows, the windows of a screenshot stay out of shared screens and recordings, so that
+  nobody sees what is not covered yet. On Linux they are seen, because it has no way for that.
+- Marking up a picture during a call keeps the call's buttons and signs at the bottom.
+- On Wayland the desktop leaves its picture in a folder. Null9 reads it and removes it.
+- Some games in exclusive full screen give a black picture. The app says so and offers to try
+  again.
 
 ### Being away
 
@@ -169,6 +206,10 @@ first.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
   the palette made for it, and a test reads every dot of every scene. A picture of someone's
   own (`theme_picture.dart`) lies under the background colour, for the same reason.
+  A person can have a theme for the day and one for the night. `day_changer.dart` decides when
+  to go from one to the other, and never does it while they type or have a menu open. Draw with
+  `Settings.shownLook`, which is the theme of now. `Settings.look` is the one they had before.
+  `screens/day_themes.dart` is where they choose them.
 - `lib/theme/reading.dart` has the space and the font that make text easier to read for one person.
   They come from `Settings.reading` and never from a theme. `ReadingScope` gives them to
   messages, or to all text with "the whole app". Anything that measures text itself has to
@@ -188,6 +229,9 @@ first.
   holds the messages of one channel or thread and sends each message once.
 - `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
   from games what goes on in them. `game_sharing.dart` puts it together.
+- `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
+  `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
+  Steam.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
@@ -314,6 +358,8 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
+- `lib/screenshots/` takes and marks up [screenshots](#screenshots). `packages/screenshot/` cuts
+  and covers pixels, and asks a Wayland desktop for a picture.
 - `lib/notifications/` decides what to notify about. `notifier.dart` alone
   decides whether one may show. A notification about a private message
   never has its text. `desktop_notices.dart` is the only file
@@ -446,6 +492,14 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
+Screenshots have a test that takes real ones, on Windows and on Linux with X11. It lays a window
+over all screens for a moment. On Windows it also opens Notepad, and checks that the window gets
+the keyboard from it:
+
+```sh
+flutter test integration_test/screenshots_test.dart -d linux
+```
+
 These sounds have a test that plays them, where PulseAudio runs:
 
 ```sh
@@ -516,6 +570,8 @@ with `null9-server create-admin ann` first.
   looks for clear pictures of what is behind a person. It needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
+- `places_test.dart` puts people on the left and right and listens to the speaker. It needs the
+  same as `private_call_test.dart`, PulseAudio with `parec`, and `ffmpeg`.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
@@ -526,8 +582,8 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
-- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
-  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+- `even_voices_test.dart` has a loud and a quiet person in a call, then night voice, also with places, and
+  then a bad microphone. It needs the same and PulseAudio with `parec`, but no microphone. The people who talk are copies of the program,
   so build it first:
 
   ```sh
@@ -554,6 +610,10 @@ with `null9-server create-admin ann` first.
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
+
+`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
+speakers with two channels, or virtual ones, but no server. Run it after each new version of
+`flutter_webrtc` or the media library.
 
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
@@ -598,6 +658,13 @@ The runners remember where the app's window was (`window_memory` in `linux/runne
 ```sh
 c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
+```
+
+`native/placed_voice.h` moves the voice of someone to the left or right, and has one too:
+
+```sh
+c++ -std=c++14 native/test/placed_voice_test.cpp -o /tmp/placed_voice_test
+/tmp/placed_voice_test
 ```
 
 The runners flash the window on the taskbar when someone is poked (`flash` in

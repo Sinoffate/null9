@@ -316,7 +316,14 @@ async fn someone_missing_looks_the_same_whatever_the_reason(db: PgPool) {
     dan.put("/me/whispers", json!({ "on": false })).await.ok(204);
     let mut eves = Phone::new(&eve, &lounge).await;
     eve.put(&format!("/me/whispers/blocked/{}", bob.id), Value::Null).await.ok(204);
+    for phone in [&mut bobs.phone, &mut dans.phone] {
+        phone.hear_of("call_everyone_ready").await;
+    }
     eves.join().await;
+    // Whoever doesn't let her in is soon out of the call, and so their whispers end.
+    bobs.phone.commit().await;
+    dans.phone.follow().await;
+    eves.wait_for_welcome().await;
     let nobody = Uuid::new_v4().to_string();
     for missing in [&cat.id, &fay.id, &nobody, &dan.id, &eve.id] {
         bobs.start(&lounge, json!({ "people": [missing] })).await;

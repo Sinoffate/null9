@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../link_previews/preview_cards.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
@@ -23,8 +24,10 @@ import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
+import '../tabletop/roll_card.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
+import '../times/moment.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
@@ -262,6 +265,20 @@ class _MessageTileState extends State<MessageTile> {
               ),
             ),
           ),
+        if (momentsIn(message.body) case [final first, ...final others]
+            when session.triesLater)
+          MenuRow(
+            icon: Icons.schedule,
+            text: others.isEmpty ? 'Copy the time' : 'Copy the times',
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: [
+                  // With the zone, or it would be another time for someone elsewhere.
+                  for (final moment in [first, ...others]) writeMoment(moment),
+                ].join('\n'),
+              ),
+            ),
+          ),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
         if (widget.onEndPoll case final end? when !message.isDeleted)
@@ -408,6 +425,13 @@ class _MessageTileState extends State<MessageTile> {
               FreeView(session: session, message: message, times: times)
             else
               MessageContent(session: session, message: message),
+            if (!message.isDeleted &&
+                session.linkPreviewsOf(message).isNotEmpty)
+              PreviewCards(
+                session: session,
+                message: message,
+                mayRemove: widget.onDelete != null,
+              ),
             if (_showDecision() case final show?)
               _DecisionSign(
                 isReplaced: message.decision!.replacedBy != null,
@@ -477,6 +501,11 @@ class MessageContent extends StatelessWidget {
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
+      else if (message.roll case final roll? when session.triesLater)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
+        )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
@@ -489,6 +518,7 @@ class MessageContent extends StatelessWidget {
             text: message.body,
             mentionName: session.nameOf,
             emoji: emojiOfMessage(session, message),
+            hasMoments: session.triesLater,
           ),
         ),
       if (_files case final files when files.isNotEmpty)
@@ -843,6 +873,7 @@ class PendingTile extends StatelessWidget {
                 text: message.body,
                 mentionName: session.nameOf,
                 emoji: session.emojiOf(session.serverId)?.byName,
+                hasMoments: session.triesLater,
               ),
             ),
           for (final file in message.files)

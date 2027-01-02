@@ -190,6 +190,15 @@ impl Preview {
     }
 }
 
+/// One of the programs in `examples/`.
+pub fn example(name: &str) -> Command {
+    let mut test = std::env::current_exe().unwrap();
+    while !test.join("examples").is_dir() {
+        assert!(test.pop(), "build the examples first");
+    }
+    Command::new(test.join("examples").join(name))
+}
+
 /// The app's side of the pipes.
 pub struct App {
     pub part: Child,
@@ -207,11 +216,7 @@ pub struct App {
 
 impl App {
     pub fn start_with(set: impl FnOnce(&mut Command) -> &mut Command) -> Self {
-        let mut test = std::env::current_exe().unwrap();
-        while !test.join("examples").is_dir() {
-            assert!(test.pop(), "build the examples first");
-        }
-        Self::run(set(&mut Command::new(test.join("examples/made_up_picture"))))
+        Self::run(set(&mut example("made_up_picture")))
     }
 
     /// Starts a share part, whichever one this is.
@@ -434,6 +439,17 @@ pub struct Viewer {
 impl Viewer {
     /// With no keys at all, the viewer would show anything that is not encrypted.
     pub async fn join(room: &str, name: &str, keys: &[(i32, [u8; 32])]) -> Self {
+        Self::join_and_look(room, name, keys, |_| {}).await
+    }
+
+    /// The same, and `look` gets every picture.
+    pub async fn join_and_look(
+        room: &str,
+        name: &str,
+        keys: &[(i32, [u8; 32])],
+        look: impl Fn(&I420Buffer) + Send + Sync + 'static,
+    ) -> Self {
+        let look = Arc::new(look);
         let provider = (!keys.is_empty()).then(|| {
             KeyProvider::new(KeyProviderOptions {
                 key_ring_size: 17,
@@ -466,10 +482,12 @@ impl Viewer {
                     _ => continue,
                 };
                 let (right, wrong, size) = counts.clone();
+                let look = look.clone();
                 tokio::spawn(async move {
                     let mut pictures = NativeVideoStream::new(track.rtc_track());
                     while let Some(picture) = pictures.next().await {
                         let picture = picture.buffer.to_i420();
+                        look(&picture);
                         let (_, u, _) = picture.data();
                         let mean = u.iter().map(|p| u64::from(*p)).sum::<u64>() / u.len() as u64;
                         let count = if (35..=45).contains(&mean) { &right } else { &wrong };
