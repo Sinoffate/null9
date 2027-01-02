@@ -1,8 +1,8 @@
 # Screens for pointing, listening to a stream and lighter devices
 
 **Status:** Proposals for [#1097](https://github.com/Sinoffate/null9/issues/1097). Nothing here is built, and the project
-owner has not answered on the drawings yet. What each part does comes from the sixth plan for calls and streams, which the project
-owner agreed to. What the screens added is listed under [beyond the plan](#beyond-the-plan).
+owner has not answered on the drawings yet. What each part does comes from the plan
+[sixth calls and streams](../plans/sixth-calls-and-streams.md), which the project owner agreed to. What the screens added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [everyday calls](everyday-call-screens.md#rules-for-these-screens) hold
 here too. Phones are drawn at 360 by 640, which is a small one.

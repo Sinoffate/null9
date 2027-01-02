@@ -179,32 +179,44 @@ beat)
 
 fetch)
     ask() { psql -qAtX -F ' ' -h /run/postgresql -U null9 -d null9 -v ON_ERROR_STOP=1 -c "$1" 2> /dev/null; }
-    name_of() { echo "/files/${1#"${1%??}"}/$1"; }
-    # A GIF of a server is on the disk once, however many messages it is in. While this machine
-    # was updated and the other one not yet, there are none.
-    which="SELECT CASE WHEN to_regclass('public.gifs') IS NULL
-        THEN 'SELECT id, size FROM files WHERE uploaded'
-        ELSE 'SELECT id, size FROM files WHERE uploaded AND gif_id IS NULL
-            UNION ALL SELECT id, size FROM gifs' END"
+    # The path and size of every file. A GIF of a server is on the disk once, however many
+    # messages it is in. What only a report still holds is in a folder of its own. While this
+    # machine was updated and the other one not yet, there is neither.
+    which="SELECT CASE WHEN to_regclass('public.gifs') IS NULL OR to_regclass('public.report_files') IS NULL
+        THEN 'SELECT right(id::text, 2) || ''/'' || id, size FROM files WHERE uploaded'
+        ELSE 'SELECT right(id::text, 2) || ''/'' || id, size FROM files WHERE uploaded AND gif_id IS NULL
+            UNION ALL SELECT right(id::text, 2) || ''/'' || id, size FROM gifs
+            UNION ALL SELECT DISTINCT ''kept/'' || file_id, size FROM report_files k WHERE kept
+                AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gif_id IS NULL)' END"
     while true; do
         # The first list comes before the second, and only a database that follows counts, so
         # nothing is deleted by mistake.
-        find /files -mindepth 2 -maxdepth 2 -type f -path '/files/[0-9a-f][0-9a-f]/*' \
-            -exec stat -c '%n %s' {} + | sed 's|.*/||' | LC_ALL=C sort > /tmp/here
+        find /files -mindepth 2 -maxdepth 2 -type f \( -path '/files/[0-9a-f][0-9a-f]/*' -o -path '/files/kept/*' \) \
+            -exec stat -c '%n %s' {} + | sed 's|^/files/||' | LC_ALL=C sort > /tmp/here
         if [ "$(ask 'SELECT pg_is_in_recovery()')" = t ] &&
             stored=$(ask "$which") && ask "$stored" > /tmp/unsorted; then
             LC_ALL=C sort /tmp/unsorted > /tmp/named
             fetched=0 deleted=0 failed=0
             LC_ALL=C comm -23 /tmp/here /tmp/named > /tmp/extra
-            while read -r id _; do
-                rm -f "$(name_of "$id")"
-                deleted=$((deleted + 1))
-            done < /tmp/extra
             LC_ALL=C comm -13 /tmp/here /tmp/named > /tmp/missing
+            # After a message is hidden or shown again, its file has another place. The copy here
+            # goes along, because the other machine could be gone a moment later.
+            while read -r path size; do
+                id=${path##*/}
+                case $path in kept/*) to=${id#"${id%??}"}/$id ;; *) to=kept/$id ;; esac
+                if grep -qxF "$to $size" /tmp/missing; then
+                    mkdir -p "/files/${to%/*}"
+                    mv "/files/$path" "/files/$to"
+                else
+                    rm -f "/files/${path:?}"
+                    deleted=$((deleted + 1))
+                fi
+            done < /tmp/extra
             mkdir -p /files/partial
-            while read -r id size; do
-                to=$(name_of "$id") new=/files/partial/spare
-                if wget -q -T 60 -O "$new" "http://spare-files-way:7886/${to#/files/}" 2> /dev/null &&
+            while read -r path size; do
+                [ ! -e "/files/$path" ] || continue
+                to=/files/$path new=/files/partial/spare
+                if wget -q -T 60 -O "$new" "http://spare-files-way:7886/$path" 2> /dev/null &&
                     [ "$(stat -c %s "$new")" = "$size" ]; then
                     mkdir -p "${to%/*}"
                     mv "$new" "$to"
