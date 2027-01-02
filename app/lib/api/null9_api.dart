@@ -186,6 +186,16 @@ abstract interface class Null9Api implements FileSource {
   /// Someone's banner. It is untrusted.
   Future<Uint8List> readBanner(String bannerId);
 
+  /// Puts one of the app's drawings behind the messages of a channel, for everyone.
+  Future<void> setBackgroundScene(String channelId, String scene);
+
+  /// The same with a picture as the app makes them for themes.
+  Future<void> setBackgroundPicture(String channelId, Uint8List picture);
+  Future<void> removeBackground(String channelId);
+
+  /// The picture of a channel's background. It is untrusted.
+  Future<Uint8List> readBackground(String pictureId);
+
   /// Takes a sound as `joinSoundToBytes` makes it.
   Future<Account> setJoinSound(Uint8List sound);
   Future<Account> removeJoinSound();
@@ -690,6 +700,9 @@ abstract interface class Null9Api implements FileSource {
     required int size,
     void Function(int received)? onProgress,
   });
+
+  /// Whether the server has a file that the person may load.
+  Future<bool> hasFile(String fileId);
 
   /// Takes back a file that no message has yet.
   Future<void> cancelFile(String fileId);

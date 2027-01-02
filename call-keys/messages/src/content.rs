@@ -60,6 +60,15 @@ pub struct File {
     pub key: Vec<u8>,
 }
 
+/// A file of an older message that was sent again, for a device that was not there then.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopiedFile {
+    /// As the older message names it. That one has the key.
+    pub id: Uuid,
+    /// As the server has it now.
+    pub sent_as: Uuid,
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Text {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,6 +123,12 @@ pub enum Content {
         session_id: Uuid,
         file: File,
     },
+    /// Files that go with such a copy, still sealed as they were. Made by
+    /// [`crate::Messages::send_copied_files`] only.
+    HistoryFiles {
+        session_id: Uuid,
+        files: Vec<CopiedFile>,
+    },
     /// The key of the locked backup, or nothing once there is none to add to. Made by
     /// [`crate::Messages::turn_on_backup`] and its like only.
     Backup {
@@ -146,7 +161,11 @@ impl Content {
 
     /// Whether only a call of its own may write it, because that one checks more.
     pub(crate) fn has_own_call(&self) -> bool {
-        self.is_about_devices() || matches!(self, Self::History { .. } | Self::Backup { .. })
+        self.is_about_devices()
+            || matches!(
+                self,
+                Self::History { .. } | Self::HistoryFiles { .. } | Self::Backup { .. }
+            )
     }
 
     /// How the history sorts it, and the message that it is about.
@@ -158,8 +177,19 @@ impl Content {
             Self::React { of, .. } => ("react", Some(*of)),
             Self::Name { .. } => ("name", None),
             Self::History { .. } => ("history", None),
+            Self::HistoryFiles { .. } => ("history_files", None),
             Self::Backup { .. } => ("backup", None),
             _ => ("other", None),
+        }
+    }
+
+    /// The session of the person's own device that alone may keep it.
+    pub(crate) fn is_for(&self) -> Option<Uuid> {
+        match self {
+            Self::History { session_id, .. } | Self::HistoryFiles { session_id, .. } => {
+                Some(*session_id)
+            }
+            _ => None,
         }
     }
 
@@ -167,6 +197,7 @@ impl Content {
         match self {
             Self::Text(text) => text.files.iter().map(|file| file.id).collect(),
             Self::History { file, .. } => vec![file.id],
+            Self::HistoryFiles { files, .. } => files.iter().map(|file| file.sent_as).collect(),
             _ => vec![],
         }
     }
@@ -180,6 +211,7 @@ impl Content {
             }
             Self::Edit { body, .. } => fits(body, MAX_TEXT),
             Self::Name { name } => fits(name, MAX_NAME),
+            Self::HistoryFiles { files, .. } => files.len() <= MAX_FILES,
             Self::React { emoji, .. } => fits(emoji, MAX_NAME),
             _ => true,
         };

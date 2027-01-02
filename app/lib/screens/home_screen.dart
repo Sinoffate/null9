@@ -78,6 +78,7 @@ import '../quick_switcher/visited.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../screenshots/screenshots.dart';
+import '../seasons/season_watch.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
@@ -104,6 +105,7 @@ import '../tabletop/call_table.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/table_panel.dart';
 import '../tabletop/table_parts.dart';
+import '../channel_backgrounds/background_view.dart';
 import '../teams/move_question.dart';
 import '../teams/team_notes.dart';
 import '../theme/backdrop.dart';
@@ -324,6 +326,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ChannelCopies? _copies;
   late final StreamSubscription<String> _fromCopies;
   late final Beside _beside;
+  late final SeasonWatch _seasons;
   late final CallTable _table;
 
   /// Whether the dice and turns are open. They show with the call only.
@@ -561,6 +564,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       output: widget.app.voiceOutput,
     );
     _beside = Beside(_session, widget.settings);
+    _seasons = SeasonWatch(
+      widget.settings,
+      _session.calls,
+      games: widget.app.games,
+      switcher: widget.app.gameSwitcher,
+      powerSaving: widget.app.powerSaving,
+      clock: widget.app.now,
+    );
     _table = CallTable(_session, switches: widget.settings)
       ..addListener(() {
         // The next call starts without it.
@@ -1100,6 +1111,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _voicePlayer.dispose();
     _tour.dispose();
     _beside.dispose();
+    _seasons.dispose();
     _table.dispose();
     _visited.dispose();
     // Nobody who signed out may still look through it. The navigator can't change right now.
@@ -2227,6 +2239,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       session: _session,
       priority: _priority,
       sleepTimer: _sleepTimer,
+      openRun: widget.app.openRun,
+      hotkeys: _hotkeys,
       table: _table,
       recordings: _recordings,
       whispers: _whispers,
@@ -2742,94 +2756,101 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         open: _openServer,
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PageHeader(
-          title: channel.name,
-          detail: hasTopic ? channel.topic : '',
-          sign: slowModeSign(session, channel, onPressed: openSettings),
-          beside: switch (session.aiIn(channel)) {
-            final ai? => AiSign(ai: ai, channel: channel),
-            null => null,
-          },
-          onBack: isPhone ? _back : null,
-          onClose: onClose,
-          closeTooltip: 'Close ${channel.name}',
-          actions: [
-            ...actions,
-            if (isPhone)
-              IconButton(
-                tooltip: 'People',
-                onPressed: () => _showPeople(of: channel),
-                icon: const Icon(Icons.people_outline),
-              ),
-            if (_keeps(channel)) _pinsButton(channel),
-            if (channel.id == session.callChannel?.id &&
-                session.callCameraLimits != null)
-              _CamerasButton(
-                session: session,
-                settings: widget.settings,
-                onShow: _cameraChoices.show,
-                isPhone: isPhone,
-              ),
-            if (channel.kind == ChannelKind.text)
-              ChannelLevelPicker(
-                store: widget.notifications.store,
-                serverId: server.id,
-                channelId: channel.id,
-                channelName: channel.name,
-              ),
-            if (channel.temporary != null)
-              TemporaryChannelMenu(session: session, channel: channel)
-            else
-              // The one of the whole screen knows nothing of what is around this.
-              Builder(
-                builder: (context) =>
-                    session.mayEdit(channel) ||
-                        copiesFor(context, session, channel) != null
-                    ? IconButton(
-                        tooltip: 'Channel settings',
-                        onPressed: openSettings,
-                        icon: const Icon(Icons.settings_outlined),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-          ],
-        ),
-        if (hasDaily) DailyMessageCard(session: session),
-        Expanded(
-          child: channel.kind == ChannelKind.voice
-              ? _withDice(
-                  channel,
-                  VoiceView(
+    return ChannelBackgroundView(
+      session: session,
+      settings: widget.settings,
+      channel: channel,
+      builder: (context, offer) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: channel.name,
+            menu: [?hideBackgroundAction(context, widget.settings, channel)],
+            detail: hasTopic ? channel.topic : '',
+            sign: slowModeSign(session, channel, onPressed: openSettings),
+            beside: switch (session.aiIn(channel)) {
+              final ai? => AiSign(ai: ai, channel: channel),
+              null => null,
+            },
+            onBack: isPhone ? _back : null,
+            onClose: onClose,
+            closeTooltip: 'Close ${channel.name}',
+            actions: [
+              ...actions,
+              if (isPhone)
+                IconButton(
+                  tooltip: 'People',
+                  onPressed: () => _showPeople(of: channel),
+                  icon: const Icon(Icons.people_outline),
+                ),
+              if (_keeps(channel)) _pinsButton(channel),
+              if (channel.id == session.callChannel?.id &&
+                  session.callCameraLimits != null)
+                _CamerasButton(
+                  session: session,
+                  settings: widget.settings,
+                  onShow: _cameraChoices.show,
+                  isPhone: isPhone,
+                ),
+              if (channel.kind == ChannelKind.text)
+                ChannelLevelPicker(
+                  store: widget.notifications.store,
+                  serverId: server.id,
+                  channelId: channel.id,
+                  channelName: channel.name,
+                ),
+              if (channel.temporary != null)
+                TemporaryChannelMenu(session: session, channel: channel)
+              else
+                // The one of the whole screen knows nothing of what is around this.
+                Builder(
+                  builder: (context) =>
+                      session.mayEdit(channel) ||
+                          copiesFor(context, session, channel) != null
+                      ? IconButton(
+                          tooltip: 'Channel settings',
+                          onPressed: openSettings,
+                          icon: const Icon(Icons.settings_outlined),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+          if (hasDaily) DailyMessageCard(session: session),
+          offer,
+          Expanded(
+            child: channel.kind == ChannelKind.voice
+                ? _withDice(
+                    channel,
+                    VoiceView(
+                      key: ValueKey(channel.id),
+                      session: session,
+                      channel: channel,
+                      volumes: _volumes,
+                      priority: _priority,
+                      recordings: _recordings,
+                      onShowCameras: _cameraChoices.show,
+                      table: _table,
+                      onTable: _openTable,
+                      isPhone: isPhone,
+                    ),
+                  )
+                : TimelineView(
                     key: ValueKey(channel.id),
                     session: session,
+                    timeline: session.timelineOf(channel),
                     channel: channel,
-                    volumes: _volumes,
-                    priority: _priority,
-                    recordings: _recordings,
-                    onShowCameras: _cameraChoices.show,
-                    table: _table,
-                    onTable: _openTable,
-                    isPhone: isPhone,
+                    writer: writer,
+                    onJoin: _choose,
+                    whenEmpty:
+                        session.memberCount == 1 &&
+                            server.permissions.contains('create_invites')
+                        ? _NewServer(session: session)
+                        : null,
                   ),
-                )
-              : TimelineView(
-                  key: ValueKey(channel.id),
-                  session: session,
-                  timeline: session.timelineOf(channel),
-                  channel: channel,
-                  writer: writer,
-                  onJoin: _choose,
-                  whenEmpty:
-                      session.memberCount == 1 &&
-                          server.permissions.contains('create_invites')
-                      ? _NewServer(session: session)
-                      : null,
-                ),
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -3403,7 +3424,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 Expanded(
                                   // The other pages have the look of the app's theme already.
                                   child: phone == null || _pane != _Pane.channel
-                                      ? Backdrop(child: page)
+                                      ? Backdrop(
+                                          child: SeasonScope(
+                                            watch: _seasons,
+                                            child: page,
+                                          ),
+                                        )
                                       : page,
                                 ),
                               ],
@@ -3685,6 +3711,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     listenable: Listenable.merge([
       widget.notifications.store.settings,
       widget.notifications.store.isLoaded,
+      // The menu of a channel shows or hides its background.
+      widget.settings,
     ]),
     builder: (context, _) => ChannelList(
       session: _session,
@@ -3804,34 +3832,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _notices(),
           Expanded(
             child: Backdrop(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child:
-                        pane ??
-                        (hasSide && !isSideBeside
-                            ? _sideView(isPhone: false, mayWiden: mayWiden)
-                            : _channelView(
-                                isPhone: false,
-                                hasRoomBeside: hasRoomBeside,
-                                hasDaily: true,
-                              )),
-                  ),
-                  if (beside != null)
+              child: SeasonScope(
+                watch: _seasons,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: palette.line)),
-                        ),
-                        child: _channelPart(
-                          _session.server!,
-                          beside,
-                          onClose: _beside.close,
+                      child:
+                          pane ??
+                          (hasSide && !isSideBeside
+                              ? _sideView(isPhone: false, mayWiden: mayWiden)
+                              : _channelView(
+                                  isPhone: false,
+                                  hasRoomBeside: hasRoomBeside,
+                                  hasDaily: true,
+                                )),
+                    ),
+                    if (beside != null)
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: palette.line),
+                            ),
+                          ),
+                          child: _channelPart(
+                            _session.server!,
+                            beside,
+                            onClose: _beside.close,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

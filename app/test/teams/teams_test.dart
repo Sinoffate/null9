@@ -158,13 +158,16 @@ void main() {
       expect(find.text('Activities'), findsNothing);
     });
 
-    testDesktop('are not there on an older server', (tester) async {
+    testDesktop('have no teams on an older server', (tester) async {
       it.api.grant = CallGrant(
         url: it.api.grant.url,
         token: it.api.grant.token,
       );
       await join(tester);
-      expect(find.text('Activities'), findsNothing);
+      // The run timer needs nothing from the server.
+      await tapOn(tester, button('Activities'));
+      expect(find.text('Run timer'), findsOneWidget);
+      expect(find.text('Split into teams'), findsNothing);
     });
 
     testDesktop('say why someone who is alone can make no teams', (

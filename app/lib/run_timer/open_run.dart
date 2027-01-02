@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../hotkeys/hotkey_choices.dart';
 import '../state/settings.dart';
@@ -35,6 +35,23 @@ class OpenRun extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the page on screen has the timer itself, with its buttons or as a line.
+  bool get isOnPage => _cards + _lines > 0;
+
+  /// Whether that is the one with its buttons.
+  bool get hasCardOnPage => _cards > 0;
+  int _cards = 0, _lines = 0;
+  bool _isGone = false;
+
+  void _count({int cards = 0, int lines = 0}) {
+    _cards += cards;
+    _lines += lines;
+    // Pages come and go while others are built, which can't be told of it then.
+    scheduleMicrotask(() {
+      if (!_isGone) notifyListeners();
+    });
+  }
+
   void _onPress(HotkeyUse use) {
     if (use is! RunHotkey) return;
     switch (use) {
@@ -49,8 +66,54 @@ class OpenRun extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isGone = true;
     unawaited(_presses?.cancel());
     _timer?.dispose();
     super.dispose();
   }
+}
+
+/// Tells [open] that the page on screen shows its timer in [child].
+class RunOnPage extends StatefulWidget {
+  const RunOnPage({
+    super.key,
+    required this.open,
+    required this.isCard,
+    required this.child,
+  });
+
+  final OpenRun open;
+  final bool isCard;
+  final Widget child;
+
+  @override
+  State<RunOnPage> createState() => _RunOnPageState();
+}
+
+class _RunOnPageState extends State<RunOnPage> {
+  void _count(RunOnPage page, int by) =>
+      page.isCard ? page.open._count(cards: by) : page.open._count(lines: by);
+
+  @override
+  void initState() {
+    super.initState();
+    _count(widget, 1);
+  }
+
+  @override
+  void didUpdateWidget(RunOnPage old) {
+    super.didUpdateWidget(old);
+    if (old.open == widget.open && old.isCard == widget.isCard) return;
+    _count(old, -1);
+    _count(widget, 1);
+  }
+
+  @override
+  void dispose() {
+    _count(widget, -1);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

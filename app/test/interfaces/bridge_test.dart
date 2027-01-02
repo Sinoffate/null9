@@ -521,6 +521,8 @@ class _Places extends StatelessWidget {
       recordings: places.recordings,
       whispers: places.whispers,
       sleepTimer: places.sleepTimer,
+      openRun: places.openRun,
+      hotkeys: places.hotkeys,
       table: places.table,
       settings: places.settings,
       people: places.people,

@@ -310,6 +310,14 @@ void main() {
     expect(it.calls.state.value.isMuted, isFalse);
   });
 
+  testDesktop('a guest has no activities', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    expect(find.text('Leave'), findsOne);
+    expect(find.text('Activities'), findsNothing);
+  });
+
   testDesktop('a guest whose host is muted is not told why', (tester) async {
     it.isSignedIn = false;
     await it.open(tester);

@@ -1755,6 +1755,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<bool> hasFile(String fileId) => _guard((request) async {
+    final response = await request('HEAD', '/files/$fileId').timeout(timeout);
+    await response.drain<void>().timeout(timeout);
+    // Such an answer never has more than its status.
+    return switch (response.statusCode) {
+      HttpStatus.ok => true,
+      HttpStatus.notFound || HttpStatus.gone => false,
+      _ => throw ApiException.offline,
+    };
+  });
+
+  @override
   Future<void> setPictureWords(String fileId, String words) =>
       _ask('PUT', '/files/$fileId/words', body: {'words': words});
 
@@ -1791,6 +1803,22 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<Uint8List> readPicture(String pictureId) =>
       _readAll('/pictures/$pictureId', maxPictureBytes);
+
+  @override
+  Future<void> setBackgroundScene(String channelId, String scene) =>
+      _ask('PUT', '/channels/$channelId/background', body: {'scene': scene});
+
+  @override
+  Future<void> setBackgroundPicture(String channelId, Uint8List picture) =>
+      _send('PUT', '/channels/$channelId/background/picture', picture);
+
+  @override
+  Future<void> removeBackground(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/background');
+
+  @override
+  Future<Uint8List> readBackground(String pictureId) =>
+      _readAll('/channel-backgrounds/$pictureId', maxBackdropBytes);
 
   @override
   Future<Account> setStatus(PersonStatus status) => readAnswer(

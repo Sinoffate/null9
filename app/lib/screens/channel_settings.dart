@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../channel_copy/channel_copies.dart';
 import '../channel_copy/save_copy_dialog.dart';
 import '../forms/forms_section.dart';
+import '../channel_backgrounds/background_dialog.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
@@ -191,10 +192,12 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     String title,
     String text,
     String action,
-    VoidCallback? onPressed,
-  ) => Row(
+    VoidCallback? onPressed, {
+    Widget? picture,
+  }) => Row(
     spacing: 12,
     children: [
+      ?picture,
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,6 +279,23 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               channel: channel,
               isFormOnly: _isFormOnly ?? channel.isFormOnly,
               onFormOnly: (isOnly) => setState(() => _isFormOnly = isOnly),
+            ),
+          if (session.triesLater &&
+              channel.hasBackgrounds &&
+              channel.kind == ChannelKind.text &&
+              channel.may('manage_channels'))
+            _elsewhere(
+              'Background',
+              switch (channel.background) {
+                null => 'None',
+                final background => background.name,
+              },
+              'Change',
+              () => unawaited(showBackgroundDialog(context, session, channel)),
+              picture: BackgroundThumb(
+                session: session,
+                background: channel.background,
+              ),
             ),
           if (channel.kind == ChannelKind.voice &&
               channel.may('change_channel_sound')) ...[

@@ -303,6 +303,19 @@ void main() {
         channel: 'room',
         details: change('reordered', false, true),
       ): 'moved Staff room in the channel list',
+      for (final (from, to, text) in const [
+        ('contours', 'picture', 'gave netcode a background picture'),
+        // Another picture in place of the first.
+        ('picture', 'picture', 'gave netcode a background picture'),
+        (null, 'contours', 'gave netcode the background Map lines'),
+        (null, 'volcano', 'gave netcode the background volcano'),
+        ('city', null, 'took the background of netcode away'),
+      ])
+        entry(
+          'channel_updated',
+          channel: 'netcode',
+          details: change('background', from, to),
+        ): text,
       entry(
         'group_updated',
         group: 'staff',

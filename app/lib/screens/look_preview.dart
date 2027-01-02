@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../message_body/message_body.dart';
+import '../seasons/season.dart';
+import '../seasons/season_art.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
@@ -9,10 +11,13 @@ import 'message_tile.dart';
 
 /// A made-up conversation, drawn with the same parts as a real one.
 class LookPreview extends StatelessWidget {
-  const LookPreview({super.key, this.isSmall = false});
+  const LookPreview({super.key, this.isSmall = false, this.season});
 
   /// Whether it stands in a card, one of many.
   final bool isSmall;
+
+  /// What falls behind the messages. Null for nothing.
+  final Season? season;
 
   @override
   Widget build(BuildContext context) {
@@ -58,27 +63,30 @@ class LookPreview extends StatelessWidget {
         color: palette.main,
         child: Backdrop(
           isSmall: isSmall,
-          child: ListView(
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final (minute, name, text) in const [
-                (2, 'Tess', 'Lost audio for a second when I moved to cable.'),
-                (5, 'Orrin', 'Same here. Try `reconnect.after_ms = 1500`'),
-                (10, 'You', 'No gap beats a short gap.'),
-              ])
-                Padding(
-                  padding: EdgeInsets.only(bottom: palette.gap),
-                  child: MessageFrame(
-                    authorId: '${name.length}$name',
-                    name: name,
-                    time: day.add(Duration(minutes: minute)),
-                    children: [
-                      MessageBody(text: text, mentionName: (id) => id),
-                    ],
+          child: SeasonLayer(
+            season: season,
+            child: ListView(
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final (minute, name, text) in const [
+                  (2, 'Tess', 'Lost audio for a second when I moved to cable.'),
+                  (5, 'Orrin', 'Same here. Try `reconnect.after_ms = 1500`'),
+                  (10, 'You', 'No gap beats a short gap.'),
+                ])
+                  Padding(
+                    padding: EdgeInsets.only(bottom: palette.gap),
+                    child: MessageFrame(
+                      authorId: '${name.length}$name',
+                      name: name,
+                      time: day.add(Duration(minutes: minute)),
+                      children: [
+                        MessageBody(text: text, mentionName: (id) => id),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

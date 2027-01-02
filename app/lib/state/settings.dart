@@ -297,6 +297,24 @@ class Settings extends ChangeNotifier {
   set showsLinkPreviews(bool shows) =>
       setChoice(_linkPreviews, shows ? null : false);
 
+  static const _backgrounds = 'backgrounds.shown';
+  static const _hiddenBackground = 'backgrounds.hidden.';
+
+  /// Whether channels have the background that someone chose for everyone. Nobody is told.
+  bool get showsBackgrounds => choice<bool>(_backgrounds) ?? true;
+  set showsBackgrounds(bool shows) =>
+      setChoice(_backgrounds, shows ? null : false);
+
+  /// Whether the person hid the background of one channel.
+  bool hidesBackgroundOf(String channelId) =>
+      choice<bool>('$_hiddenBackground$channelId') ?? false;
+  void hideBackgroundOf(String channelId, {required bool isHidden}) =>
+      setChoice('$_hiddenBackground$channelId', isHidden ? true : null);
+
+  /// How many channels that is, on all servers.
+  int get hiddenBackgrounds => choicesWith(_hiddenBackground).length;
+  void showHiddenBackgrounds() => dropChoices(_hiddenBackground);
+
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;

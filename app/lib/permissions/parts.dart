@@ -149,10 +149,12 @@ class ActionDialog extends StatefulWidget {
     this.onAction,
     this.isHarmful = false,
     this.cancel = 'Cancel',
+    this.width = 480,
   });
 
   final Session session;
   final String title;
+  final double width;
   final List<Widget> children;
 
   /// Null for a window without anything to do.
@@ -196,7 +198,7 @@ class _ActionDialogState extends State<ActionDialog> {
       title: Text(widget.title),
       scrollable: true,
       content: SizedBox(
-        width: 480,
+        width: widget.width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

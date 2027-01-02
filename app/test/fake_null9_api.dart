@@ -976,6 +976,30 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
+  /// The pictures behind channels, by their ids.
+  final Map<String, Uint8List> backgrounds = {};
+
+  @override
+  Future<void> setBackgroundScene(String channelId, String scene) async =>
+      _check('set background $channelId $scene');
+
+  @override
+  Future<void> setBackgroundPicture(String channelId, Uint8List picture) async {
+    _check('set background $channelId picture');
+    backgrounds['sent'] = picture;
+  }
+
+  @override
+  Future<void> removeBackground(String channelId) async =>
+      _check('remove background $channelId');
+
+  @override
+  Future<Uint8List> readBackground(String pictureId) async {
+    _check('background $pictureId');
+    return backgrounds[pictureId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
   /// Null for a server that is too old to have any.
   EmojiList? emojiList = EmojiList(const [], maxBytes: 1000000);
   final Map<String, Uint8List> emojiFiles = {};
@@ -2804,6 +2828,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     required int size,
     void Function(int received)? onProgress,
   }) => downloadFile(partId, target, size: size, onProgress: onProgress);
+
+  @override
+  Future<bool> hasFile(String fileId) async {
+    _check('ask for $fileId');
+    return contents.containsKey(fileId);
+  }
 
   @override
   Future<void> cancelFile(String fileId) async {

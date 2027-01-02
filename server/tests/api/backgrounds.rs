@@ -278,3 +278,24 @@ async fn nobody_sends_pictures_without_end(db: PgPool) {
     }
     set_picture(&ann, &channel, picture()).await.ok(429);
 }
+
+#[sqlx::test]
+async fn nobody_changes_drawings_without_end(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let path = format!("/channels/{channel}/background");
+    // 30 at once, and one more every 2 seconds that this takes.
+    let mut changes = 0;
+    loop {
+        if ann.put(&path, json!({ "scene": "city" })).await.status == 429 {
+            break;
+        }
+        if ann.delete(&path).await.status == 429 {
+            break;
+        }
+        changes += 2;
+        assert!(changes < 150, "no limit");
+    }
+    assert!(changes >= 30, "{changes}");
+}

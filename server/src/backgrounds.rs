@@ -80,6 +80,7 @@ pub async fn set_scene(
     Path(channel_id): Path<Uuid>,
     Json(Drawing { scene }): Json<Drawing>,
 ) -> Result<StatusCode> {
+    app.limits.background_change(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     require_setting(&mut tx, &access, channel_id).await?;
@@ -133,6 +134,7 @@ pub async fn remove(
     caller: Caller,
     Path(channel_id): Path<Uuid>,
 ) -> Result<StatusCode> {
+    app.limits.background_change(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MANAGE_CHANNELS)?;

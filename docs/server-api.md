@@ -6207,6 +6207,7 @@ nobody else, not even the person themselves:
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Pictures sent by one person for the backgrounds of channels | 10, then 1 a minute |
+| Drawings chosen and backgrounds removed by one person, together | 30, then 1 every 2 seconds |
 | Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
 | Changes to the game shelf and its worlds by one person, with taking them and giving them back | 30, then 1 every 2 seconds |
 | Searches, with filtered lists of files and links, and questions about who could read a section, by one person | 10, then 1 a second |

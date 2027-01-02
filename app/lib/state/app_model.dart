@@ -92,6 +92,7 @@ class AppModel extends ChangeNotifier {
     SteamApi? steam,
     this.plex,
     this.gameSwitcher,
+    this.powerSaving,
     this.programs,
     this.seerr,
     this.makeDirect,
@@ -202,6 +203,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone too.
   final GameSwitcher? gameSwitcher;
+
+  /// Whether the phone saves power, now and whenever that changes. Null on a computer.
+  final Stream<bool>? powerSaving;
 
   /// The programs that may control Null9. Null on a phone.
   final Programs? programs;

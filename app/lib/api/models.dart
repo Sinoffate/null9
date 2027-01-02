@@ -10,6 +10,7 @@ import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
+import '../channel_backgrounds/background.dart';
 import '../game_news/game_news.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
@@ -791,6 +792,8 @@ class Channel implements ListRow {
     this.isFormOnly = false,
     this.allowsVisitors,
     this.permissions = const {},
+    this.background,
+    this.hasBackgrounds = false,
     this.ai,
   }) : unreadMessages = unread;
 
@@ -832,7 +835,9 @@ class Channel implements ListRow {
       ai = switch (json['ai']) {
         final Json ai => ChannelAi.fromJson(ai),
         _ => null,
-      };
+      },
+      background = ChannelBackground.read(json['background']),
+      hasBackgrounds = json.containsKey('background');
 
   @override
   final String id;
@@ -893,6 +898,13 @@ class Channel implements ListRow {
   final bool? allowsVisitors;
   final Set<String> permissions;
 
+  /// What stands behind the messages for everyone. Null for nothing, or for something that
+  /// this version of the app doesn't know.
+  final ChannelBackground? background;
+
+  /// Whether the server knows backgrounds at all.
+  final bool hasBackgrounds;
+
   /// Null where the AI of the host is not allowed.
   final ChannelAi? ai;
 
@@ -934,6 +946,8 @@ class Channel implements ListRow {
     isFormOnly: isFormOnly,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
+    background: background,
+    hasBackgrounds: hasBackgrounds,
     ai: ai,
   );
 }

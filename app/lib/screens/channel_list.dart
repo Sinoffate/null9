@@ -15,6 +15,7 @@ import '../guests/models.dart';
 import '../guests/passes.dart';
 import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
+import '../channel_backgrounds/background_view.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
 import '../game_shelf/shelf_words.dart' show gamesIcon;
@@ -668,6 +669,7 @@ class _ChannelListState extends State<ChannelList> {
                 unawaited(showInviteDialog(context, session, guestIn: channel)),
           ),
         ],
+      [?hideBackgroundAction(context, widget.settings, channel)],
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
@@ -931,6 +933,8 @@ class _ChannelListState extends State<ChannelList> {
         isSelected: isSelected(channel),
         hasVoiceDraft: session.hasVoiceDraft(channel.id),
         mute: muteOf(channel),
+        showsBackgrounds: showsBackgrounds(widget.settings),
+        hidesBackground: widget.settings.hidesBackgroundOf(channel.id),
         isJoining: session.isJoining(channel),
         joins: session.canJoin(channel),
         moves: session.callChannel != null,

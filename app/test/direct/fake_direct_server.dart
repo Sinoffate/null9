@@ -80,6 +80,9 @@ class FakeDirectServer {
   /// What was uploaded, by the id of the file.
   final files = <String, List<int>>{};
 
+  /// How many files fit.
+  int mostFiles = 1000;
+
   /// The devices that have not said that they have a file, once its message was sent.
   final fileWaits = <String, Set<String>>{};
 
@@ -378,6 +381,9 @@ class FakeDirectServer {
         _begin(line, me, body);
         _changed(line);
       case 'POST files':
+        if (files.length >= mostFiles) {
+          throw const ApiException(ApiProblem.conflict, 'No space left.');
+        }
         return {'id': randomId()};
       case 'POST signal':
         final to = devices[body['to']];

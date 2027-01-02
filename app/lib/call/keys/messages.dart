@@ -117,6 +117,10 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<List<StoredConversation>> conversations();
 
+  /// Oldest first. Keep a file only if a message here names it and its key opens all of it.
+  /// Then call `drop_copy`.
+  Future<List<CopiedFiles>> copiedFiles({required String own});
+
   /// Oldest first. Read every line that has a welcome for this device before taking one.
   Future<List<HistoryCopy>> copies({required String own});
 
@@ -269,6 +273,15 @@ abstract class MessageStore implements RustOpaqueInterface {
     required String conversation,
     required String other,
     required List<int> deviceKey,
+  });
+
+  /// Tells another device of this person which files of older messages the server has again,
+  /// 10 at most. Upload them as they are, and call this after `send_history`.
+  Future<void> sendCopiedFiles({
+    required String own,
+    required String other,
+    required List<CopiedFile> files,
+    required PlatformInt64 now,
   });
 
   Future<void> sendHistory({
@@ -464,6 +477,54 @@ class ConversationMember {
 }
 
 enum ConversationState { open, putBack, notPrivate, out }
+
+/// A file of an older message that the server has again, under another id.
+class CopiedFile {
+  /// As the older message names it. That one has the key.
+  final String id;
+  final String sentAs;
+
+  const CopiedFile({required this.id, required this.sentAs});
+
+  @override
+  int get hashCode => id.hashCode ^ sentAs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CopiedFile &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          sentAs == other.sentAs;
+}
+
+/// Files of older messages that wait for this device.
+class CopiedFiles {
+  /// Their entry in the own conversation.
+  final PlatformInt64 number;
+
+  /// `<user id>:<session id>`.
+  final String from;
+  final List<CopiedFile> files;
+
+  const CopiedFiles({
+    required this.number,
+    required this.from,
+    required this.files,
+  });
+
+  @override
+  int get hashCode => number.hashCode ^ from.hashCode ^ files.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CopiedFiles &&
+          runtimeType == other.runtimeType &&
+          number == other.number &&
+          from == other.from &&
+          files == other.files;
+}
 
 /// How this app sees a device. Never show one of them as another.
 enum DeviceStanding {

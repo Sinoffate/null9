@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../reports/models.dart' show ReportOutcome;
+import '../channel_backgrounds/background.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -50,6 +51,7 @@ const _labels = {
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
+  'background': 'Background',
   'moved': 'Moved to another group',
   'reordered': 'Moved in the list',
   'follows_group': 'Follows its group',
@@ -237,6 +239,7 @@ String _value(
     null || '' || [] => 'None',
     _ when name == 'seerr_address' && StreamerScope.hidesDetails(context) =>
       'Hidden by streamer mode',
+    final String word when name == 'background' => backgroundName(word),
     true => 'Yes',
     false => 'No',
     final String text when _times.contains(name) => switch (DateTime.tryParse(
