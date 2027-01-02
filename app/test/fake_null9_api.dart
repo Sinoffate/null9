@@ -12,6 +12,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
+import 'package:null9/files/shared_filter.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
@@ -2133,6 +2134,55 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     ];
     await holdPins?.future;
     return now;
+  }
+
+  /// How many messages a page of shared files and links holds.
+  int sharedPageSize = 50;
+
+  @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) async {
+    _check(
+      [
+        'shared $channelId',
+        ?kind?.id,
+        ?authorId,
+        if (name != '') name,
+      ].join(' '),
+    );
+    final filter = SharedFilter(kind: kind, authorId: authorId, name: name);
+    final all = [
+      for (final message in posted.reversed)
+        if (message.channelId == channelId) ?filter.entryOf(message),
+    ];
+    final from = before == null
+        ? 0
+        : all.indexWhere((entry) => entry.message.id == before) + 1;
+    final page = all.skip(from).take(sharedPageSize).toList();
+    final isEnd = from + page.length >= all.length;
+    return SharedPage(page, next: isEnd ? null : page.last.message.id);
+  }
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) async {
+    _check('shared by $channelId');
+    return [
+      for (final id in {
+        for (final message in posted)
+          if (message.channelId == channelId &&
+              const SharedFilter().entryOf(message) != null)
+            message.authorId,
+      })
+        SharedBy(
+          id: id,
+          name: posted.lastWhere((m) => m.authorId == id).authorName,
+        ),
+    ];
   }
 
   /// What was decided, the newest first.

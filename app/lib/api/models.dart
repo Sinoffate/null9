@@ -238,6 +238,7 @@ class ServerDetails extends ServerSummary {
     this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasTasks = false,
+    this.hasSharedList = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
@@ -289,6 +290,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
+      hasSharedList = json['has_shared_list'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
@@ -396,6 +398,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for tasks.
   final bool hasTasks;
+
+  /// Whether the server is new enough to list the files and links of a channel.
+  final bool hasSharedList;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
@@ -518,6 +523,7 @@ class ServerDetails extends ServerSummary {
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasSharedList: hasSharedList,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
@@ -1818,6 +1824,67 @@ class DecisionPage {
   /// The newest first.
   final List<Decision> decisions;
   final bool hasMore;
+}
+
+/// The kinds of things that people share in a channel.
+enum SharedKind {
+  pictures('pictures'),
+  voiceMessages('voice_messages'),
+  links('links'),
+  files('files');
+
+  const SharedKind(this.id);
+
+  /// As the server calls it.
+  final String id;
+}
+
+/// A message with files or links in it that someone asked for.
+class SharedEntry {
+  const SharedEntry(
+    this.message, {
+    required this.fileIds,
+    required this.hasLinks,
+  });
+
+  SharedEntry.fromJson(Json json)
+    : message = Message.fromJson(json['message'] as Json),
+      fileIds = {...(json['file_ids'] as List).cast<String>()},
+      hasLinks = json['links'] as bool;
+
+  final Message message;
+
+  /// Those of its files that were asked for.
+  final Set<String> fileIds;
+
+  /// Whether to look for links in its text. There may still be none.
+  final bool hasLinks;
+}
+
+class SharedPage {
+  const SharedPage(this.entries, {this.next});
+
+  SharedPage.fromJson(Json json)
+    : entries = listOf(json['entries'], SharedEntry.fromJson),
+      next = json['next'] as String?;
+
+  /// The newest first.
+  final List<SharedEntry> entries;
+
+  /// Where the next page begins. Null at the end.
+  final String? next;
+}
+
+/// Someone who shared something in a channel. They may have left the server.
+class SharedBy {
+  const SharedBy({required this.id, required this.name});
+
+  SharedBy.fromJson(Json json)
+    : id = json['user_id'] as String,
+      name = json['name'] as String;
+
+  final String id;
+  final String name;
 }
 
 class MessagePage {

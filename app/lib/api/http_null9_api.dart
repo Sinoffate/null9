@@ -1373,6 +1373,33 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/shared',
+      body: {
+        'kind': ?kind?.id,
+        'author_id': ?authorId,
+        if (name.isNotEmpty) 'name': name,
+        'before': ?before,
+      },
+    ),
+    SharedPage.fromJson,
+  );
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/shared/people'),
+    (json) => listOf(json['people'], SharedBy.fromJson),
+  );
+
+  @override
   Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
     _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
     Message.fromJson,

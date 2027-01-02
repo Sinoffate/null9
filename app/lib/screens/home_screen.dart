@@ -351,7 +351,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isEdgeBack = false;
   String _whyBroken = '';
 
-  /// The channel whose pins, decisions or tasks were opened, and the thread that they cover.
+  /// The channel whose pins, decisions, tasks or files were opened, and the thread that they
+  /// cover.
   ({String channelId, Timeline? covers})? _pins;
 
   /// The tab that was used last in each channel.
@@ -362,6 +363,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The task that is open in the list of tasks.
   String? _task;
+
+  /// Whether what is kept in a channel has the room of the channel too.
+  bool _isKeptWide = false;
 
   /// The text channel that was open last, by server.
   final Map<String, String> _lastText = {};
@@ -1379,18 +1383,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _keeps(Channel channel) =>
       channel.kind == ChannelKind.text && _tabsOf(channel).isNotEmpty;
 
+  bool get _hasFiles =>
+      widget.settings.triesLater && (_session.server?.hasSharedList ?? false);
+
   /// The tabs of what is kept in [channel], as far as this person can see it.
   List<KeptTab> _tabsOf(Channel channel) => [
     if (_hasPins) KeptTab.pins,
     // It stays while it is open, although the last one was taken off.
     if (_session.showsDecisions &&
-        (!_hasPins ||
+        (!(_hasPins || _hasFiles) ||
             _keptTabs[channel.id] == KeptTab.decisions ||
             _hasDecisions(channel)))
       KeptTab.decisions,
     if (_session.hasTasks(channel) &&
         (_keptTabs[channel.id] == KeptTab.tasks || _hasTasks(channel)))
       KeptTab.tasks,
+    if (_hasFiles) KeptTab.files,
   ];
 
   /// As far as the app knows.
@@ -1400,8 +1408,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _hasTasks(Channel channel) =>
       _session.tasks.of(channel.id)?.isUsed ?? false;
 
-  /// The channel whose pins, decisions or tasks are on screen. A thread that was opened after them
-  /// comes first.
+  /// The channel whose pins, decisions, tasks or files are on screen. A thread that was opened after
+  /// them comes first.
   Channel? get _pinsChannel {
     final pins = _pins;
     if (pins == null || _pane != _Pane.channel) return null;
@@ -1417,7 +1425,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasSide =>
       _session.thread != null || _pinsChannel != null || _isTableShown;
 
-  void _closePins() => setState(() => _pins = null);
+  void _closePins() => setState(() {
+    _pins = null;
+    _isKeptWide = false;
+  });
 
   /// Opens what is kept in [channel], at [tab] or at the one that was used last.
   void _showKept(Channel channel, {KeptTab? tab}) => setState(() {
@@ -1463,7 +1474,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _showTask(String? taskId) => setState(() => _task = taskId);
 
   void _openPinned(Message message) {
-    final staysBeside = _session.hasRoomForThread;
+    final staysBeside = _session.hasRoomForThread && !_isKeptWide;
+    _isKeptWide = false;
     // The thread of a reply comes in front of the pins.
     _pins = staysBeside ? (channelId: message.channelId, covers: null) : null;
     unawaited(_openMessage(message, keepsPins: staysBeside));
@@ -2644,52 +2656,67 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// The open tab, or the first one if that is gone.
   /// What stands beside the channel, or in its place.
-  Widget _sideView({required bool isPhone}) => switch (_pinsChannel) {
-    final channel? => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PageHeader(
-          title: 'Kept here',
-          detail: 'in ${channel.name}',
-          inset: context.palette.threadInset,
-          onBack: isPhone ? _back : null,
-          onClose: isPhone ? null : _closePins,
-          closeTooltip: 'Close what is kept here',
+  ///
+  /// [mayWiden] where it can take the room of the channel, although it fits beside it.
+  Widget _sideView({required bool isPhone, bool mayWiden = false}) =>
+      switch (_pinsChannel) {
+        final channel? => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PageHeader(
+              title: 'Kept here',
+              detail: 'in ${channel.name}',
+              inset: context.palette.threadInset,
+              onBack: isPhone ? _back : null,
+              onClose: isPhone ? null : _closePins,
+              closeTooltip: 'Close what is kept here',
+              actions: [
+                if (mayWiden)
+                  IconButton(
+                    tooltip: _isKeptWide ? 'Make narrower' : 'Make wider',
+                    onPressed: () => setState(() => _isKeptWide = !_isKeptWide),
+                    icon: Icon(
+                      _isKeptWide ? Icons.close_fullscreen : Icons.open_in_full,
+                    ),
+                  ),
+              ],
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                key: ValueKey(channel.id),
+                listenable: Listenable.merge([
+                  _session.decisions,
+                  _session.tasks,
+                ]),
+                builder: (context, _) {
+                  final tabs = _tabsOf(channel);
+                  return KeptHere(
+                    session: _session,
+                    channel: channel,
+                    tabs: tabs,
+                    open: tabs.firstWhere(
+                      (tab) => tab == _keptTabs[channel.id],
+                      orElse: () => tabs.first,
+                    ),
+                    onTab: (tab) => setState(() {
+                      _keptTabs[channel.id] = tab;
+                      _decision = null;
+                      _task = null;
+                    }),
+                    onOpen: _openPinned,
+                    decision: _decision,
+                    taskId: _task,
+                    onTask: _showTask,
+                  );
+                },
+              ),
+            ),
+          ],
         ),
-        Expanded(
-          child: ListenableBuilder(
-            key: ValueKey(channel.id),
-            listenable: Listenable.merge([_session.decisions, _session.tasks]),
-            builder: (context, _) {
-              final tabs = _tabsOf(channel);
-              return KeptHere(
-                session: _session,
-                channel: channel,
-                tabs: tabs,
-                open: tabs.firstWhere(
-                  (tab) => tab == _keptTabs[channel.id],
-                  orElse: () => tabs.first,
-                ),
-                onTab: (tab) => setState(() {
-                  _keptTabs[channel.id] = tab;
-                  _decision = null;
-                  _task = null;
-                }),
-                onOpen: _openPinned,
-                decision: _decision,
-                taskId: _task,
-                onTask: _showTask,
-              );
-            },
-          ),
-        ),
-      ],
-    ),
-    null when _session.thread != null => _threadView(isPhone: isPhone),
-    null => _tableView(isPhone: isPhone),
-  };
+        null when _session.thread != null => _threadView(isPhone: isPhone),
+        null => _tableView(isPhone: isPhone),
+      };
 
   Widget _threadView({required bool isPhone}) {
     final session = _session;
@@ -3448,7 +3475,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _desktop(Palette palette, double width) {
     final pane = _paneView(isPhone: false);
     final hasSide = _hasSide && pane == null;
-    final isSideBeside = _session.hasRoomForThread;
+    final mayWiden = _session.hasRoomForThread;
+    final isSideBeside = mayWiden && !(_isKeptWide && _pinsChannel != null);
     final listWidth = ReadingScope.listWidth(context);
     const sideWidth = 360.0, leastForMessages = 400.0;
     final hasRoomBeside =
@@ -3529,7 +3557,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child:
                         pane ??
                         (hasSide && !isSideBeside
-                            ? _sideView(isPhone: false)
+                            ? _sideView(isPhone: false, mayWiden: mayWiden)
                             : _channelView(
                                 isPhone: false,
                                 hasRoomBeside: hasRoomBeside,
@@ -3592,7 +3620,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     decoration: BoxDecoration(
                       border: Border(left: BorderSide(color: palette.line)),
                     ),
-                    child: _sideView(isPhone: false),
+                    child: _sideView(isPhone: false, mayWiden: mayWiden),
                   ),
                 if (palette.look.side == ListSide.right)
                   list

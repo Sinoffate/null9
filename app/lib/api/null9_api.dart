@@ -506,6 +506,19 @@ abstract interface class Null9Api implements FileSource {
   /// What is pinned in a channel, the newest pin first.
   Future<List<Pin>> pins(String channelId);
 
+  /// The files and links of a channel, the newest first. [name] is a part of the name of a
+  /// file or of the text around a link, and [before] the `next` of the page before.
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  });
+
+  /// Everyone whose files and links are in a channel, by name.
+  Future<List<SharedBy>> sharedBy(String channelId);
+
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});

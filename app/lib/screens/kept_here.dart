@@ -5,12 +5,14 @@ import '../decisions/decisions_view.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
+import 'shared_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
   pins('Pins'),
   decisions('Decisions'),
-  tasks('Tasks');
+  tasks('Tasks'),
+  files('Files');
 
   const KeptTab(this.label);
   final String label;
@@ -125,6 +127,11 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             taskId: widget.taskId,
             onTask: widget.onTask,
             onOpenMessage: widget.onOpen,
+          ),
+          KeptTab.files => SharedView(
+            session: widget.session,
+            channel: widget.channel,
+            onOpen: widget.onOpen,
           ),
         },
       ),
