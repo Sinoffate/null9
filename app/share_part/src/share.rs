@@ -554,6 +554,12 @@ impl Share {
             Picture::Encoded { captured, encoder, format, .. } => {
                 (*captured, *encoder, Some(*format))
             }
+            Picture::SameAsBefore => {
+                if let Some(encoded) = &mut state.encoded {
+                    encoded.space.same_as_before();
+                }
+                return state.wanted(now);
+            }
         };
         let before = state.format_now();
         if (state.encoder, before) != (encoder, format) {
@@ -581,6 +587,7 @@ impl Share {
             }
             // It is from before a change, or the graphics card can't draw the cover.
             Picture::Encoded { .. } => state.leave_out(),
+            Picture::SameAsBefore => {}
         }
         state.wanted(now)
     }
