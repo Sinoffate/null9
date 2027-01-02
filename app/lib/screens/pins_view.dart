@@ -349,6 +349,7 @@ class _PinCard extends StatelessWidget {
                         text: message.body,
                         mentionName: session.nameOf,
                         emoji: emojiOfMessage(session, message),
+                        hasMoments: session.triesLater,
                       ),
                     ),
                   if (message.files.isNotEmpty)

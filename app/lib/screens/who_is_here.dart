@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
+import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../theme/palette.dart';
 import 'call_code.dart';
@@ -26,9 +28,12 @@ Future<void> lookAt(BuildContext context, CallPerson person) =>
 
 /// Stands beside the sign for encryption while something is wrong with anyone here.
 class WhoSign extends StatelessWidget {
-  const WhoSign({super.key, required this.checks});
+  const WhoSign({super.key, required this.checks, this.onTap});
 
   final CodeChecks checks;
+
+  /// Where this stands outside of the pages of the app.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -42,7 +47,7 @@ class WhoSign extends StatelessWidget {
         icon: Icon(Icons.warning_amber_rounded, size: 16, color: colour),
         text: 'Check who is here',
         colour: colour,
-        onTap: () => showWhoIsHere(context),
+        onTap: onTap ?? () => showWhoIsHere(context),
       );
     },
   );
@@ -101,11 +106,7 @@ class TrustNote extends StatelessWidget {
             onPressed: () => lookAt(context, person),
             child: const Text('Look closer'),
           ),
-          IconButton(
-            tooltip: 'Close this message',
-            onPressed: () => checks.dismissWarning(person),
-            icon: const Icon(Icons.close),
-          ),
+          CloseButtonOf(onPressed: () => checks.dismissWarning(person)),
         ],
       );
       return Padding(
@@ -139,7 +140,7 @@ class TrustNote extends StatelessWidget {
                   ],
                 ),
               );
-              return box.maxWidth < 600
+              return box.maxWidth < 600 || LargeForm.of(context)
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       spacing: 8,
@@ -374,6 +375,9 @@ class _Person extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (CallPlaces.of(context).session.guestSignOf(person.userId)
+                    case final guest?)
+                  GuestMark(guest),
                 ...about,
               ],
             ),
@@ -515,6 +519,8 @@ class _Closer extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      if (checks.guestSignOf(now.userId) case final guest?)
+                        GuestMark(guest),
                       TrustLine(checks: checks, person: now),
                     ],
                   ),

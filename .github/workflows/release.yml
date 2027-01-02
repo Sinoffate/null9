@@ -65,13 +65,14 @@ jobs:
         run: |
           mv app-release.apk null9-android.apk
           ls -l notes.md null9-windows-x64.exe null9-linux-x64.tar.gz null9-android.apk \
-            null9-server-linux-x64.tar.gz
+            null9-android-arm64.apk null9-server-linux-x64.tar.gz
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             null9-windows-x64.exe
             null9-linux-x64.tar.gz
             null9-android.apk
+            null9-android-arm64.apk
             null9-server-linux-x64.tar.gz
       - name: Make the draft release
         env:
@@ -80,4 +81,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Null9 $GITHUB_REF_NAME" --notes-file notes.md \
             null9-windows-x64.exe null9-linux-x64.tar.gz null9-android.apk \
-            null9-server-linux-x64.tar.gz
+            null9-android-arm64.apk null9-server-linux-x64.tar.gz

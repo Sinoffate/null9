@@ -7,5 +7,6 @@ library=$(realpath "$1")
 cd "$(dirname "$0")/.."
 cargo build --release --locked
 c++ -std=c++17 -O2 -Wall -Werror -DRTC_DESKTOP_DEVICE -isystem "$library/include" \
+  -I../../app/packages/camera_background/native \
   library/through.cpp target/release/libblur.a -L"$library/lib" -lwebrtc \
   -Wl,-rpath,"$library/lib" -lpthread -ldl -lm -o target/through

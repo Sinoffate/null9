@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../permissions/parts.dart' show Muted, SectionTitle, problemText;
-import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../screens/server_dialogs.dart' show InviteMaker;
 import '../state/session.dart';
@@ -14,6 +13,7 @@ import 'choices.dart';
 import 'discord.dart';
 import 'plan.dart';
 import 'preview.dart';
+import 'server_window.dart';
 import 'teamspeak.dart';
 
 /// Copies the channels and roles of a server on Discord or TeamSpeak, to a new server or to
@@ -28,48 +28,15 @@ Future<void> showMoveIn(
 
   /// Takes the place of the window that is open.
   bool replaces = false,
-}) => showCallWindow<void>(
+}) => showServerWindow(
   context,
-  Builder(
-    builder: (context) {
-      final MediaQueryData(:size, :viewInsets) = MediaQuery.of(context);
-      final page = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _MoveIn(
-              session: session,
-              toNewServer: toNewServer,
-              readDiscord: readDiscord ?? DiscordTemplates().read,
-              readTeamSpeak: readTeamSpeak,
-            ),
-          ),
-          // Reading a TeamSpeak server takes minutes.
-          CallBarBelow(
-            isTyping: viewInsets.bottom > 0,
-            isLow: size.height < 500,
-          ),
-        ],
-      );
-      if (size.width < phoneWidth) {
-        return Dialog.fullscreen(
-          backgroundColor: context.palette.main,
-          child: SafeArea(child: page),
-        );
-      }
-      return Dialog(
-        backgroundColor: context.palette.main,
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820, maxHeight: 760),
-          child: page,
-        ),
-      );
-    },
+  _MoveIn(
+    session: session,
+    toNewServer: toNewServer,
+    readDiscord: readDiscord ?? DiscordTemplates().read,
+    readTeamSpeak: readTeamSpeak,
   ),
   replaces: replaces,
-  // A tap beside it would throw away what was ticked.
-  closesBeside: false,
 );
 
 class _MoveIn extends StatefulWidget {
@@ -265,34 +232,12 @@ class _MoveInState extends State<_MoveIn> {
     required Widget body,
     required List<Widget> buttons,
     String? besideButtons,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      PageHeading(title, key: ValueKey(title), size: 26, takesFocus: true),
-      const SizedBox(height: 12),
-      Expanded(child: body),
-      if (_problem case final problem?) ...[
-        const SizedBox(height: 12),
-        Note(text: problem, isError: true),
-      ],
-      const SizedBox(height: 12),
-      OverflowBar(
-        alignment: besideButtons == null
-            ? MainAxisAlignment.end
-            : MainAxisAlignment.spaceBetween,
-        spacing: 10,
-        overflowSpacing: 10,
-        children: [
-          if (besideButtons != null) Text(besideButtons),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 10,
-            runSpacing: 10,
-            children: buttons,
-          ),
-        ],
-      ),
-    ],
+  }) => ServerWindowPage(
+    title: title,
+    body: body,
+    buttons: buttons,
+    besideButtons: besideButtons,
+    problem: _problem,
   );
 
   Widget _start() {
@@ -377,9 +322,23 @@ class _MoveInState extends State<_MoveIn> {
                   onSubmitted: _read,
                 ),
                 const Muted(
-                  'Whoever runs the TeamSpeak server turns on its web query and '
-                  'makes the key there, with this command. The key runs out '
-                  'after a day:',
+                  'The key comes from whoever runs the TeamSpeak server, and its '
+                  'web query must be on. With TeamSpeak 6 they can make one up, '
+                  'from letters and numbers. They set it as this variable and '
+                  'start the server again:',
+                ),
+                const SelectableText(
+                  TeamSpeakReader.keyVariable,
+                  style: TextStyle(fontFamily: Palette.codeFont),
+                ),
+                const Muted(
+                  'Afterwards they change it once more and start the server '
+                  'again. That ends the key.',
+                ),
+                const Muted(
+                  'Or they sign in to ServerQuery as serveradmin and type this '
+                  'there, not in the console of the computer or container. This '
+                  'key runs out after a day:',
                 ),
                 const SelectableText(
                   TeamSpeakReader.keyCommand,

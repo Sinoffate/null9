@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/screens/message_tile.dart';
@@ -147,6 +148,21 @@ void main() {
     expect(find.text('Make a task'), findsOneWidget);
   });
 
+  testDesktop('news of a game can not be kept', (tester) async {
+    opened.api.serverList = [_server(hasDecisions: true)];
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: 'January update',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    opened.api.post('netcode', 'News about a game', by: 'tess', news: news);
+    await opened.open(tester);
+    await tapOn(tester, find.byTooltip('Message options').first);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Keep'), findsNothing);
+  });
+
   testDesktop('the tab is there once the channel has had a task', (
     tester,
   ) async {
@@ -204,7 +220,8 @@ void main() {
     tester,
   ) async {
     await opened.open(tester);
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task'));
     expect(find.textContaining('words taken from it'), findsNothing);
     expect(isEnabled(tester, 'Make the task'), isFalse);
     final title = find.descendant(
@@ -586,7 +603,8 @@ void main() {
     await opened.session.joinCall(opened.session.channelHere('room')!);
     await tester.pumpAndSettle();
     await tapOn(tester, find.text('netcode'));
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task'));
     Finder ofCall(String label) => find.bySemanticsLabel(label).hitTestable();
     expect(find.text('Make a task'), findsOneWidget);
     expect(ofCall('Mute'), findsOneWidget);
@@ -608,7 +626,8 @@ void main() {
   testDesktop('a click beside the window keeps what was typed', (tester) async {
     opened.api.tasks.add('Try the fix');
     await openList(tester);
-    await tapOn(tester, find.byTooltip('Add a task'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a task').last);
     await tester.enterText(find.byType(TextField).last, 'Something else');
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();

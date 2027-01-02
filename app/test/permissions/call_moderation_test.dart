@@ -109,7 +109,7 @@ void main() {
   final menu = find.byTooltip('Options for Tess');
 
   // This app is from before guests. The server names them outside `calls`.
-  testDesktop('A guest is there as Someone, and hides nobody', (tester) async {
+  testDesktop('A guest is there by name, and hides nobody', (tester) async {
     await it.open(tester);
     const guest = '6f6d3f0e-0f5c-4c53-9c5b-0a4a3c1b2d10';
     const signs = {
@@ -137,7 +137,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(it.session.callers('den').keys, {guest, 'tess'});
-    expect(find.text('Someone'), findsOneWidget);
+    expect(find.text('Gus'), findsOneWidget);
     expect(find.text('Tess'), findsWidgets);
 
     // The same from inside the call.
@@ -149,7 +149,7 @@ void main() {
       people: [_person('ann', isMe: true), _person('tess'), _person(guest)],
     );
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Options for Someone'), findsOneWidget);
+    expect(find.byTooltip('Options for Gus'), findsOneWidget);
     expect(menu, findsOneWidget);
   });
 

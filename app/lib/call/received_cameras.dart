@@ -24,6 +24,7 @@ class ReceivedCameras {
     required this._isConnected,
     required this._mayLoad,
     required this._areHidden,
+    required this._isOffScreen,
   });
 
   final Room _room;
@@ -34,6 +35,9 @@ class ReceivedCameras {
   final bool Function() _isConnected;
   final bool Function() _mayLoad;
   final bool Function() _areHidden;
+
+  /// Whether the app itself can't be seen, as on a phone whose screen is off.
+  final bool Function() _isOffScreen;
 
   final _cameras = <String, _Received>{};
   final _hidden = <String>{};
@@ -68,6 +72,9 @@ class ReceivedCameras {
         if (people.contains(person.identity))
           for (final publication in person.videoTrackPublications)
             if (isCamera(publication) &&
+                // It is on, but sends nothing now. So it looks as if it was off, and its
+                // last picture doesn't stay.
+                !publication.muted &&
                 publication.encryptionType != EncryptionType.kNone)
               person.identity: publication,
     };
@@ -95,7 +102,7 @@ class ReceivedCameras {
   }
 
   bool _isWanted(String id) =>
-      _mayReceive(id) && (_shown[id]?.isNotEmpty ?? false);
+      _mayReceive(id) && !_isOffScreen() && (_shown[id]?.isNotEmpty ?? false);
 
   bool _mayReceive(String id) =>
       _mayLoad() && !_areHidden() && !_hidden.contains(id);

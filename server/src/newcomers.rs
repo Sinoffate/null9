@@ -350,9 +350,10 @@ async fn enter(
     let seq = events::emit(db, server_id, Event::MemberJoined(user_id)).await?;
     sqlx::query(
         "INSERT INTO members
-             (server_id, user_id, joined_seq, rules_accepted_at, writes_at, let_in_at)
+             (server_id, user_id, joined_seq, rules_accepted_at, writes_at, let_in_at, welcome_due)
          VALUES ($1, $2, $3, $4, clock_timestamp() + make_interval(mins => $5),
-             CASE WHEN $6 THEN now() END)",
+             CASE WHEN $6 THEN now() END,
+             EXISTS (SELECT FROM welcome WHERE server_id = $1 AND is_on))",
     )
     .bind(server_id)
     .bind(user_id)

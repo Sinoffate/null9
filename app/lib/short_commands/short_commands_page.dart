@@ -61,6 +61,11 @@ class ShortCommandsPage extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 16, color: palette.muted),
         ),
+        if (command.isHereOnly && commands.settings.sharesSettings)
+          Text(
+            'On this device only. To have it on all of yours, change it and save.',
+            style: TextStyle(fontSize: 14, color: palette.muted),
+          ),
         if (command.needsNewWord)
           Row(
             spacing: 6,
@@ -174,9 +179,12 @@ class ShortCommandsPage extends StatelessWidget {
                     size: 18,
                     color: context.palette.muted,
                   ),
-                  const Expanded(
-                    child: Muted(
-                      'They are on this device only. Keep no passwords here.',
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: commands.settings,
+                      builder: (context, _) => Muted(
+                        whoCanRead(isShared: commands.settings.sharesSettings),
+                      ),
                     ),
                   ),
                 ],

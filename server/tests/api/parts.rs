@@ -120,6 +120,12 @@ impl Scene {
             // Dan is not online, which only someone who may poke is told.
             "poke" => who.post(&format!("{server}/members/{}/poke", dan.id), json!({})).await,
             "make_events" => planned::make(who, id, planned::plan(voice, "x", 1)).await,
+            // She is no member, which only someone who may open one gets to hear.
+            "open_incidents" => {
+                let body = json!({ "line": "x", "role_id": self.plain, "in_charge": eve.id,
+                    "nonce": Uuid::new_v4() });
+                who.post(&format!("{server}/incidents"), body).await
+            }
             "create_invites" => who.post(&format!("{server}/invites"), json!({})).await,
             "manage_invites" => {
                 let made = ann.post(&format!("{server}/invites"), json!({})).await.ok(201);
@@ -137,6 +143,12 @@ impl Scene {
                     who.get(&path).await.ok(200);
                 }
                 made
+            }
+            "save_copies" => {
+                let path = format!("/channels/{channel}/copy");
+                let told = who.post(&path, json!({ "nonce": Uuid::new_v4() })).await;
+                assert_eq!(who.get(&path).await.status == 200, told.status == 201);
+                told
             }
             "manage_roles" => {
                 let made = who.post(&format!("{server}/roles"), json!({ "name": "x" })).await;
@@ -205,6 +217,11 @@ impl Scene {
                 ann.delete(&path).await;
                 banned
             }
+            "restart_game_servers" => {
+                // There is none, which only someone who may do it learns.
+                let path = format!("{server}/game-servers/none/restart");
+                return who.post(&path, Value::Null).await.status == 404;
+            }
             "view_bans" => who.get(&format!("{server}/bans")).await,
             "undo_bans" => {
                 let path = format!("{server}/bans/{}", eve.id);
@@ -238,10 +255,6 @@ impl Scene {
                 assert_eq!(who.patch(&path, json!({})).await.status == 409, may);
                 assert_eq!(who.delete(&path).await.status == 204, may);
                 made
-            }
-            "edit_welcome" => {
-                let none = json!({ "has_rules": false, "needs_approval": false });
-                who.put(&format!("{server}/newcomer-checks"), none).await
             }
             "let_in_members" => {
                 let waits = "INSERT INTO newcomers
@@ -331,7 +344,20 @@ impl Scene {
                 }
                 who.put(&path, body).await
             }
+            "edit_welcome" => {
+                let message = json!({ "heading": format!("h{number}") });
+                let said = who.put(&format!("{server}/daily-message"), message).await;
+                let page = json!({ "is_on": false, "text": "", "channel_ids": [] });
+                assert_eq!(who.put(&format!("{server}/welcome"), page).await.status, said.status);
+                let none = json!({ "has_rules": false, "needs_approval": false });
+                let checks = who.put(&format!("{server}/newcomer-checks"), none).await;
+                assert_eq!(checks.status == 204, said.status < 300);
+                said
+            }
             "manage_emoji" => emoji::send(who, id, &format!("e{number}"), &emoji::image(9)).await,
+            "edit_shelf" => {
+                who.post(&format!("{server}/shelf/games"), json!({ "name": "x" })).await
+            }
             "attach_files" => {
                 let file = json!({ "name": "a.txt", "size": 1, "type": "text/plain" });
                 who.post(&format!("/channels/{channel}/files"), file).await
@@ -382,6 +408,7 @@ async fn try_share_of(db: PgPool, half: usize) {
     let s = Scene::start(db).await;
     let details = s.ann.get(&format!("/servers/{}", s.id)).await.ok(200);
     assert_eq!(details["has_permission_parts"], true);
+    assert_eq!(details["deletes_many"], true);
     let all: Vec<String> = details["permissions"].as_array().unwrap().iter().map(text).collect();
     // The other tests have these: they are about speaking, whispering and priority.
     let others = ["administrator", "speak", "whisper", "priority_speaker"];
@@ -424,7 +451,7 @@ async fn try_share_of(db: PgPool, half: usize) {
         // Ann asks for so much that the server would slow her down.
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 57);
+    assert_eq!(tested + others.len() + TESTED_IN_CALLS.len(), 61);
 }
 
 /// Following a group shows who can get in, so arranging channels is not enough for it.

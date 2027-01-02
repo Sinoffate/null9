@@ -38,9 +38,10 @@ it on beyond what GitHub's terms allow.
 | How people watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | How watching videos together could work | [Watching videos together](docs/watch-together.md) |
 | How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
-| How guests, linked servers, a spare server, sharing a terminal, your own login service and AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
+| How guests, linked servers, a spare server, sharing a terminal, your own AI, and hosting an evening will work | [Planned, not built](docs/security-model.md#planned-not-built) |
 | How finding a game to play together could work | [Finding a game](docs/games-in-common.md) |
 | What moves in from Discord or TeamSpeak | [Moving in](docs/moving-in.md) |
+| What a ready-made server starts with | [Ready-made servers](docs/ready-made-servers.md) |
 | How asking for films and series could work | [Asking for films and series](docs/media-requests.md) |
 | What the app and server log, and what they never may | [Debug logs](docs/debug-logs.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
@@ -74,6 +75,8 @@ it on beyond what GitHub's terms allow.
 | How asking for players, events, teams and the timer look | [Screens for game nights](docs/design/game-night-screens.md) |
 | How news of games and choosing them look | [Screens for patch day](docs/design/patch-day-screens.md) |
 | How spots, the game club, predictions, backgrounds of channels and the run timer look | [Screens for club nights](docs/design/club-night-screens.md) |
+| How shared costs, signs without color, giving away keys, comparing mods, maps and seasons look | [Screens for shared costs, signs, keys, mods, maps and seasons](docs/design/mods-maps-and-seasons-screens.md) |
+| How the waiting list, goals and saved evenings look | [Screens for full teams, goals and saved evenings](docs/design/evenings-and-goals-screens.md) |
 | How counters, the channel pet and the recap look | [Screens for counters, the pet and the recap](docs/design/pet-and-counter-screens.md) |
 | How raised hands, knocking, live alerts and the sleep timer look | [Screens for everyday calls](docs/design/everyday-call-screens.md) |
 | How the quick switcher, times, files and links, catching up, favorites and spoilers look | [Screens for small daily features](docs/design/daily-screens.md) |
@@ -82,6 +85,7 @@ it on beyond what GitHub's terms allow.
 | How finding out why a call sounds bad, car mode and planned streams look | [Screens for bad sound, car mode and planned streams](docs/design/third-calls-and-streams-screens.md) |
 | How night voice, a director, a part of the screen and programs that control Null9 look | [Screens for night voice, a director and a part of the screen](docs/design/fourth-calls-and-streams-screens.md) |
 | How a call with one hand, a phone call during a call and the page after a stream look | [Screens for one hand, a phone call and the end of a stream](docs/design/fifth-calls-and-streams-screens.md) |
+| How pointing on a shared screen, only the sound of a stream and lighter devices look | [Screens for pointing, listening to a stream and lighter devices](docs/design/sixth-calls-and-streams-screens.md) |
 | How long pastes, decisions, finding a time, forms, saving a channel and the check before an update look | [Screens for everyday tools](docs/design/everyday-tool-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
 | How the whiteboard, dice and tournaments look | [Screens for the whiteboard, dice and tournaments](docs/design/table-screens.md) |

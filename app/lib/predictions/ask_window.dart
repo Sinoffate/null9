@@ -22,6 +22,7 @@ Future<bool> askForPrediction(
       AskWindow(isInCall: isInCall, streamId: streamId, ask: ask),
       // A click beside it must not throw the question away.
       closesBeside: false,
+      keepsCall: true,
     ) ??
     false;
 

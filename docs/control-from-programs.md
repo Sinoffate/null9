@@ -47,9 +47,11 @@ and a console remembers what you typed. That is why `null9` takes only the name 
 | `null9 join "Workshop"` | Joins a voice channel, muted | "Join a channel, muted" |
 | `null9 sound "Drum roll"` | Plays a sound of your soundboard | "Play and stop sounds", off at first |
 | `null9 sound stop` | Stops it | "Play and stop sounds", off at first |
+| `null9 cover` | Covers what you share or stream with the pause card | "Cover what you share with the pause card" |
 | `null9 unmute` | Unmutes you | "Unmute me", off at first |
 | `null9 join-open "Workshop"` | Joins with an open microphone | "Join with an open microphone", off at first |
-| `null9 state` | Says `no-call`, `in-call` or `in-call muted` | None |
+| `null9 uncover` | Viewers see your screen again | "Take the pause card away", off at first |
+| `null9 state` | Says `no-call`, `in-call` or `in-call muted`, with `covered` at the end while viewers don't see your screen | None |
 
 Every command needs the key: `null9 --key-file FILE mute`. The variable `NULL9_KEY_FILE` can name the file
 instead, and `--key-file -` reads the key from the input.
@@ -67,6 +69,9 @@ The answer is one word, and a script can also go by the exit code:
 - **A channel has to be one that you can join,** on the server that is open in Null9, or on any other if that
   one has none of this name. If two have the name, Null9 refuses.
 - **A mute by a moderator stays,** and so does everything else that you may not do yourself.
+- **`cover` says `done` only once viewers see nothing of your screen.** If that takes longer than 2 seconds, it says `refused`, and the
+  card may still come. Null9 shows when it is there.
+- **Both need something you share,** and not a stream from OBS, which has its own scenes.
 - **While you share your screen,** a program can't move you to another channel.
 - **The microphone** still waits for your talk key, if you use one.
 - **More than 50 commands in 10 seconds** stop a program until you press "Let it go on".

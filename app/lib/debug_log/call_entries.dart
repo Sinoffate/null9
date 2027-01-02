@@ -129,12 +129,16 @@ class ShareEntry extends LogEntry {
   const ShareEntry({
     required this.isSharing,
     this.encoder,
+    this.format,
     this.hasSound = false,
     this.endedByItself = false,
   });
 
   final bool isSharing;
   final ShareEncoder? encoder;
+
+  /// Null unless the person chose a newer format than H.264.
+  final FormatInUse? format;
   final bool hasSound;
   final bool endedByItself;
 
@@ -145,8 +149,51 @@ class ShareEntry extends LogEntry {
   Map<String, Object?> get values => {
     'on': isSharing,
     'encoder': encoder,
+    'format': format?.now,
+    'wanted': format?.wish,
+    'for_viewers': (format?.isForViewers ?? false) ? true : null,
     'sound': isSharing ? hasSound : null,
     'ended_by_itself': endedByItself ? true : null,
+  };
+}
+
+/// The picture of someone else arrives, but nothing of it is decoded.
+class PictureStalled extends LogEntry {
+  const PictureStalled(
+    this.counts, {
+    required this.format,
+    required this.hasPlayed,
+    required this.isGivenUp,
+  });
+
+  /// What the media library says about what arrived. Only numbers are written down.
+  final Map<Object?, Object?> counts;
+
+  /// Null for what every app can play.
+  final ShareFormat? format;
+  final bool hasPlayed;
+
+  /// Whether the app asks for H.264 now, if it was a newer format.
+  final bool isGivenUp;
+
+  @override
+  String get kind => 'picture stalled';
+
+  @override
+  Map<String, Object?> get values => {
+    'format': format,
+    'played': hasPlayed,
+    'given_up': isGivenUp,
+    for (final name in const [
+      'packetsReceived',
+      'packetsLost',
+      'framesReceived',
+      'framesDecoded',
+      'framesDropped',
+      'keyFramesDecoded',
+      'pliCount',
+    ])
+      if (counts[name] case final num count) name: count,
   };
 }
 

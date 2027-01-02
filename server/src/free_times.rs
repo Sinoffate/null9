@@ -443,15 +443,6 @@ pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.free_times.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
 }
 
-/// Takes the question away from a message, with every answer.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM free_times WHERE message_id = $1")
-        .bind(message_id)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
 /// What it takes to bring a question back after `remove`, without the answers: those say when
 /// people are free. None for a message without a question.
 pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {

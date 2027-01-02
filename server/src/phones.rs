@@ -25,17 +25,20 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    clubs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    game_news, game_votes,
     health::{self, Warning},
     home_screen::{self, Questions},
+    incidents,
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     newcomers,
     notifications::{self, Level, Settings},
-    planned, stand_ins, tasks,
+    planned, players, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -76,9 +79,18 @@ struct Notices {
     /// About events that the person comes to. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<planned::Notice>,
+    /// About games that the person is in for. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    players: Vec<players::Notice>,
+    /// About votes on game nights. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    game_votes: Vec<game_votes::Notice>,
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What broke, where the person should know. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incidents: Vec<incidents::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
@@ -120,6 +132,22 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The answer of the AI to a question of this person. The text only says that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_ai_answer: bool,
+    /// News of a game. The text only says that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    game_news: Option<sqlx::types::Json<game_news::Post>>,
+    /// The message is in a talk of this game club that is closed for the person. The text says
+    /// only that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed_in: Option<sqlx::types::Json<ClosedIn>>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct ClosedIn {
+    club_id: Uuid,
+    title: String,
 }
 
 pub async fn connect(
@@ -177,6 +205,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                                 | News::Blocks
                         )
                     }
+                    Ok(Wake::Board(_)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));
@@ -283,11 +312,14 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.rows.iter().any(|row| {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
             })
+            // The person may come now, or the event was called off.
+            || (!self.shown.game_votes.is_empty()
+                && batch.rows.iter().any(|row| row.kind == events::PLANS_CHANGED))
             || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
     }
 
@@ -296,14 +328,20 @@ impl Phone {
     }
 
     fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
-        if self.shown.notices.iter().any(|notice| notice.message_id == message.id)
-            || self.shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+        let shown = &self.shown;
+        if shown.notices.iter().any(|notice| notice.message_id == message.id)
+            || shown.events.iter().any(|notice| notice.is_of_stream(message.id))
+            || shown.players.iter().any(|notice| notice.message_id == message.id)
+            || shown.game_votes.iter().any(|notice| notice.message_id == message.id)
         {
             return true;
         }
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            // Nobody is told of one.
+            && message.celebration.is_none()
+            && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {
                 Level::All => true,
@@ -334,7 +372,11 @@ impl Phone {
             | Personal::TaskGiven { .. }
             | Personal::JoiningChanged { .. }
             | Personal::NewcomersChanged { .. }
-            | Personal::StandInsChanged { .. } => true,
+            | Personal::StandInsChanged { .. }
+            | Personal::IncidentOpened { .. } => true,
+            Personal::IncidentSeen { incident_id } => {
+                self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
+            }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -347,12 +389,24 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::WelcomeSeen { .. }
+            | Personal::Quoted { .. }
+            | Personal::QuoteQuestion { .. }
+            | Personal::QuotesChanged { .. }
+            | Personal::ShelfChanged { .. }
+            | Personal::CatchUpChanged
+            | Personal::WallNews
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::PlayersNotice { .. }
+            | Personal::GameVoteNotice { .. }
+            | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged
+            // What is on the screen already stays. The next one is as it should be.
+            | Personal::ClubMarked { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -388,6 +442,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             newcomers: match self.settings.silences() {
                 true => vec![],
@@ -400,6 +455,14 @@ impl Phone {
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,
+            },
+            players: match self.settings.silences() {
+                true => vec![],
+                false => players::notices(&mut db, user_id, None).await?,
+            },
+            game_votes: match self.settings.silences() {
+                true => vec![],
+                false => game_votes::notices(&mut db, user_id, None).await?,
             },
         })
     }
@@ -426,7 +489,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  SELECT msg.id FROM messages msg
                  WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
-                     AND msg.author_id <> $1
+                     AND (msg.author_id <> $1 OR msg.kind = 'game_news')
                  ORDER BY msg.seq DESC LIMIT 1) found
              -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
@@ -444,7 +507,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
-                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                     AND msg.deleted_at IS NULL
+                     AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found
              WHERE f.user_id = $1
              UNION ALL
@@ -457,14 +521,31 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
-             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
-             left(msg.body, 500) AS body,
+             w.channel_name, msg.thread_root_id, msg.seq,
+             coalesce(author.display_name,
+                 CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
+             CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
+                 THEN 'Who''s up for ' || msg.body || '?'
+                 WHEN EXISTS (SELECT FROM game_votes v WHERE v.message_id = msg.id)
+                 THEN 'Game night vote: ' || left(msg.body, 480)
+                 ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             msg.kind = 'ai_answer' AS is_ai_answer,
+             (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
+                  'link', g.link)
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news,
+             (SELECT json_build_object('club_id', club.id, 'title', club.title)
+              FROM club_parts part JOIN clubs club ON club.id = part.club_id
+              WHERE part.root_id = msg.thread_root_id
+                  AND NOT EXISTS (SELECT FROM club_marks
+                      WHERE part_id = part.id AND user_id = $1)
+                  AND NOT EXISTS (SELECT FROM club_opens
+                      WHERE part_id = part.id AND user_id = $1)) AS closed_in
          FROM newest w JOIN messages msg ON msg.id = w.id
-         JOIN users author ON author.id = msg.author_id
+         LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )
@@ -472,6 +553,12 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
     .bind(streams)
     .fetch_all(&mut *db)
     .await?;
+    for notice in &mut notices {
+        if let Some(closed_in) = &notice.closed_in {
+            notice.body = clubs::closed_text(&closed_in.title);
+            notice.names.clear();
+        }
+    }
     let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
     for notice in &notices {
         if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {

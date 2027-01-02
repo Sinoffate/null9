@@ -16,6 +16,11 @@ use crate::{
     role_limits::{Limit, Limits, limit_columns},
 };
 
+pub const OVER: Error = Error::Refused(
+    StatusCode::FORBIDDEN,
+    "closed",
+    "This is over, so nobody can write here any more.",
+);
 const READ_ONLY: Error = Error::Refused(
     StatusCode::FORBIDDEN,
     "read_only",
@@ -43,6 +48,8 @@ pub struct Access {
     removed_from: Vec<Uuid>,
     /// Those where a moderator stopped their camera.
     no_camera_in: Vec<Uuid>,
+    /// The channels of the server where nobody can write, whoever they are: see `incidents`.
+    over: Vec<Uuid>,
     /// Whether a lockdown leaves writing to moderators.
     is_read_only: bool,
     /// What their roles allow, without regard to a timeout.
@@ -112,7 +119,7 @@ impl Access {
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
         type Time = Option<OffsetDateTime>;
-        type Found = (Uuid, bool, Time, Time, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Found = (Uuid, bool, Time, Time, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
                  CASE WHEN m.writes_at > clock_timestamp() THEN m.writes_at END,
@@ -123,7 +130,9 @@ impl Access {
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
                        AND l.user_id = m.user_id AND l.kind = 'removed'),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
-                       AND l.user_id = m.user_id AND l.kind = 'camera_stopped')
+                       AND l.user_id = m.user_id AND l.kind = 'camera_stopped'),
+                 ARRAY(SELECT channel_id FROM incidents i WHERE i.server_id = s.id
+                       AND i.ended_at IS NOT NULL)
              FROM servers s JOIN members m ON m.server_id = s.id
              LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
                  AND t.until > clock_timestamp()
@@ -157,7 +166,8 @@ impl Access {
         let built = Self::build(db, server_id, people.collect(), &known).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
             let (user_id, is_owner, until, writes_at, is_read_only, ..) = found;
-            let (.., muted_in, removed_from, no_camera_in) = found;
+            let (.., muted_in, removed_from, no_camera_in, over) = found;
+            access.over = over;
             if !is_owner {
                 access.is_read_only = is_read_only;
                 access.server = access.server & !access.closed(access.server);
@@ -188,8 +198,11 @@ impl Access {
         .await?;
         // Nobody has the nil id, so no exceptions apply.
         let person = Person { user_id: Uuid::nil(), is_owner: false, roles };
-        let built = Self::build(db, server_id, vec![person], &HashMap::new()).await?;
-        built.into_iter().next().ok_or(Error::NotFound)
+        let built = Self::build(&mut *db, server_id, vec![person], &HashMap::new()).await?;
+        let mut access = built.into_iter().next().ok_or(Error::NotFound)?;
+        let over = "SELECT channel_id FROM incidents WHERE server_id = $1 AND ended_at IS NOT NULL";
+        access.over = sqlx::query_scalar(over).bind(server_id).fetch_all(db).await?;
+        Ok(access)
     }
 
     /// What a member would have who holds this role only in one place, and no other role.
@@ -317,6 +330,7 @@ impl Access {
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
             removed_from: Vec::new(),
+            over: Vec::new(),
             from_roles: server,
             no_overrides,
             overrides: HashMap::new(),
@@ -469,6 +483,18 @@ impl Access {
         self.require_in(group_id, permission)
     }
 
+    /// Whether what broke is over, so that nobody can write in its channel.
+    fn is_over(&self, channel_id: Uuid) -> bool {
+        self.over.contains(&channel_id)
+    }
+
+    /// For changes to what a channel holds that need none of `Permissions::CHANGING`. Those that
+    /// do are refused by `require_in`, and `require_open` and `require_not_read_only` ask this
+    /// too.
+    pub fn require_not_over(&self, channel_id: Uuid) -> Result<()> {
+        if self.is_over(channel_id) { Err(OVER) } else { Ok(()) }
+    }
+
     fn keeps_quiet(&self, held: Permissions) -> bool {
         self.is_read_only && !held.contains(Permissions::MANAGE_MESSAGES)
     }
@@ -481,6 +507,7 @@ impl Access {
     /// Refuses words in a channel that `send_messages` does not cover, such as the title of a
     /// stream, to someone whom a lockdown keeps from writing there.
     pub fn require_open(&self, channel_id: Uuid) -> Result<()> {
+        self.require_not_over(channel_id)?;
         let lost = self.closed(self.without_lockdown(channel_id));
         if lost.contains(Permissions::SEND_MESSAGES) { Err(READ_ONLY) } else { Ok(()) }
     }
@@ -488,7 +515,13 @@ impl Access {
     /// Refuses what takes no permission but to read, such as a vote, to everyone but moderators
     /// while a lockdown leaves writing to them.
     pub fn require_not_read_only(&self, channel_id: Uuid) -> Result<()> {
+        self.require_not_over(channel_id)?;
         if self.keeps_quiet(self.without_lockdown(channel_id)) { Err(READ_ONLY) } else { Ok(()) }
+    }
+
+    /// The same for what the whole server sees.
+    pub fn require_server_not_read_only(&self) -> Result<()> {
+        if self.keeps_quiet(self.from_roles) { Err(READ_ONLY) } else { Ok(()) }
     }
 
     fn layers(&self, place: Uuid) -> Layers {
@@ -506,7 +539,8 @@ impl Access {
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
         let held = self.without_lockdown(place);
-        held & !self.closed(held)
+        let left = held & !self.closed(held);
+        if self.is_over(place) { left & !Permissions::CHANGING } else { left }
     }
 
     fn without_lockdown(&self, place: Uuid) -> Permissions {
@@ -565,6 +599,12 @@ impl Access {
             all.extend(here.filter(|id| !self.has_role(*id)));
             all
         };
+        if Permissions::CHANGING.contains(permission)
+            && self.is_over(channel_id)
+            && self.without_lockdown(channel_id).contains(permission)
+        {
+            return Reason::Closed;
+        }
         if self.is_owner {
             return Reason::Owner;
         }
@@ -701,7 +741,8 @@ impl Access {
         }
         self.require_not_new(self.lasting_in(place), permission)?;
         if !held.contains(permission) && self.without_lockdown(place).contains(permission) {
-            return Err(READ_ONLY);
+            let is_over = self.is_over(place) && permission.has_any(Permissions::CHANGING);
+            return Err(if is_over { OVER } else { READ_ONLY });
         }
         require(held, permission)
     }
@@ -735,6 +776,11 @@ impl Access {
     /// The same for an action in one channel or group, where roles held only there count too.
     pub fn require_above_in(&self, place: Uuid, position: i32) -> Result<()> {
         require_rank(self.rank_in(place), position)
+    }
+
+    /// Whether that person ranks below this one in one channel, where roles held only there count too.
+    pub fn is_above_in(&self, place: Uuid, other: &Self) -> bool {
+        !other.is_owner && self.rank_in(place) > other.rank_in(place)
     }
 
     /// Checks that `target` ranks below this person. Someone who is not a member ranks
@@ -791,6 +837,8 @@ fn require_rank(rank: i32, position: i32) -> Result<()> {
 }
 
 pub enum Reason {
+    /// Nobody can write in the channel, whoever they are.
+    Closed,
     Owner,
     /// These roles make them an administrator.
     Administrator(Vec<Uuid>),
@@ -1064,8 +1112,8 @@ mod tests {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.
-        let later =
-            crate::MIGRATOR.iter().filter(|m| [44, 49, 79, 83, 105, 109, 124].contains(&m.version));
+        let read = [44, 49, 79, 83, 85, 105, 109, 124];
+        let later = crate::MIGRATOR.iter().filter(|m| read.contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
         }

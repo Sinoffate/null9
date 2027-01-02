@@ -84,6 +84,9 @@ struct Person {
     priority: bool,
     recording: bool,
     watch_groups: BTreeSet<Uuid>,
+    /// Left out when there is none, as for members.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    terminals: BTreeSet<Uuid>,
 }
 
 impl Person {
@@ -104,6 +107,7 @@ impl Person {
             priority: signs.priority,
             recording: signs.recording,
             watch_groups: signs.watch_groups.clone(),
+            terminals: signs.terminals.clone(),
         }
     }
 }
@@ -201,6 +205,14 @@ async fn run(app: App, guest: GuestCaller, socket: WebSocket) {
     }
 }
 
+/// What the pass of this guest allows now in its channel.
+pub async fn require_pass(app: &App, guest: &GuestCaller) -> Result<Permissions, End> {
+    let mut db = app.db.acquire().await?;
+    let rights = super::rights(app, &mut db, &[guest.session_id]).await?;
+    let rights = rights.get(&(guest.id, guest.session_id)).ok_or(End::Close(PASS_ENDED))?;
+    Ok(rights.in_channel(guest.channel_id))
+}
+
 struct Feed {
     app: App,
     guest: GuestCaller,
@@ -233,12 +245,7 @@ impl Feed {
 
     /// Ends the connection when the pass is over.
     async fn look(&mut self) -> Result<(), End> {
-        let (id, session) = (self.guest.id, self.guest.session_id);
-        let mut db = self.app.db.acquire().await?;
-        let rights = super::rights(&self.app, &mut db, &[session]).await?;
-        drop(db);
-        let rights = rights.get(&(id, session)).ok_or(End::Close(PASS_ENDED))?;
-        let permissions = rights.in_channel(self.guest.channel_id);
+        let permissions = require_pass(&self.app, &self.guest).await?;
         if permissions != self.guest.permissions {
             self.guest.permissions = permissions;
             self.show_people().await?;

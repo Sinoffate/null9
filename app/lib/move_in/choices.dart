@@ -28,7 +28,7 @@ class MoveChoices extends ChangeNotifier {
     notifyListeners();
   }
 
-  late String _together = _freeName(plan.source.label);
+  late String _together = _freeName(plan.source?.label ?? plan.name);
 
   /// The name of that group.
   String get together => _together;
