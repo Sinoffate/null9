@@ -110,6 +110,7 @@ async fn a_day_is_celebrated_in_the_channel_with_words_and_years(db: PgPool) {
     );
     // For apps that don't know them.
     assert_eq!(message["author_id"], json!(uuid::Uuid::nil()));
+    assert_eq!(message["quotable"], false);
     assert_eq!(message["author_name"], "Test");
     let body = "Celebrating today: bob, \"The day I moved\". ann, 3 years in Test.";
     assert_eq!(message["body"], body);

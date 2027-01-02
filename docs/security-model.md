@@ -48,6 +48,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory. A text file for OBS is written only on the device of whoever turns it on, and its name has only letters and numbers of the counter's name | Yes |
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
+| Quotes that someone typed, and questions about them | Encrypted in transit, stored on your server. Until the person quoted says yes, only they get the words | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The games that someone shares to find one to play, if they turned that on | Encrypted in transit, stored on your server until they take them out. People who share a server with them, and share their own, see which games they have in common | Yes |
 | The [settings that all devices of a person share](#settings-on-all-devices), such as their look | Encrypted in transit, stored on your server. Only the person gets them | Yes |
@@ -293,6 +294,22 @@ run anything or contact anyone.
   It checks which parts the picture has, their order and the size in pixels, and never
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
+
+## Backgrounds of channels
+
+Whoever manages a text channel chooses what stands behind its messages, and everyone who opens it
+sees that.
+
+- **A drawing is a word from a fixed list,** and the app has the drawings.
+- **A picture is from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who can see the channel can load it, and a browser would save it and not open it.
+- Each change is in the server's log, with who made it.
+- A picture can show anything, also something that looks like a sign of the app. So the app has to
+  keep signs and warnings above it, on solid ground of their own, and text readable.
+- A picture is erased with the account of whoever chose it. The server never learns who turned
+  backgrounds off.
 
 ## Settings on all devices
 

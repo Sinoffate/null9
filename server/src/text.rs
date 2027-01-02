@@ -9,6 +9,7 @@ use unicode_properties::{
 use crate::error::{Error, Result, invalid};
 
 pub const MESSAGE_CHARS: usize = 8_000;
+pub const QUOTE_CHARS: usize = 300;
 /// More than twice the fullest real screenshot in the trial.
 const PICTURE_CHARS: usize = 8_000;
 pub const PAGE_CHARS: usize = 10_000;
@@ -70,6 +71,16 @@ pub fn from_stranger(value: &str, max: usize) -> Option<String> {
 /// What someone says about themselves.
 pub fn about(value: &str) -> Result<String> {
     lines("The text about you", value, 300, 10)
+}
+
+/// What someone said, typed by hand.
+pub fn quote(value: &str) -> Result<String> {
+    const FIELD: &str = "The quote";
+    let value = lines(FIELD, value, QUOTE_CHARS, 10)?;
+    if value.is_empty() {
+        return invalid(format!("{FIELD} is empty."));
+    }
+    Ok(value)
 }
 
 /// A few lines, or nothing.

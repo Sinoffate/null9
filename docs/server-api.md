@@ -15,7 +15,8 @@ How apps talk to the Null9 server. The code is in `server/`.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
   [sound pack](#sound-packs), an [emoji](#emoji), a [GIF](#gifs), a
-  [preview of a link](#messages) or the picture of a game on the [shelf](#game-shelf),
+  [preview of a link](#messages), the [background](#backgrounds) of a channel or the picture of a
+  game on the [shelf](#game-shelf),
   [testing the upload](#testing-the-upload), or [moving in](#moving-in) with
   `POST /servers` or `move-in`. A change to someone's [games](#games-in-common) can be up to 1 MB.
 
@@ -608,12 +609,14 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
+- What others typed that the person said, and what they asked others about, goes from the [quote book](#quotes) at the same time.
 - Their [days](#celebrations) go before the answer too, also from the messages about them.
 - Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions, what they drew on [whiteboards](#whiteboards), the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, what they typed into the timelines of [something broken](#something-broke), the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
+- The server then erases messages, files, reactions, quotes from messages, what they drew on [whiteboards](#whiteboards), the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, what they typed into the timelines of [something broken](#something-broke), the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
+- A picture that they chose as the [background](#backgrounds) of a channel goes in the same way.
 - Other people get `resync` for each server once that is done, and load it again.
 - Whiteboards that they opened stay, without their name and picture. If they chose the name, the board is
   called "Board" after that.
@@ -666,9 +669,10 @@ see it, in the account, the profile and the list of members:
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
 `has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
-[delete many at once](#deleting-many-at-once), and `has_stream_reactions`, for
-[reactions to a stream](#reactions-to-a-stream). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
-there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
+[delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
+[reactions to a stream](#reactions-to-a-stream), and `has_shared_list`, for those with the
+[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
+there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
 `ai` is [the host's own AI](#the-hosts-own-ai), or `null`.
@@ -821,7 +825,8 @@ moderators.
   channel, administrators and the owner. For everyone else, `send_messages` and `attach_files`
   are missing from `permissions` as long as it lasts, and `access` gives `lockdown` as the reason.
   Messages, replies, edits, files, themes, new streams, whose title is a message, and
-  [planned streams](#planned-streams) answer `403` with the code `read_only`. Someone who could
+  [planned streams](#planned-streams) answer `403` with the code `read_only`. So does changing the
+  [welcome page or the message of the day](#welcome-page-and-message-of-the-day). Someone who could
   not write in a channel before can still stream there, and plan it. Votes in [polls](#polls),
   answers to [finding a time](#finding-a-time), words with a [knock](#knocking) and
   [the line on a voice channel](#the-line-on-a-voice-channel) are refused the same way for everyone but
@@ -951,6 +956,42 @@ like any other [file](#files).
 - Without file sharing there are no GIFs, and these requests answer as those for
   [files](#files) do. Servers from before this answer `404`.
 
+### Welcome page and message of the day
+
+The welcome page is for people who have just joined. The message of the day is a short
+announcement that each person sees once. Neither shows a notification.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/welcome` | | Membership |
+| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids` | `edit_welcome` |
+| `PUT /servers/{server}/welcome/done` | | Membership |
+| `PUT /servers/{server}/daily-message` | `heading`, `text`?, `ends_at`? | `edit_welcome` |
+| `DELETE /servers/{server}/daily-message` | | `edit_welcome` |
+| `PUT /servers/{server}/daily-message/seen` | `id` | Membership |
+
+`GET` answers with `page`, `is_due` and `message`. Servers from before this answer `404`.
+
+- **`page`** has what `PUT` sends, or is `null`. One that is off is there only for people with
+  `edit_welcome`. `text` has up to 1000 characters and 20 lines. `channel_ids` are up to 10
+  channels to start with, in their order.
+- **Hidden channels** are left out of the answer, and naming one is refused like a missing
+  channel. When someone saves the page, those that are hidden from them stay on it, at the end.
+- **`is_due`** says whether the app should open the page by itself. That is so for someone who
+  joined while the page was on, until one of their devices sends `done`. The app sends that when
+  they finish the page or skip it. Everyone can still open the page later.
+- **`message`** has `id`, `heading` (up to 100 characters), `text` (up to 2000 characters and 40
+  lines), `author_id`, `author_name`, `created_at`, `ends_at` and `is_new`, or is `null`. It is
+  gone after `ends_at`. Without one it stays until someone replaces or deletes it.
+- **`is_new`** is `true` until one of the person's devices sends `seen` with the `id`. Sending an
+  older `id` changes nothing. An app doesn't show a new message during a call.
+- Another heading or text makes a new message, which everyone sees again. Another `ends_at` alone
+  does not.
+- `welcome_changed` announces every change. `welcome_seen` tells a person's devices that one of
+  them sent `done` or `seen`. Load both again.
+- The server keeps the last message that each member saw, and whether the page is due. It forgets
+  both when they leave. The message goes with its author's account.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -1003,6 +1044,7 @@ or name of a person.
 | `messages_deleted` | `messages` and `files` (how many), and `hours` if they were what one person wrote in that time. `user_id` is empty when a selection was from several people. [Many at once](#deleting-many-at-once) add one entry for each channel |
 | `channel_copied` | None. The channel is in `channel_id` |
 | `message_pinned`, `message_unpinned` | `message_id`. `user_id` is who wrote the message |
+| `quote_removed` | `message_id`, if it was from a message. `user_id` is who was quoted. Only when a moderator removes it |
 | `form_created`, `form_deleted` | `name` |
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
@@ -1030,6 +1072,8 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
+| `welcome_updated` | Changed: `is_on`, `text`, `channels`. The last two only say that it happened |
+| `daily_message_set`, `daily_message_removed` | `ends_at` if it has one. Never the words |
 | `gif_added`, `gif_renamed`, `gif_removed` | None |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
@@ -1038,7 +1082,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people`, `ai` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people`, `ai`, `background` (the name of a drawing, `picture`, or `null` for none). A new picture in place of another is `picture` twice |
 | `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, or the voice channel of [something broken](#something-broke), `by_server` is true |
 | `pet_added` | `name`, `kind` |
@@ -1294,7 +1338,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `give_badges`, `make_events`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `edit_welcome`, `give_badges`, `make_events`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -1465,7 +1509,7 @@ it also covered has names of its own:
 | --- | --- | --- |
 | `manage_channels` | Name, topic, emoji and color | `make_channels`, `delete_channels`, `arrange_channels` (order, groups and spacers), `change_channel_sound` |
 | `manage_roles` | Making, changing and deleting roles | `give_roles`, `change_channel_permissions`, `explain_access` |
-| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji` |
+| `manage_server` | The server's name | `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `manage_emoji`, `edit_welcome` |
 | `ban_members` | Banning | `view_bans`, `undo_bans` |
 | `mute_members` | Muting in calls | `turn_off_join_sounds` |
 | `move_members` | Moving to another call | `take_out_members`, `join_full_channels` |
@@ -1589,6 +1633,34 @@ For a `PATCH`, the answer also says what the change does through
 - `position` is the place in the list of what the caller sees. It differs between people,
   because the real numbers would tell someone that hidden channels lie in between.
   Channels and spacers are numbered together.
+
+### Backgrounds
+
+What stands behind the messages of a text channel, for everyone who opens it.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/background` | `scene` | `manage_channels` in the channel |
+| `PUT /channels/{channel}/background/picture` | The picture itself, not JSON | `manage_channels` in the channel |
+| `DELETE /channels/{channel}/background` | | `manage_channels` in the channel. Also succeeds without one |
+| `GET /channel-backgrounds/{picture}` | | `view_channel` in its channel |
+
+- In the list of channels, `background` is `null` for none, `{ "scene": "city", "picture": null }`
+  for a drawing, or `{ "scene": null, "picture": "<id>" }`. Each `PUT` replaces what was there.
+- **`scene`** is one of the app's drawings: `grid`, `rain`, `stars`, `city`, `aurora`, `embers`,
+  `waves`, `petals`, `contours` or `peaks`. The server refuses any other word. An app shows the
+  person's own backdrop for one it doesn't know.
+- **`picture`** is an id. A new picture has a new one, and the old one stops working. It is the same
+  kind of picture as [in a theme](#themes): a still PNG with 8 bits each of red, green and blue, not
+  interlaced, up to 1600 pixels on each side and 1,000,000 bytes. Send `Content-Length`. An app
+  must check one in the same way before it decodes it.
+- Each change comes as `channels_changed`, and is in [the log](#the-log). Setting the drawing that is
+  there already changes nothing.
+- 100 channels of a server can have a picture. Someone who can't see all of them is only held to
+  those that they see.
+- A voice channel answers `400`.
+- **What an app must keep to:** text stays readable, and signs and warnings stay above it. Each person
+  can turn backgrounds off. Nobody else is told, and the server doesn't know.
 
 ### Groups in groups
 
@@ -1992,6 +2064,9 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel, no answer of the AI
   and no line of the server. A channel holds 100 pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
+- **Quotes.** `quote_id` is set while the message is in the [quote book](#quotes). `quotable` is
+  `false` once its author has taken it out of there, and in a
+  message that has no words of its own, such as a poll.
 - **Previews of links.** The app of whoever sends a link looks at the page, and adds what it says
   with `POST`. This server never opens a link.
   [Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) has the rules for the app.
@@ -2009,7 +2084,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   - A server keeps the newest 1,000 pictures, and the newest 200 of each person. Older previews go on without theirs.
 - **Something broke.** `in_timeline` is there, and `true`, for a message in a
   [timeline](#something-broke). `write_up` is there for one that says how it went.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, previews, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, quote, previews, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
   Its pictures go off the [wall](#photo-wall).
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
@@ -2793,6 +2868,72 @@ A closed report is erased after 90 days, and one that nobody closed after a year
 deletes their account, reports about them lose the name, text, files, words and note. Those for
 whoever runs the machine stay whole until their end date.
 
+### Quotes
+
+Each server has a quote book, for things that its members said.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/quotes?before=&before_id=&limit=&only_new=` | | Membership |
+| `GET /servers/{server}/quotes/random?except=` | | Membership |
+| `PUT /messages/{message}/quote` | | `send_messages` in its channel |
+| `POST /servers/{server}/quotes` | `user_id`, `body`, `said_at`? | `send_messages` for the server |
+| `GET /servers/{server}/quotes/questions` | | Membership |
+| `PUT /quotes/{question}/answer` | `yes` | Being the one who is asked |
+| `DELETE /quotes/{quote}` | | Being quoted, having saved it, or `manage_messages`. For a question, having asked it |
+| `PUT /servers/{server}/quotes/seen` | | Membership |
+| `PUT /servers/{server}/quotes/about-me` | `allowed` | Membership |
+
+- **From a message.** `PUT` saves a message with 1 to 300 characters. The book only points to it,
+  so an edit changes the quote. Deleting the message removes it, and so does an edit that makes it
+  longer than 300 characters. Only people who can see
+  its channel see the quote. Repeating `PUT` gives the same quote. It arrives live as
+  `message_updated`, for the change in `quote_id`.
+- **Typed.** `POST` takes what someone said out loud, up to 300 characters in up to 10 lines. `user_id`
+  must be a member, because nobody else could be asked. `said_at` can't be in the future or before 1900,
+  and is now if it is left out. The caller's own words are in the book at once, for all members, and come back as `quote`.
+- **Questions.** What someone else said waits for that person's yes. The answer then has a `question_id`
+  instead of a `quote`. Only the person asked gets the question, in `questions`, with `id`, `body`, `said_at`,
+  `asked_at`, `asked_by`, `username` and `asked_by_name`. A yes puts the quote into the book, with the same id.
+  `server_updated` announces a typed quote that came into the book or left it.
+  - After a no, the server deletes the words. It never tells whoever asked: taking the question back
+    with `DELETE` answers `204` in the same way as before.
+  - A question ends after 30 days, when one of the two leaves the server, and when the person turns off being quoted.
+  - Nobody can ask the same person more than three times in 24 hours, in all servers together, whatever the
+    answers were. The next one answers `409`. One that is taken back within 10 seconds does not count.
+  - A question from someone whom the person [blocked](#whispers) never reaches them. Whoever asked gets the same
+    answers as always. If someone who is blocked saves a message of theirs, no `quoted` comes for it either.
+- **A quote** has `id`, `server_id`, `message_id` and `channel_id` (`null` for a typed one), `user_id`,
+  `username` and `user_name` of who said it, `body`, `said_at`, `saved_by`, `saved_by_name`, `saved_at` and
+  `is_new`. One from a message also has the `emoji` of the message, if it has any. If whoever saved it deleted their account, `saved_by` is
+  `00000000-0000-0000-0000-000000000000`.
+- **The list** has `quotes` and `has_more`. What was said last comes first. For the next ones, pass the
+  `said_at` and `id` of the last one as `before` and `before_id`. Nothing in it says that there are quotes
+  from channels that the caller can't see.
+- **A random one** comes as `quote`, which is `null` if there is none. `except` leaves out the one that is
+  showing.
+- **The person quoted is told** with `quoted` or `quote_question`, 10 seconds after someone else saved
+  or typed it, so that a slip can be undone first. For someone who was away, `quotes` in
+  `GET /servers/{server}` has the number of `questions`, and as `new` how many quotes from their messages
+  they have not seen. In the list those have `is_new`. `seen` clears both, for all their devices.
+  With `only_new=true`, the list has nothing else. `any` in the server is `false` while the book has nothing that the person can see.
+- **Taking it out.** If the person quoted removes it, that message can't be saved again by anyone, and
+  `PUT` answers `409`. If someone else does, it can, and also if they undo within 20 seconds what they
+  saved themselves. A typed quote can be typed again, because the
+  server keeps nothing of it.
+- **Not wanting to be quoted.** With `allowed` set to `false`, others can't save quotes of this person in
+  that server, and get `409`. What others typed about them leaves the book, and does not come back with
+  `true`. Quotes from their messages stay until someone removes them.
+  `quotes.others_may_quote_me` says how it is set. For everyone else, `quotable` in the list of members
+  has it, and `member_updated` announces a change.
+- **Leaving the server** removes what others typed about the person, because they could no longer take it
+  out. Quotes from their messages stay, like the messages, but nobody can save new ones.
+- **Hiding a message** because of a [report](#reports) takes its quote out. Shown again, the message can be saved
+  again, unless the person quoted had taken it out.
+- A [lockdown](#lockdown) that stops writing also stops saving and typing quotes, and saying yes.
+  Once [something broken](#something-broke) is over, nobody can save a message of its channel either.
+- A server holds 5,000 quotes. Another one answers `409`.
+
 ## Files
 
 | Request | Body | Needs |
@@ -2845,6 +2986,34 @@ before it sends the message. Search then finds the picture. The server never rea
 - File names and paths are found whole and in parts: `services` finds `/registry/services`.
 - They go with the picture. In a private message they belong inside the sealed message, so the server
   refuses them there.
+
+### Files and links of a channel
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/shared` | `kind`?, `author_id`?, `name`?, `before`?, `limit`? | `view_channel` |
+| `GET /channels/{channel}/shared/people` | | `view_channel` |
+
+- The first lists the messages that carry a file or a link, the newest first, replies in threads
+  included. Each of the `entries` has the whole `message`, the `file_ids` of the files in it that pass the
+  filter, and `links`, which says whether to look for links in its text.
+- Pages hold 50 messages, or up to 100 with `limit`. Ask for the next one with `next` as
+  `before`, until `next` is empty. A page can hold fewer messages before that.
+- `kind` is one of these. Only the name of a file decides, so the app still has to check what is in it.
+  - `pictures`: names that end in `.jpg`, `.jpeg`, `.png`, `.gif` or `.webp`.
+  - `voice_messages`: names like `voice-message-1m05s.ogg`.
+  - `files`: all other files.
+  - `links`
+- `name` is a part of the name of a file, or of the text of a message with a link, without regard to case.
+  It is a `POST` so that names do not end up in web server logs.
+- **Links.** The server only looks for `http://` and `https://`. The app finds the links with the same rules as
+  when it shows the message, and leaves out a message where these stand in code, or where no link fits
+  `name`. The server never opens a link.
+- The second lists the `people` whose files and links are still there, also those who have left, by name.
+  Each has `user_id`, `username` and `name`.
+- Nothing extra is stored. A deleted message is gone from the list, and `message_created` and
+  `message_updated` tell an open list what to change. When someone can no longer see the channel,
+  the answer is `404`.
 
 ### Photo wall
 
@@ -2974,7 +3143,7 @@ limit.
 | `GET /me/blocks` | `blocked`, a list of user ids |
 | `PUT` or `DELETE /me/blocks/{user}` | `204` |
 
-- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
+- There is one list, for private messages, [pokes](#pokes), [badges](#badges), [tasks](#tasks), [quotes](#quotes), [tournaments](#tournaments) and [whispers](#whispers) alike. It holds for every
   server and every device of the person, and nobody is told that they are on it.
 - `PUT` answers `204` for an id that is not in use too, and stores nothing. Another answer would tell
   someone who can't write to a person whether that account is still there.
@@ -4652,6 +4821,7 @@ a `resync` instead. The server then sends:
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `welcome_seen` | The person saw the message of the day in `server_id`, or finished its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
@@ -4660,6 +4830,9 @@ a `resync` instead. The server then sends:
 | `incident_opened` | [Something broke](#something-broke) in `server_id`, and the person should know. It is `incident_id` in `channel_id` | Load it, and notify as for a mention |
 | `incident_seen` | `incident_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
+| `quoted` | Someone else saved the quote `quote_id`, about this person, in `server_id` | Tell them. See [Quotes](#quotes) |
+| `quote_question` | Someone typed what this person said in `server_id`. The question has the id `question_id` | Ask them. See [Quotes](#quotes) |
+| `quotes_changed` | Another device showed the new quotes in `server_id`, answered a question about one, or changed whether others may quote the person. Or a question was taken back | Load the server again |
 | `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 | `direct`, `blocks_changed` and others that start with `direct_` | Something about private messages. Only for a device that has sent key packages | See [their list](direct-message-interface.md#live-updates) |
 
@@ -4676,6 +4849,7 @@ a `resync` instead. The server then sends:
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
+| `welcome_changed` | | Load the [welcome page and message of the day](#welcome-page-and-message-of-the-day) again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
@@ -5080,6 +5254,7 @@ nobody else, not even the person themselves:
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
+| Quotes saved or typed by one person, together | 10, then 1 every 20 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
 | Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
 | Answers to rounds, spins, moves in games, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |
@@ -5098,9 +5273,10 @@ nobody else, not even the person themselves:
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
+| Pictures sent by one person for the backgrounds of channels | 10, then 1 a minute |
 | Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
 | Changes to the game shelf by one person | 30, then 1 every 2 seconds |
-| Searches, and questions about who could read a section, by one person | 10, then 1 a second |
+| Searches, with filtered lists of files and links, and questions about who could read a section, by one person | 10, then 1 a second |
 | Questions to the AI by one person | 20 an hour, and one waiting |
 | Questions to the AI on the whole machine | One at a time, and 20 waiting |
 | Files announced and GIFs sent by one person, and words given for pictures, together | 50, then 1 a second |

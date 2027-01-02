@@ -35,6 +35,7 @@ mod activity;
 pub mod ai;
 pub mod auth;
 mod away;
+mod backgrounds;
 mod badges;
 mod batches;
 mod bingo;
@@ -119,6 +120,7 @@ mod profiles;
 mod protection;
 mod quality;
 mod quiz;
+mod quotes;
 mod reactions;
 pub mod reports;
 mod role_givers;
@@ -131,6 +133,7 @@ mod seerr;
 mod servers;
 mod settings;
 pub mod setup;
+mod shared;
 mod shared_games;
 mod shelf;
 mod slow_mode;
@@ -165,6 +168,7 @@ mod videos;
 mod voice;
 mod voice_state;
 mod wall;
+mod welcome;
 mod wheel;
 mod whispers;
 
@@ -567,6 +571,13 @@ fn router(app: App) -> Router {
             "/servers/{server}/members/{user}/join-sound/off",
             put(join_sounds::turn_off).delete(join_sounds::allow),
         )
+        .route("/servers/{server}/welcome", get(welcome::show).put(welcome::set))
+        .route("/servers/{server}/welcome/done", put(welcome::done))
+        .route(
+            "/servers/{server}/daily-message",
+            put(welcome::set_message).delete(welcome::remove_message),
+        )
+        .route("/servers/{server}/daily-message/seen", put(welcome::see_message))
         .route(
             "/servers/{server}/members/{user}/banner/off",
             put(looks::turn_off).delete(looks::allow),
@@ -602,6 +613,11 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route(
+            "/channels/{channel}/background",
+            put(backgrounds::set_scene).delete(backgrounds::remove),
+        )
+        .route("/channel-backgrounds/{background}", get(backgrounds::picture))
         .route("/channels/{channel}/pet", put(pets::set).delete(pets::remove))
         .route("/servers/{server}/place-roles", get(place_roles::list))
         .route(
@@ -762,6 +778,8 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
+        .route("/channels/{channel}/shared", post(shared::list))
+        .route("/channels/{channel}/shared/people", get(shared::people))
         .route("/messages/{message}/pin", put(pins::pin).delete(pins::unpin))
         .route("/messages/{message}/previews/{preview}", delete(link_previews::remove))
         .route("/link-previews/{preview}", get(link_previews::picture))
@@ -778,6 +796,14 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/messages/{message}/quote", put(quotes::save))
+        .route("/servers/{server}/quotes", get(quotes::list).post(quotes::create))
+        .route("/servers/{server}/quotes/random", get(quotes::random))
+        .route("/servers/{server}/quotes/seen", put(quotes::mark_seen))
+        .route("/servers/{server}/quotes/about-me", put(quotes::set_about_me))
+        .route("/servers/{server}/quotes/questions", get(quotes::questions))
+        .route("/quotes/{quote}", delete(quotes::remove))
+        .route("/quotes/{quote}/answer", put(quotes::answer))
         .route("/servers/{server}/incidents", post(incidents::open))
         .route("/incidents/{incident}", get(incidents::show))
         .route("/incidents/{incident}/seen", put(incidents::mark_seen))
@@ -944,6 +970,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/channels/{channel}/background/picture", put(backgrounds::set_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(
