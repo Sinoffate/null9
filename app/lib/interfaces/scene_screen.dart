@@ -99,6 +99,7 @@ class WatchesHere extends StatelessWidget {
       table: places.table,
       settings: places.settings,
       people: places.people,
+      battery: places.battery,
       openCall: places.openCall,
       openVerified: places.openVerified,
       openSound: places.openSound,

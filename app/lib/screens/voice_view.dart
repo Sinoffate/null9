@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../call_battery/battery_line.dart';
 import '../call_signs/knock_parts.dart';
 import '../call_signs/line_parts.dart';
 import '../call_signs/sign_parts.dart';
@@ -156,92 +157,120 @@ class _Join extends StatelessWidget {
     final mayConnect = channel.may('connect');
     final other = session.callChannel;
     final isBusy = session.isJoining(channel);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
+    final way = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 448),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          if (SplitStrip.isShown(session, channel))
+            SplitStrip(session: session, channel: channel),
+          if (session.server?.timedOutUntil case final until?)
+            TimeoutNote(until: until)
+          else if (channel.isTakenOut)
+            Note(
+              text:
+                  'A moderator took you out of this call. You can come '
+                  'back when one lets you in, or after the call has ended.',
+              action: OutlinedButton(
+                onPressed: () => attempt(context, session, () async {}),
+                child: const Text('Try again'),
+              ),
+            )
+          else if (hasDoor(session, channel))
+            KnockDoor(
+              key: ValueKey(channel.id),
+              session: session,
+              channel: channel,
+            )
+          else if (!mayConnect)
+            const Text(
+              'You may not join calls here. Ask someone who manages the '
+              'server.',
+              style: TextStyle(fontSize: 16),
+            )
+          // The error about this call has the button.
+          else if (!_hasError) ...[
+            if (channel.sound.isForMusic) const _ForMusic(),
+            const Text(
+              'Calls are encrypted between the people in them.',
+              style: TextStyle(fontSize: 16, height: 1.5),
+            ),
+            if (_recorders case final names when names.isNotEmpty)
+              Note(
+                icon: Icons.radio_button_checked,
+                title:
+                    '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
+                text: 'You join muted.',
+              ),
+            FilledButton(
+              onPressed: isBusy
+                  ? null
+                  : () => joinCall(context, session, channel),
+              child: Text(
+                isBusy
+                    ? 'Joining…'
+                    : other == null
+                    ? 'Join call'
+                    : 'Leave ${other.name} and join',
+              ),
+            ),
+          ],
+          for (final MapEntry(key: id, value: caller)
+              in session.callers(channel.id).entries)
+            if (caller.isSharing ||
+                caller.watchGroups.isNotEmpty ||
+                session.triesLater && caller.terminals.isNotEmpty)
+              Row(
+                spacing: 11,
+                children: [
+                  Avatar(id: id, name: session.nameOf(id)),
+                  Expanded(
+                    child: Text(
+                      '${session.nameInWords(id)} shares '
+                      '${caller.isSharing || caller.watchGroups.isNotEmpty ? 'a screen' : 'a terminal'}',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                  WatchButton(
+                    session: session,
+                    channelId: channel.id,
+                    userId: id,
+                  ),
+                ],
+              ),
+          CallLimits(session: session, channel: channel),
+        ],
+      ),
+    );
+    final battery = CallPlaces.maybeOf(context)?.battery;
+    if (battery == null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: way,
+        ),
+      );
+    }
+    // With little room, the line about the battery is what goes below the edge.
+    return LayoutBuilder(
+      builder: (context, page) => SingleChildScrollView(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 448),
+          constraints: BoxConstraints(minHeight: page.maxHeight),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 16,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              if (SplitStrip.isShown(session, channel))
-                SplitStrip(session: session, channel: channel),
-              if (session.server?.timedOutUntil case final until?)
-                TimeoutNote(until: until)
-              else if (channel.isTakenOut)
-                Note(
-                  text:
-                      'A moderator took you out of this call. You can come '
-                      'back when one lets you in, or after the call has ended.',
-                  action: OutlinedButton(
-                    onPressed: () => attempt(context, session, () async {}),
-                    child: const Text('Try again'),
-                  ),
-                )
-              else if (hasDoor(session, channel))
-                KnockDoor(
-                  key: ValueKey(channel.id),
-                  session: session,
-                  channel: channel,
-                )
-              else if (!mayConnect)
-                const Text(
-                  'You may not join calls here. Ask someone who manages the '
-                  'server.',
-                  style: TextStyle(fontSize: 16),
-                )
-              // The error about this call has the button.
-              else if (!_hasError) ...[
-                if (channel.sound.isForMusic) const _ForMusic(),
-                const Text(
-                  'Calls are encrypted between the people in them.',
-                  style: TextStyle(fontSize: 16, height: 1.5),
+              const SizedBox.shrink(),
+              Padding(padding: const EdgeInsets.all(28), child: way),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  context.palette.inset,
+                  0,
+                  context.palette.inset,
+                  12,
                 ),
-                if (_recorders case final names when names.isNotEmpty)
-                  Note(
-                    icon: Icons.radio_button_checked,
-                    title:
-                        '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
-                    text: 'You join muted.',
-                  ),
-                FilledButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => joinCall(context, session, channel),
-                  child: Text(
-                    isBusy
-                        ? 'Joining…'
-                        : other == null
-                        ? 'Join call'
-                        : 'Leave ${other.name} and join',
-                  ),
-                ),
-              ],
-              for (final MapEntry(key: id, value: caller)
-                  in session.callers(channel.id).entries)
-                if (caller.isSharing ||
-                    caller.watchGroups.isNotEmpty ||
-                    session.triesLater && caller.terminals.isNotEmpty)
-                  Row(
-                    spacing: 11,
-                    children: [
-                      Avatar(id: id, name: session.nameOf(id)),
-                      Expanded(
-                        child: Text(
-                          '${session.nameInWords(id)} shares '
-                          '${caller.isSharing || caller.watchGroups.isNotEmpty ? 'a screen' : 'a terminal'}',
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                      ),
-                      WatchButton(
-                        session: session,
-                        channelId: channel.id,
-                        userId: id,
-                      ),
-                    ],
-                  ),
-              CallLimits(session: session, channel: channel),
+                child: BatteryLine.lastIn(channel.id, battery: battery),
+              ),
             ],
           ),
         ),

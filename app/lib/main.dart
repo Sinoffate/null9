@@ -18,6 +18,7 @@ import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/network_changes.dart';
+import 'call_battery/battery_system.dart';
 import 'call/placed_tracks.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
@@ -275,6 +276,7 @@ Future<void> main(List<String> arguments) async {
     networks: NetworkChanges.ofThisSystem(),
     askStillThere: sounds.askStillThere,
     counted: sounds.counted,
+    batterySystem: BatterySystem.forThisSystem(),
     makingWay: switch (PhoneSystem.forThisSystem()) {
       null => null,
       final system => MakingWay(

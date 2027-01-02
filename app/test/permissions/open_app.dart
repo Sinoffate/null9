@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/call_battery/battery_system.dart';
 import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
@@ -237,6 +238,7 @@ class OpenApp {
   Hotkeys? hotkeys;
   HeadsetButtons? headset;
   MakingWay? makingWay;
+  BatterySystem? batterySystem;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
   void Function(Tone tone)? playTimerSound;
@@ -360,6 +362,7 @@ class OpenApp {
       hotkeys: hotkeys,
       headset: headset,
       makingWay: makingWay,
+      batterySystem: batterySystem,
       idleTime: idleTime,
       askStillThere: askStillThere,
       counted: counted,

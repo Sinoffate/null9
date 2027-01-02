@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_details.dart';
+import '../call_battery/battery_line.dart';
+import '../screens/call_places.dart';
 import '../theme/palette.dart';
 import 'detail_parts.dart';
 import 'hover_panel.dart';
@@ -33,6 +35,7 @@ class CallDetailsButton extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: connection,
     builder: (context, details, _) {
+      final battery = CallPlaces.maybeOf(context)?.battery;
       final hasProblem = details?.problem != null;
       return HoverPanel(
         label: hasProblem
@@ -72,6 +75,7 @@ class CallDetailsButton extends StatelessWidget {
                 const DetailWords('Measuring')
               else
                 ..._numbers(context, details),
+              if (battery != null) BatteryLine.soFar(battery: battery),
             ],
           ),
         ),

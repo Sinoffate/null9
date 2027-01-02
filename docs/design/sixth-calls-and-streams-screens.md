@@ -1,7 +1,7 @@
 # Screens for pointing, listening to a stream and lighter devices
 
-**Status:** Proposals for [#1097](https://github.com/Sinoffate/null9/issues/1097). Nothing here is built, and the project
-owner has not answered on the drawings yet. What each part does comes from the plan
+**Status:** Proposals for [#1097](https://github.com/Sinoffate/null9/issues/1097). The line about the battery is
+built, the rest is not. The project owner has not answered on the drawings yet. What each part does comes from the plan
 [sixth calls and streams](../plans/sixth-calls-and-streams.md), which the project owner agreed to. What the screens added is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) and [everyday calls](everyday-call-screens.md#rules-for-these-screens) hold
@@ -178,6 +178,9 @@ It needs nothing from the server.
 ![A phone that was charged for a while, and one that lost nothing](android-battery-states.png)
 
 - **If the phone was charging the whole time,** there is no line.
+- **If it was charged in between,** one pair of numbers would mislead. Then the line says "Battery: 9 % lost in 1 hour".
+- **Who comes back to the same call within a minute,** such as after a lost connection, is still in it.
+- **A guest doesn't have it,** because the page of their channel closes with the call.
 - **The question** comes when Android's battery saver is on and a stream is open, once on this phone. It stands in the call panel, as the last in the [order of
   questions](everyday-call-screens.md#rules-for-these-screens). Without a call it stands above the picture. The choice is a switch on "Streams", so that it can be changed.
 - **After "Close them"** the line for [only the sound](#only-the-sound-of-a-stream) says why the picture is closed. "Show the picture" brings it back for this stream.

@@ -2212,6 +2212,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       whispers: _whispers,
       settings: widget.settings,
       people: _people,
+      battery: widget.app.battery,
       sheet: sheet,
       guestCall: _otherCall?.guest,
       openCall: () => open(_openCall),

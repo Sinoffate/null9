@@ -78,6 +78,10 @@ without the switch "Try what comes after 0.5.0", which
   stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
   off, or let Null9 unmute you afterwards. If your phone rings silently, this may start only once you
   answer.
+- **What a call takes from your battery.** On an Android phone, the details behind the ping show how much
+  your battery lost in the call so far, such as "81 to 77 % in 1 hour". After the call, it stands at the
+  bottom of the page of that channel, until your next call. It is the whole phone, with other apps and the
+  screen, without the time when it was charging. It comes after 10 minutes, and only you see it.
 - **Raise your hand.** "Raise hand" on the page of a call, under "More" or with a key of your own shows
   everyone who is next. After you have talked, Null9 asks whether to lower it. Someone who may mute
   people can lower any hand. The sound for it has its own volume, and can be turned off.
