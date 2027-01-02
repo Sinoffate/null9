@@ -39,6 +39,11 @@ class TerminalApp {
 
   Terminals get terminals => calls.watching.terminals;
 
+  /// A second server, where Tess has another name.
+  static const otherServer = 's2';
+
+  late final AppModel model;
+
   Future<void> open({
     bool isOn = true,
     bool hasProgram = true,
@@ -64,13 +69,21 @@ class TerminalApp {
       ..memberList = const [
         Member(id: 'ann', username: 'ann', displayName: 'Ann'),
         Member(id: 'tess', username: 'tess.l', displayName: 'Tess'),
+      ]
+      ..membersOn[otherServer] = const [
+        Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+        Member(id: 'tess', username: 'tess.l', displayName: 'Raid lead'),
       ];
+    api.serverList = [
+      ...api.serverList,
+      ServerDetails(id: otherServer, name: 'Friday raids', seq: api.seq),
+    ];
     final server = ServerAddress.parse('voice.example.org');
     final settings = Settings(FakeSettingsStore())
       ..isTestVersion = true
       ..triesLater = isOn
       ..interface = interface;
-    final app = AppModel(
+    final app = model = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(server, 'token', api.account),
       voice: voiceFor(calls),

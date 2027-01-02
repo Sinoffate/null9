@@ -373,6 +373,18 @@ void main() {
     terminal.stopSharing();
     expect(terminal.wasJustSeen, isTrue);
 
+    // The same after a pause, also if the person stops much later.
+    hidden(WhyHidden.asked);
+    share = FakeSharedWatch();
+    await goLive(tester);
+    call(2, 'a', whole: true);
+    await tester.pump();
+    terminal.pause();
+    expect(terminal.wasJustSeen, isTrue);
+    await tester.pump(const Duration(seconds: 11));
+    terminal.stopSharing();
+    expect(terminal.wasJustSeen, isTrue);
+
     // A new share is a new question.
     hidden(WhyHidden.asked);
     share = FakeSharedWatch();

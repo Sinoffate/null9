@@ -94,6 +94,14 @@ void main() {
     expect(find.text('Back to now'), findsNothing);
   });
 
+  testWidgets('remembers only so many widths', (tester) async {
+    final font = TerminalFont(11);
+    for (var i = 0; i <= TerminalFont.mostSpaces; i++) {
+      font.spaceAfter(0x20000 + i, 1, bold: false);
+    }
+    expect(font.spaceCount, 1);
+  });
+
   testWidgets('says where lines are missing', (tester) async {
     screen
       ..add(full(1, lines: 1))

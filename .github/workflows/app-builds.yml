@@ -187,7 +187,7 @@ jobs:
         if: matrix.name != 'Android'
         id: compiled
         env:
-          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
+          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
         run: echo "key=$KEY" | tee -a "$GITHUB_OUTPUT"
       - name: Take the Rust that main compiled
         if: matrix.name != 'Android' && github.event_name == 'pull_request'
@@ -205,6 +205,7 @@ jobs:
         if: matrix.name != 'Android'
         run: |
           find call-keys app/packages/*/rust app/packages/*/native app/native app/share_part app/words_part \
+            app/terminal_part/picture \
             -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
         if: matrix.name == 'Linux'

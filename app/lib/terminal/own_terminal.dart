@@ -98,7 +98,8 @@ class OwnTerminal extends ChangeNotifier {
   /// Whether nothing can go out now, because the connection was lost.
   bool get isReconnecting => _sender?.isReconnecting ?? false;
 
-  /// Whether others got something new right before the person stopped, perhaps in a hurry.
+  /// Whether others got something new right before the person paused or stopped, perhaps in a
+  /// hurry.
   bool get wasJustSeen => _wasJustSeen;
   bool _wasJustSeen = false;
 
@@ -211,8 +212,11 @@ class OwnTerminal extends ChangeNotifier {
   /// From now on, nothing of it goes to the call.
   void pause() {
     if (phase != OwnTerminalPhase.live && !_isShowing) return;
+    if (phase == OwnTerminalPhase.live) {
+      _wasJustSeen = _sender?.wasJustSeen ?? false;
+      _phase = OwnTerminalPhase.paused;
+    }
     _hide();
-    if (phase == OwnTerminalPhase.live) _phase = OwnTerminalPhase.paused;
     notifyListeners();
   }
 
@@ -227,7 +231,6 @@ class OwnTerminal extends ChangeNotifier {
   /// Nobody else sees it any more. The person still has it.
   void stopSharing() {
     if (_share == null && !_isShowing) return;
-    _wasJustSeen = _sender?.wasJustSeen ?? false;
     pause();
     _question = null;
     _endShare();

@@ -25,7 +25,7 @@ String terminalTitle(String name) => 'Terminal of $name';
 /// The terminal of someone else in a window of its own, or on the whole screen.
 class WatchedTerminalWindow implements WindowPage {
   WatchedTerminalWindow(this._session, this._opened, this._places)
-    : title = terminalTitle(_session.nameOf(_opened.userId));
+    : title = terminalTitle(_session.nameIn(_opened.channelId, _opened.userId));
 
   final Session _session;
   final OpenTerminal _opened;
@@ -113,7 +113,7 @@ class _WatchedTerminalViewState extends State<WatchedTerminalView> {
   Session get _session => widget.session;
   Terminals get _terminals => _session.calls.watching.terminals;
   OpenTerminal get _opened => widget.opened;
-  String get _name => _session.nameOf(_opened.userId);
+  String get _name => _session.nameIn(_opened.channelId, _opened.userId);
 
   @override
   void dispose() {
@@ -773,7 +773,7 @@ class WatchedTerminalPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final name = session.nameOf(opened.userId);
+    final name = session.nameIn(opened.channelId, opened.userId);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 2, 6, 2),
       decoration: BoxDecoration(

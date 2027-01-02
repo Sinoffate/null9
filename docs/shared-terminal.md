@@ -54,7 +54,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 4. **Pause** stops it with one press or a key of the person's choice. Viewers see "Paused" over the last picture.
 5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, and asks: "Show this", or "Start with an empty screen". If anything on the screen changes before they answer, they are asked again with the new picture. Lines that went by during the pause are never sent.
    - **Text under a program that uses the whole screen** can't be shown before that program ends. If one was running when the person said "Show this", the end of it is a pause too, and they are asked again. Text from the pause would come back otherwise.
-   - **On Windows,** the system keeps a screen of its own, which we can't empty. After "Start with an empty screen", it may draw the old text again when the size changes or a program gives the whole screen back. So both are a pause too.
+   - **On Windows,** the system keeps a screen of its own, which we can't empty. After "Start with an empty screen", it may draw the old text again when the size changes or a program gives the whole screen back. So both are a pause too. The app changes the size only with the window, never for a note or a question of its own.
    - **Windows doesn't always say that it draws old text again.** Windows 10 and Server 2022 never do, and no version does for programs that use the older functions of Windows. So the program remembers the rows from a pause, and when Windows draws rows from the top again, one of those makes it a pause.
 6. **During a pause, nothing of the screen goes out, for any reason:** not for a new viewer, not for one who comes back, not after a change of the group, and not every few seconds. Someone who starts to watch then sees only "Paused". The whole screen follows once the person who shares has answered.
 
@@ -122,7 +122,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 
 ## What this does not stop
 
-- **Showing a secret by accident.** What was live was seen, and could be copied. The app says so if someone stops in a hurry, and advises to change that password or key.
+- **Showing a secret by accident.** What was live was seen, and could be copied. The app says so if someone pauses or stops within 10 seconds of something new, and advises to change that password or key.
 - **A changed app** can keep everything it was shown.
 - **The server sees** who shows a terminal, who watches, when something changes, to a tenth of a second, and roughly how much. While someone types, the rhythm can say a little about what. It can hold messages back or end the share.
 - **Commands copied from a stranger's terminal** are as risky as from a website.

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/terminal/terminal_screen.dart';
 
 import 'fake_terminal.dart';
@@ -74,6 +75,41 @@ void main() {
       ..add(picture(5, '', firstLine: 20))
       ..add(picture(6, '', firstLine: 30, lines: ['30']));
     expect(lines(), ['7', '8', '9', null, '12', null, '30']);
+  });
+
+  test('a screen reader hears the last row that says something', () {
+    expect(screen.lastRow, 'Empty');
+    screen.add(
+      TerminalPicture(
+        number: 1,
+        isWhole: true,
+        left: TerminalLeft.nothing,
+        columns: 10,
+        height: 3,
+        firstLine: 0,
+        lines: const [],
+        rows: [
+          for (final (place, text) in const ['ready', '   ', ''].indexed)
+            TerminalRow(
+              place: place,
+              runs: [
+                if (text.isNotEmpty)
+                  TerminalRun(
+                    text: text,
+                    columns: text.length,
+                    isWide: false,
+                    isMarked: false,
+                    color: 0xffffff,
+                    behind: 0x800000,
+                    bold: false,
+                    underlined: false,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+    expect(screen.lastRow, 'ready');
   });
 
   test('keeps only so many lines', () {

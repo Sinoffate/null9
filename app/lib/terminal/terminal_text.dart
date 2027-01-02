@@ -21,6 +21,12 @@ class TerminalFont {
   final double size;
   final double width;
   final double height;
+
+  /// Someone who shares could send new characters without end. This has to be more than a
+  /// screen holds, which is 30,000, or every picture would measure all of them again.
+  static const mostSpaces = 40000;
+  @visibleForTesting
+  int get spaceCount => _spaces.length;
   final _spaces = <(int, bool), double>{};
 
   static TextStyle style(double size, {bool bold = false}) => TextStyle(
@@ -57,10 +63,13 @@ class TerminalFont {
 
   /// What a character from another font needs after it, so that the next one stands in its
   /// own column.
-  double spaceAfter(int rune, int columns, {required bool bold}) =>
-      _spaces[(rune, bold)] ??=
-          columns * width -
-          _measure(String.fromCharCode(rune), style(size, bold: bold));
+  double spaceAfter(int rune, int columns, {required bool bold}) {
+    if (_spaces[(rune, bold)] case final known?) return known;
+    if (_spaces.length >= mostSpaces) _spaces.clear();
+    return _spaces[(rune, bold)] =
+        columns * width -
+        _measure(String.fromCharCode(rune), style(size, bold: bold));
+  }
 }
 
 /// One row of a terminal, drawn exactly as [runs] says. See `Color::rgb` in
@@ -154,6 +163,7 @@ class TerminalTextState extends State<TerminalText> {
   /// Whether the view goes along with the cursor.
   bool _follows = true;
   int _lineCount = 0;
+  double? _room;
 
   TerminalScreen get _screen => widget.screen;
 
@@ -293,84 +303,90 @@ class TerminalTextState extends State<TerminalText> {
     return ColoredBox(
       color: Color(0xff000000 | terminalNormal.$2),
       child: LayoutBuilder(
-        builder: (context, box) => Stack(
-          fit: StackFit.expand,
-          children: [
-            SelectionArea(
-              onSelectionChanged: (content) {
-                final text = content?.plainText;
-                widget.onSelected?.call(
-                  text == null || text.trim().isEmpty ? null : text,
-                );
-              },
-              contextMenuBuilder: (context, state) =>
-                  AdaptiveTextSelectionToolbar.buttonItems(
-                    anchors: state.contextMenuAnchors,
-                    // Nothing that would give the text to other apps.
-                    buttonItems: [
-                      for (final item in state.contextMenuButtonItems)
-                        if (item.type == ContextMenuButtonType.copy ||
-                            item.type == ContextMenuButtonType.selectAll)
-                          item,
-                    ],
-                  ),
-              child: Scrollbar(
-                controller: _across,
-                child: SingleChildScrollView(
+        builder: (context, box) {
+          if (_room != box.maxHeight) {
+            _room = box.maxHeight;
+            _followSoon();
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              SelectionArea(
+                onSelectionChanged: (content) {
+                  final text = content?.plainText;
+                  widget.onSelected?.call(
+                    text == null || text.trim().isEmpty ? null : text,
+                  );
+                },
+                contextMenuBuilder: (context, state) =>
+                    AdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: state.contextMenuAnchors,
+                      // Nothing that would give the text to other apps.
+                      buttonItems: [
+                        for (final item in state.contextMenuButtonItems)
+                          if (item.type == ContextMenuButtonType.copy ||
+                              item.type == ContextMenuButtonType.selectAll)
+                            item,
+                      ],
+                    ),
+                child: Scrollbar(
                   controller: _across,
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: max(width, box.maxWidth),
-                    child: NotificationListener<UserScrollNotification>(
-                      onNotification: _onScroll,
-                      child: Align(
-                        alignment: Alignment.topLeft,
-                        child: ListView.builder(
-                          controller: _down,
-                          reverse: true,
-                          shrinkWrap: true,
-                          padding: widget.padding,
-                          // With `itemExtent`, it would not notice that there are more.
-                          itemExtentBuilder: (_, _) => font.height,
-                          itemCount: rows.length + lines.length,
-                          itemBuilder: (context, fromEnd) {
-                            final row = rows.length - 1 - fromEnd;
-                            if (row >= 0) {
-                              return _Row(
-                                runs: rows[row],
-                                font: font,
-                                cursor: _screen.cursor?.row == row
-                                    ? _screen.cursor!.column
-                                    : null,
-                                isFilled: widget.hasKeyboard,
-                              );
-                            }
-                            final line = lines[lines.length + row];
-                            return line == null
-                                ? _MissingLines(font: font)
-                                : _Row(runs: line, font: font);
-                          },
+                  child: SingleChildScrollView(
+                    controller: _across,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: max(width, box.maxWidth),
+                      child: NotificationListener<UserScrollNotification>(
+                        onNotification: _onScroll,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: ListView.builder(
+                            controller: _down,
+                            reverse: true,
+                            shrinkWrap: true,
+                            padding: widget.padding,
+                            // With `itemExtent`, it would not notice that there are more.
+                            itemExtentBuilder: (_, _) => font.height,
+                            itemCount: rows.length + lines.length,
+                            itemBuilder: (context, fromEnd) {
+                              final row = rows.length - 1 - fromEnd;
+                              if (row >= 0) {
+                                return _Row(
+                                  runs: rows[row],
+                                  font: font,
+                                  cursor: _screen.cursor?.row == row
+                                      ? _screen.cursor!.column
+                                      : null,
+                                  isFilled: widget.hasKeyboard,
+                                );
+                              }
+                              final line = lines[lines.length + row];
+                              return line == null
+                                  ? _MissingLines(font: font)
+                                  : _Row(runs: line, font: font);
+                            },
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (!_follows)
-              Align(
-                alignment: Alignment.bottomRight,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: FilledButton.icon(
-                    onPressed: backToNow,
-                    icon: const Icon(Icons.keyboard_arrow_down),
-                    label: const Text('Back to now'),
+              if (!_follows)
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: FilledButton.icon(
+                      onPressed: backToNow,
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      label: const Text('Back to now'),
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }

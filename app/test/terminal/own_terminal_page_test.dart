@@ -72,6 +72,23 @@ void main() {
     expect(find.text('Share your screen'), findsWidgets);
   });
 
+  testPage('the command is only there for them too', (tester) async {
+    await app.open(isOn: false, interface: commandLineInterface.id);
+    final line = find.descendant(
+      of: find.byType(CommandLine),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(line, '/term');
+    await app.settle();
+    expect(find.textContaining('Open a terminal'), findsNothing);
+    await tester.enterText(line, '/terminal');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.settle();
+    expect(app.system.log, isEmpty);
+    expect(app.terminals.own, isNull);
+  });
+
   testPage('opens with a command', (tester) async {
     await app.open(interface: commandLineInterface.id);
     final line = find.descendant(
@@ -309,6 +326,42 @@ void main() {
     expect(find.text('Only you see this'), findsOneWidget);
     expect(shared()!.isStopped, isTrue);
     expect(find.text('You show a terminal'), findsNothing);
+  });
+
+  testPage('a note and a question leave the size as it is', (tester) async {
+    await openTerminal(tester);
+    await goLive(tester);
+    program().say(2, pictureBytes(2, 'token', whole: true));
+    await app.settle();
+    await tester.tap(find.bySemanticsLabel('Pause your terminal'));
+    program().say(3, [WhyHidden.asked.index]);
+    await app.settle();
+    // It was live a moment ago, so a secret must be changed now.
+    final note = find.textContaining('change it now', findRichText: true);
+    expect(note, findsOneWidget);
+    await tester.tap(find.text('Go on…'));
+    program().say(6, pictureBytes(2, 'token', whole: true));
+    await app.settle();
+    expect(note, findsNothing);
+    await tester.tap(find.text('Start with an empty screen'));
+    program().say(2, pictureBytes(3, '', whole: true));
+    await app.settle();
+    expect(own().phase, OwnTerminalPhase.live);
+    // Windows would draw old text again with each new one.
+    expect(
+      program().heard.whereType<Map<Object?, Object?>>().where(
+        (one) => one.containsKey('size'),
+      ),
+      hasLength(1),
+    );
+  });
+
+  testPage('no new shell without a window', (tester) async {
+    await openTerminal(tester);
+    app.terminals
+      ..closeOwn()
+      ..openAnew();
+    expect(app.terminals.own, isNull);
   });
 
   testPage('the call panel pauses it too', (tester) async {

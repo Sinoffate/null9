@@ -88,7 +88,7 @@ class _TerminalButton extends StatelessWidget {
         final palette = context.palette;
         final isList = place == SignPlace.list;
         final colour = isList ? palette.listAccent : palette.warning;
-        final name = session.nameOf(userId);
+        final name = session.nameIn(channelId, userId);
         final isMine = userId == session.account.id;
         final isWatched = terminals.find(channelId, userId) != null;
         if (isMine || !isWatched && !terminals.canWatch(channelId, userId)) {

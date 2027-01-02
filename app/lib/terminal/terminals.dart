@@ -129,8 +129,10 @@ class Terminals extends ChangeNotifier {
   /// Puts a new terminal in place of one that has ended.
   void openAnew() {
     final own = _own;
+    // Its window is closing, and a new shell would have none.
+    if (own == null) return;
     _own = null;
-    own?.close();
+    own.close();
     open();
   }
 

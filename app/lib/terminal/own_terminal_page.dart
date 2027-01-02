@@ -259,6 +259,10 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
     final font = TerminalFont(
       min(40, MediaQuery.textScalerOf(context).scale(14)).roundToDouble(),
     );
+    final barHeight = max(
+      54.0,
+      MediaQuery.textScalerOf(context).scale(32) * 1.35 + 8,
+    );
     return ColoredBox(
       color: isLive ? palette.accent : palette.panel,
       child: CustomPaint(
@@ -267,66 +271,70 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
             : null,
         child: Padding(
           padding: const EdgeInsets.all(OwnTerminalPage.edge),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FocusScope(node: _bar, child: _barOf(palette)),
-              ViewerQuestion.terminal(session: widget.session),
-              for (final note in _notes()) note,
-              Expanded(
-                child: switch (_asked) {
-                  null => _terminal(font),
-                  final asked => TerminalText(
-                    key: ObjectKey(asked),
-                    screen: asked,
-                    font: font,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Only the window gives the terminal its size. A note or a question takes room
+              // from the view alone: another size makes Windows draw old text again, and that
+              // is a pause.
+              _resizeTo(
+                (box.maxWidth - _padding.horizontal) ~/ font.width,
+                (box.maxHeight - barHeight - _padding.vertical) ~/ font.height,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FocusScope(node: _bar, child: _barOf(palette, barHeight)),
+                  ViewerQuestion.terminal(session: widget.session),
+                  for (final note in _notes()) note,
+                  Expanded(
+                    child: switch (_asked) {
+                      null => _terminal(font),
+                      final asked => TerminalText(
+                        key: ObjectKey(asked),
+                        screen: asked,
+                        font: font,
+                      ),
+                    },
                   ),
-                },
-              ),
-              if (_askedAbout != null) _questionBar(palette),
-            ],
+                  if (_askedAbout != null) _questionBar(palette),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _terminal(TerminalFont font) => LayoutBuilder(
-    builder: (context, box) {
-      const padding = EdgeInsets.all(8);
-      _resizeTo(
-        (box.maxWidth - padding.horizontal) ~/ font.width,
-        (box.maxHeight - padding.vertical) ~/ font.height,
-      );
-      return Semantics(
-        container: true,
-        label: 'Terminal. Control Shift F6 leaves it.',
-        child: TerminalKeyboard(
-          terminal: _own,
-          focus: _keyboard,
-          text: _text,
+  static const _padding = EdgeInsets.all(8);
+
+  Widget _terminal(TerminalFont font) => Semantics(
+    container: true,
+    label: 'Terminal. Control Shift F6 leaves it.',
+    child: TerminalKeyboard(
+      terminal: _own,
+      focus: _keyboard,
+      text: _text,
+      font: font,
+      onLeave: _bar.requestFirst,
+      onCopy: _copy,
+      onPaste: (text) => unawaited(_paste(text)),
+      onReadLine: _readLine,
+      child: ListenableBuilder(
+        listenable: _keyboard,
+        builder: (_, _) => TerminalText(
+          key: _text,
+          screen: _own.screen,
           font: font,
-          onLeave: _bar.requestFirst,
-          onCopy: _copy,
-          onPaste: (text) => unawaited(_paste(text)),
-          onReadLine: _readLine,
-          child: ListenableBuilder(
-            listenable: _keyboard,
-            builder: (_, _) => TerminalText(
-              key: _text,
-              screen: _own.screen,
-              font: font,
-              padding: padding,
-              hasKeyboard: _keyboard.hasFocus,
-              onSelected: (text) => _marked = text,
-            ),
-          ),
+          padding: _padding,
+          hasKeyboard: _keyboard.hasFocus,
+          onSelected: (text) => _marked = text,
         ),
-      );
-    },
+      ),
+    ),
   );
 
-  Widget _barOf(Palette palette) {
+  Widget _barOf(Palette palette, double height) {
     final isLive = _phase == OwnTerminalPhase.live;
     final ink = isLive ? palette.onAccent : palette.text;
     final viewers = _terminals.ownViewers;
@@ -380,7 +388,7 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
       side: BorderSide(color: ink),
     );
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
+      constraints: BoxConstraints(minHeight: height),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 6, 8),
         child: Row(
@@ -520,14 +528,18 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
             'rows are left out.',
       );
     }
-    if (_phase != OwnTerminalPhase.private || _askedAbout != null) return;
-    if (_own.wasJustSeen) {
-      yield const _Line(
+    if (_askedAbout != null) return;
+    final isPrivate = _phase == OwnTerminalPhase.private;
+    if (_own.wasJustSeen && (isPrivate || _phase == OwnTerminalPhase.paused)) {
+      yield _Line(
         icon: Icons.visibility_off_outlined,
-        title: 'Only you see this again',
+        title: isPrivate
+            ? 'Only you see this again'
+            : 'Others see nothing new now',
         text: 'Was there a password or key? It was seen and could be copied, so change it now.',
       );
     }
+    if (!isPrivate) return;
     switch (_own.shareEnd) {
       case null || OwnShareEnd.stopped || OwnShareEnd.over:
         break;

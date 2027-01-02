@@ -16,14 +16,10 @@ class TerminalScreen extends ChangeNotifier {
   List<List<TerminalRun>> get rows => UnmodifiableListView(_rows);
   List<List<TerminalRun>> _rows = const [];
 
-  /// The last row with anything in it, for a screen reader.
-  String get lastRow {
-    final last = _rows.lastWhere(
-      (row) => row.isNotEmpty,
-      orElse: () => const [],
-    );
-    return last.isEmpty ? 'Empty' : last.map((run) => run.text).join();
-  }
+  /// The last row with anything to read in it, for a screen reader.
+  String get lastRow => _rows.reversed
+      .map((row) => row.map((run) => run.text).join())
+      .firstWhere((text) => text.trim().isNotEmpty, orElse: () => 'Empty');
 
   /// Null while it does not show.
   TerminalPlace? get cursor => _cursor;

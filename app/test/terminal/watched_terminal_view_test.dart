@@ -104,6 +104,20 @@ void main() {
     expect(row('more'), findsOneWidget);
   });
 
+  testView('has the name from the server of the call', (tester) async {
+    await openIt();
+    hear('1 cargo');
+    await app.settle();
+    await tester.tap(find.byTooltip('Open in its own window'));
+    await app.settle();
+    app.model.session!.selectServer(TerminalApp.otherServer);
+    await app.settle();
+    expect(app.model.session!.nameOf('tess'), 'Raid lead');
+    expect(find.text('Terminal of Tess'), findsOneWidget);
+    expect(find.bySemanticsLabel("Watching Tess's terminal"), findsOneWidget);
+    expect(find.text('Terminal of Raid lead'), findsNothing);
+  });
+
   testView('keys change nothing but the view', (tester) async {
     await openIt();
     hear('1 cargo');
