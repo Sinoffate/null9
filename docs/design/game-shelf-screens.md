@@ -9,7 +9,7 @@ screens added is listed under [beyond the plan](#beyond-the-plan).
 The game shelf is built in the app, behind the switch for what comes after 0.5.0
 ([#705](https://github.com/Sinoffate/null9/issues/705)). It differs from the drawings in this:
 
-- **"Servers", the linked server, shared worlds, "Ask for players" and "Post updates"** are not there yet. Each comes with its own
+- **"Servers", the linked server, "Ask for players" and "Post updates"** are not there yet. Each comes with its own
   feature. "Game shelf" stands alone until a server has games in common too.
 - **"Keep theirs"** keeps the other text on the device of the person who wrote it, and it comes back when they edit
   the section again. Only what was saved is under "Earlier versions", so that nobody's name stands under words that are
@@ -144,7 +144,15 @@ there is something else.
 
 ## Shared worlds
 
-For [#706](https://github.com/Sinoffate/null9/issues/706). "World" is the word in the app, because a save is
+Built for [#706](https://github.com/Sinoffate/null9/issues/706). It differs from the drawings in this:
+
+- **A problem with a save** stands in the row of its world, with what can be done, and not in a window of its own. It
+  stays there until the person goes on.
+- **A save that goes elsewhere** is unpacked into a new folder that the person picks, so that it goes
+  through the same checks.
+- **A sixth save** stands in the list if the last 5 are all from one person. It is the newest from someone else.
+
+"World" is the word in the app, because a save is
 one state of it.
 
 ![Taking a save](desktop-saves-take.png)

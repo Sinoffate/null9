@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../game_servers/game_servers_view.dart';
 import '../screens/page_header.dart';
 import '../screens/page_tab.dart';
+import '../shared_saves/world_transfers.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -20,11 +21,15 @@ class GamesPage extends StatelessWidget {
     required this.session,
     required this.inCommon,
     required this.hasWideHeader,
+    this.worlds,
     this.onBack,
     this.onClose,
   });
 
   final Session session;
+
+  /// The shared worlds of this computer. Null on a phone.
+  final WorldTransfers? worlds;
 
   /// The last part of the page.
   final Widget inCommon;
@@ -39,11 +44,14 @@ class GamesPage extends StatelessWidget {
   final VoidCallback? onClose;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: session.liveStatus,
-    builder: (context, _) => ListenableBuilder(
-      listenable: session.shelves,
-      builder: (context, _) => _page(context),
+  Widget build(BuildContext context) => WorldsScope(
+    worlds: worlds,
+    child: ListenableBuilder(
+      listenable: session.liveStatus,
+      builder: (context, _) => ListenableBuilder(
+        listenable: session.shelves,
+        builder: (context, _) => _page(context),
+      ),
     ),
   );
 

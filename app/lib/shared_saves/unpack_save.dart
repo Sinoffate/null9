@@ -38,7 +38,7 @@ Future<void> _unpack(
   SaveLimits limits,
   DateTime now,
 ) async {
-  final world = _realFolder(picked, rules);
+  final world = realWorldFolder(picked, rules);
   final file = save.openSync();
   try {
     final archive = SaveArchive.read(file, limits);
@@ -63,7 +63,7 @@ Future<void> _unpack(
 
 /// Where the folder really is, once the links are followed. Only its last part may be
 /// missing.
-Directory _realFolder(String picked, FolderRules rules) {
+Directory realWorldFolder(String picked, FolderRules rules) {
   if (!rules.allows(picked)) throw const SaveFolderException();
   final path = p.normalize(picked);
   final String real;

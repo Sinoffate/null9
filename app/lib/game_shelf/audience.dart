@@ -20,7 +20,13 @@ enum AudienceKind { everyone, roles, nobody }
 /// Who may read a section or see a game, while someone chooses. It asks the server who that
 /// is, because only the server counts.
 class Audience extends ChangeNotifier {
-  Audience(this._session, this.serverId, List<String>? roleIds, {this.game}) {
+  Audience(
+    this._session,
+    this.serverId,
+    List<String>? roleIds, {
+    this.game,
+    String? verb,
+  }) : verb = verb ?? (game == null ? 'see' : 'read') {
     _take(roleIds);
     unawaited(count());
     if (kind != AudienceKind.everyone) unawaited(_countEveryone());
@@ -29,8 +35,11 @@ class Audience extends ChangeNotifier {
   final Session _session;
   final String serverId;
 
-  /// The game that the section is in. Null when it is about a game itself.
+  /// The game that the section or the world is in. Null when it is about a game itself.
   ShelfGame? game;
+
+  /// What they can do with it.
+  final String verb;
 
   late AudienceKind _kind;
   AudienceKind get kind => _kind;
@@ -301,7 +310,7 @@ class _Readers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final verb = audience.game == null ? 'see' : 'read';
+    final verb = audience.verb;
     final readers = audience.readers;
     final sorted = [...?readers]
       ..sort(
@@ -405,6 +414,9 @@ Future<bool> askToClose(
   required String title,
   required Audience audience,
   required List<String>? before,
+  String warning =
+      'Whoever has read it may still know it, so change a password that was '
+      'in it.',
 }) async {
   if (before == null && audience.kind == AudienceKind.everyone) return true;
   final Set<String> old;
@@ -423,7 +435,7 @@ Future<bool> askToClose(
   final gone = old.difference(audience.readers ?? const {});
   if (gone.isEmpty) return true;
   if (!context.mounted) return false;
-  final verb = audience.game == null ? 'see' : 'read';
+  final verb = audience.verb;
   final who = switch (audience.kind) {
     AudienceKind.roles => closedText(
       session.server?.roles ?? const [],
@@ -438,8 +450,7 @@ Future<bool> askToClose(
           content: SizedBox(
             width: 420,
             child: Text(
-              '$who can $verb it then. Whoever has read it may still know it, '
-              'so change a password that was in it.',
+              '$who can $verb it then. $warning',
               style: const TextStyle(fontSize: 16),
             ),
           ),

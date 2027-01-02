@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../api/null9_api.dart';
+import '../shared_saves/world.dart';
 import 'shelf.dart';
 import 'shelf_api.dart';
 
@@ -127,6 +128,15 @@ class Shelves extends ChangeNotifier {
     if (_shelves.remove(serverId) != null) notifyListeners();
   }
 
+  /// Shows what the server just said about a world, and loads the rest again.
+  void worldChanged(WorldPage page) {
+    if (_games[page.gameId] case final game?) {
+      _games[page.gameId] = game.withWorld(page);
+      notifyListeners();
+    }
+    unawaited(load(page.serverId));
+  }
+
   /// Loads the shelf of a server, unless it is here already.
   Future<void> look(String serverId) async {
     if (!areShownOn(serverId)) return;
@@ -179,17 +189,14 @@ class Shelves extends ChangeNotifier {
 
   /// Drops what this person could see before and can't see now.
   void _keepOnly(String serverId, Shelf shelf) {
-    final sections = {
-      for (final game in shelf.games)
-        game.id: {for (final section in game.sections) section.id},
-    };
+    final listed = {for (final game in shelf.games) game.id: game};
     _games
       ..removeWhere(
-        (id, game) => game.serverId == serverId && !sections.containsKey(id),
+        (id, game) => game.serverId == serverId && !listed.containsKey(id),
       )
       ..updateAll(
         (id, game) =>
-            game.serverId == serverId ? game.withOnly(sections[id]!) : game,
+            game.serverId == serverId ? game.withOnly(listed[id]!) : game,
       );
     // Nobody can write any more, so the page is the one to read.
     if (_places[serverId] case ShelfPlace(:final gameId, isWriting: true)

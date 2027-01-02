@@ -303,8 +303,8 @@ first.
   the list of a server's themes.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
   screens. `AppSounds` is the section in the settings.
-- `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
-  uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
+- `lib/shared_saves/` has the shared worlds of a game. `WorldTransfers` takes and gives back saves, and goes
+  on after a restart. `packSave` and `unpackSave` are the only code that reads or writes a save. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
 - `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`,
   `readFactorioMods`, `readTerrariaMods` and `readValheimMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.

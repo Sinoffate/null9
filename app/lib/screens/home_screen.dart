@@ -160,6 +160,9 @@ import 'kept_here.dart';
 import 'pins_view.dart';
 import '../decisions/decisions_scope.dart';
 import '../decisions/decisions_view.dart';
+import '../shared_saves/world_notices.dart' show OpenedWorld;
+import '../shared_saves/world_transfers.dart';
+import '../shared_saves/world_windows.dart' show giveWorldBack;
 import '../watch_together/start_video.dart';
 import 'priority_parts.dart';
 import 'server_dialogs.dart';
@@ -283,6 +286,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
   late final StreamSubscription<VoteNotice> _fromVoteNotices;
+  late final StreamSubscription<OpenedWorld> _fromWorldNotices;
   late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
@@ -322,6 +326,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Null where copies of channels can't be saved.
   ChannelCopies? _copies;
+  WorldTransfers? _worlds;
   late final StreamSubscription<String> _fromCopies;
   late final Beside _beside;
   late final CallTable _table;
@@ -442,6 +447,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromVoteNotices = widget.notifications.openedVotes.listen(
       (notice) => _normally(() => unawaited(_openVote(notice))),
     );
+    _fromWorldNotices = widget.notifications.openedWorlds.listen(
+      (opened) => _normally(() => _openWorld(opened)),
+    );
     _fromMatches = _session.readyMatches.listen(_onMatch);
     _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
     _fromMatchNotices = widget.notifications.openedMatches.listen(
@@ -513,6 +521,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         nameOf: (id, serverId) => _session.nameOf(id, serverId: serverId),
         places: places,
       )..ended.listen(_onCopyEnded);
+    }
+    if (widget.app.worldPlaces case final places?) {
+      final worlds = _worlds = WorldTransfers(
+        api: _session.api,
+        owner: '${_session.address} ${_session.account.id}',
+        me: _session.account.id,
+        places: places,
+        changed: _session.shelves.worldChanged,
+      );
+      if (_session.triesLater) unawaited(worlds.goOn());
     }
     _fromCopies = widget.notifications.copiesOpened.listen(_showCopy);
     _fromSigns = _session.signs.news.listen((news) {
@@ -627,6 +645,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         messenger.showSnackBar(SnackBar(content: Text(error.message)));
       }
     }
+  }
+
+  /// Shows the game of a shared world, and the window that gives the world back if the person
+  /// asked for that and has it here.
+  void _openWorld(OpenedWorld opened) {
+    final notice = opened.notice;
+    if (!_goToServer(notice.serverId)) return;
+    _showGames(notice.gameId);
+    final worlds = _worlds;
+    if (!opened.givesBack || worlds == null || !worlds.has(notice.worldId)) {
+      return;
+    }
+    giveWorldBack(
+      _inside.currentContext!,
+      _session,
+      worldId: notice.worldId,
+      name: notice.worldName,
+      transfers: worlds,
+    );
   }
 
   /// Shows a stream that has started, or the others if it is gone.
@@ -1052,6 +1089,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
     unawaited(_fromVoteNotices.cancel());
+    unawaited(_fromWorldNotices.cancel());
     unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());
@@ -1090,6 +1128,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _screenshots?.dispose();
     unawaited(_fromCopies.cancel());
     _copies?.dispose();
+    _worlds?.dispose();
     _whispers?.dispose();
     _talk?.dispose();
     _talkField.dispose();
@@ -3033,6 +3072,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     if (_pane == _Pane.games && _session.server != null) {
       return GamesPage(
+        worlds: _worlds,
         key: ValueKey(_session.serverId),
         session: _session,
         inCommon: GamesInCommonView(

@@ -111,6 +111,39 @@ void main() {
           ...change('roles', ['Lead'], null),
         },
       ): 'changed who can read How to join of Factorio on the game shelf',
+      for (final (action, text) in [
+        ('added', 'added the shared world The long winter to Factorio'),
+        ('deleted', 'deleted the shared world The long winter of Factorio'),
+      ])
+        entry(
+          'shelf_world_$action',
+          details: {'game': 'Factorio', 'name': 'The long winter'},
+        ): text,
+      entry(
+        'shelf_world_updated',
+        details: {
+          'game': 'Factorio',
+          ...change('name', 'Winter', 'The long winter'),
+        },
+      ): 'renamed the shared world Winter of Factorio to The long winter',
+      entry(
+        'shelf_world_updated',
+        details: {
+          'game': 'Factorio',
+          'name': 'The long winter',
+          ...change('roles', ['Lead'], null),
+        },
+      ): 'changed who can see the shared world The long winter of Factorio',
+      entry(
+        'shelf_world_released',
+        user: 'tess',
+        details: {'game': 'Factorio', 'name': 'The long winter'},
+      ): 'released the shared world The long winter of Factorio, which Tess had',
+      entry(
+        'shelf_save_made_newest',
+        user: 'tess',
+        details: {'game': 'Factorio', 'name': 'The long winter'},
+      ): 'made a save by Tess the newest of the shared world The long winter of Factorio',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
@@ -553,6 +586,20 @@ void main() {
     expect(found['Topic, now'], 'Chess');
     expect(found['Moved to another group'], 'Yes');
     expect(found['Entry'], 'e');
+  });
+
+  testDesktop('the details say which worlds went with a game', (tester) async {
+    final found = await details(
+      tester,
+      entry(
+        'shelf_game_deleted',
+        details: {
+          'name': 'Factorio',
+          'worlds': ['Winter', 'Lab'],
+        },
+      ),
+    );
+    expect(found['Shared worlds deleted with it'], 'Winter, Lab');
   });
 
   testDesktop('the details say what someone lost', (tester) async {

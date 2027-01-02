@@ -33,7 +33,10 @@ abstract interface class ShelfApi {
   });
   Future<void> setPicture(String gameId, Uint8List png);
   Future<void> removePicture(String gameId);
-  Future<void> takeOffGame(String gameId);
+
+  /// It can come back, but its shared [worlds] can't. The person was told of that many. If there
+  /// are more or fewer now, it is [ApiProblem.worldsWouldGo].
+  Future<void> takeOffGame(String gameId, {int worlds = 0});
   Future<void> restoreGame(String gameId);
 
   Future<ShelfSection> addSection(
@@ -153,8 +156,11 @@ class HttpShelfApi implements ShelfApi {
       _ask('DELETE', '/shelf/games/$gameId/picture');
 
   @override
-  Future<void> takeOffGame(String gameId) =>
-      _ask('DELETE', '/shelf/games/$gameId');
+  Future<void> takeOffGame(String gameId, {int worlds = 0}) => _ask(
+    'DELETE',
+    '/shelf/games/$gameId',
+    query: worlds == 0 ? null : {'worlds': '$worlds'},
+  );
 
   @override
   Future<void> restoreGame(String gameId) =>

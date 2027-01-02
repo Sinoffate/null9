@@ -249,6 +249,7 @@ class ServerDetails extends ServerSummary {
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasShelf = false,
+    this.hasSharedWorlds = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.hasGameNews = false,
@@ -308,6 +309,7 @@ class ServerDetails extends ServerSummary {
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasShelf = json['has_shelf'] as bool? ?? false,
+      hasSharedWorlds = json['has_shared_worlds'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       hasGameNews = json['has_game_news'] as bool? ?? false,
@@ -444,6 +446,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server has a game shelf.
   final bool hasShelf;
 
+  /// Whether games on it can have shared worlds.
+  final bool hasSharedWorlds;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -576,6 +581,7 @@ class ServerDetails extends ServerSummary {
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasShelf: hasShelf,
+    hasSharedWorlds: hasSharedWorlds,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,

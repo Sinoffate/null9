@@ -21,6 +21,8 @@ import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
+import '../shared_saves/world.dart' show WorldNotice;
+import '../shared_saves/world_notices.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -98,6 +100,14 @@ class AppNotifications {
         open: _openedVotes.add,
         isHeldBack: () => _app.streamerMode.holdsBack,
       );
+      _worlds = WorldNotices(
+        notifier: _notifier!,
+        settings: _store.settings,
+        device: _device,
+        session: () => _session,
+        open: _openedWorlds.add,
+        isHeldBack: () => _app.streamerMode.isOn,
+      );
       _matches = MatchNotices(
         notifier: _notifier!,
         settings: _store.settings,
@@ -112,6 +122,7 @@ class AppNotifications {
           onNotices: _onNotices,
           onEvents: _onQuietEvents,
           onVotes: _onQuietVotes,
+          onWorlds: _onQuietWorlds,
           onTurnedOff: _onTurnedOff,
         );
       }
@@ -160,6 +171,7 @@ class AppNotifications {
   Notifier? _notifier;
   EventNotices? _events;
   VoteNotices? _votes;
+  WorldNotices? _worlds;
   MatchNotices? _matches;
 
   /// Null on a computer.
@@ -205,6 +217,7 @@ class AppNotifications {
   final _openedChats = _Clicks<DirectChat>();
   final _openedEvents = _Clicks<EventNotice>();
   final _openedVotes = _Clicks<VoteNotice>();
+  final _openedWorlds = _Clicks<OpenedWorld>();
   final _openedMatches = _Clicks<ReadyMatch>();
 
   /// Private conversations, as long as the app shows them.
@@ -264,6 +277,9 @@ class AppNotifications {
   /// What the person clicked about a vote on a game night.
   Stream<VoteNotice> get openedVotes => _openedVotes.stream;
 
+  /// Shared worlds whose notification was clicked.
+  Stream<OpenedWorld> get openedWorlds => _openedWorlds.stream;
+
   /// Warnings about the machine whose notification was clicked.
   Stream<void> get healthOpened => _healthOpened.stream;
 
@@ -312,6 +328,7 @@ class AppNotifications {
     _openedChats.forget();
     _openedEvents.forget();
     _openedVotes.forget();
+    _openedWorlds.forget();
     _openedMatches.forget();
     _openedTasks.forget();
     taskNews?.dispose();
@@ -319,6 +336,7 @@ class AppNotifications {
     if (_session != null) {
       _events?.clearAll();
       _votes?.clearAll();
+      _worlds?.clearAll();
       _matches?.clearAll();
       unawaited(_notifier?.clearAll());
     }
@@ -349,6 +367,7 @@ class AppNotifications {
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
       session.voteNotices.listen(_onVote),
+      session.worldNews.listen((_) => _onWorldNews()),
       session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
@@ -483,13 +502,16 @@ class AppNotifications {
     final isQuiet = _store.settings.value.doNotDisturb;
     if (isQuiet == _wasQuiet) return;
     _wasQuiet = isQuiet;
-    if (!isQuiet) taskNews?.refresh();
+    if (isQuiet) return;
+    taskNews?.refresh();
+    _worlds?.refresh();
   }
 
   bool _wasQuiet = false;
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    _worlds?.refresh();
     final mode = _app.streamerMode;
     if (mode.knocks != KnockTelling.everything) {
       unawaited(_notifier?.clearKnocks((_) => true));
@@ -832,6 +854,7 @@ class AppNotifications {
     _waiting.clear();
     _events!.clearAll();
     _votes!.clearAll();
+    _worlds!.clearAll();
     _waitingDirect.clear();
     _matches!.clearAll();
     unawaited(_notifier!.clearAll());
@@ -884,6 +907,15 @@ class AppNotifications {
     _matches!.show(match);
   }
 
+  Future<void> _onWorldNews() async {
+    final session = _session;
+    await _store.current;
+    if (session == _session && phone?.isOn != false) await _worlds?.load();
+  }
+
+  void _onQuietWorlds(List<WorldNotice> notices) =>
+      _worlds!.replace((_session?.triesLater ?? false) ? notices : const []);
+
   void _onQuietEvents(List<EventNotice> notices) =>
       _events!.replace((_session?.triesLater ?? false) ? notices : const []);
 
@@ -916,6 +948,7 @@ class AppNotifications {
     _badgeOpened.close();
     _openedEvents.close();
     _openedVotes.close();
+    _openedWorlds.close();
     _openedMatches.close();
     _healthOpened.close();
     _copiesOpened.close();
