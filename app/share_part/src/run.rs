@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::area::Scope;
 use crate::capture::{self, Picture, Source};
 use crate::cover::{self, Cover};
 use crate::obs::receiver::{self, News};
@@ -174,6 +175,14 @@ impl Session {
                 (Command::Zoom(is_wanted), Some(share)) if !share.is_stream() => {
                     share.zoom(is_wanted && may_zoom);
                 }
+                (Command::Area(area), Some(share)) if share.has_picture() => {
+                    if !share.place(area) {
+                        return Some(Why::NotUnderstood);
+                    }
+                }
+                (Command::Look(is_wanted), Some(share)) if share.is_in_part() => {
+                    self.previews.look(is_wanted);
+                }
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {
                     let Covering { color, picture, keeps_sound } = covering;
@@ -254,6 +263,7 @@ impl Session {
             settings.limits,
             settings.format,
             with_sound,
+            if settings.in_part { Scope::Nothing } else { Scope::Whole },
             self.reporter(),
         );
         let _ = self.share.set(share);
@@ -277,7 +287,7 @@ impl Session {
             let show = Box::new(move |picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");
                 let Some(mut picture) = picture else { return share.wanted() };
-                if let Picture::Plain(picture) = &mut picture
+                if let Picture::Plain { picture, .. } = &mut picture
                     && let Some(most) = shown.previews.is_due(Instant::now())
                 {
                     // The person sees what viewers see.

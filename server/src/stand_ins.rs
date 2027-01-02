@@ -344,7 +344,7 @@ async fn may_follow(db: &mut PgConnection, row: &Row) -> Result<bool> {
         .fetch_one(&mut *db)
         .await?;
     let access = Access::find(db, row.server_id, row.stand_in_id).await?;
-    if owner_id != row.owner_id || access.is_none_or(|access| access.timed_out_until.is_some()) {
+    if owner_id != row.owner_id || access.is_none_or(|access| access.only_reads()) {
         return Ok(false);
     }
     // Until this is over, they can't turn off their second step.

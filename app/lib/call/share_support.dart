@@ -191,6 +191,10 @@ class ShareSupport {
   final bool isPhone;
 }
 
+/// Why nothing was shared, when only a part of a screen was wanted.
+const noPartOfScreen =
+    'Null9 could not share only a part of your screen, so it shared nothing.';
+
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1
 /// up. There is no upper limit.
 int? parseFrameRate(String text) {

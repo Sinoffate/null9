@@ -37,8 +37,7 @@ pub fn require_named(
 ) -> Result<()> {
     let held = access.role_ids_in(place);
     let named = role.givers.iter().any(|giver| held.contains(giver));
-    let silenced =
-        access.timed_out_until.is_some() || access.is_never(place, Permissions::GIVE_ROLES);
+    let silenced = access.only_reads() || access.is_never(place, Permissions::GIVE_ROLES);
     if !named || silenced {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }

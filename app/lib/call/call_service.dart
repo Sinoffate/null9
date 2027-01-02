@@ -21,10 +21,12 @@ import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+import 'screen_part.dart';
 import 'zoom.dart';
 
 export 'cover.dart' show Covering;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
+export 'screen_part.dart' show Framing, PickPart, ScreenLook, SharedPart;
 export 'zoom.dart' show Zooming;
 
 /// Everything the app needs from a call.
@@ -243,6 +245,10 @@ abstract interface class CallService {
   ///
   /// [encoder] matters only where [shareEncoders] gives some. [CallState.shareEncoder] says
   /// what is really used.
+  ///
+  /// With [pickPart], viewers see only a part of a screen, and nothing before the person has
+  /// chosen it. Throws a [CallException] where that is not possible. It never shares the whole
+  /// screen instead.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
@@ -251,7 +257,15 @@ abstract interface class CallService {
     int? maxKbps,
     bool withSound = false,
     EncoderChoice encoder = const EncoderChoice(),
+    PickPart? pickPart,
   });
+
+  /// Lets the person see all of the screen [source] until [show] is done, before they share it.
+  /// Nothing of it leaves the device. False if that does not work.
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  );
 
   /// Waits for OBS on this computer, which has to know the [password], and then shares its
   /// stream with its sound. Completes once it has begun, with false if [stopShare] came
@@ -281,6 +295,10 @@ abstract interface class CallService {
   /// of it again. Every new share starts without. Does nothing where [CallState.zooming]
   /// says that it is impossible.
   void zoom({required bool isOn});
+
+  /// The part of a screen that this person shares. Null while they share all of one, and while
+  /// they share nothing.
+  SharedPart? get sharedPart;
 
   /// Whether a share from this computer can be enlarged. It can take a few seconds to find
   /// out.
@@ -442,6 +460,7 @@ class CallState {
     this.shareFormat,
     this.covering = Covering.off,
     this.zooming = Zooming.impossible,
+    this.framing = Framing.whole,
     this.heardByViewers = const {},
     this.isMoving = false,
     this.wasLost = false,
@@ -551,6 +570,9 @@ class CallState {
 
   /// Whether viewers see only a part of this person's share, as [CallService.zoom] asked.
   final Zooming zooming;
+
+  /// How much of the screen viewers see of this person's share.
+  final Framing framing;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.

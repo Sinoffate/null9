@@ -55,10 +55,12 @@ fn captured_of(frame: &DesktopFrame) -> Captured<'_> {
     Captured { data: frame.data(), stride: frame.stride(), size, whole: size, mouse: None }
 }
 
-/// Cuts this part out of a picture, if it is not all of it. `mouse` is the mouse on that part.
+/// Cuts this part out of a picture, if it is not all of it, to show it in the size `whole`. `mouse`
+/// is the mouse on that part. What is outside is not in there at all.
 fn cut<'a>(
     picture: Captured<'a>,
     part: Pixels,
+    whole: (u32, u32),
     mouse: Option<Drawn<'a>>,
     to: &'a mut Vec<u8>,
 ) -> Captured<'a> {
@@ -71,7 +73,7 @@ fn cut<'a>(
     for line in lines.take(part.size.1 as usize) {
         to.extend_from_slice(&line[part.left as usize * 4..][..length]);
     }
-    Captured { data: to, stride: part.size.0 * 4, size: part.size, mouse, ..picture }
+    Captured { data: to, stride: part.size.0 * 4, size: part.size, whole, mouse }
 }
 
 /// Takes in the pictures.
@@ -87,8 +89,10 @@ struct Taker<C> {
     /// Whether viewers may see the mouse.
     with_mouse: bool,
     zoom: Zoom,
-    /// The enlarged part, without the rest around it.
+    /// The part that goes out, without the rest around it.
     part: Vec<u8>,
+    /// The size that the last picture went out in, which the cover keeps.
+    size: Option<(u32, u32)>,
 }
 
 impl<C: Card + Send + 'static> Taker<C> {
@@ -98,19 +102,33 @@ impl<C: Card + Send + 'static> Taker<C> {
         self.wanted.clear_key_frames();
         let mark = asked.mark();
         let mouse = self.mouse.as_deref().map(lock);
-        let picture = match &mouse {
-            Some(mouse) => {
-                let (now, place) = (Instant::now(), mouse.place_in(picture.size));
-                let part = self.zoom.next(asked.zoom, place, now).in_pixels(picture.size);
-                let mouse = if self.with_mouse { mouse.from((part.left, part.top)) } else { None };
-                cut(picture, part, mouse, &mut self.part)
+        let screen = picture.size;
+        if let Some(most) = self.previews.is_whole_due(Instant::now()) {
+            let all = Pixels { left: 0, top: 0, size: screen };
+            let mouse = mouse.as_deref().and_then(|mouse| mouse.from((all.left, all.top)));
+            self.previews.give(Small::of(&mut Captured { mouse, ..picture }.to_i420(), most));
+        }
+        let picture = asked.scope.within(screen).map(|scope| {
+            let (mut part, mut drawn) = (scope, None);
+            if let Some(mouse) = &mouse {
+                let (now, place) = (Instant::now(), mouse.place_in(scope));
+                let enlarged = self.zoom.next(asked.zoom, place, now).in_pixels(scope.size);
+                let (left, top) = (scope.left + enlarged.left, scope.top + enlarged.top);
+                part = Pixels { left, top, size: enlarged.size };
+                drawn = mouse.from((left, top)).filter(|_| self.with_mouse);
             }
-            None => picture,
-        };
+            cut(picture, part, scope.size, drawn, &mut self.part)
+        });
+        if let Some(picture) = &picture {
+            self.size = Some(picture.whole);
+        } else {
+            self.wanted = self.wanted.then((self.show)(Some(Picture::Withheld { screen })));
+            // The cover can go out all the same, in the size from before.
+        }
         let shown = match &asked.cover {
             Some(cover) => {
                 // It is never enlarged, and the mouse is not on it.
-                let size = picture.whole;
+                let size = self.size.unwrap_or(screen);
                 let drawn = self.drawn.take();
                 let is_right = |drawn: &(_, _, _)| (drawn.0, drawn.1) == (mark, size);
                 let draw = || (mark, size, cover.draw_as_captured(size));
@@ -119,6 +137,7 @@ impl<C: Card + Send + 'static> Taker<C> {
             }
             None => {
                 self.drawn = None;
+                let Some(picture) = picture else { return self.wanted.frame_rate };
                 picture
             }
         };
@@ -130,9 +149,9 @@ impl<C: Card + Send + 'static> Taker<C> {
             if let Some(most) = self.previews.is_due(Instant::now()) {
                 self.previews.give(Small::of(&mut shown.to_whole_i420(), most));
             }
-        } else {
+        } else if let Some(picture) = picture {
             // The caller makes the small ones of these, and covers them.
-            give(Picture::Plain(picture.to_whole_i420()));
+            give(Picture::Plain { picture: picture.to_whole_i420(), scope: asked.scope });
         }
         self.wanted.frame_rate
     }
@@ -160,6 +179,7 @@ impl super::Source for super::Desktop {
             with_mouse: settings.cursor,
             zoom: Zoom::default(),
             part: vec![],
+            size: None,
         };
         capturer.start_capture(None, move |captured| {
             let now = match captured {
@@ -207,6 +227,7 @@ mod tests {
     use super::encoding::tests::{MadeUp, WANTED, lag, sent, whole, with};
     use super::mouse::tests::looks;
     use super::*;
+    use crate::area::{Area, Scope};
     use crate::cover::Cover;
     use crate::protocol::PreviewSize;
     use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
@@ -233,6 +254,7 @@ mod tests {
                 with_mouse: true,
                 zoom: Zoom::default(),
                 part: vec![],
+                size: None,
             };
             taker.take(picture);
             let small: Vec<_> = pictures.try_iter().collect();
@@ -271,6 +293,7 @@ mod tests {
             with_mouse: true,
             zoom: Zoom::default(),
             part: vec![],
+            size: None,
         };
         for wanted in [screen(0), covered.clone(), covered, screen(2), screen(2)] {
             taker.wanted = wanted;
@@ -320,6 +343,7 @@ mod tests {
             with_mouse,
             zoom: Zoom::default(),
             part: vec![],
+            size: None,
         };
         (taker, pictures)
     }
@@ -347,7 +371,7 @@ mod tests {
                     thread::sleep(Duration::from_millis(10));
                 }
                 last = pictures.try_iter().last();
-                let Some(Picture::Plain(picture)) = &last else { panic!() };
+                let Some(Picture::Plain { picture, .. }) = &last else { panic!() };
                 // Its size never changes, or the encoder would have to begin anew.
                 assert_eq!((picture.width(), picture.height()), size);
                 let near = |at, expected: [i32; 3]| {
@@ -405,5 +429,107 @@ mod tests {
             assert_eq!(*sent().last().unwrap(), if white { 235 } else { 16 }, "{turn}");
             assert!(taker.drawn.as_ref().is_none_or(|drawn| drawn.1 == (320, 180)));
         }
+    }
+
+    /// A white screen that is black only inside this area.
+    fn black_in(area: Area) -> Vec<u8> {
+        let (across, down) = (area.left..area.left + area.width, area.top..area.top + area.height);
+        let pixel = |x, y| if across.contains(&x) && down.contains(&y) { [0; 4] } else { [255; 4] };
+        (0..area.of.1).flat_map(|y| (0..area.of.0).flat_map(move |x| pixel(x, y))).collect()
+    }
+
+    #[test]
+    fn lets_no_dot_out_from_outside_the_frame() {
+        let first = Area { left: 40, top: 20, width: 160, height: 90, of: (321, 181) };
+        let last = Area { left: 160, top: 90, ..first };
+        // The mouse is outside the first one, and on the edge of the last.
+        let (mut taker, pictures) = zoomer((318, 178), true);
+        for (area, zoom) in [(first, false), (first, true), (last, false), (last, true)] {
+            let data = black_in(area);
+            for _ in 0..20 {
+                let scope = Scope::Part(area);
+                taker.wanted = Wanted { scope, zoom, ..WANTED };
+                taker.mouse = taker.mouse.filter(|_| area == first);
+                taker.take(whole(&data, area.of));
+                thread::sleep(Duration::from_millis(10));
+                let Some(Picture::Plain { picture, scope: cut }) = pictures.try_iter().last()
+                else {
+                    panic!()
+                };
+                assert_eq!((cut, picture.width(), picture.height()), (scope, 160, 90));
+                let (y, u, v) = picture.data();
+                assert!(y.iter().all(|light| *light == 16), "{area:?}");
+                assert!(u.iter().chain(v).all(|color| *color == 128), "{area:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn enlarges_within_the_frame() {
+        let size = (640, 360);
+        let data = places(size);
+        let area = Area { left: 320, top: 0, width: 320, height: 180, of: size };
+        // In the middle of the area.
+        let (mut taker, pictures) = zoomer((480, 90), false);
+        for _ in 0..30 {
+            taker.wanted = Wanted { scope: Scope::Part(area), zoom: true, ..WANTED };
+            taker.take(whole(&data, size));
+            thread::sleep(Duration::from_millis(10));
+        }
+        let Some(Picture::Plain { picture, .. }) = pictures.try_iter().last() else { panic!() };
+        for (at, expected) in [((2, 2), [125, 25, 0]), ((318, 178), [175, 75, 0])] {
+            let color = color_at(&picture, at);
+            assert!(color.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 6), "{color:?}");
+        }
+    }
+
+    #[test]
+    fn gives_nothing_of_a_screen_without_a_frame() {
+        let area = Area { left: 0, top: 0, width: 160, height: 90, of: (320, 180) };
+        let cover = Arc::new(Cover::new([255; 3], None));
+        let (mut taker, pictures) = zoomer((10, 10), true);
+        let (previews, small) = Previews::new();
+        previews.turn(Some(PreviewSize { width: 1920, height: 1080 }));
+        previews.look(true);
+        taker.previews = previews;
+        let data = vec![0; 400 * 180 * 4];
+        let withheld = |screen| {
+            let all: Vec<_> = pictures.try_iter().collect();
+            assert!(
+                matches!(all[..], [Picture::Withheld { screen: now }] if now == screen),
+                "{}",
+                all.len()
+            );
+        };
+        for works in [&[][..], &[Encoder::Nvenc]] {
+            with(works);
+            taker.encoding = Encoding::new(Encoder::Automatic, 5);
+            for (scope, size) in [(Scope::Nothing, (320, 180)), (Scope::Part(area), (400, 180))] {
+                taker.wanted = Wanted { scope, ..WANTED };
+                taker.take(whole(&data[..(size.0 * size.1 * 4) as usize], size));
+                withheld(size);
+            }
+        }
+        assert!(sent().is_empty());
+        // The person still sees all of it, to draw the frame on.
+        let small: Vec<_> = small.try_iter().collect();
+        assert_eq!((small.len(), small[0].width, small[0].height), (1, 320, 180));
+        // The cover goes out meanwhile, in the size that viewers had.
+        let screen = whole(&data[..320 * 180 * 4], (320, 180));
+        taker.wanted = Wanted { scope: Scope::Part(area), ..WANTED };
+        taker.take(screen);
+        let (scope, cover) = (Scope::Nothing, Some(cover));
+        taker.wanted = Wanted { scope, cover, turn: 1, ..WANTED };
+        taker.take(screen);
+        let all: Vec<_> = pictures.try_iter().collect();
+        let sizes: Vec<_> = all
+            .iter()
+            .filter_map(|picture| match picture {
+                Picture::Encoded { captured, mark, .. } => Some((*captured, mark.is_cover)),
+                _ => None,
+            })
+            .collect();
+        assert!(sizes.contains(&((160, 90), true)), "{sizes:?}");
+        assert_eq!(sent(), [16, 235]);
     }
 }

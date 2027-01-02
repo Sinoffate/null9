@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
+use null9_share::area::Scope;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::cover::Mark;
 use null9_share::obs::h264::Frame;
@@ -71,7 +72,7 @@ impl Source for MadeUp {
                     None => wanted,
                 }
             } else {
-                show(Some(Picture::Plain(draw(count))))
+                show(Some(Picture::Plain { picture: draw(count), scope: Scope::Whole }))
             };
             count += 1;
             mark.turn = wanted.turn;

@@ -15,6 +15,9 @@ enum Null9Encoder : int32_t {
   kAutomatic = 3,
   // Not an encoder: a small picture for the person who shares, see Null9Wanted::small_width.
   kSmall = 4,
+  // Not one either: there is a picture of a screen of this size, and nothing of it may go out, see
+  // Null9Wanted::is_in_part. It says so again each time.
+  kWithheld = 5,
 };
 
 // The numbers are the same in number_of in ../mod.rs.
@@ -43,6 +46,8 @@ struct Null9Wanted {
   // next calls, and only while the graphics card encodes.
   int32_t small_width;
   int32_t small_height;
+  // Of the whole screen, whatever goes out.
+  bool small_is_whole;
   // If no encoder makes this one, it is H.264.
   Null9Format format;
   // Counts how often the share was covered or uncovered.
@@ -57,6 +62,16 @@ struct Null9Wanted {
   int32_t light_height;
   int32_t light_kbps;
   bool light_key_frame;
+  // Let only this part out, in pixels, and only of a screen that is exactly as large as `of`. It is
+  // cut out before anything else happens, and then takes the place of the whole in everything below.
+  // Without a width, nothing may go out. What the processor encodes is not cut here.
+  bool is_in_part;
+  int32_t area_left;
+  int32_t area_top;
+  int32_t area_width;
+  int32_t area_height;
+  int32_t area_of_width;
+  int32_t area_of_height;
   // The part of the screen or window to show, from 0 to 1. It has the shape of the whole, and is
   // enlarged to the same size. The cover is always shown whole, and so is what the processor encodes.
   float part_left;
@@ -71,7 +86,7 @@ struct Null9Picture {
   // What encoded it. With kProcessor, nothing did yet, and it is in the three planes. With
   // kSmall, it is in the first one, as red, green, blue and 255 for each pixel.
   Null9Encoder encoder;
-  // What was captured. With kSmall, the size of the small picture.
+  // What was captured, or cut out of that. With kSmall, the size of the small picture.
   int32_t width;
   int32_t height;
   // In microseconds. Only the difference between two of them means something.

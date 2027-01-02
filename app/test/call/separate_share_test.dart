@@ -7,8 +7,10 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cover.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/screen_part.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_preview.dart';
 import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
@@ -124,6 +126,139 @@ void main() {
         time.flushMicrotasks();
         expect(program.commands.map(nameOf), isNot(contains('cover')));
         expect(share.covering, Covering.off);
+      });
+    });
+  });
+
+  group('shows only a part of a screen', () {
+    const cover = Cover(color: CoverColor(1, 2, 3));
+    final part = ScreenPart.leftHalf((width: 1920, height: 1440));
+    final other = ScreenPart.rightHalf(part.of);
+    late Completer<ScreenPart?> chosen;
+
+    /// Lets the person look at the screen. Nothing of it may go out yet.
+    void look(FakeAsync time, {PartSource? source}) {
+      chosen = Completer();
+      share
+          .start(
+            _limits,
+            source: source,
+            encoder: const EncoderChoice(),
+            pickPart: (_) => chosen.future,
+          )
+          .then((hasBegun) {
+            if (hasBegun) share.use(keys);
+          })
+          .ignore();
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+      time.flushMicrotasks();
+    }
+
+    void choose(FakeAsync time, ScreenPart? part) {
+      chosen.complete(part);
+      time.flushMicrotasks();
+    }
+
+    List<String> said() => [for (final one in program.commands) nameOf(one)];
+
+    void resize(FakeAsync time, int width, int height) {
+      program.say({'is': 'resized', 'width': width, 'height': height});
+      time.flushMicrotasks();
+    }
+
+    test('and connects only once the person has chosen it', () {
+      run((time) {
+        look(time);
+        expect(program.commands.first, {
+          'start': containsPair('in_part', true),
+        });
+        time.elapse(const Duration(minutes: 1));
+        expect(said(), isNot(contains('connect')));
+        expect(share.sharedPart, isNull);
+        choose(time, part);
+        expect(
+          program.commands,
+          contains(
+            equals({
+              'area': {
+                'left': 0,
+                'top': 0,
+                'width': 960,
+                'height': 1440,
+                'of': [1920, 1440],
+              },
+            }),
+          ),
+        );
+        expect(said().indexOf('area'), lessThan(said().indexOf('connect')));
+        expect(share.framing, Framing.part);
+        expect(share.size, part.size);
+      });
+    });
+
+    test('and ends if the person goes back', () {
+      run((time) {
+        look(time);
+        choose(time, null);
+        expect(said(), contains('stop'));
+        expect(said(), isNot(contains('connect')));
+        program.end();
+        time.elapse(const Duration(seconds: 1));
+        expect(end, 'nothing');
+      });
+    });
+
+    test('and moves it only while it is covered', () {
+      run((time) {
+        look(time);
+        choose(time, part);
+        final before = program.commands.length;
+        share.sharedPart!.place(other);
+        time.flushMicrotasks();
+        expect(program.commands, hasLength(before));
+        share.cover(cover);
+        share.sharedPart!.place(other);
+        time.flushMicrotasks();
+        expect(said().sublist(before), ['cover', 'area']);
+        expect(share.sharedPart!.part, other);
+      });
+    });
+
+    test('until the screen changes, also if the old size comes back', () {
+      run((time) {
+        look(time);
+        choose(time, part);
+        final before = changes;
+        resize(time, 1280, 1024);
+        expect(changes, greaterThan(before));
+        expect(share.framing, Framing.lost);
+        expect(share.look!.size.value, (width: 1280, height: 1024));
+        resize(time, 1920, 1440);
+        expect(share.framing, Framing.lost);
+        share.cover(cover);
+        share.sharedPart!.place(ScreenPart.middle((width: 1280, height: 1024)));
+        expect(share.framing, Framing.lost);
+        share.sharedPart!.place(part);
+        expect(share.framing, Framing.part);
+      });
+    });
+
+    test('and shows the person all of it only while they look', () {
+      run((time) {
+        look(time);
+        final seen = <PreviewPicture>[];
+        final pictures = share.look!.pictures.listen(seen.add);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'look': true});
+        program
+          ..say({'is': 'preview', 'width': 2, 'height': 1})
+          ..writeBytes(List.filled(8, 7));
+        time.flushMicrotasks();
+        expect(seen.single.width, 2);
+        pictures.cancel();
+        time.flushMicrotasks();
+        expect(program.commands, contains(equals({'look': false})));
+        expect(program.commands, contains(equals({'preview': null})));
       });
     });
   });
