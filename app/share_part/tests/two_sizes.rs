@@ -86,6 +86,22 @@ async fn loses_nothing_of_either_size() {
     }
 }
 
+/// The media library works out the lines of the smaller size anew, and may round them.
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_sizes_apart_that_are_as_close_as_allowed() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::start_with(|part| part.env("ENCODED_FOR", "600").env("LIGHT_FOR", "600"));
+    let mut limits = two_sizes();
+    limits["light"]["height"] = json!(270);
+    app.join_with_limits(&room, limits);
+    encrypt(&mut app);
+    friend.sees_more().await;
+    // The made-up card always gives 180 lines.
+    friend.wants(Low, 180).await;
+    friend.wants(High, 360).await;
+}
+
 /// When there is no room for two, whoever watched the small size gets the large one.
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_on_with_one_size_when_the_card_can_not_make_two() {

@@ -153,7 +153,7 @@
 +
 +    // Null9: with two layers, each has an encoder of its own, and both get the same buffer. The
 +    // lower layer is the one that WebRTC wants to be clearly smaller than the picture.
-+    if (codec_.height * 4 <= encoded_buffer->height() * 3) {
++    if (codec_.height * 8 <= encoded_buffer->height() * 7) {
 +      EncodedVideoFrameBuffer* light = encoded_buffer->light();
 +      if (!light) {
 +        if (keyframe_requested) {
