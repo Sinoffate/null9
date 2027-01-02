@@ -94,7 +94,7 @@ without the switch "Try what comes after 0.5.0", which
   send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
   game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
   An Android TV starts in it, with a sign-in page for the remote. There you only listen, and the screen stays on
-  while you watch a stream.
+  while you watch a stream. Nobody has tried this on a real TV yet, so please tell us how it goes.
 
 ## Streams
 
