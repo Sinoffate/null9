@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../game_votes/vote_window.dart';
 import '../live_alerts/live_follows.dart' show liveIcon;
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
@@ -77,6 +78,9 @@ class EventsView extends StatelessWidget {
     );
   }
 
+  bool get _canVote =>
+      session.canPlanGameNights && session.channelsForPosts.isNotEmpty;
+
   Widget _nothing(BuildContext context) => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -97,12 +101,24 @@ class EventsView extends StatelessWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             Text(
-              session.canPlanEvents
+              _canVote
+                  ? 'Pick a time yourself, or let people vote on it.'
+                  : session.canPlanEvents
                   ? 'Pick a time, and others can say that they come.'
                   : 'When someone plans a game night, it shows here.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 15, color: context.palette.muted),
             ),
+            if (_canVote)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      unawaited(planGameNightSomewhere(context, session)),
+                  icon: const Icon(Icons.notes, size: 20),
+                  label: const Text('Start a vote'),
+                ),
+              ),
           ],
         ),
       ),

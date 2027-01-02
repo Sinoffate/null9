@@ -17,6 +17,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_votes/game_vote.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -59,6 +60,24 @@ class FakePoll {
 
   /// Who chose each answer.
   final List<List<String>> votes;
+}
+
+/// A vote on a game night as [FakeNull9Api] keeps it.
+class FakeGameVote {
+  FakeGameVote(this.asked)
+    : channelId = asked.channelId,
+      games = [for (final _ in asked.games) []],
+      times = [for (final _ in asked.times) []];
+
+  final NewGameVote asked;
+  VoteState state = VoteState.open;
+  NoEventReason? reason;
+  VoteTie? tie;
+  int? game, time;
+  String? channelId, eventId;
+
+  /// Who chose each.
+  final List<List<String>> games, times;
 }
 
 class FakeDecision {
@@ -266,9 +285,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
+    NewGameVote? gameVote,
     FilledForm? form,
     GamePost? news,
   }) {
+    if (gameVote != null) {
+      votesOnGames['m${seq + 1}'] = FakeGameVote(gameVote);
+      body = 'Game night vote.\n\nUpdate Null9 to vote.';
+    }
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
       body = 'When are you free? $body\n\nUpdate Null9 to answer.';
@@ -297,6 +321,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
+      gameVote: gameVoteOf('m$seq'),
       form: form,
       news: news,
       emoji: {
@@ -1662,9 +1687,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<String> fileIds = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    NewGameVote? gameVote,
     FilledIn? form,
   }) async {
-    _check('send $body');
+    _check(
+      gameVote == null
+          ? 'send $body'
+          : 'vote in $channelId ${gameVote.toJson()}',
+    );
     for (final message in posted) {
       if (message.nonce == nonce) return message;
     }
@@ -1679,6 +1709,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,
+      gameVote: gameVote,
       form: filled,
     );
     if (losesNextAnswer) {
@@ -1955,6 +1986,114 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<Message> endPoll(String messageId) async {
     _check('end poll $messageId');
     return closePoll(messageId);
+  }
+
+  /// The votes on a game night, by message.
+  final Map<String, FakeGameVote> votesOnGames = {};
+
+  GameVote? gameVoteOf(String messageId) {
+    final vote = votesOnGames[messageId];
+    if (vote == null) return null;
+    List<({String id, String name})> people(List<String> ids) => [
+      for (final id in ids)
+        (id: id, name: memberList.firstWhere((m) => m.id == id).displayName),
+    ];
+    return GameVote(
+      games: [
+        for (final (at, name) in vote.asked.games.indexed)
+          VotedGame(
+            name,
+            votes: vote.games[at].length,
+            mine: vote.games[at].contains(account.id),
+            people: people(vote.games[at]),
+          ),
+      ],
+      times: [
+        for (final (at, time) in vote.asked.times.indexed)
+          VotedTime(
+            time,
+            votes: vote.times[at].length,
+            mine: vote.times[at].contains(account.id),
+            people: people(vote.times[at]),
+          ),
+      ],
+      endsAt: vote.asked.endsAt,
+      state: vote.state,
+      reason: vote.reason,
+      voters: {
+        for (final ids in [...vote.games, ...vote.times]) ...ids,
+      }.length,
+      tie: vote.tie,
+      game: vote.game,
+      time: vote.time,
+      channelId: vote.channelId,
+      eventId: vote.eventId,
+    );
+  }
+
+  /// As if [userId] chose this in a vote on a game night.
+  Message castGameVote(String messageId, String userId, VoteChoice choice) {
+    final vote = votesOnGames[messageId]!;
+    for (final (options, chosen) in [
+      (vote.games, choice.games),
+      (vote.times, choice.times),
+    ]) {
+      for (final (at, people) in options.indexed) {
+        people.remove(userId);
+        if (chosen.contains(at)) people.add(userId);
+      }
+    }
+    return _change(messageId, null);
+  }
+
+  /// Changes a vote on a game night, as the server does when it counts.
+  Message changeGameVote(
+    String messageId,
+    void Function(FakeGameVote vote) change,
+  ) {
+    change(votesOnGames[messageId]!);
+    return _change(messageId, null);
+  }
+
+  static String _places(Set<int> places) => (places.toList()..sort()).join(',');
+
+  @override
+  Future<Message> voteOnGames(String messageId, VoteChoice choice) async {
+    _check(
+      'game vote $messageId '
+      'games ${_places(choice.games)} times ${_places(choice.times)}',
+    );
+    await holdVotes?.future;
+    if (failure case final failure?) throw failure;
+    return castGameVote(messageId, account.id, choice);
+  }
+
+  @override
+  Future<GameVote> gameVote(String messageId) async {
+    _check('game votes $messageId');
+    return gameVoteOf(messageId)!;
+  }
+
+  @override
+  Future<Message> endGameVote(String messageId) async {
+    _check('end game vote $messageId');
+    return changeGameVote(messageId, (vote) => vote.state = VoteState.ended);
+  }
+
+  @override
+  Future<Message> decideGameVote(
+    String messageId, {
+    required int? game,
+    required int? time,
+  }) async {
+    _check('decide $messageId game $game time $time');
+    return changeGameVote(
+      messageId,
+      (vote) => vote
+        ..state = VoteState.won
+        ..game = game ?? vote.tie!.games.single
+        ..time = time ?? vote.tie!.times.single,
+    );
   }
 
   final List<String> rollNonces = [];
@@ -2322,6 +2461,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                 ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
       freeTimes: isDeleted ? null : freeTimesOf(messageId),
+      gameVote: isDeleted ? null : gameVoteOf(messageId),
       form: isDeleted ? null : old.form,
     );
   }

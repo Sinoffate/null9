@@ -38,6 +38,7 @@ import '../events/event_page.dart';
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
+import '../game_votes/vote_notice.dart';
 import '../events/stream_plans.dart';
 import '../files/file_list.dart';
 import '../files/file_source.dart';
@@ -275,6 +276,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
+  late final StreamSubscription<VoteNotice> _fromVoteNotices;
   late final StreamSubscription<void> _fromHealth;
   late final StreamSubscription<DirectChat> _fromWindows;
   late final StreamSubscription<DirectChat> _fromChatNotices;
@@ -429,6 +431,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromChatNotices = widget.notifications.openedChats.listen(showChat);
     _fromEventNotices = widget.notifications.openedEvents.listen(
       (notice) => _normally(() => _openNews(notice)),
+    );
+    _fromVoteNotices = widget.notifications.openedVotes.listen(
+      (notice) => _normally(() => unawaited(_openVote(notice))),
     );
     _fromMatches = _session.readyMatches.listen(_onMatch);
     _fromLostChannels = _session.lostChannels.listen(_onLostChannel);
@@ -594,6 +599,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showStreams();
     } else {
       _showEvents(notice.eventId);
+    }
+  }
+
+  /// Shows the message with the vote that a notification was about.
+  Future<void> _openVote(VoteNotice notice) async {
+    if (!_goToServer(notice.serverId)) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final message = await _session.api.message(notice.messageId);
+      if (mounted) await _openMessage(message);
+    } on ApiException catch (error) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
@@ -1018,6 +1037,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     unawaited(_fromEventNotices.cancel());
+    unawaited(_fromVoteNotices.cancel());
     unawaited(_fromHealth.cancel());
     unawaited(_fromWindows.cancel());
     unawaited(_fromChatNotices.cancel());

@@ -6,6 +6,7 @@ import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_votes/game_vote.dart';
 
 import '../fake_null9_api.dart' show benId;
 import 'page_check.dart';
@@ -203,6 +204,50 @@ void main() {
       contains('1 person voted. It ended 30 December 2026, 14:02.'),
     );
     expect(month, contains('still open, until 3 January 2027, 09:00.'));
+    expect(month, isNot(contains('Zoe')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('shows a vote on a game night and what won, but not who voted', () {
+    GameVote vote(VoteState state) => GameVote(
+      games: const [
+        VotedGame('**Rust** <b>', votes: 1, people: [(id: 'u2', name: 'Zoe')]),
+        VotedGame('Valheim'),
+      ],
+      times: [VotedTime(DateTime(2027, 1, 2, 20))],
+      endsAt: day,
+      voters: 1,
+      state: state,
+      game: state == VoteState.won ? 0 : null,
+      time: state == VoteState.won ? 0 : null,
+    );
+    final pages = pagesOf(
+      content(
+        messages: [
+          messageAt(
+            1,
+            day,
+            body: 'Games: Rust. Update Null9 to vote.',
+            gameVote: vote(VoteState.won),
+          ),
+          messageAt(2, day, gameVote: vote(VoteState.noEvent)),
+        ],
+      ),
+    );
+    final month = pages['2026-12.html']!;
+    expect(month, isNot(contains('Update Null9')));
+    // Nothing in the name of a game means anything.
+    expect(month, contains('**Rust** &lt;b&gt;'));
+    expect(month, contains('1 vote<'));
+    expect(month, contains('2 January 2027, 20:00'));
+    expect(
+      month,
+      contains(
+        'A vote on a game night. 1 person voted. **Rust** &lt;b&gt; won, for '
+        '2 January 2027, 20:00.',
+      ),
+    );
+    expect(month, contains('1 person voted. No event came from it.'));
     expect(month, isNot(contains('Zoe')));
     pages.values.forEach(expectHarmless);
   });

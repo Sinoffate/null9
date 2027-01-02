@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../events/event_words.dart' show eventsIcon;
 import '../events/plan_window.dart';
 import '../events/stream_plans.dart';
+import '../game_votes/vote_window.dart';
 import '../live_alerts/live_follows.dart' show liveIcon;
 import '../screens/menu_parts.dart';
 import '../screens/page_tab.dart';
@@ -32,6 +33,12 @@ class PlanButton extends StatelessWidget {
     final all = [
       if (session.canPlanEvents)
         (eventsIcon, 'an event', () => showPlanWindow(context, session)),
+      if (session.canPlanGameNights && session.channelsForPosts.isNotEmpty)
+        (
+          Icons.sports_esports_outlined,
+          'a game night',
+          () => planGameNightSomewhere(context, session),
+        ),
       if (session.channelsForTournaments.isNotEmpty)
         (
           tournamentIcon,
