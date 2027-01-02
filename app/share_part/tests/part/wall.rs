@@ -47,3 +47,17 @@ pub fn draw((width, height): (u32, u32), number: u32, has_secret: bool) -> I420B
     v.fill(128);
     picture
 }
+
+/// How bright a window of an app is that must not go out.
+#[allow(dead_code)] // Only tests/apps.rs has one.
+pub const APP: u8 = 250;
+
+/// Draws that window in the middle.
+#[allow(dead_code)]
+pub fn show_app(picture: &mut I420Buffer) {
+    let (stride, _, _) = picture.strides();
+    let (y, _, _) = picture.data_mut();
+    for line in y.chunks_mut(stride as usize).skip(100).take(100) {
+        line[200..400].fill(APP);
+    }
+}

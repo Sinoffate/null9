@@ -247,6 +247,10 @@ It is built only if its trial works and `security-engineer` agrees.
 
 It needs nothing from the server.
 
+**As built:** an app has the first letter of its name instead of its icon. The call panel has no second button to stop, because "Stop" is right
+below. If Windows doesn't say whose window it is, the sign and the panel say that. The box about what it can't hide also names the
+taskbar and programs that show other windows. If a share that runs already can't be checked, the settings say to start it again.
+
 ## Planned streams
 
 ![Planned streams below those that are live](desktop-planned-streams.png)

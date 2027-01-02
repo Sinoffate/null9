@@ -208,8 +208,22 @@ class FakeStreaming implements Streaming {
   void zoom({required bool isOn}) =>
       showCovering(state.value.covering, zooming: isOn ? .on : .off);
 
+  List<CoveringApp> coversFor = const [];
+  int checkAgainCount = 0;
+
+  @override
+  void coverFor(List<CoveringApp> apps) => coversFor = apps;
+
+  @override
+  void checkAgain() => checkAgainCount++;
+
   /// Says how far the cover is, and whether viewers see only a part.
-  void showCovering(Covering covering, {Zooming? zooming, Framing? framing}) {
+  void showCovering(
+    Covering covering, {
+    Zooming? zooming,
+    Framing? framing,
+    ScreenCheck? check,
+  }) {
     final old = state.value;
     state.value = StreamState(
       phase: old.phase,
@@ -222,6 +236,7 @@ class FakeStreaming implements Streaming {
       covering: covering,
       zooming: zooming ?? old.zooming,
       framing: framing ?? old.framing,
+      check: check ?? old.check,
     );
   }
 
@@ -540,6 +555,7 @@ class FakeCallService implements CallService {
     Covering? covering,
     Zooming? zooming,
     Framing? framing,
+    ScreenCheck? screen,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -567,6 +583,7 @@ class FakeCallService implements CallService {
       covering: covering ?? old.covering,
       zooming: zooming ?? old.zooming,
       framing: framing ?? old.framing,
+      check: screen ?? old.check,
     );
   }
 
@@ -591,6 +608,22 @@ class FakeCallService implements CallService {
   SharedPart? sharedPart;
 
   void showFraming(Framing framing) => _change(framing: framing);
+
+  /// What is asked for now, here and for streams.
+  List<CoveringApp> coversFor = const [];
+  int checkAgainCount = 0;
+
+  @override
+  void coverFor(List<CoveringApp> apps) {
+    coversFor = apps;
+    streaming.coverFor(apps);
+  }
+
+  @override
+  void checkAgain() => checkAgainCount++;
+
+  /// Says what was found on the shared screen.
+  void showCheck(ScreenCheck check) => _change(screen: check);
 
   /// What [canZoom] answers.
   bool zooms = true;

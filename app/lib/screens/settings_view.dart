@@ -65,6 +65,12 @@ final streamsPage = SettingsPage(
             !session.calls.shareSupport.isPhone
         ? session.calls
         : null,
+    cover:
+        settings.triesLater &&
+            canShare(session.calls, settings) &&
+            session.calls.shareSupport.checksApps
+        ? session.appCover
+        : null,
   ),
 );
 

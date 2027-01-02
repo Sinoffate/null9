@@ -12,6 +12,7 @@ import 'call_room.dart';
 import 'call_service.dart';
 import 'card_encoders.dart';
 import 'cover.dart';
+import 'covering_app.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'kit_share.dart';
@@ -115,9 +116,15 @@ class StreamSender implements Streaming {
           ? await _choose(stream, null, encoder, pickPart)
           : await _chooseOnCard(stream, source, encoder, pickPart) ??
                 // The kit knows nothing of parts.
-                (pickPart == null
-                    ? await _capture(stream, source)
-                    : throw const CallException(noPartOfScreen));
+                switch (source.kind) {
+                  _ when pickPart != null => throw const CallException(
+                    noPartOfScreen,
+                  ),
+                  // And it can't tell what is open.
+                  ShareKind.screen when _apps.isNotEmpty =>
+                    throw const CallException(noCheckOfScreen),
+                  _ => await _capture(stream, source),
+                };
       if (stream.isOver) return;
       if (!hasChosen) return await _end(stream, null);
       final place = await server.begin();
@@ -267,7 +274,11 @@ class StreamSender implements Streaming {
     EncoderChoice encoder,
     PickPart? pickPart,
   ) async {
-    final onCard = await _encoders.sourceFor(source, encoder);
+    final onCard = await _encoders.sourceFor(
+      source,
+      encoder,
+      mustCheck: _apps.isNotEmpty,
+    );
     if (stream.isOver) return false;
     if (onCard == null) return null;
     try {
@@ -350,6 +361,7 @@ class StreamSender implements Streaming {
       encoder: encoder,
       withSound: stream.wantsSound,
       pickPart: pickPart,
+      apps: _apps,
     );
   }
 
@@ -673,14 +685,30 @@ class StreamSender implements Streaming {
 
   void _setCover(Cover? cover) {
     _cover = cover;
-    _watching.restPointing(rests: cover != null);
+    _restPointing();
   }
+
+  /// Nobody points at a picture that viewers don't see.
+  void _restPointing() => _watching.restPointing(
+    rests: _cover != null || (_now?.part?.check.isHiding ?? false),
+  );
 
   @override
   void zoom({required bool isOn}) {
     _now?.part?.zoom(isOn: isOn);
     _refresh();
   }
+
+  List<CoveringApp> _apps = const [];
+
+  @override
+  void coverFor(List<CoveringApp> apps) {
+    _apps = apps;
+    _now?.part?.coverFor(apps);
+  }
+
+  @override
+  void checkAgain() => _now?.part?.checkAgain();
 
   @override
   SharedPart? get sharedPart => _now?.part?.sharedPart;
@@ -697,7 +725,10 @@ class StreamSender implements Streaming {
       ?..mediaStreamTrack.enabled = isOut && !_isPaused
       ..isPaused = _isPaused;
     stream.sound?.check();
-    if (stream.part case final part?) _watching.dotArea = part.area;
+    if (stream.part case final part?) {
+      _watching.dotArea = part.area;
+      _restPointing();
+    }
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
     final isLive = keys != null && keys.isStarted && isConnected;
@@ -725,6 +756,7 @@ class StreamSender implements Streaming {
           : stream.part?.covering ?? Covering.stopped,
       zooming: stream.part?.zooming ?? Zooming.impossible,
       framing: stream.part?.framing ?? Framing.whole,
+      check: stream.part?.check ?? ScreenCheck.none,
     );
   }
 }

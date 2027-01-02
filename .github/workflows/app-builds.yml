@@ -136,7 +136,9 @@ jobs:
             # The oldest supported image, so the app also runs on older systems.
             os: ubuntu-22.04
             command: flutter build linux --release
-            output: out/null9-linux-x64.tar.gz
+            output: |
+              out/null9-linux-x64.tar.gz
+              out/null9-linux-x64.tar.xz
             webrtc: linux-x64
             webrtc_sha256: 9fd4b56e08cca71834899d44f26b06af01226ce0dbf85fcb407e5d53aabcaa15
           - name: Windows
@@ -351,6 +353,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/control/program_door_test.dart
+      - name: Test the look for open apps on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/covering_apps/windows_apps_test.dart
       # Windows gives names, links and open files other meanings.
       - name: Test unpacking a shared save on Windows
         if: matrix.name == 'Windows'
@@ -472,11 +478,17 @@ jobs:
           cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle
+          # The same bytes a fifth smaller, for updates. In blocks, or only one core would work.
+          gunzip -c out/null9-linux-x64.tar.gz |
+            xz -T0 --block-size=64MiB --x86 --lzma2=preset=6,dict=64MiB > out/null9-linux-x64.tar.xz
+          ls -l out
       - name: Install and start the Linux app
         if: matrix.name == 'Linux'
         run: |
           mkdir "$RUNNER_TEMP/unpacked"
-          tar -C "$RUNNER_TEMP/unpacked" -xf out/null9-linux-x64.tar.gz
+          cmp <(gunzip -c out/null9-linux-x64.tar.gz) <(xz -dc out/null9-linux-x64.tar.xz)
+          # As the app does it.
+          tar -xJf - -C "$RUNNER_TEMP/unpacked" < out/null9-linux-x64.tar.xz
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"

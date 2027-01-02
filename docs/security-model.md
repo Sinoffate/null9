@@ -935,6 +935,24 @@ A person can share [only a part of a screen](../app/share_part/README.md#a-part-
 - **Viewers aren't told** that it is a part. The size of the picture can give it away, because it is not that of an ordinary screen.
 - **Sound isn't cut.** Viewers hear what the whole computer plays, if the person shares sound.
 
+### Apps that cover a shared screen
+
+On Windows, a person can choose [apps that cover their screen](../app/share_part/README.md#apps-that-cover-the-screen). While a window of one is open
+on a whole screen that they share, viewers see the pause card.
+
+- **A picture goes out only after a check that came after it,** and that found no such window. After the last sign of one, nothing goes out for a second.
+- **If a check fails, the picture stops** until the person asks for another one. If the share part doesn't run, a whole screen isn't shared at all while
+  there is a list.
+- **The share part decides, not the app.** The app only puts the card up. An app that is slow or wrong leaves viewers with the last picture from before.
+- **No key and no other program takes the card away** while the window is open.
+- **It is a help, and no promise.** It doesn't see a page in a browser, a notification, the taskbar, or an app that another program shows, and it knows
+  an app only by the name of its file. It doesn't stop the sound of one that has no window open. The app says so beside the list, always.
+- **The list stays in the settings of this device.** It tells which bank or password manager someone uses, so it isn't synced, logged or sent, and viewers
+  and the server see only a card like any other. Streamer mode hides its names in Null9's own windows until a press. Other programs of the same person can read the file, like all settings.
+- **Adding an app looks at the open windows** and the names of their programs, only while that window of Null9 is open. It reads no title, and keeps
+  nothing but what the person chooses.
+- **Where it can't work, Null9 says so:** under Wayland and for a stream from OBS.
+
 ## Watching a share
 
 An app that asks to watch says which picture formats it can play besides H.264 and VP8, H.265
@@ -1368,9 +1386,9 @@ No other company passes notifications on, so none can see them, or that there ar
   ending the session from another device, closes the connection and clears the
   notifications.
 - A locked phone shows that there is a new message, that someone they follow is live, or news
-  about an event, without names or text. The person can choose to show them. The title of a
-  stream never shows there. The buttons of a notification about an event, such as "Not
-  coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
+  about an event or a game night, without names or text. The person can choose to show them. The
+  title of a stream never shows there. The buttons of a notification about an event or a vote, such
+  as "Not coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
   unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.

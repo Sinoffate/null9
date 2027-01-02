@@ -84,13 +84,18 @@ class CardEncoders {
     return hasShown;
   }
 
-  /// What the share part has to capture, or null if the kit has to share [source].
+  /// What the share part has to capture, or null if the kit has to share [source]. With
+  /// [mustCheck], the share part has to do it for a whole screen, whatever encodes.
   Future<PartSource?> sourceFor(
     ShareSource source,
-    EncoderChoice encoder,
-  ) async {
-    if (encoder.encoder == ShareEncoder.processor) return null;
+    EncoderChoice encoder, {
+    bool mustCheck = false,
+  }) async {
     final place = placeOf(source);
+    if (place != null && mustCheck && !place.isWindow && _support.checksApps) {
+      return place;
+    }
+    if (encoder.encoder == ShareEncoder.processor) return null;
     if (place == null || (await (_found ?? find())).isEmpty) return null;
     return place;
   }

@@ -256,7 +256,7 @@ computer is pressed, moved or opened, and no message could ask for that.
   start a new group.
 - **The viewer can give it back.** The sharer's app then tells everyone that nobody points.
 - **While the picture is covered,** nobody can point, from the moment the person asks for the pause
-  card until they take it away. The choice stays, and the viewer can go on afterwards.
+  card until they take it away. The same holds while an app from their list covers the screen, or that check failed. The choice stays, and the viewer can go on afterwards.
 - **The dot goes away by itself** 3 seconds after it last moved.
 
 **Where the sharer sees it.** On Windows 10 version 2004 or newer, the dot lies on the real

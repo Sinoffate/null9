@@ -18,6 +18,9 @@ import '../files/line_link.dart';
 import '../forms/form_view.dart';
 import '../game_news/game_news.dart';
 import '../game_news/news_post.dart';
+import '../game_votes/game_vote.dart';
+import '../game_votes/vote_view.dart';
+import '../game_votes/vote_words.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/navigation.dart';
@@ -64,6 +67,7 @@ class MessageTile extends StatefulWidget {
     required this.onReact,
     this.onEdit,
     this.onEndPoll,
+    this.onEndGameVote,
     this.onShowFreeList,
     this.onTakeFreeBack,
     this.onTakeMineOut,
@@ -96,6 +100,9 @@ class MessageTile extends StatefulWidget {
 
   /// Ends the poll of the message before its time.
   final VoidCallback? onEndPoll;
+
+  /// Ends the vote on a game night of the message before its time.
+  final VoidCallback? onEndGameVote;
 
   /// Shows the half hours that the message asks about as a list.
   final VoidCallback? onShowFreeList;
@@ -158,6 +165,8 @@ class _MessageTileState extends State<MessageTile> {
     if (message.freeTimes case final times?) askedText(context, times.days),
     for (final answer in message.poll?.answers ?? const <PollAnswer>[])
       '- ${answer.text}',
+    for (final time in message.gameVote?.times ?? const <VotedTime>[])
+      '- ${voteTimeText(context, time.startsAt, widget.session.events.now())}',
   ].join('\n');
 
   Future<void> _addReaction() async {
@@ -316,6 +325,12 @@ class _MessageTileState extends State<MessageTile> {
           MenuRow(
             icon: Icons.timer_off_outlined,
             text: 'End the poll',
+            onPressed: end,
+          ),
+        if (widget.onEndGameVote case final end? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.timer_off_outlined,
+            text: 'End the vote',
             onPressed: end,
           ),
         if (widget.onShowFreeList case final show? when !message.isDeleted)
@@ -494,6 +509,9 @@ class _MessageTileState extends State<MessageTile> {
             else if (message.freeTimes case final times?
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
+            else if (message.gameVote case final vote?
+                when session.showsGameVotes)
+              GameVoteView(session: session, message: message, vote: vote)
             else
               MessageContent(
                 session: session,
@@ -604,6 +622,8 @@ class MessageContent extends StatelessWidget {
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
         FreeName(session: session, message: message)
+      else if (message.gameVote case final vote? when session.showsGameVotes)
+        GameVoteName(vote)
       else if (message.form case final form? when session.showsForms)
         FormView(session: session, message: message, form: form)
       else if (message.body.isNotEmpty)

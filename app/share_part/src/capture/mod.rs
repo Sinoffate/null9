@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::apps::Apps;
 use crate::area::Scope;
 use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
@@ -52,6 +53,8 @@ pub enum Picture {
     /// There is a picture of a screen of this size, and nothing of it may go out, see [`Scope`].
     /// This also comes along with pictures of the cover.
     Withheld { screen: (u32, u32) },
+    /// The same, because an app that covers the screen may be in it, see [`crate::apps`].
+    Hidden { screen: (u32, u32) },
 }
 
 /// What a source should capture and encode.
@@ -194,8 +197,8 @@ impl KeyFrames {
 pub trait Source: Send + 'static {
     /// Gives each picture to `show` until the capture ends, and returns why it ended. While it
     /// gives encoded ones, it also gives a small one to `previews` whenever one is due. For
-    /// plain ones, the caller makes them.
-    fn run(self, settings: &Settings, show: Show, previews: &Previews) -> Why;
+    /// plain ones, the caller makes them. Where `apps` can be asked for, it looks for them too.
+    fn run(self, settings: &Settings, show: Show, previews: &Previews, apps: &Apps) -> Why;
 }
 
 /// Linux under Wayland: the desktop asks the person what to share. On Windows, the app does.

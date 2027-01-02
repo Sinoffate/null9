@@ -5,6 +5,7 @@ import '../files/image_check.dart';
 import '../files/line_link.dart';
 import '../forms/channel_form.dart';
 import '../free_times/free_times.dart';
+import '../game_votes/game_vote.dart';
 import '../free_times/free_words.dart' show daysText;
 import '../message_body/markup.dart';
 import '../screens/mentions.dart' show readMentions;
@@ -458,6 +459,8 @@ class _Pages {
     else if (message.news case final news?)
       // A stranger wrote it, so none of it means anything.
       Html.tag(Tag.p, [_text(news.words)], isTyped: true)
+    else if (message.gameVote case final vote?)
+      _gameVote(vote)
     else if (message.form case final form?)
       _form(message, form)
     else ...[
@@ -491,6 +494,32 @@ class _Pages {
           '${_when(poll.endsAt)}.',
         ),
       ]),
+    ], className: 'box');
+  }
+
+  /// Nothing in the name of a game means anything.
+  Html _gameVote(GameVote vote) {
+    Html row(String text, int votes) => Html.tag(Tag.div, [
+      Html.tag(Tag.span, [_text(text)], isTyped: true),
+      _quiet(countText(votes, 'vote')),
+    ], className: 'row');
+    final result = switch (vote) {
+      GameVote(state: VoteState.won, :final game?, :final time?) =>
+        '${vote.games[game].name} won, for '
+            '${_when(vote.times[time].startsAt)}.',
+      GameVote(state: VoteState.noEvent) => 'No event came from it.',
+      GameVote(state: VoteState.tie) => 'It ended in a tie.',
+      _ => 'It was still open, until ${_when(vote.endsAt)}.',
+    };
+    return Html.tag(Tag.div, [
+      for (final game in vote.games) row(game.name, game.votes),
+      for (final time in vote.times) row(_when(time.startsAt), time.votes),
+      Html.tag(Tag.p, [
+        _quiet(
+          'A vote on a game night. '
+          '${countText(vote.voters, 'person', 'people')} voted. $result',
+        ),
+      ], isTyped: true),
     ], className: 'box');
   }
 

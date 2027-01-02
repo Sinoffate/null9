@@ -24,6 +24,8 @@ SMALL_ANDROID = "null9-android-arm64.apk"
 FILES = {
     "windows-x64": "null9-windows-x64.exe",
     "linux-x64": "null9-linux-x64.tar.gz",
+    # The same archive packed smaller. Apps from before it, and computers without xz, take the other.
+    "linux-x64-xz": "null9-linux-x64.tar.xz",
     "android": ANDROID,
     "android-arm64": SMALL_ANDROID,
     # deploy/updater/update.sh installs it. Apps pass over it.
@@ -119,7 +121,7 @@ def check_draft(tag):
     names = {asset["name"] for asset in release["assets"]}
     if names != set(FILES.values()):
         raise Refused(
-            f"The draft holds {printable(', '.join(sorted(names))) or 'no files'} instead of the four "
+            f"The draft holds {printable(', '.join(sorted(names))) or 'no files'} instead of the "
             "files that GitHub built. Delete the draft and run the release workflow again."
         )
 

@@ -77,6 +77,12 @@ struct Null9Wanted {
   float part_left;
   float part_top;
   float part_size;
+  // Asked right after each picture came, and at least once in each call, whether this picture may go
+  // out. It gets the edges of the screen in real pixels of the whole desktop, in the order left,
+  // top, right, bottom, or null if Windows does not say. If not, the picture counts as one that is
+  // cut to nothing, and only the cover can go out. Null if every picture may. It must not call
+  // anything here.
+  bool (*may_show)(void* context, const int32_t* edges);
   // In microseconds, until the next call is due. Waits about so long for a new picture and for the
   // encoder, so that each picture goes out as soon as it is done.
   int64_t wait_us;
@@ -123,6 +129,9 @@ using Null9Take = void (*)(void* context, const Null9Picture* picture);
 Null9Capture* null9_capture_open(const Null9Source* source);
 Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, Null9Take take,
                               void* context);
+// Forgets what was captured and begins anew, so that Windows gives a new picture even if nothing
+// moves. The encoder goes on if it can.
+void null9_capture_renew(Null9Capture* capture);
 // Where the mouse is in what is captured, from 0 to 1. False while it is hidden or outside.
 bool null9_capture_mouse(const Null9Capture* capture, double* across, double* down);
 void null9_capture_close(Null9Capture* capture);

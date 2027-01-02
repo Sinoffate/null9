@@ -26,6 +26,7 @@ import 'check_microphone.dart';
 import 'check_room.dart';
 import 'card_encoders.dart';
 import 'cover.dart';
+import 'covering_app.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
@@ -1769,6 +1770,7 @@ class LiveKitCallService implements CallService {
             source: source,
             encoder: encoder,
             pickPart: pickPart,
+            apps: _apps,
           );
         },
       );
@@ -1821,7 +1823,11 @@ class LiveKitCallService implements CallService {
     PartSource? onCard;
     if (_keys != null) {
       try {
-        onCard = await _encoders.sourceFor(source, encoder);
+        onCard = await _encoders.sourceFor(
+          source,
+          encoder,
+          mustCheck: _apps.isNotEmpty,
+        );
         await watching.prepare();
       } catch (_) {
         throw const CallException('Could not share that.');
@@ -1852,6 +1858,10 @@ class LiveKitCallService implements CallService {
     }
     // The kit knows nothing of parts.
     if (pickPart != null) throw const CallException(noPartOfScreen);
+    // And it can't tell what is open.
+    if (_apps.isNotEmpty && source.kind == ShareKind.screen) {
+      throw const CallException(noCheckOfScreen);
+    }
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
@@ -2032,14 +2042,31 @@ class LiveKitCallService implements CallService {
 
   void _setCover(Cover? cover) {
     _cover = cover;
-    watching.restPointing(rests: cover != null);
+    _restPointing();
   }
+
+  /// Nobody points at a picture that viewers don't see.
+  void _restPointing() => watching.restPointing(
+    rests: _cover != null || (_separateShare?.check.isHiding ?? false),
+  );
 
   @override
   void zoom({required bool isOn}) {
     _separateShare?.zoom(isOn: isOn);
     _refresh();
   }
+
+  List<CoveringApp> _apps = const [];
+
+  @override
+  void coverFor(List<CoveringApp> apps) {
+    _apps = apps;
+    _separateShare?.coverFor(apps);
+    streaming.coverFor(apps);
+  }
+
+  @override
+  void checkAgain() => _separateShare?.checkAgain();
 
   @override
   Future<bool> canZoom() => _encoders.canZoom();
@@ -3040,7 +3067,10 @@ class LiveKitCallService implements CallService {
     cameras.refresh();
     final room = _room;
     if (room == null) return;
-    if (_separateShare case final share?) watching.dotArea = share.area;
+    if (_separateShare case final share?) {
+      watching.dotArea = share.area;
+      _restPointing();
+    }
     // Opening or closing the microphone can change it.
     if (_sound.isForMusic) unawaited(_applyBitrate());
     final keys = _keys;
@@ -3210,6 +3240,7 @@ class LiveKitCallService implements CallService {
       covering: _covering,
       zooming: _separateShare?.zooming ?? Zooming.impossible,
       framing: _separateShare?.framing ?? Framing.whole,
+      check: _separateShare?.check ?? ScreenCheck.none,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),

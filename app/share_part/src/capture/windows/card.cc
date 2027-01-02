@@ -148,6 +148,13 @@ struct Null9Capture {
     is_on_card_ = source.encoder != kProcessor;
   }
 
+  void Renew() {
+    picture_.Reset();
+    whole_.Reset();
+    shown_.Reset();
+    share_->Renew();
+  }
+
   std::optional<hdr_share::Place> Mouse() const { return share_->Mouse(); }
 
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
@@ -165,7 +172,7 @@ struct Null9Capture {
     }
     Answer answer;
     if (is_on_card_) {
-      answer = Look(wanted);
+      answer = Look(wanted, context);
       // What is behind the cover changes nothing.
       if (answer == Answer::kSame && picture_ && !wanted.cover && !MustEncode(wanted)) {
         answer = WaitForNew(wanted, ends, take, context);
@@ -173,11 +180,7 @@ struct Null9Capture {
       // The encoder can have failed for good meanwhile.
       const bool has_picture = whole_ && (answer == Answer::kNew || answer == Answer::kSame);
       if (has_picture && !picture_) {
-        Null9Picture withheld = {};
-        withheld.encoder = kWithheld;
-        withheld.width = whole_size_.width;
-        withheld.height = whole_size_.height;
-        take(context, &withheld);
+        Withhold(whole_size_, take, context);
       }
       // The cover keeps the size that went out last.
       if (is_on_card_ && has_picture && (picture_ || (wanted.cover && size_.width > 0))) {
@@ -197,7 +200,13 @@ struct Null9Capture {
       }
       if (is_on_card_ && has_picture) Shrink(wanted, take, context);
     } else {
+      bool was_asked = false;
       const auto give = [&](const hdr_share::Planes& planes) {
+        was_asked = true;
+        if (!MayShow(wanted, context)) {
+          Withhold({planes.width, planes.height}, take, context);
+          return;
+        }
         Null9Picture picture = {};
         picture.encoder = kProcessor;
         picture.width = planes.width;
@@ -213,6 +222,7 @@ struct Null9Capture {
       answer = share_->Next(give);
       // Someone who starts to watch now needs a picture too, even if nothing moves.
       if (answer == Answer::kSame) share_->Again(give);
+      if (!was_asked) MayShow(wanted, context);
     }
     // Starting can take seconds, which must not count as failing: it is tried again first.
     const auto now = Clock::now();
@@ -273,7 +283,7 @@ struct Null9Capture {
   };
 
   // Takes the newest picture, if there is one.
-  Answer Look(const Null9Wanted& wanted) {
+  Answer Look(const Null9Wanted& wanted, void* context) {
     const Answer answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
       whole_size_ = {picture.width, picture.height};
       whole_ = picture.picture;
@@ -286,8 +296,26 @@ struct Null9Capture {
         device_ = picture.device;
       }
     });
+    is_hidden_ = !MayShow(wanted, context);
     Cut(wanted, answer == Answer::kNew);
     return answer;
+  }
+
+  static void Withhold(Size screen, Null9Take take, void* context) {
+    Null9Picture withheld = {};
+    withheld.encoder = kWithheld;
+    withheld.width = screen.width;
+    withheld.height = screen.height;
+    take(context, &withheld);
+  }
+
+  // Whether what was captured until now may go out.
+  bool MayShow(const Null9Wanted& wanted, void* context) const {
+    if (!wanted.may_show) return true;
+    const auto lies = share_->Lies();
+    if (!lies) return wanted.may_show(context, nullptr);
+    const int32_t edges[] = {lies->left, lies->top, lies->right, lies->bottom};
+    return wanted.may_show(context, edges);
   }
 
   // Draws a line on the screen around what may go out.
@@ -310,6 +338,16 @@ struct Null9Capture {
 
   // Sets what may go out of the last picture. Nothing outside the area gets into any other step.
   void Cut(const Null9Wanted& wanted, bool is_new) {
+    if (is_hidden_) {
+      picture_.Reset();
+      // The cover has the size that the picture would have.
+      if (!wanted.is_in_part) {
+        size_ = whole_size_;
+      } else if (const Area area = AreaOf(wanted); area.Counts(whole_size_)) {
+        size_ = area.size;
+      }
+      return;
+    }
     if (!wanted.is_in_part) {
       picture_ = whole_;
       size_ = whole_size_;
@@ -377,7 +415,7 @@ struct Null9Capture {
       } else if (!share_->WaitForNew(left)) {
         return Answer::kSame;
       }
-      const Answer answer = Look(wanted);
+      const Answer answer = Look(wanted, context);
       if (answer != Answer::kSame || !sharp_) return answer;
     }
   }
@@ -650,6 +688,8 @@ struct Null9Capture {
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11ShaderResourceView> whole_;
   Size whole_size_ = {};
+  // An app that covers the screen may be in it.
+  bool is_hidden_ = false;
   // What may go out of that, if anything may, and the size of what did last.
   ComPtr<ID3D11ShaderResourceView> picture_;
   Size size_ = {};
@@ -705,6 +745,10 @@ Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, 
   } catch (...) {
     return kEnded;
   }
+}
+
+void null9_capture_renew(Null9Capture* capture) {
+  capture->Renew();
 }
 
 bool null9_capture_mouse(const Null9Capture* capture, double* across, double* down) {

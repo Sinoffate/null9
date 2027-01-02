@@ -274,6 +274,10 @@ first.
   frame, and `ShareFrame` keeps the pause card up while the frame moves or after the screen has changed. Whoever takes
   the card away has to go through `PauseCard.uncover`, which refuses meanwhile. `ScreenPart` in `lib/call/` is the part itself.
   Nothing may share the whole screen in its place, so a share with `pickPart` fails where the share part can't do it.
+- `lib/covering_apps/` has the [apps that cover a shared screen](share_part/README.md#apps-that-cover-the-screen), on Windows.
+  `AppList` keeps them in the settings of this device, and nothing may log, copy, sync or send it. `AppCover` tells the share part
+  about them and puts the pause card up. Whatever has a reason to keep the card there adds it with `PauseCard.stayWhile`. With a
+  list, a whole screen is shared by the share part or not at all.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -399,6 +403,8 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_votes/` has the vote on a game night: the card in a channel, the window to start one, and
+  its notifications. `lib/polls/poll_parts.dart` has what the card shares with a poll.
 - `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
   may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for

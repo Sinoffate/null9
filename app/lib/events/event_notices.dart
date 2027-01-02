@@ -15,6 +15,29 @@ import '../state/settings.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
 
+/// A phone's app starts often, and gets news again that it showed before. This is more than
+/// anyone has news at a time.
+const _mostSeen = 200;
+
+/// Whether the notice with this [id] is new on this device, which then knows it. [key] is where
+/// it remembers such notices.
+bool isNewNotice(Settings device, String key, String id) {
+  final seen = (device.choice<String>(key) ?? '').split(' ');
+  if (seen.contains(id)) return false;
+  device.setChoice(
+    key,
+    [...seen.skip(max(0, seen.length - _mostSeen)), id].join(' '),
+  );
+  return true;
+}
+
+/// The time of day as this device writes it. A notification has no context to ask.
+String noticeClock(DateTime time) =>
+    const DefaultMaterialLocalizations().formatTimeOfDay(
+      TimeOfDay.fromDateTime(time),
+      alwaysUse24HourFormat: PlatformDispatcher.instance.alwaysUse24HourFormat,
+    );
+
 /// Turns news about events into notifications: one for each event, with its newest news.
 class EventNotices {
   EventNotices({
@@ -30,10 +53,6 @@ class EventNotices {
   });
 
   static const _seenKey = 'events.seen';
-
-  /// A phone's app starts often, and gets news again that it showed before. This is more
-  /// than anyone has news at a time.
-  static const _mostSeen = 200;
 
   static const _noReminder = 'no-reminder', _notComing = 'not-coming';
 
@@ -59,17 +78,6 @@ class EventNotices {
   /// What waits until nobody else sees the screen, by event.
   final _held = <String, EventNotice>{};
 
-  /// Whether it is new on this device, which then knows it.
-  bool _isNews(EventNotice notice) {
-    final seen = (_device.choice<String>(_seenKey) ?? '').split(' ');
-    if (seen.contains(notice.id)) return false;
-    _device.setChoice(
-      _seenKey,
-      [...seen.skip(max(0, seen.length - _mostSeen)), notice.id].join(' '),
-    );
-    return true;
-  }
-
   /// The server says that a stream started only as long as it runs.
   bool _isOld(EventNotice notice) => switch (notice.news) {
     EventNews.calledOff || EventNews.started => false,
@@ -87,14 +95,16 @@ class EventNotices {
   /// Whether [notice] is news, for something else that shows it from now on. Takes away what
   /// was there about its event.
   bool saw(EventNotice notice) {
-    if (!_isNews(notice)) return false;
+    if (!isNewNotice(_device, _seenKey, notice.id)) return false;
     _held.remove(notice.eventId);
     _clearWhere((old) => old.eventId == notice.eventId);
     return true;
   }
 
   void arrived(EventNotice notice) {
-    if (!_isNews(notice) || _settings.value.doNotDisturb || _isOld(notice)) {
+    if (!isNewNotice(_device, _seenKey, notice.id) ||
+        _settings.value.doNotDisturb ||
+        _isOld(notice)) {
       return;
     }
     if (_holds(notice)) {
@@ -250,15 +260,9 @@ class EventNotices {
   required bool hidesText,
   bool namesNobody = false,
 }) {
-  String clock(DateTime time) =>
-      const DefaultMaterialLocalizations().formatTimeOfDay(
-        TimeOfDay.fromDateTime(time),
-        alwaysUse24HourFormat:
-            PlatformDispatcher.instance.alwaysUse24HourFormat,
-      );
   final EventNotice(:startsAt, :oldStartsAt) = notice;
   final day = dayText(startsAt, now);
-  final start = clock(startsAt);
+  final start = noticeClock(startsAt);
   final streamer = switch (notice.streamerName) {
     final name? when !namesNobody => noticeText(name),
     _ => null,
@@ -293,8 +297,9 @@ class EventNotices {
       final old = switch (oldStartsAt) {
         null => '',
         _ when DateUtils.isSameDay(oldStartsAt, startsAt) =>
-          ', no longer ${clock(oldStartsAt)}',
-        _ => ', no longer ${dayInWords(oldStartsAt)}, ${clock(oldStartsAt)}',
+          ', no longer ${noticeClock(oldStartsAt)}',
+        _ =>
+          ', no longer ${dayInWords(oldStartsAt)}, ${noticeClock(oldStartsAt)}',
       };
       return ('$what has a new time', '$day at $start$old.$place');
     case EventNews.calledOff:

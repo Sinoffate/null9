@@ -57,17 +57,22 @@ class DateBlock extends StatelessWidget {
   }
 }
 
-/// The name of the voice channel where people meet.
-class EventPlace extends StatelessWidget {
-  const EventPlace(this.session, this.event, {super.key, required this.style});
+/// The name of a voice channel, where people meet.
+class VoicePlace extends StatelessWidget {
+  const VoicePlace(
+    this.session,
+    this.channelId, {
+    super.key,
+    required this.style,
+  });
 
   final Session session;
-  final PlannedEvent event;
+  final String? channelId;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
-    final name = session.channelHere(event.channelId)?.name;
+    final name = session.channelHere(channelId)?.name;
     if (name == null) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -85,6 +90,19 @@ class EventPlace extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The name of the voice channel of an event.
+class EventPlace extends StatelessWidget {
+  const EventPlace(this.session, this.event, {super.key, required this.style});
+
+  final Session session;
+  final PlannedEvent event;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) =>
+      VoicePlace(session, event.channelId, style: style);
 }
 
 /// Marks a planned stream among the other events.
