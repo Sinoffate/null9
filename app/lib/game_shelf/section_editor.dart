@@ -7,6 +7,7 @@ import '../api/null9_api.dart';
 import '../files/attach_files.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/file_picker.dart';
+import '../permissions/models.dart' show Role;
 import '../permissions/names.dart' show peopleText;
 import '../permissions/parts.dart' show Muted, problemText;
 import '../screens/call_places.dart';
@@ -103,6 +104,7 @@ class SectionEditorState extends State<SectionEditor> {
       // A new revision then shows when they save.
       _work.revision = draft.revision ?? _work.revision;
       _work.foundFrom = draft.at;
+      if (draft.began case (final roleIds,)) _work.began = roleIds;
       if (draft.readers case (final roleIds,)) _work.audience.restore(roleIds);
     });
   }
@@ -131,6 +133,7 @@ class SectionEditorState extends State<SectionEditor> {
               text: _work.text.text,
               revision: _work.revision,
               at: DateTime.now(),
+              began: _work.base == null ? null : (_work.began,),
               // A new one can be closed without a choice, for what was added to it.
               readers:
                   audience.isPicked ||
@@ -266,7 +269,7 @@ class SectionEditorState extends State<SectionEditor> {
     if (staysOpen) {
       _work.leftOpen.addAll(adding);
     } else {
-      _work.audience.pick(AudienceKind.nobody);
+      _work.audience.close();
     }
     return true;
   }
@@ -288,6 +291,7 @@ class SectionEditorState extends State<SectionEditor> {
       _work.isSaving = true;
       _work.problem = null;
       _work.isUnsent = false;
+      _work.audience.isLocked = true;
     });
     try {
       while (await _trySave()) {}
@@ -302,7 +306,10 @@ class SectionEditorState extends State<SectionEditor> {
     } on FileSystemException {
       _work.problem = 'A file could not be read. Is it still there?';
     }
-    _work.update(() => _work.isSaving = false);
+    _work.update(() {
+      _work.isSaving = false;
+      _work.audience.isLocked = false;
+    });
     // Nobody looks at it any more, and nothing is left to save.
     if (!mounted && !_work.isDone && !_work.hasChanged) {
       _session.sectionWorks.end(_work);
@@ -312,6 +319,8 @@ class SectionEditorState extends State<SectionEditor> {
   /// Answers whether to try it again, now that the person decided something.
   Future<bool> _trySave() async {
     final api = _session.api.shelf;
+    // What is asked about below is what is sent.
+    final roleIds = _work.audience.roleIds;
     final wasCounted = _work.audience.readers != null;
     final isSame = await _work.audience.count();
     if (_work.isDone) return false;
@@ -345,27 +354,25 @@ class SectionEditorState extends State<SectionEditor> {
         )) {
       return false;
     }
+    final title = _work.title.text.trim();
+    final text = _work.text.text.trimRight();
     final fileIds = await _upload();
     if (_work.isDone) return false;
     final contents = SectionContents(
-      title: _work.title.text.trim(),
-      text: _work.text.text.trimRight(),
+      title: title,
+      text: text,
       fields: fields,
       fileIds: fileIds,
     );
     try {
       if (_isGone || base == null) {
-        await api.addSection(
-          widget.game.id,
-          contents,
-          roleIds: _work.audience.roleIds,
-        );
+        await api.addSection(widget.game.id, contents, roleIds: roleIds);
       } else {
         await api.changeSection(
           base.id,
           revision: _work.revision!,
           contents: contents,
-          roleIds: (_work.audience.roleIds,),
+          roleIds: (roleIds,),
         );
       }
     } on ApiException catch (error) {
@@ -443,18 +450,41 @@ class SectionEditorState extends State<SectionEditor> {
           if (mounted) _close();
           return false;
         case _Conflict.mine:
+          // Who can read it is theirs, unless the person chose that here.
+          final isOpener =
+              !_work.audience.isPicked && await _isOpener(theirs.roleIds);
+          if (_work.isDone) return false;
           _work.base = theirs;
           _work.revision = theirs.revision;
-          // Who can read it is theirs, unless the person chose that here.
-          if (!_work.audience.isPicked) {
-            _work.audience.reset(theirs.roleIds);
-            await _work.audience.count();
-            if (!mounted) return false;
-          }
-          return true;
+          _work.began = theirs.roleIds;
+          if (!isOpener) return true;
+          final count = _work.audience.readers?.length ?? 0;
+          _work.problem =
+              '${author == 'you' ? 'You' : author} opened this section to '
+              'more people meanwhile. ${peopleText(count)} can read it now. '
+              'Choose who can read your text, then save again.';
+          return false;
       }
     }
     return false;
+  }
+
+  /// Takes over who can read the section now. Answers whether that is someone who could not when
+  /// the person began to write.
+  Future<bool> _isOpener(List<String>? roleIds) async {
+    final there = {
+      for (final role in _session.server?.roles ?? const <Role>[]) role.id,
+    };
+    final before = await _session.api.shelf.readers(
+      _serverId,
+      roleIds: _work.began?.where(there.contains).toList(),
+      gameId: widget.game.id,
+    );
+    if (_work.isDone) return false;
+    final audience = _work.audience..reset(roleIds);
+    await audience.count();
+    if (audience.problem case final problem?) throw problem;
+    return (audience.readers ?? const {}).difference({...before}).isNotEmpty;
   }
 
   /// Whether someone deleted the section meanwhile.
@@ -549,6 +579,7 @@ class SectionEditorState extends State<SectionEditor> {
               _work.title.text = _work.base?.title ?? '';
               _work.text.text = _work.base?.text ?? '';
               _work.revision = _work.base?.revision;
+              _work.began = _work.base?.roleIds;
               _work.foundFrom = null;
               _work.audience.reset(_work.base?.roleIds);
             });
@@ -578,6 +609,7 @@ class SectionEditorState extends State<SectionEditor> {
       controller: _work.text,
       focus: _textFocus,
       onChanged: _changed,
+      isEnabled: !_work.isSaving,
       onFiles: _work.isSaving || _session.server?.maxFileBytes == null
           ? null
           : () => unawaited(_addFiles()),

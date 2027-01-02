@@ -36,6 +36,7 @@ typedef WorkFile = ({SharedFile? here, OutgoingFile? added});
 class SectionWork extends ChangeNotifier {
   SectionWork._(this._session, this.game, this.sectionId, this.base)
     : revision = base?.revision,
+      began = base?.roleIds,
       title = TextEditingController(text: base?.title),
       text = TextEditingController(text: base?.text),
       fields = [
@@ -61,6 +62,10 @@ class SectionWork extends ChangeNotifier {
 
   /// Differs from that of [base] if the text was kept from before someone else's change.
   String? revision;
+
+  /// Who could read the section when the person began to write: these roles, or everyone for
+  /// null. The text may be meant for no one else.
+  List<String>? began;
 
   final TextEditingController title;
   final TextEditingController text;

@@ -12,6 +12,7 @@ import 'package:null9/game_shelf/section_draft.dart';
 import 'package:null9/game_shelf/section_editor.dart';
 import 'package:null9/game_shelf/shelf.dart';
 import 'package:null9/game_shelf/shelf_windows.dart';
+import 'package:null9/game_shelf/shelves.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/screens/call_places.dart';
@@ -773,6 +774,96 @@ void main() {
       expect(find.byType(SectionEditor), findsNothing);
       expect(find.text('Mine'), findsOneWidget);
       expect(it.sectionDrafts.saved, isNull);
+    });
+
+    testDesktop('that nobody can open it while it saves', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'How to join');
+      await tester.enterText(body, 'Mine');
+      shelf.hold = Completer();
+      await tapOn(tester, button('Save'));
+      await tapOn(tester, find.text('Everyone who sees Factorio'));
+      await tapOn(tester, find.widgetWithText(FilterChip, 'Moderator'));
+      shelf.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(join.contents.text, 'Mine');
+      expect(join.roleIds, ['lead', 'builder']);
+    });
+
+    testDesktop('that the window must not open more while it saves', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await tapOn(tester, find.byTooltip('More for How to join'));
+      await tapOn(tester, find.text('Who can read it'));
+      await tapOn(tester, find.widgetWithText(FilterChip, 'Moderator'));
+      shelf.hold = Completer();
+      await tapOn(tester, button('Save'));
+      await tapOn(tester, find.text('Everyone who sees Factorio'));
+      shelf.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(join.roleIds, ['lead', 'builder', 'mod']);
+    });
+
+    for (final isKept in [false, true]) {
+      testDesktop('that a text for a few needs a word before all read it, '
+          '${isKept ? 'kept' : 'open'}', (tester) async {
+        mods.roleIds = ['lead'];
+        await openGame(tester);
+        await edit(tester, 'Mods');
+        await tester.enterText(body, 'For Mako');
+        if (isKept) {
+          await tapOn(tester, find.byTooltip('Back'));
+          await tapOn(tester, button('Keep my text'));
+        }
+        shelf.change(
+          mods,
+          const SectionContents(title: 'Mods', text: 'Theirs'),
+          shelf.changeBy('tess', 'Tess'),
+        );
+        mods.roleIds = null;
+        if (isKept) {
+          await change(tester);
+          await edit(tester, 'Mods');
+        }
+        await tapOn(tester, button('Save'));
+        await tapOn(tester, button('Save mine'));
+        expect(mods.contents.text, 'Theirs');
+        expect(
+          find.textContaining('Tess opened this section to more people'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('4 people can read it now.'),
+          findsOneWidget,
+        );
+        await tapOn(tester, button('Save'));
+        expect(mods.contents.text, 'For Mako');
+        expect(mods.roleIds, isNull);
+      });
+    }
+
+    testDesktop('that a late answer brings nothing back', (tester) async {
+      shelf
+        ..canEdit = false
+        ..held = {'lead'};
+      await openShelf(tester);
+      final shelves = it.session.shelves;
+      final late = shelf.holdGame = Completer();
+      shelves.open('s1', ShelfPlace(factorio.id));
+      await tester.pump();
+      shelves.open('s1', null);
+      shelf
+        ..holdGame = null
+        ..held = const {};
+      await change(tester);
+      late.complete();
+      await tester.pumpAndSettle();
+      expect(shelves.game(factorio.id), isNull);
+      await tapOn(tester, find.text('Factorio'));
+      expect(shelves.game(factorio.id)!.sections.map((one) => one.title), [
+        'Mods',
+      ]);
     });
 
     testDesktop('that what was given up does not come back', (tester) async {

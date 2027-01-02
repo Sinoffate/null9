@@ -16,6 +16,7 @@ class SectionDraft {
     this.revision,
     required this.at,
     this.readers,
+    this.began,
   });
 
   SectionDraft._fromJson(Json json)
@@ -23,12 +24,15 @@ class SectionDraft {
       text = json['text'] as String,
       revision = json['revision'] as String?,
       at = DateTime.parse(json['at'] as String).toLocal(),
-      readers = switch (json['readers']) {
-        {'role_ids': final List<Object?>? roleIds} => (
-          roleIds?.cast<String>().toList(),
-        ),
-        _ => null,
-      };
+      readers = _rolesFrom(json['readers']),
+      began = _rolesFrom(json['began']);
+
+  static (List<String>?,)? _rolesFrom(Object? json) => switch (json) {
+    {'role_ids': final List<Object?>? roleIds} => (
+      roleIds?.cast<String>().toList(),
+    ),
+    _ => null,
+  };
 
   final String title;
   final String text;
@@ -40,12 +44,16 @@ class SectionDraft {
   /// Who can read it, if that was chosen here. The roles in it are as the server takes them.
   final (List<String>?,)? readers;
 
+  /// Who could read the section when the person began to write, if it was there.
+  final (List<String>?,)? began;
+
   Json _toJson() => {
     'title': title,
     'text': text,
     'revision': revision,
     'at': at.toUtc().toIso8601String(),
     if (readers case (final roleIds,)) 'readers': {'role_ids': roleIds},
+    if (began case (final roleIds,)) 'began': {'role_ids': roleIds},
   };
 }
 

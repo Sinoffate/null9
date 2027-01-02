@@ -262,12 +262,14 @@ A group can keep the addresses and passwords of its game servers here, for some 
 - **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
   backups. So it is a place for the password of a game server, not for one that protects more.
 - Someone who could read a password may have kept it. After taking a role away, change it.
-- The app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
-  or streamer mode comes on, each time. What it copies stays out of the clipboard history of Windows and the preview of Android.
+- On the page of a game and in earlier versions, the app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
+  or streamer mode comes on, each time. Whoever edits a section sees them, but not in streamer mode. What it copies stays out of the clipboard history of Windows and the preview of Android.
 - A text that someone did not save stays in the system's key store on their device, with the roles chosen for it, but
   never with an address, a password or a file. Signing out erases it, and so does leaving the server or losing the
   permission, once the app hears of it. A timeout does not, because the permission comes back. An address that someone
   types into the text itself is kept with it.
+- What is asked about is what is saved: nobody can change who can read a section while it saves. If someone else
+  opened the section to more people while a text for it was written, the app says so before it saves the text.
 - While the app runs, a section that someone writes stays in memory with its addresses and passwords, so that a look at
   a channel loses nothing. Saving it, giving it up, and all that erases the text also end that.
 - Before an address or a password goes into a section that everyone can read, or a section or game with one opens to

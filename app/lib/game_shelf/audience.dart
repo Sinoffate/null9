@@ -104,7 +104,25 @@ class Audience extends ChangeNotifier {
     _changed();
   }
 
+  /// Whether what was chosen is on its way to the server. Nobody can change it then, or something
+  /// else would be saved than what was asked about.
+  bool get isLocked => _isLocked;
+  bool _isLocked = false;
+  set isLocked(bool isLocked) {
+    if (isLocked == _isLocked || _isDisposed) return;
+    _isLocked = isLocked;
+    notifyListeners();
+  }
+
+  /// Leaves it to the people who may edit the shelf, as the person answered when asked.
+  void close() {
+    isPicked = true;
+    _take(const []);
+    _changed();
+  }
+
   void pick(AudienceKind kind) {
+    if (_isLocked) return;
     isPicked = true;
     if (kind == _kind) return;
     _kind = kind;
@@ -112,6 +130,7 @@ class Audience extends ChangeNotifier {
   }
 
   void pickRole(Role role, {required bool isOn}) {
+    if (_isLocked) return;
     isPicked = true;
     _kind = AudienceKind.roles;
     _roles = isOn ? {..._roles, role.id} : ({..._roles}..remove(role.id));
@@ -192,6 +211,7 @@ class AudiencePicker extends StatelessWidget {
       final small = TextStyle(fontSize: 14, color: palette.muted);
       Widget line(AudienceKind kind, String title, String? detail) =>
           RadioListTile(
+            enabled: !audience.isLocked,
             contentPadding: EdgeInsets.zero,
             value: kind,
             title: Text(title),
@@ -239,7 +259,9 @@ class AudiencePicker extends StatelessWidget {
                     FilterChip(
                       label: Text(role.name),
                       selected: audience.holds(role),
-                      onSelected: (isOn) => audience.pickRole(role, isOn: isOn),
+                      onSelected: audience.isLocked
+                          ? null
+                          : (isOn) => audience.pickRole(role, isOn: isOn),
                     ),
                 ],
               )

@@ -82,6 +82,7 @@ class ShelfTextField extends StatelessWidget {
     required this.focus,
     required this.onChanged,
     required this.onFiles,
+    this.isEnabled = true,
   });
 
   final TextEditingController controller;
@@ -90,6 +91,7 @@ class ShelfTextField extends StatelessWidget {
 
   /// Null where no file can be added now.
   final VoidCallback? onFiles;
+  final bool isEnabled;
 
   void _change(TextEditingValue Function(TextEditingValue value) change) {
     final changed = change(controller.value);
@@ -105,7 +107,7 @@ class ShelfTextField extends StatelessWidget {
     Widget tool(IconData icon, String name, VoidCallback? onPressed) =>
         IconButton(
           tooltip: name,
-          onPressed: onPressed,
+          onPressed: isEnabled ? onPressed : null,
           icon: Icon(icon, size: 20),
         );
     return Column(
@@ -160,6 +162,7 @@ class ShelfTextField extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   focusNode: focus,
+                  readOnly: !isEnabled,
                   minLines: 5,
                   maxLines: null,
                   keyboardType: TextInputType.multiline,

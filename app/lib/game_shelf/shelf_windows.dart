@@ -87,7 +87,10 @@ class _AudienceWindowState extends State<AudienceWindow> {
     setState(() {
       _isBusy = true;
       _problem = null;
+      _audience.isLocked = true;
     });
+    // What is asked about below is what is sent.
+    final roleIds = (_audience.roleIds,);
     try {
       final isSame = await _audience.count();
       if (!mounted) return;
@@ -115,7 +118,6 @@ class _AudienceWindowState extends State<AudienceWindow> {
         );
         if (!isOpened) return;
       }
-      final roleIds = (_audience.roleIds,);
       if (section == null) {
         await api.changeGame(gameId, revision: revision, roleIds: roleIds);
       } else {
@@ -132,6 +134,7 @@ class _AudienceWindowState extends State<AudienceWindow> {
           ? _changedMeanwhile
           : problemText(widget.session, error);
     } finally {
+      _audience.isLocked = false;
       if (mounted) setState(() => _isBusy = false);
     }
   }

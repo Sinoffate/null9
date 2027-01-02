@@ -107,6 +107,7 @@ class Shelves extends ChangeNotifier {
     _problems.remove(serverId);
     _places.remove(serverId);
     _loads.remove(serverId);
+    _answered[serverId] = ++_count;
     _games.removeWhere((_, game) => game.serverId == serverId);
     if (_shelves.remove(serverId) != null) notifyListeners();
   }
@@ -123,6 +124,10 @@ class Shelves extends ChangeNotifier {
   final _loads = <String, int>{};
   int _count = 0;
 
+  /// By server, the number of the last load of its shelf that was answered. What was asked for a
+  /// game before that may hold what this person can no longer see.
+  final _answered = <String, int>{};
+
   /// Loads the shelf, and the game that is open on it.
   Future<void> load(String serverId) async {
     if (!areShownOn(serverId)) return;
@@ -135,12 +140,14 @@ class Shelves extends ChangeNotifier {
       _stale.remove(serverId);
       _problems.remove(serverId);
       _shelves[serverId] = (shelf, DateTime.now());
+      _answered[serverId] = load;
       _keepOnly(serverId, shelf);
     } on ApiException catch (error) {
       if (_isDisposed || _loads[serverId] != load) return;
       _stale.add(serverId);
       _problems[serverId] = error;
       if (_isGone(error)) {
+        _answered[serverId] = ++_count;
         _shelves.remove(serverId);
         _games.removeWhere((_, game) => game.serverId == serverId);
       }
@@ -181,7 +188,7 @@ class Shelves extends ChangeNotifier {
     bool isOld() => _isDisposed || _loads[gameId] != load;
     try {
       final game = await _api.game(gameId);
-      if (isOld()) return;
+      if (isOld() || load < (_answered[game.serverId] ?? 0)) return;
       _games[gameId] = game;
       _gameProblems.remove(gameId);
     } on ApiException catch (error) {

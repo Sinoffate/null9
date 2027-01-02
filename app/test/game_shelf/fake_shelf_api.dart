@@ -55,6 +55,9 @@ class FakeShelfApi implements ShelfApi {
   /// Holds back a change to a section until it completes.
   Completer<void>? hold;
 
+  /// Holds back what was found about a game.
+  Completer<void>? holdGame;
+
   /// Runs before a change is taken, such as someone else who is faster.
   void Function()? beforeChange;
   int _ids = 0;
@@ -167,7 +170,7 @@ class FakeShelfApi implements ShelfApi {
   Future<ShelfGame> game(String gameId) async {
     _check('game $gameId');
     final game = _game(gameId);
-    return ShelfGame(
+    final found = ShelfGame(
       id: game.id,
       serverId: 's1',
       name: game.name,
@@ -177,6 +180,8 @@ class FakeShelfApi implements ShelfApi {
       revision: '${game.revision}',
       sections: [for (final section in _seen(game)) _full(section)],
     );
+    await holdGame?.future;
+    return found;
   }
 
   @override
