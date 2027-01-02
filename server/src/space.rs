@@ -3,13 +3,17 @@
 //! A cleared file can be brought back for a week. Its message stays and says what happened.
 //! Whoever may delete messages in a channel sees its files here. The host sees totals only.
 //!
+//! Nobody can tell a stolen moderator's account from its owner. So clearing follows rank, and one
+//! account can only clear so many files in a day.
+//!
 //! Pictures on the photo wall stay, because someone chose them. A GIF of the server takes no space
 //! of its own, so it is left out everywhere.
 //!
 //! None of this says that a report keeps a copy of a file. Only the host's total counts it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -33,6 +37,13 @@ type State = axum::extract::State<App>;
 
 /// How many files one list has, and one clearing can take.
 const MOST: usize = 500;
+
+/// How many files one account can clear in a day, on one server. Bringing them back does not give
+/// any of it back.
+const PER_DAY: i64 = 5_000;
+
+/// The oldest age that a list can ask for, in days. The database has no dates for much more.
+const OLDEST: i32 = 36_500;
 
 /// How long cleared files can be brought back.
 macro_rules! back_for {
@@ -109,6 +120,57 @@ async fn channels(db: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>> {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
     Ok(ids)
+}
+
+/// Whose files may go in which channel: for each pair, the channel in the first list and the person
+/// in the second. Their own, and those of people who rank below the caller there. Whoever left
+/// ranks like someone without roles. With `files`, only looks at whom these are from.
+async fn clearable(
+    db: &mut PgConnection,
+    access: &Access,
+    channels: &[Uuid],
+    files: Option<&[Uuid]>,
+) -> Result<(Vec<Uuid>, Vec<Uuid>)> {
+    let mut pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT channel_id, uploader_id FROM files
+         WHERE channel_id = ANY($1) AND ($2::uuid[] IS NULL OR id = ANY($2))",
+    )
+    .bind(channels)
+    .bind(files)
+    .fetch_all(&mut *db)
+    .await?;
+    let people: BTreeSet<Uuid> = pairs.iter().map(|(_, person)| *person).collect();
+    let people: Vec<Uuid> = people.into_iter().collect();
+    let members = Access::find_all(db, access.server_id, &people).await?;
+    pairs.retain(|(channel, person)| {
+        *person == access.user_id
+            || match members.get(person) {
+                Some(member) => access.is_above_in(*channel, member),
+                None => access.rank_in(*channel) > 0,
+            }
+    });
+    Ok(pairs.into_iter().unzip())
+}
+
+/// Checks that this account may clear this many more files today. Lock the server first.
+async fn require_allowance(db: &mut PgConnection, access: &Access, files: usize) -> Result<()> {
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(files), 0) FROM clearings
+         WHERE cleared_by = $1 AND server_id = $2 AND cleared_at > now() - interval '1 day'",
+    )
+    .bind(access.user_id)
+    .bind(access.server_id)
+    .fetch_one(db)
+    .await?;
+    if recent + files as i64 > PER_DAY {
+        // With a code of its own, because apps send again by themselves after `too_many_requests`.
+        return Err(Error::Refused(
+            StatusCode::TOO_MANY_REQUESTS,
+            "clearing_limit",
+            "One person can clear 5,000 files in a day. Try again tomorrow, or with fewer files.",
+        ));
+    }
+    Ok(())
 }
 
 /// Selects what is counted, with files `f` in the channels `$1`.
@@ -228,6 +290,9 @@ pub async fn find(
     if wanted.larger_than < 0 || wanted.older_than < 0 {
         return invalid("The size and the age can't be less than nothing.");
     }
+    if wanted.older_than > OLDEST {
+        return invalid("The age can be 36,500 days at most.");
+    }
     app.limits.search(caller.user_id)?;
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, id, caller.user_id).await?;
@@ -238,21 +303,23 @@ pub async fn find(
         }
         ids = vec![channel_id];
     }
+    let (places, people) = clearable(&mut db, &access, &ids, None).await?;
     let mut files: Vec<OldFile> = sqlx::query_as(
         "SELECT f.id, f.name, f.size, f.channel_id, f.message_id, u.id AS author_id,
              u.display_name AS author_name, m.created_at AS sent_at,
              EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned
          FROM files f JOIN messages m ON m.id = f.message_id JOIN users u ON u.id = f.uploader_id
-         WHERE f.channel_id = ANY($1) AND f.clearing_id IS NULL AND f.gif_id IS NULL
-             AND f.size > $2
+         WHERE (f.channel_id, f.uploader_id) IN (SELECT * FROM unnest($1::uuid[], $5::uuid[]))
+             AND f.clearing_id IS NULL AND f.gif_id IS NULL AND f.size > $2
              AND NOT EXISTS (SELECT FROM wall w WHERE w.file_id = f.id AND w.put_at IS NOT NULL)
              AND m.created_at < now() - make_interval(days => $3)
          ORDER BY f.size DESC, f.id LIMIT $4",
     )
-    .bind(&ids)
+    .bind(&places)
     .bind(wanted.larger_than)
     .bind(wanted.older_than)
     .bind(MOST as i64 + 1)
+    .bind(&people)
     .fetch_all(&mut *db)
     .await?;
     let has_more = files.len() > MOST;
@@ -293,7 +360,8 @@ fn entry(action: &'static str, total: &Total) -> Entry {
     Entry::new(action).detail("files", total.files).detail("size", total.size)
 }
 
-/// Clears files. Leaves out any that were deleted, pinned, cleared or put on the wall meanwhile.
+/// Clears files. Leaves out any that were deleted, pinned, cleared or put on the wall meanwhile,
+/// and those of people whom the caller does not rank above.
 pub async fn clear(
     app: State,
     caller: Caller,
@@ -305,10 +373,12 @@ pub async fn clear(
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (access, channels) = lock(&mut tx, server_id, caller).await?;
+    let (places, people) = clearable(&mut tx, &access, &channels, Some(&body.file_ids)).await?;
     let id = Uuid::now_v7();
     let changed: Vec<Changed> = sqlx::query_as(
         "UPDATE files f SET clearing_id = $1, cleared_at = now()
-         WHERE id = ANY($2) AND channel_id = ANY($3) AND message_id IS NOT NULL
+         WHERE id = ANY($2) AND message_id IS NOT NULL
+             AND (channel_id, uploader_id) IN (SELECT * FROM unnest($3::uuid[], $5::uuid[]))
              AND clearing_id IS NULL AND gif_id IS NULL
              AND NOT EXISTS (SELECT FROM wall w WHERE w.file_id = f.id AND w.put_at IS NOT NULL)
              AND (id = ANY($4) OR NOT EXISTS (SELECT FROM pins p WHERE p.message_id = f.message_id))
@@ -316,17 +386,20 @@ pub async fn clear(
     )
     .bind(id)
     .bind(&body.file_ids)
-    .bind(&channels)
+    .bind(&places)
     .bind(&body.pinned_file_ids)
+    .bind(&people)
     .fetch_all(&mut *tx)
     .await?;
     if changed.is_empty() {
         return Ok(Json(Done { id: None, total: Total::default() }));
     }
-    sqlx::query("INSERT INTO clearings (id, server_id, cleared_by) VALUES ($1, $2, $3)")
+    require_allowance(&mut tx, &access, changed.len()).await?;
+    sqlx::query("INSERT INTO clearings (id, server_id, cleared_by, files) VALUES ($1, $2, $3, $4)")
         .bind(id)
         .bind(server_id)
         .bind(caller.user_id)
+        .bind(changed.len() as i32)
         .execute(&mut *tx)
         .await?;
     let total = announce(&mut tx, server_id, &changed).await?;

@@ -163,7 +163,7 @@ async fn only_channels_where_someone_may_delete_messages_count(db: PgPool) {
     let other = text(&made["id"]);
     let bob = server.join(&ann, &id, "bob").await;
     let eve = server.admin("eve").await;
-    let (here, _) = send(&ann, &open, "here.zip", 300).await;
+    let (here, _) = send(&bob, &open, "here.zip", 300).await;
     let (there, there_message) = send(&ann, &other, "there.zip", 400).await;
     let path = format!("/servers/{id}/space");
     let all = json!({ "larger_than": 0, "older_than": 0 });
@@ -198,7 +198,77 @@ async fn only_channels_where_someone_may_delete_messages_count(db: PgPool) {
 
     let too_many: Vec<&str> = vec![&here; 501];
     ann.post(&format!("{path}/clearings"), json!({ "file_ids": too_many })).await.ok(400);
-    ann.post(&format!("{path}/files"), json!({ "larger_than": -1, "older_than": 0 })).await.ok(400);
+    for (larger, older) in [(-1, 0), (0, -1), (0, 36_501)] {
+        let wanted = json!({ "larger_than": larger, "older_than": older });
+        ann.post(&format!("{path}/files"), wanted).await.ok(400);
+    }
+    let oldest = json!({ "larger_than": 0, "older_than": 36_500 });
+    assert!(old(&ann, &id, oldest).await.is_empty());
+}
+
+#[sqlx::test]
+async fn nobody_clears_files_of_people_they_do_not_rank_above(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let mut people = vec![];
+    for name in ["top", "mod", "equal", "low", "gone"] {
+        people.push(server.join(&ann, &id, name).await);
+    }
+    let [top, moderator, equal, low, gone] = &people[..] else { unreachable!() };
+    // A new role ranks below those before it.
+    ann.give_role(&id, top, json!(["manage_messages"])).await;
+    let role = ann.give_role(&id, moderator, json!(["manage_messages"])).await;
+    let path = format!("/servers/{id}/members/{}/roles/{role}", equal.id);
+    ann.put(&path, Value::Null).await.ok(204);
+    let mut files = vec![];
+    for (who, size) in people.iter().chain([&ann]).zip([600, 500, 400, 300, 200, 100]) {
+        files.push(send(who, &channel, &format!("{size}.zip"), size).await.0);
+    }
+    gone.delete(&format!("/servers/{id}/members/{}", gone.id)).await.ok(204);
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let all = json!({ "larger_than": 0, "older_than": 0 });
+
+    // Their own file, and those of people without a role, also of someone who left.
+    assert_eq!(old(moderator, &id, all.clone()).await, ["500.zip", "300.zip", "200.zip"]);
+    assert_eq!(space(moderator, &id).await["files"], 6);
+    let done = clear(moderator, &id, &files, &files).await;
+    assert_eq!((&done["files"], &done["size"]), (&json!(3), &json!(1000)));
+    assert_eq!(old(top, &id, all.clone()).await, ["600.zip", "400.zip"]);
+    assert_eq!(old(&ann, &id, all.clone()).await, ["600.zip", "400.zip", "100.zip"]);
+
+    // A role that someone has only in this channel counts there.
+    let here = format!("/channels/{channel}/members/{}/roles/{role}", low.id);
+    ann.put(&here, Value::Null).await.ok(204);
+    send(low, &channel, "700.zip", 700).await;
+    assert!(old(moderator, &id, all.clone()).await.is_empty());
+    assert_eq!(clear(&ann, &id, &files, &files).await["files"], 3);
+}
+
+#[sqlx::test]
+async fn one_account_clears_only_so_many_files_in_a_day(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let (first, _) = send(&ann, &channel, "a.zip", 10).await;
+    let (second, _) = send(&ann, &channel, "b.zip", 10).await;
+    let done = clear(&ann, &id, &[&first], &[]).await;
+    sqlx::query("UPDATE clearings SET files = 4999").execute(&db).await.unwrap();
+
+    let path = format!("/servers/{id}/space/clearings");
+    // Bringing a file back does not make room for more.
+    ann.delete(&format!("{path}/{}", text(&done["id"]))).await.ok(200);
+    let both = json!({ "file_ids": [first, second] });
+    let refused = ann.post(&path, both.clone()).await.ok(429);
+    assert_eq!(refused["error"]["code"], "clearing_limit");
+    assert_eq!(space(&ann, &id).await["files"], 2);
+    clear(&ann, &id, &[&first], &[]).await;
+    ann.post(&path, json!({ "file_ids": [second] })).await.ok(429);
+    sqlx::query("UPDATE clearings SET cleared_at = now() - interval '25 hours'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(clear(&ann, &id, &[&second], &[]).await["files"], 1);
 }
 
 #[sqlx::test]
@@ -348,6 +418,7 @@ async fn what_the_rest_of_the_app_does_with_files_fits_it(db: PgPool) {
     assert_eq!(search().await[0]["files"][0]["has_words"], true);
     let done = clear(&ann, &id, &[&shot], &[]).await;
     assert_eq!(search().await, json!([]));
+    ann.get(&format!("/files/{shot}/words")).await.ok(404);
     ann.delete(&format!("/servers/{id}/space/clearings/{}", text(&done["id"]))).await.ok(200);
     assert_eq!(search().await.as_array().unwrap().len(), 1);
     clear(&ann, &id, &[&shot], &[]).await;

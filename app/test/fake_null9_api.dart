@@ -2143,9 +2143,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   /// The files that could be cleared.
   List<OldFile> oldOnes = [];
 
+  /// Makes the sums wait.
+  Completer<void>? holdSpace;
+
   @override
   Future<ServerSpace> space(String serverId) async {
     _check('space $serverId');
+    await holdSpace?.future;
     return spaceNow;
   }
 

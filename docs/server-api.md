@@ -42,6 +42,7 @@ wording:
 | 409 | `ai_off`, `ai_not_here` | See [the host's own AI](#the-hosts-own-ai) |
 | 429 | `ai_waiting`, `ai_busy`, `ai_too_many` | The same |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
+| 429 | `clearing_limit` | See [what takes up space](#what-takes-up-space) |
 | 429 | `deletion_limit` | See [deleting many at once](#deleting-many-at-once) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 | 503 | `not_in_charge` | [Another machine](#several-machines) is in charge, or is about to be |
@@ -3041,12 +3042,18 @@ such a channel the answer is `403`.
   [list of a channel](#files-and-links-of-a-channel). `cleared` lists what can still come back: `id`, `cleared_by`,
   `cleared_by_name`, `cleared_at`, `until`, `files` and `size`.
 - The second lists `files` to clear, the largest first: `id`, `name`, `size`, `channel_id`, `message_id`, `author_id`,
-  `author_name`, `sent_at` and `pinned`. It has up to 500, and `has_more` says whether that was all.
+  `author_name`, `sent_at` and `pinned`. It has up to 500, and `has_more` says whether that was all. `older_than`
+  is at most 36,500.
+- **Rank counts,** as for [deleting many at once](#deleting-many-at-once): only the caller's own files, and those of
+  people whom they rank above [in that channel](#roles-in-one-channel-or-group), are on the list and can be cleared. The
+  sums in the first have them all.
 - **Clearing** takes the ids of up to 500 files, so that nothing goes that was not on the list. A file whose message is
   pinned stays, unless `pinned_file_ids` has it too. Pictures on the [photo wall](#photo-wall) are not
   on the list and always stay, until someone takes them off. Files that were deleted or cleared meanwhile are left
   out. The answer has the `id` of the clearing, and how many `files` and how much `size` went. If that
   is none, `id` is `null`.
+- **One account can clear 5,000 files in a day,** on each server. A request that would go over that clears nothing and answers
+  `429` with the code `clearing_limit`. Bringing files back does not make room for more.
 - **The message stays,** and apps get a `message_updated` for it. Loading a cleared file answers `410` with "This
   file was cleared to save space.", which an older app shows with the file.
 - **For 7 days** a cleared file still takes up space, and `DELETE` on the clearing brings its files back. After that,

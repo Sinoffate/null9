@@ -98,7 +98,8 @@ pub async fn show(app: State, caller: Caller, Path(file_id): Path<Uuid>) -> Resu
     let mut db = app.db.acquire().await?;
     let (channel_id, is_sent, uploader_id, words): (Uuid, bool, Uuid, String) = sqlx::query_as(
         "SELECT f.channel_id, f.message_id IS NOT NULL, f.uploader_id, w.words
-         FROM picture_words w JOIN files f ON f.id = w.file_id WHERE w.file_id = $1",
+         FROM picture_words w JOIN files f ON f.id = w.file_id
+         WHERE w.file_id = $1 AND f.clearing_id IS NULL",
     )
     .bind(file_id)
     .fetch_one(&mut *db)

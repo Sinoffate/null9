@@ -5,7 +5,9 @@ CREATE TABLE clearings (
     server_id uuid NOT NULL REFERENCES servers ON DELETE CASCADE,
     -- Empty once their account is deleted.
     cleared_by uuid REFERENCES users ON DELETE SET NULL,
-    cleared_at timestamptz NOT NULL DEFAULT now()
+    cleared_at timestamptz NOT NULL DEFAULT now(),
+    -- How many went, also if they came back. Limits what one account can clear in a day.
+    files integer NOT NULL
 );
 CREATE INDEX ON clearings (server_id);
 CREATE INDEX ON clearings (cleared_by);

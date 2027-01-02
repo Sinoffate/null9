@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -240,6 +242,27 @@ void main() {
       ];
       await expectNone(tester);
     });
+  });
+
+  testDesktop('takes new sums also when someone looks for other files', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapOn(tester, find.text('Clear 2 files…'));
+    final hold = it.api.holdSpace = Completer();
+    await tapOn(tester, find.text('Clear 2 files').last);
+    it.api.spaceNow = const ServerSpace(
+      total: FilesTotal(4910, 40000 * _mb),
+      channels: [],
+      people: [],
+      kinds: [],
+      cleared: [],
+    );
+    await choose(tester, '20 MB', '50 MB');
+    expect(find.text('41 GB'), findsWidgets);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('40 GB'), findsOneWidget);
   });
 
   testWidgets('fits a phone, also with large text', (tester) async {

@@ -68,6 +68,9 @@ class _SpacePageState extends State<SpacePage> {
 
   /// Counts what was asked for, so that a slow answer can't replace a newer one.
   int _asked = 0;
+
+  /// The same for the sums, which don't depend on what is looked for.
+  int _counted = 0;
   Timer? _telling;
 
   Session get _session => widget.session;
@@ -88,16 +91,17 @@ class _SpacePageState extends State<SpacePage> {
 
   Future<void> _load() async {
     final asked = ++_asked;
+    final counted = ++_counted;
     setState(() => _hasFailed = false);
     try {
       final (space, (files, hasMore)) = await (
         _api.space(_session.serverId!),
         _oldFiles(),
       ).wait;
-      if (!mounted || asked != _asked) return;
+      if (!mounted) return;
       setState(() {
-        _space = space;
-        _showFiles(files, hasMore);
+        if (counted == _counted) _space = space;
+        if (asked == _asked) _showFiles(files, hasMore);
       });
     } on ParallelWaitError {
       if (mounted && asked == _asked) setState(() => _hasFailed = true);
@@ -272,7 +276,7 @@ class _SpacePageState extends State<SpacePage> {
           ),
           Muted(
             'Try smaller or newer files. Pictures on the photo wall stay, so they '
-            'are not listed.',
+            'are not listed. Nor are files of people who don\'t rank below you.',
           ),
         ],
       );
