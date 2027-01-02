@@ -70,6 +70,7 @@ Future<Message?> startStream(
           limitsInWords: limitsInWords(server.myScreenLimits),
           sendTest: session.api.testUpload,
           offersFormats: session.triesLater,
+          mayHaveLight: session.triesLater,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),

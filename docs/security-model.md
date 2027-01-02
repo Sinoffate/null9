@@ -922,6 +922,10 @@ it down. It passes on only names that it knows, and refuses a list of more than 
   uses them only to keep this player in step. Nothing of it goes to the server or other members.
 - **Members and the server send 11 characters,** never an address. The server and the app both check them.
 
+A share can go out [in two sizes](watch-keys.md#two-sizes), sharp and light, both encrypted for the same people. The media
+server learns which one each viewer gets, and so roughly how large the picture stands on their screen and whether their
+connection is slow. Nobody else learns it, and the sharer's app doesn't show it.
+
 ## Hearing oneself back
 
 The server can open a private room in which someone hears their own voice come back from it, as

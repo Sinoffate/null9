@@ -66,6 +66,9 @@ class SeparateShare {
   ShareFormat _wish = ShareFormat.h264;
   ShareFormat _format = ShareFormat.h264;
   Timer? _changeBack;
+
+  /// Whether the person's upload has room for a second size.
+  bool _mayHaveLight = false;
   bool _isStopping = false;
   bool _isSending = false;
   bool _isStream = false;
@@ -117,7 +120,8 @@ class SeparateShare {
     EncoderChoice? encoder,
     bool withSound = false,
   }) async {
-    _limits = limits;
+    _mayHaveLight = encoder?.inTwoSizes ?? false;
+    limits = _limits = _fitting(limits);
     _wish = _format = encoder?.format ?? ShareFormat.h264;
     return _begin(
       await _part.choose(
@@ -234,7 +238,11 @@ class SeparateShare {
     _onChanged();
   }
 
+  PartLimits _fitting(PartLimits limits) =>
+      _mayHaveLight ? limits : limits.withoutLight;
+
   void limit(PartLimits limits) {
+    limits = _fitting(limits);
     if (limits == _limits) return;
     _limits = limits;
     unawaited(_part.limit(limits));

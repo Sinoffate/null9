@@ -307,8 +307,13 @@ impl App {
 
     /// The same without the connection.
     pub fn choose_as(&mut self, format: &str) {
+        self.choose_with(format, limits(180));
+    }
+
+    /// The same with other limits.
+    pub fn choose_with(&mut self, format: &str, limits: Value) {
         self.say(json!({ "start":
-            { "name": NAME, "cursor": true, "limits": limits(180), "format": format } }));
+            { "name": NAME, "cursor": true, "limits": limits, "format": format } }));
         // The made-up card begins with H.264, and changes with the second picture.
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));

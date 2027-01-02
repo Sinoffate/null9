@@ -161,6 +161,7 @@ Future<void> pickShare(
       startsWithSound: sharesSound(settings),
       maySendSound: session.callChannel?.may('share_sound') ?? true,
       offersFormats: session.triesLater,
+      mayHaveLight: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,

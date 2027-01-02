@@ -17,6 +17,7 @@ const STILL: &[u8] = include_bytes!("../tests/still.h264");
 const STILL_SMALL: &[u8] = include_bytes!("../tests/still_small.h264");
 /// The same, made by SVT-AV1.
 const STILL_AV1: &[u8] = include_bytes!("../tests/still.av1");
+const STILL_SMALL_AV1: &[u8] = include_bytes!("../tests/still_small.av1");
 /// A single key frame, made by x265. The media library can't decode it, so it is only sent.
 const KEY_H265: &[u8] = include_bytes!("../tests/key.h265");
 
@@ -37,7 +38,7 @@ impl Source for MadeUp {
         thread::sleep(self.chosen_after);
         let mut format = Format::default();
         let mut card = if self.encoded_for.is_zero() { vec![] } else { frames(format) };
-        let small = split_h264(STILL_SMALL);
+        let mut small = small_frames(format);
         let mut next_small = 0;
         let mut has_light = false;
         let start = Instant::now();
@@ -81,6 +82,8 @@ impl Source for MadeUp {
             if format != wanted.format && !card.is_empty() {
                 format = wanted.format;
                 card = frames(format);
+                small = small_frames(format);
+                next_small = 0;
                 next = 0;
             }
             let turn = Duration::from_secs(1) / wanted.frame_rate;
@@ -111,11 +114,23 @@ fn frames(format: Format) -> Vec<Frame> {
     let parts = match format {
         Format::H264 => return split_h264(STILL),
         Format::H265 => vec![KEY_H265],
-        Format::Av1 => {
-            let starts = starts_of_av1();
-            split(STILL_AV1, |at| starts.contains(&at))
-        }
+        Format::Av1 => return split_av1(STILL_AV1),
     };
+    parts.into_iter().filter_map(|part| rebuilder.rebuild(part).unwrap()).collect()
+}
+
+/// The same for the smaller of two sizes. Nobody asks for two in H.265.
+fn small_frames(format: Format) -> Vec<Frame> {
+    match format {
+        Format::Av1 => split_av1(STILL_SMALL_AV1),
+        _ => split_h264(STILL_SMALL),
+    }
+}
+
+fn split_av1(all: &[u8]) -> Vec<Frame> {
+    let mut rebuilder = Rebuilder::new(Format::Av1);
+    let starts = starts_of_av1(all);
+    let parts = split(all, |at| starts.contains(&at));
     parts.into_iter().filter_map(|part| rebuilder.rebuild(part).unwrap()).collect()
 }
 
@@ -133,19 +148,19 @@ fn split(all: &[u8], is_start: impl Fn(usize) -> bool) -> Vec<&[u8]> {
 }
 
 /// Where the pictures begin, each with a temporal delimiter.
-fn starts_of_av1() -> Vec<usize> {
+fn starts_of_av1(all: &[u8]) -> Vec<usize> {
     let (mut starts, mut at) = (vec![], 0);
-    while at < STILL_AV1.len() {
-        if STILL_AV1[at] == 0x12 {
+    while at < all.len() {
+        if all[at] == 0x12 {
             starts.push(at);
         }
         // The units have no extension, and their size comes in groups of 7 bits.
         let (mut size, mut shift) = (0, 0);
         loop {
             at += 1;
-            size |= usize::from(STILL_AV1[at] & 0x7f) << shift;
+            size |= usize::from(all[at] & 0x7f) << shift;
             shift += 7;
-            if STILL_AV1[at] & 0x80 == 0 {
+            if all[at] & 0x80 == 0 {
                 break;
             }
         }

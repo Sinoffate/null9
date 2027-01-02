@@ -8,6 +8,7 @@ import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
 import 'cover.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
 
@@ -17,6 +18,7 @@ class PartLimits {
     required this.frameRate,
     required this.height,
     required this.kbps,
+    this.hasLight = false,
   });
 
   /// The nearest that the program accepts.
@@ -24,20 +26,30 @@ class PartLimits {
     required int frameRate,
     required int? height,
     required int kbps,
+    bool hasLight = false,
   }) : this(
          frameRate: frameRate.clamp(1, 1000),
          height: height == null ? null : max(16, height),
          kbps: max(1, kbps),
+         hasLight: hasLight,
        );
 
   final int frameRate;
   final int? height;
   final int kbps;
 
+  /// Whether a smaller size may go out too, on top of [kbps]. The program sends it only if the
+  /// graphics card encodes H.264 or AV1, and stops it when there is no room.
+  final bool hasLight;
+
+  PartLimits get withoutLight =>
+      PartLimits(frameRate: frameRate, height: height, kbps: kbps);
+
   Map<String, Object?> toJson() => {
     'frame_rate': frameRate,
     'height': height,
     'kbps': kbps,
+    if (hasLight) 'light': LightSize.toJson(),
   };
 
   @override
@@ -45,10 +57,11 @@ class PartLimits {
       other is PartLimits &&
       other.frameRate == frameRate &&
       other.height == height &&
-      other.kbps == kbps;
+      other.kbps == kbps &&
+      other.hasLight == hasLight;
 
   @override
-  int get hashCode => Object.hash(frameRate, height, kbps);
+  int get hashCode => Object.hash(frameRate, height, kbps, hasLight);
 }
 
 /// A screen or window, by the number that Windows and the kit's list give it.

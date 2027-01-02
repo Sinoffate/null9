@@ -57,7 +57,33 @@
          frame_cryptor.on_state_change(Some(Box::new(move |participant_identity, state| {
 --- a/src/room/participant/local_participant.rs
 +++ b/src/room/participant/local_participant.rs
-@@ -544,10 +544,18 @@
+@@ -98,6 +98,12 @@
+ 
+             encodings = video_send_encodings
+                 .unwrap_or_else(|| compute_video_encodings(req.width, req.height, options));
++            // Null9: without this, WebRTC puts all sizes of AV1 into one stream.
++            if options.video_codec == options::VideoCodec::AV1 && encodings.len() > 1 {
++                for encoding in &mut encodings {
++                    encoding.scalability_mode = Some("L1T1".into());
++                }
++            }
+             req.layers = video_layers_from_encodings(req.width, req.height, &encodings);
+ 
+             // Populate simulcast_codecs so the server knows this track has
+@@ -115,6 +121,12 @@
+                     codec: options.video_codec.as_str().to_string(),
+                     cid: track.rtc_track().id(),
+                     layers: req.layers.clone(),
++                    // Null9: and the media server would take it for that.
++                    video_layer_mode: if is_svc_multilayer {
++                        proto::video_layer::Mode::Unused as i32
++                    } else {
++                        proto::video_layer::Mode::OneSpatialLayerPerStream as i32
++                    },
+                     ..Default::default()
+                 }];
+             }
+@@ -544,10 +556,18 @@
          let (req, encodings) =
              prepare_publish(&track, &options, self.local.encryption_type, video_send_encodings);
          let track_info = self.inner.rtc_engine.add_track(req).await?;

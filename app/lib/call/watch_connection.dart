@@ -54,6 +54,15 @@ class WatchConnection implements ShareConnection {
   bool hasSound(Watch watch) => _shares?.hasSound(watch) ?? false;
 
   @override
+  bool hasTwoSizes(Watch watch) => _shares?.hasTwoSizes(watch) ?? false;
+
+  @override
+  bool canGoLight(Watch watch) => _shares?.canGoLight(watch) ?? false;
+
+  @override
+  void applySizes() => _shares?.applySizes();
+
+  @override
   void applyVolumes() => _shares?.applyVolumes();
 
   @override
@@ -161,6 +170,7 @@ class WatchConnection implements ShareConnection {
       return false;
     } finally {
       checks?.cancel();
+      _shares?.stop();
       _room = _shares = null;
       encryption.stopAttaching();
       if (!_isClosed) _onChanged();

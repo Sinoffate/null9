@@ -146,6 +146,17 @@ class _Receiver implements ShareConnection {
   bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
   bool isLoud = false;
 
+  bool inTwoSizes = false;
+  @override
+  bool hasTwoSizes(Watch watch) => trackOf(watch) != null && inTwoSizes;
+  bool isLight = false;
+  @override
+  bool canGoLight(Watch watch) =>
+      hasTwoSizes(watch) && watch.choice == PictureChoice.automatic && !isLight;
+  int sizesAsked = 0;
+  @override
+  void applySizes() => sizesAsked++;
+
   /// The volume of each share when it was last asked for.
   List<double> volumes = const [];
   @override
@@ -462,6 +473,60 @@ void main() {
     watching.useCall(here);
     expect(here.receiver.watches, hasLength(1));
     expect(shown().isPaused, isFalse);
+  });
+
+  testWatching('takes the light size before it pauses', (tester) async {
+    var (now, received, lost) = (Duration.zero, 0, 0);
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        now += const Duration(seconds: 2);
+        received += 100 - losing;
+        lost += losing;
+        watching.lookAtVoice(
+          now: now,
+          delay: const Duration(milliseconds: 30),
+          received: received,
+          lost: lost,
+        );
+      }
+    }
+
+    watching.useCall(_Call('elsewhere'));
+    await open(tester);
+    final there = alone['here']!
+      ..picture = _Picture()
+      ..inTwoSizes = true;
+    pictureChanged();
+    expect(shown().hasTwoSizes, isTrue);
+    final watch = there.watches.single;
+    hear(3, losing: 0);
+    expect(watch.mustSave, isFalse);
+    hear(2, losing: 30);
+    expect((watch.mustSave, shown().isPaused), (true, false));
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    hear(8, losing: 0);
+    expect((watch.mustSave, shown().isPaused), (true, false));
+    hear(8, losing: 0);
+    expect(watch.mustSave, isFalse);
+
+    // One that is small on the screen is light already, so nothing waits for that.
+    there.isLight = true;
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    there.isLight = false;
+    for (var i = 0; i < 40 && (watch.mustSave || shown().isPaused); i++) {
+      hear(1, losing: 0);
+    }
+    expect((watch.mustSave, shown().isPaused), (false, false));
+
+    // Someone who chose a size keeps it, so there is nothing to save.
+    watching.chooseSize(shown(), PictureChoice.light);
+    expect(watch.choice, PictureChoice.light);
+    expect(shown().choice, PictureChoice.light);
+    expect(there.sizesAsked, greaterThan(0));
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
   });
 
   testWatching('pauses some of several, and the preferred one last', (
