@@ -578,6 +578,53 @@ void main() {
     expect(resting(), [true, false, false]);
   });
 
+  testWatching('lets every picture rest while the app is off the screen', (
+    tester,
+  ) async {
+    await openThree(tester);
+    final [first, second, _] = watching.state.value.watched;
+    List<bool> resting() => alone['here']!.resting;
+    watching
+      ..place(first.id, 'tile', const Size(1280, 720))
+      ..place(second.id, 'tile', const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    // A look at another app is over soon.
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 4));
+    watching.isOffScreen = false;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [true, true, true]);
+    expect(server.sent, isNot(contains('watch_leave')));
+    // One that was closed meanwhile does not wake up with the others.
+    watching.place(second.id, 'tile', null);
+    expect(resting(), [true, true, true]);
+    watching.isOffScreen = false;
+    expect(resting(), [false, true, true]);
+  });
+
+  testWatching('a picture that first comes off the screen rests too', (
+    tester,
+  ) async {
+    watching.isOffScreen = true;
+    await open(tester);
+    final here = alone['here']!;
+    watching.place(
+      watching.state.value.watched.single.id,
+      'tile',
+      const Size(320, 180),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isFalse);
+    here.picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+  });
+
   testWatching('a share that is kept for clips never rests', (tester) async {
     await open(tester);
     final here = alone['here']!..picture = _Picture();
@@ -589,6 +636,10 @@ void main() {
     expect(here.resting, [false]);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [false]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [false]);
+    watching.isOffScreen = false;
     watching.keep(share, isKept: false);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [true]);

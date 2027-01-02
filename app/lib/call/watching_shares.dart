@@ -89,6 +89,17 @@ class WatchingShares implements Watching, WatchHost {
 
   CurrentCall? _call;
 
+  /// Whether the app itself can't be seen, as on a phone whose screen is off. No picture
+  /// needs to come in then, wherever it would stand.
+  bool _isOffScreen = false;
+  set isOffScreen(bool isOffScreen) {
+    if (isOffScreen == _isOffScreen) return;
+    _isOffScreen = isOffScreen;
+    _opened.forEach(_lookAtPlaces);
+    _connections();
+    _show();
+  }
+
   /// By channel, for those whose call we are not in.
   final _alone = <String, ShareConnection>{};
   var _allowance = WatchAllowance();
@@ -327,7 +338,7 @@ class WatchingShares implements Watching, WatchHost {
     );
     // Without a picture there is nothing to put on the screen yet. One that is kept has to
     // go on coming in.
-    if (one.places.isNotEmpty ||
+    if (one.places.isNotEmpty && !_isOffScreen ||
         watch.isKept ||
         _receiverOf(watch)?.trackOf(watch) == null) {
       one.resting?.cancel();

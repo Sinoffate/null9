@@ -241,7 +241,8 @@ first.
   secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
-  LiveKit.
+  LiveKit. While a phone shows nothing of the app, the service lets pictures rest and asks less often who
+  is talking. Something that isn't drawn but needs to know that at once calls `setFollowsVoices`.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
