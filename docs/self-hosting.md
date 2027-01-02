@@ -80,7 +80,7 @@ root, such as on Unraid, leave out `sudo`:
 
 ```sh
 curl -fLO https://raw.githubusercontent.com/Sinoffate/null9/main/deploy/install.sh
-echo "92bb40c6732667d5ee7208f3722b5e64caeaf8a546aad7a4fff45b624e20d578  install.sh" | sha256sum -c && sudo sh install.sh
+echo "9d3c79f255049a80a56d7c3fba58f0353fed87f6ad9b4e341ddee42be89f05a1  install.sh" | sha256sum -c && sudo sh install.sh
 ```
 
 Between the two, you can read what it does. The long number is the script's hash. If the second line says

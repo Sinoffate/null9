@@ -288,6 +288,7 @@ ask_proxy() {
             ask "A free port, on which your proxy finds Null9" "$port"
             case $answer in
                 0* | *[!0-9]* | ??????*) echo "That is not a port number, such as 8480." && continue ;;
+                7879 | 788[01]) echo "Null9 needs port $answer itself. Take another one." && continue ;;
             esac
             if [ "$answer" -gt 65535 ]; then
                 echo "That is not a port number, such as 8480."
@@ -304,6 +305,7 @@ ask_rest() {
     echo
     echo "3 of 5. The app shows people who runs this server before they make an account. Anyone on the internet"
     echo "can read both answers, so use an address made for this. Press Enter to leave one out."
+    [ -z "$(saved name)$(saved contact)" ] || echo "To take out an answer from last time, type -."
     ask_text "Your name, or your group's" "$(saved name)" 60
     name=$answer
     ask_text "How people can reach you, such as an email address" "$(saved contact)" 200

@@ -223,6 +223,7 @@ def looks_first(work, versions):
     name("a private address asks for the public one", "192.168.1.5", "2 of 5", "10.0.0.1", "203.0.113.7")
     name("a private address is enough at home", "192.168.1.5", "2 of 5", "")
     name("a public address goes on", "203.0.113.7", "2 of 5", "yes")
+    name("a port that Null9 needs itself is not for the proxy", "203.0.113.7", "Null9 needs port 7881 itself", "yes", "yes", "7881")
 
     share = work / "user/appdata"
     share.mkdir(parents=True)
@@ -306,6 +307,7 @@ def sets_up(work, versions, good):
     check("it goes on and gets to the end", done.returncode == 0 and f"Null9 {GOOD} runs" in said and
           "does not answer yet" not in said and "could not be turned on" not in said, said)
     check("with the keys from before", keys.read_text() == made)
+    check("it says how to take out an answer", "from last time, type -" in said, said)
     check("it shows the setup code", (deploy / "secrets/setup-code").read_text().strip() in said, said)
     check("it says what to enter in the proxy", re.search(rf"http, \d+\.\d+\.\d+\.\d+, {PORT}\n", said), said)
     check("it leaves looking at the proxy for later", "&& ./check.sh" in said and "The setup of this Null9" not in said, said)
