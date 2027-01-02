@@ -8,6 +8,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/guests/models.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
 import 'package:null9/headset/headset_buttons.dart';
@@ -597,6 +598,30 @@ void main() {
       await tapOn(tester, find.text('Unmute').hitTestable());
       expect(it.calls.state.value.isMuted, isFalse);
       expect(find.bySemanticsLabel('Quick switcher'), findsOne);
+    });
+
+    testDesktop('the key of a counter still counts', (tester) async {
+      const more = CounterHotkey('d', CounterStep.more);
+      final watcher = FakeHotkeyWatcher();
+      final heard = <bool>[];
+      it.counted = ({required worked}) => heard.add(worked);
+      final hotkeys = it.hotkeys = Hotkeys(
+        voice: it.voice,
+        watchers: KeyWatchers(
+          talk: FakeWatcher(),
+          held: FakeHeldKeysWatcher(),
+          hotkeys: watcher,
+        ),
+        save: (_) {},
+        choices: const HotkeyChoices().having(more, const Hotkey(HoldKey.f10)),
+      );
+      addTearDown(hotkeys.dispose);
+      await it.open(tester);
+      await toCall(tester);
+      watcher.press(more.id);
+      await tester.pumpAndSettle();
+      expect(it.api.log, contains('count d more'));
+      expect(heard, [true]);
     });
 
     testDesktop('the button of a headset belongs to the call of the guest', (

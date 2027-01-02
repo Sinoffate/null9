@@ -11,6 +11,7 @@ import '../cameras/camera_settings.dart';
 import '../control/programs.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
+import '../counters/counter_hotkeys.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../sound_packs/app_sounds.dart';
@@ -180,6 +181,9 @@ class _SoundPageState extends State<SoundPage> {
               },
               usesButton: voice.usesButton,
               hasSigns: widget.settings.triesLater,
+              countsByKey:
+                  widget.settings.triesLater &&
+                  VoiceScope.hotkeysOf(context) != null,
               timerSound: widget.settings.triesLater
                   ? playsTimerSound(widget.settings)
                   : null,
@@ -248,6 +252,9 @@ class HotkeysPage extends StatelessWidget {
       children: [
         HotkeySettings(
           hotkeys: VoiceScope.hotkeysOf(context)!,
+          counters: settings.triesLater
+              ? counterKeys(context, VoiceScope.hotkeysOf(context)!)
+              : const [],
           system: KeySystem.current,
           hasCameras: settings.triesNext,
           hasTerminal: settings.triesLater,

@@ -113,6 +113,9 @@ class StreamerMode extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// [text] that someone wrote, as others may see it now.
+  String safeText(String text) => hidesDetails ? withoutInvites(text) : text;
+
   /// [text] from a message, without invites and the address of this server.
   String withoutInvites(String text) {
     final hidden = text.replaceAll(_invite, '(invite hidden)');
@@ -161,8 +164,6 @@ class StreamerScope extends InheritedNotifier<StreamerMode> {
       maybeOf(context)?.hidesDetails ?? false;
 
   /// [text] that someone wrote, as it may be on screen now.
-  static String safeText(BuildContext context, String text) {
-    final mode = maybeOf(context);
-    return mode != null && mode.hidesDetails ? mode.withoutInvites(text) : text;
-  }
+  static String safeText(BuildContext context, String text) =>
+      maybeOf(context)?.safeText(text) ?? text;
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../api/models.dart';
+import '../counters/counter_words.dart';
 import '../call_signs/knocks.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
@@ -200,13 +201,17 @@ class CommandPlaces {
     required this.events,
     required this.people,
     required this.decisions,
+    required this.counters,
     required this.soundboard,
     required this.sleepTimer,
     required this.teams,
     required this.settings,
     required this.normal,
     this.fillIn,
+    this.safeText = _asItIs,
   });
+
+  static String _asItIs(String text) => text;
 
   /// Answers whether they went ahead.
   final Future<bool> Function(Channel channel) join;
@@ -248,6 +253,9 @@ class CommandPlaces {
 
   /// Null where nothing of decisions is shown.
   final void Function()? decisions;
+
+  /// Null where nothing can be counted.
+  final void Function()? counters;
   final void Function()? soundboard;
 
   /// Null without the switch for what comes after 0.5.0.
@@ -259,6 +267,9 @@ class CommandPlaces {
 
   /// Goes back to the normal view.
   final void Function() normal;
+
+  /// What someone wrote, as it may be on screen now.
+  final String Function(String text) safeText;
 
   /// Opens a form of the channel on screen. Null if it has none.
   final void Function(FormTitle form)? fillIn;
@@ -585,6 +596,24 @@ List<Command> commandsFor(
           () => startTimer(minutes),
         ),
     ];
+  }
+
+  final countable = [
+    for (final channel in {?session.channel, ?callChannel})
+      if (session.hasCountersIn(channel.id) && mayCount(channel))
+        for (final counter in session.counters.of(channel.id) ?? const [])
+          (counter: counter as Counter, channel: channel),
+  ];
+  Future<Said> count(Counter counter) async {
+    if (!session.liveStatus.value.isConnected) {
+      return _cannot('There is no connection, so nothing was counted.');
+    }
+    try {
+      await session.counters.count(counter.id, CounterStep.more);
+      return _did('One more for ${to.safeText(counter.name)}.');
+    } on ApiException catch (error) {
+      return _cannot(counterProblem(error, what: 'Not counted'));
+    }
   }
 
   /// Its page then says how it goes on, and has the button to join.
@@ -924,6 +953,26 @@ List<Command> commandsFor(
         'decisions',
         'See what was decided here',
         () => go(decisions, ''),
+      ),
+    if (to.counters case final counters?)
+      Command('counters', 'See what is counted here', () => go(counters, '')),
+    if (countable.isNotEmpty)
+      Command.about(
+        'count',
+        'name',
+        'Count one more',
+        (typed) => [
+          for (final one in _called(
+            typed,
+            countable,
+            (one) => to.safeText(one.counter.name),
+          ))
+            Suggestion(
+              '/count ${to.safeText(one.counter.name)}',
+              '${one.counter.number} now, in ${one.channel.name}',
+              () => count(one.counter),
+            ),
+        ],
       ),
     if (session.servers.length > 1)
       Command.about(

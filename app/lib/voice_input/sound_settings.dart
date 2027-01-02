@@ -29,9 +29,13 @@ class SoundSettings extends StatefulWidget {
     this.appSounds,
     this.usesButton = false,
     this.hasSigns = false,
+    this.countsByKey = false,
     this.timerSound,
     this.onTimerSound,
   });
+
+  /// Whether hotkeys can change a counter, which makes a sound.
+  final bool countsByKey;
 
   /// Whether the end of a timer makes a sound. Null where there are no timers.
   final bool? timerSound;
@@ -491,6 +495,21 @@ class _SoundSettingsState extends State<SoundSettings> {
               player: player,
               speakerId: settings.speakerId,
             ),
+        ],
+        if (widget.sounds case final player? when widget.countsByKey) ...[
+          Text('Sounds for counters', style: text.titleSmall),
+          Text(
+            'Only you hear them, when a hotkey of yours counts, or could not. Move '
+            'the volume all the way down to turn one off.',
+            style: text.bodySmall,
+          ),
+          ToneSettings(
+            groups: ToneSettings.counters,
+            choices: settings.tones,
+            onChanged: (tones) => _change(widget.settings.withTones(tones)),
+            player: player,
+            speakerId: settings.soundsSpeakerId ?? settings.speakerId,
+          ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

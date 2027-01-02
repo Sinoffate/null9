@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../counters/counters_view.dart';
 import '../decisions/decisions_view.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
@@ -12,7 +13,8 @@ enum KeptTab {
   pins('Pins'),
   decisions('Decisions'),
   tasks('Tasks'),
-  files('Files');
+  files('Files'),
+  counters('Counters');
 
   const KeptTab(this.label);
   final String label;
@@ -132,6 +134,10 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             session: widget.session,
             channel: widget.channel,
             onOpen: widget.onOpen,
+          ),
+          KeptTab.counters => CountersView(
+            session: widget.session,
+            channel: widget.channel,
           ),
         },
       ),

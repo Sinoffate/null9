@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../counters/counter_windows.dart';
+import '../counters/counter_words.dart';
+import '../counters/counters_scope.dart';
 import '../permissions/parts.dart' show attempt;
 import '../screens/call_places.dart';
 import '../state/session.dart';
@@ -50,6 +53,18 @@ CallActivity? _timingOf(Session session) {
     text: 'Start a timer',
     whyNot: timers.whyNotStart,
     start: (context) => unawaited(showStartTimer(context)),
+  );
+}
+
+/// Null if the server of the call has no counters, or this person may not add one.
+CallActivity? _counterOf(Session session) {
+  final channel = session.callChannel!;
+  if (!session.hasCountersIn(channel.id) || !mayCount(channel)) return null;
+  return (
+    icon: counterIcon,
+    text: 'Counter',
+    whyNot: null,
+    start: (context) => unawaited(showAddCounter(context, session, channel)),
   );
 }
 
@@ -108,6 +123,7 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
               ?splittingOf(session),
               ?_endingOf(session),
               ?_timingOf(session),
+              ?_counterOf(session),
             ],
           ),
         ])

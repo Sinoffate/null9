@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call_check/check_window.dart';
 import '../api/models.dart';
+import '../counters/counters_scope.dart';
 import '../forms/channel_form.dart';
 import '../forms/form_window.dart';
 import '../screens/call_places.dart';
@@ -12,6 +13,7 @@ import '../call_activities/call_activities.dart';
 import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../screens/server_dialogs.dart';
 import '../state/line_writer.dart';
 import '../state/settings.dart';
@@ -155,6 +157,14 @@ class _CommandLineViewState extends State<CommandLineView> {
           (final show?, final channel?) => () => show(channel),
           _ => null,
         },
+        safeText: (text) => StreamerScope.safeText(context, text),
+        counters: switch (_host.session.channel) {
+          final channel?
+              when _host.isChannelOpen &&
+                  _host.session.hasCountersIn(channel.id) =>
+            () => _host.showCounters(channel),
+          _ => null,
+        },
         soundboard: _host.toggleSoundboard,
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
@@ -208,9 +218,18 @@ class _CommandLineViewState extends State<CommandLineView> {
   @override
   Widget build(BuildContext context) => Theme(
     data: SceneTheme.themeIn(context, _linesOf(_host.settings)),
-    child: LayoutBuilder(
-      builder: (context, box) =>
-          widget.isPhone ? _small(context, box) : _columns(context, box),
+    // Those of the open channel are there already.
+    child: CountersUpToDate(
+      session: _host.session,
+      channelId: switch (_host.session.callChannel) {
+        final channel? when _host.session.hasCountersIn(channel.id) =>
+          channel.id,
+        _ => null,
+      },
+      child: LayoutBuilder(
+        builder: (context, box) =>
+            widget.isPhone ? _small(context, box) : _columns(context, box),
+      ),
     ),
   );
 

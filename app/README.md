@@ -367,6 +367,9 @@ first.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
+- `lib/counters/` has the [counters](../docs/server-api.md#counters) of a channel: a sign and a list
+  for them, their hotkeys, the text file for OBS and the one at the corner of a stream. A press sends
+  a step, never a number, and a number shows only once the server tells it.
 - `lib/screenshots/` takes and marks up [screenshots](#screenshots). `packages/screenshot/` cuts
   and covers pixels, and asks a Wayland desktop for a picture.
 - `lib/notifications/` decides what to notify about. `notifier.dart` alone

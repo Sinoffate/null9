@@ -281,6 +281,10 @@ class HotkeyChoices {
 
   Hotkey? operator [](HotkeyUse action) => _keys[action];
 
+  /// Whether a key counts on the counter with this id.
+  bool hasKeyFor(String counterId) =>
+      uses.any((use) => use is CounterHotkey && use.counterId == counterId);
+
   /// These choices, with [hotkey] for [action]. Null takes its key away.
   HotkeyChoices having(HotkeyUse action, Hotkey? hotkey) {
     assert(action != HotkeyAction.talk, 'the microphone choices have it');

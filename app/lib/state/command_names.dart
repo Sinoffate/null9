@@ -7,6 +7,8 @@ const commandNames = {
   'camera',
   'check',
   'close',
+  'count',
+  'counters',
   'deafen',
   'decisions',
   'dnd',

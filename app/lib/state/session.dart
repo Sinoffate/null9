@@ -2404,6 +2404,33 @@ class Session extends ChangeNotifier {
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
 
+  /// Whether the person sees the counters of a channel.
+  bool hasCountersIn(String channelId) =>
+      triesLater &&
+      !isGuest &&
+      (_details[_serverOf(channelId)]?.hasCounters ?? false);
+
+  /// The stream that this person runs in a voice channel, on any of their devices.
+  Message? ownStreamIn(String channelId) => streams
+      .of(_serverOf(channelId))
+      ?.running
+      .where((one) => one.channelId == channelId && one.authorId == account.id)
+      .firstOrNull;
+
+  Future<void> showCounterOn(
+    Message stream,
+    Counter counter,
+    CounterCorner corner,
+  ) async => _takeIn(await api.showCounter(stream.id, counter.id, corner));
+
+  Future<void> hideCounterOn(Message stream) async =>
+      _takeIn(await api.hideCounter(stream.id));
+
+  void _takeIn(Message stream) {
+    final serverId = _serverOf(stream.channelId);
+    if (serverId != null) streams.apply(serverId, stream, isNew: false);
+  }
+
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
 
