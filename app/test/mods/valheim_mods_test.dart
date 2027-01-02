@@ -6,6 +6,7 @@ import 'package:null9/mods/mod_list.dart';
 import 'package:null9/mods/valheim_mods.dart';
 
 import 'dll_files.dart';
+import 'locked_folders.dart';
 
 Plugin _plugin(String id, [String version = '1.0.0', String? name]) =>
     (id: id, name: name ?? id, version: version);
@@ -122,6 +123,16 @@ void main() {
     final long = _plugin('a', '1.0', 'x' * 10000);
     put('a.dll', dll(List.filled(500, long), sharesFacts: true));
     final list = read(const ModLimits(all: 1 << 20));
+    expect(list.isComplete, isFalse);
+  });
+
+  test('says if a folder can not be read', () {
+    put('a.dll', dll([_plugin('a')]));
+    put('inner/b.dll', dll([_plugin('b')]));
+    final top = folder.path;
+    expect(withLockedFolder(top, () => readValheimMods(top)), isNull);
+    final list = withLockedFolder('$top/inner', read);
+    expect(lines(list), ['a|a|1.0.0']);
     expect(list.isComplete, isFalse);
   });
 
