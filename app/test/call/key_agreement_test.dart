@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -82,19 +83,30 @@ void main() {
   late Map<String, int> placed;
   CallKeyError? refusesWelcome;
 
+  /// What the library was told to use, one after the other.
+  final slots = <int>[];
+
+  /// Holds back the library until it completes.
+  Completer<void>? mayUse;
+
   /// Runs a test on a clock that only moves when told to.
   void testKeys(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
         sent = [];
         events = [];
         refusesWelcome = null;
+        slots.clear();
+        mayUse = null;
         group = _Group();
         placed = {};
         mediaKeys = MediaKeys(
           me: _me,
           sound: soundKeyOf(_me),
           write: (place, _, key) async => placed[place] = key.first,
-          use: (_) async {},
+          use: (slot) async {
+            slots.add(slot);
+            await mayUse?.future;
+          },
           onFailed: () {},
         );
         keys = KeyAgreement(
@@ -367,6 +379,84 @@ void main() {
     expect(sent.last['type'], 'call_join');
   });
 
+  /// This device goes to another network.
+  Future<void> move(WidgetTester tester) async {
+    await tester.pump();
+    slots.clear();
+    keys.networkChanged();
+    expect(keys.isHeld, isTrue);
+    expect(keys.phase, KeyPhase.ready);
+    keys.reconnected();
+  }
+
+  testKeys('after a move, sends again once the server names the same keys', (
+    tester,
+  ) async {
+    enter();
+    await move(tester);
+    await tester.pump(const Duration(seconds: 20));
+    expect(keys.isHeld, isTrue);
+    receive('call_resumed', {'epoch': 4});
+    await tester.pump();
+    expect(keys.isHeld, isFalse);
+    expect(slots, isEmpty);
+  });
+
+  testKeys('after a move, sends nothing until it uses the newest keys', (
+    tester,
+  ) async {
+    enter();
+    await move(tester);
+    receive('call_resumed', {'epoch': 6});
+    await tester.pump();
+    expect(keys.isHeld, isTrue);
+    commit(4);
+    await tester.pump();
+    expect(keys.isHeld, isTrue);
+    expect(slots, isEmpty);
+    final isSet = mayUse = Completer<void>();
+    commit(5);
+    await tester.pump();
+    // At once, and not after the usual 2 seconds. But not before the library does.
+    expect(slots, [6]);
+    expect(keys.isHeld, isTrue);
+    isSet.complete();
+    await tester.pump();
+    expect(keys.isHeld, isFalse);
+  });
+
+  testKeys('waits anew when it moves again', (tester) async {
+    enter();
+    await move(tester);
+    receive('call_resumed', {'epoch': 5});
+    keys
+      ..networkChanged()
+      ..reconnected();
+    commit(4);
+    await tester.pump();
+    expect(keys.isHeld, isTrue);
+    receive('call_resumed', {'epoch': 5});
+    await tester.pump();
+    expect(keys.isHeld, isFalse);
+  });
+
+  testKeys('after a move, joins again when the server says nothing', (
+    tester,
+  ) async {
+    enter();
+    await move(tester);
+    receive('call_resumed');
+    await tester.pump(const Duration(seconds: 30));
+    expect(keys.phase, KeyPhase.joining);
+    expect(keys.isHeld, isFalse);
+  });
+
+  testKeys('a move holds nothing back without keys', (tester) async {
+    keys.join();
+    keys.networkChanged();
+    expect(keys.isHeld, isFalse);
+  });
+
   void refuse(String about, String code) =>
       receive('call_refused', {'about': about, 'code': code});
 
@@ -493,6 +583,8 @@ void main() {
         'build/native_assets/linux/libnull9_call_keys_bridge.so',
       ),
     );
+
+    /// What the library was told to use, one after the other.
     final slots = <int>[];
     final sent = <Map<String, Object?>>[];
     final keys = KeyAgreement(

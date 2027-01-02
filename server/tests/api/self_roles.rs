@@ -508,3 +508,24 @@ async fn a_picked_role_hides_no_report(db: PgPool) {
     s.offer(&[&s.rust]).await;
     assert_eq!(s.ann.get(&readers).await.ok(200)["readers"], "moderators");
 }
+
+#[sqlx::test]
+async fn newcomers_pick_while_they_can_only_read(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.offer(&[&s.rust]).await;
+    let checks = json!({ "has_rules": false, "needs_approval": true, "wait_minutes": 10 });
+    s.ann.put(&s.path("/newcomer-checks"), checks).await.ok(204);
+    let new = s.server.admin("new").await;
+    let code = s.ann.invite(&s.id).await;
+    let accept = json!({ "code": code, "knows_checks": true });
+    new.post("/invites/accept", accept).await.ok(200);
+    new.post(&s.path("/joining/request"), json!({})).await.ok(200);
+    let choice = json!({ "pick": [s.rust] });
+    new.put(&s.path("/welcome/choice"), choice).await.ok(404);
+
+    s.ann.put(&s.path(&format!("/newcomers/{}", new.id)), Value::Null).await.ok(204);
+    assert_eq!(s.choose(&new, &[&s.rust], &[]).await, outcome(&[&s.rust], &[], &[]));
+    assert!(s.opens_for(&new).await);
+    let refused = new.post_message(&s.hidden, json!({ "body": "hi" })).await;
+    assert_eq!(refused.body["error"]["code"], "new_here");
+}

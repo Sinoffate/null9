@@ -184,6 +184,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Windows and Linux, streams, shared screens and cameras don't load while Null9 is minimized or beside
+  the clock. Their sound goes on. A stream in a window of its own keeps playing. On Linux with Wayland they still load.
 - On Android, streams, shared screens and cameras don't load while the screen is off or another app is in
   front. Their sound goes on, and the picture is back when you are. That saves battery and data.
 - On Android, a call goes on while the screen is off or another app is in front. A notification
@@ -277,6 +279,9 @@ The first version of the app, for testing calls between a few people.
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Linux, the app no longer ends now and then when you leave a stream or a camera goes away.
+- On Linux, closing the window of a stream no longer ends the app now and then. A screenshot that
+  you start while Null9 is minimized can be closed again.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
 - On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
@@ -352,6 +357,8 @@ The first version of the app, for testing calls between a few people.
   again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
+- Setting up a server of your own takes one command and five questions now. It gets the finished server, and says what
+  your machine still needs: "Set it up with one command" in the self-hosting guide.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 

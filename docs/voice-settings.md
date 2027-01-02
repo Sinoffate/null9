@@ -657,20 +657,23 @@ start, sound took 13 seconds to return after a 10-second cut.
 
 ## When the network changes
 
-Moving from Wi-Fi to mobile data, or back, keeps the call and its security code. Sound returns by itself,
-but not at once. Measured on 2027-01-01 on a Linux computer and an Android emulator, with both networks
-there, as the middle of five moves:
+Moving from Wi-Fi to mobile data, or back, keeps the call and its security code. Calls, streams, whispers
+and messages go over as soon as the system names the new network. If that takes longer than half a second,
+"Changing networks" shows. Measured on 2027-01-01 on an Android emulator and a Linux computer, with both
+networks there, as the middle of 20 moves for the phone and 6 for the computer:
 
 | Move | Others hear them | They hear others |
 | --- | --- | --- |
-| Computer, to mobile data | After 2.0 s | After 7.0 s |
-| Computer, to Wi-Fi | After 0.7 s | After 6.0 s |
-| Phone, to mobile data | After 3.7 s | After 0.5 s |
-| Phone, to Wi-Fi | After less than 0.6 s | After 10.5 s |
+| Phone, to mobile data | After 0.8 s | After 0.4 s |
+| Phone, to Wi-Fi | After 0.7 s | After 0.7 s |
+| Computer, to mobile data | After 3.4 s | After 0.9 s |
+| Computer, to Wi-Fi | After 1.2 s | After 1.7 s |
 
-After 5 seconds without any network, voice was back 0.1 to 1.8 seconds after the new one worked, and 4.2
-seconds at most. Messages can take more than 25 seconds.
+After 5 seconds without any network, voice on the phone was back 0.2 to 0.7 seconds after the new one worked,
+and 2.6 seconds at most.
 
-[The test](../tests/networks/README.md) has the numbers for streams and whispers, what connecting again at
-once would bring, and steps for trying it with a real phone. Making this faster is
-[#953](https://github.com/Sinoffate/null9/issues/953).
+If the keys of the call changed in the meantime, nothing is sent until the new ones are there. If the server
+has an address that only works at home, Null9 says so when the call is lost on the way out.
+
+[The test](../tests/networks/README.md) has all numbers, what still holds a computer up, and steps for trying
+it with a real phone. That part is [#953](https://github.com/Sinoffate/null9/issues/953).

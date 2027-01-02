@@ -269,6 +269,8 @@ pub async fn choose(
     // Before the lock as well, so that outsiders cannot make members wait.
     Access::load(&mut tx, server_id, caller.user_id).await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
+    // Not `require_more_than_reading`: the page is for people who have just joined. Those who can
+    // only read for a while can only read in what a role opens, too.
     if access.timed_out_until.is_some() {
         return Err(Error::Forbidden("You can't do that during a timeout."));
     }

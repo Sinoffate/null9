@@ -288,7 +288,7 @@ struct Seen {
 
 impl Stored {
     fn may_be_changed_by(&self, access: &Access) -> bool {
-        access.timed_out_until.is_none()
+        !access.only_reads()
             && (self.made_by == Some(access.user_id)
                 || access.require_in(self.channel_id, Permissions::MANAGE_MESSAGES).is_ok())
     }
@@ -723,10 +723,8 @@ pub async fn join(
     let (club, access) = lock(&mut tx, id, caller.user_id).await?;
     let before = Standing::load(&mut tx, id).await?;
     let is_new = !before.people.iter().any(|(person, _)| *person == caller.user_id);
-    if is_new && access.timed_out_until.is_some() {
-        return Err(Error::Forbidden("You can't join a game club during a timeout."));
-    }
     if is_new {
+        access.require_more_than_reading("You can't join a game club during a timeout.")?;
         access.require_not_read_only(club.channel_id)?;
     }
     set_sharing(&mut tx, &access, id, body.shares).await?;

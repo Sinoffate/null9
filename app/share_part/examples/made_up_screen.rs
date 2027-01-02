@@ -11,11 +11,14 @@ use std::io::Write;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use livekit::webrtc::prelude::I420Buffer;
+use null9_share::area::Scope;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::cover::Mark;
 use null9_share::obs::h264::{Frame, Rebuilder};
 use null9_share::previews::Previews;
 use null9_share::protocol::{Encoder, Format, Settings, Why};
+use null9_share::zoom::{Part, Zoom};
 
 #[path = "../tests/covered/pattern.rs"]
 mod pattern;
@@ -65,6 +68,8 @@ impl Source for MadeUp {
         let mut number = card.len() as u16;
         let mut next = 0;
         let mut mark = Mark::default();
+        let mut zoom = Zoom::default();
+        let mut part = Part::WHOLE;
         loop {
             let wanted = if mark.is_cover && self.gives_no_cover {
                 let wanted = show(None);
@@ -116,11 +121,35 @@ impl Source for MadeUp {
                 }
                 let (number, picture) = waiting.pop_front().unwrap();
                 self.write_down(number);
-                show(Some(Picture::Plain(picture)))
+                show(Some(Picture::Plain { picture: enlarged(picture, part), scope: Scope::Whole }))
             };
+            part = zoom.next(wanted.zoom, None, Instant::now());
             thread::sleep(Duration::from_secs(1) / wanted.frame_rate);
         }
     }
+}
+
+/// The same picture with only this part of it, in the size of the whole.
+fn enlarged(picture: I420Buffer, part: Part) -> I420Buffer {
+    if part == Part::WHOLE {
+        return picture;
+    }
+    let pixels = part.in_pixels((WIDTH, HEIGHT));
+    let (left, top) = (pixels.left as usize / 2, pixels.top as usize / 2);
+    let mut cut = I420Buffer::new(pixels.size.0, pixels.size.1);
+    let (strides, cut_strides) = (picture.strides(), cut.strides());
+    let (from, to) = (picture.data(), cut.data_mut());
+    for (from, line, to, cut_line, scale) in [
+        (from.0, strides.0, to.0, cut_strides.0, 2),
+        (from.1, strides.1, to.1, cut_strides.1, 1),
+        (from.2, strides.2, to.2, cut_strides.2, 1),
+    ] {
+        let from = from[top * scale * line as usize..].chunks(line as usize);
+        for (from, to) in from.zip(to.chunks_mut(cut_line as usize)) {
+            to.copy_from_slice(&from[left * scale..][..to.len()]);
+        }
+    }
+    cut.scale(WIDTH as i32, HEIGHT as i32)
 }
 
 fn frames(clip: &[u8]) -> Vec<Frame> {

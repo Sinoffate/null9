@@ -60,6 +60,16 @@ impl Kind {
     }
 }
 
+/// Tells the kind of a file `f` in SQL, by its name. Links are not files.
+macro_rules! file_kind {
+    () => {
+        "CASE WHEN f.name ~* '\\.(jpe?g|png|gif|webp)$' THEN 'pictures'
+              WHEN f.name ~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$' THEN 'voice_messages'
+              ELSE 'files' END"
+    };
+}
+pub(crate) use {file_kind, not_closed};
+
 /// Sent as a body, not in the address, so that names stay out of proxy logs.
 #[derive(Deserialize)]
 pub struct Filter {
@@ -122,14 +132,10 @@ pub async fn list(
         "
                   AND ($3::uuid IS NULL OR f.uploader_id = $3)
                   AND ($4::text IS NULL OR strpos(lower(f.name), lower($4)) > 0)
-                  AND CASE $5::text
-                      WHEN 'links' THEN false
-                      WHEN 'pictures' THEN f.name ~* '\\.(jpe?g|png|gif|webp)$'
-                      WHEN 'voice_messages'
-                          THEN f.name ~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$'
-                      WHEN 'files' THEN f.name !~* '\\.(jpe?g|png|gif|webp)$'
-                          AND f.name !~ '^voice-message-[0-9]{1,2}m[0-5][0-9]s\\.ogg$'
-                      ELSE true END
+                  AND f.clearing_id IS NULL
+                  AND ($5::text IS NULL OR $5 = ",
+        file_kind!(),
+        ")
               GROUP BY f.message_id ORDER BY f.message_id DESC LIMIT $6)
              UNION ALL
              (SELECT m.id, '{}', true FROM messages m
@@ -201,7 +207,7 @@ pub async fn people(
         "SELECT u.id AS user_id, u.username, u.display_name AS name FROM users u
          WHERE u.id IN (
              SELECT f.uploader_id FROM files f JOIN messages m ON m.id = f.message_id
-             WHERE f.channel_id = $1 AND ",
+             WHERE f.channel_id = $1 AND f.clearing_id IS NULL AND ",
         not_closed!(2),
         "
              UNION

@@ -346,6 +346,76 @@ async fn a_report_to_the_host_outlives_what_it_is_about(db: PgPool) {
     wait_until_empty(&s.server.files).await;
 }
 
+/// Clearing files must not take the copy of a report, and nobody learns from it that there is one.
+#[sqlx::test]
+async fn a_report_keeps_a_file_that_was_cleared(db: PgPool) {
+    let s = Scene::start(db.clone()).await;
+    let (message, file) = s.picture(&s.dan, b"evidence").await;
+    let (late, _) = s.picture(&s.dan, b"too late").await;
+    let clearings = format!("/servers/{}/space/clearings", s.id);
+    let files = async |who: &Client, id: &str| {
+        who.get(&format!("/messages/{id}")).await.ok(200)["files"].clone()
+    };
+    let late_file = text(&files(&s.dan, &late).await[0]["id"]);
+    let code = s.report(&s.bob, json!({ "message_id": message, "reason": "harm_to_child" })).await;
+    let ordinary = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
+    let ids = json!({ "file_ids": [file, late_file] });
+    s.mia.post(&clearings, ids).await.ok(200);
+    let hide = format!("/{ordinary}/hidden");
+    // Hidden during that week, and shown again after it.
+    s.mia.put(&s.path(&hide), json!({})).await.ok(204);
+    s.mia.delete(&s.path(&hide)).await.ok(204);
+    assert_eq!(files(&s.dan, &message).await[0]["cleared"], true);
+
+    let up_to = s.ann.get("/space").await.ok(200)["cleared"]["up_to"].clone();
+    s.ann.post("/space/free", json!({ "up_to": up_to })).await.ok(200);
+    let kept = s.server.files.join("kept");
+    for _ in 0..100 {
+        if on_disk(&s.server.files).len() == 1 && on_disk(&kept).len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(on_disk(&kept), std::slice::from_ref(&file));
+    assert_eq!(on_disk(&s.server.files).len(), 1);
+    // Moderators see no more of it. Only the host's total counts it, 8 bytes.
+    let space = s.mia.get(&format!("/servers/{}/space", s.id)).await.ok(200);
+    assert_eq!((&space["files"], &space["cleared"]), (&json!(0), &json!([])));
+    let machine = s.ann.get("/space").await.ok(200);
+    assert_eq!((&machine["size"], &machine["servers"]), (&json!(8), &json!([])));
+
+    // Hiding and showing the message brings back that the file was cleared, not the file.
+    s.mia.put(&s.path(&hide), json!({})).await.ok(204);
+    assert_eq!(files(&s.dan, &message).await, json!([]));
+    s.mia.delete(&s.path(&hide)).await.ok(204);
+    assert_eq!(files(&s.dan, &message).await[0]["cleared"], true);
+    s.dan.get(&format!("/files/{file}")).await.ok(410);
+    assert_eq!(on_disk(&kept), std::slice::from_ref(&file));
+
+    // What is gone can't be kept by a report that comes later.
+    let late = s.report(&s.bob, json!({ "message_id": late, "reason": "harm_to_child" })).await;
+    let shown = host::read(&db, &late).await.unwrap();
+    assert!(shown.contains("not kept: it had been cleared"), "{shown}");
+
+    let app = s.on_the_machine();
+    let mut copy = String::new();
+    host::open_file(&app, &code, 1).await.unwrap().read_to_string(&mut copy).await.unwrap();
+    assert_eq!(copy, "evidence");
+
+    // The message is still there, but the copy goes with the last report.
+    let close = json!({ "outcome": "no_rule_broken" });
+    s.mia.post(&s.path(&format!("/{ordinary}/close")), close).await.ok(204);
+    sqlx::query("UPDATE reports SET closed_at = now() - interval '91 days' WHERE NOT for_host")
+        .execute(&db)
+        .await
+        .unwrap();
+    host::act(&app, &code, Action::Keep(0)).await.unwrap();
+    null9_server::events::clean_up_once(&db).await.unwrap();
+    let gone = text(&s.ann.say(&s.channel, "x").await["id"]);
+    s.ann.delete(&format!("/messages/{gone}")).await.ok(204);
+    wait_until_empty(&s.server.files).await;
+}
+
 #[sqlx::test]
 async fn hiding_looks_like_deleting_and_can_be_taken_back(db: PgPool) {
     let s = Scene::start(db.clone()).await;

@@ -18,6 +18,10 @@ pub const LONGEST: (u32, u32) = (1920, 1080);
 /// 30 in a second look smooth, and cost less than what goes out at 60.
 const EVERY: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
+/// How often there is one of the whole screen, for drawing a frame on it. It stands still so long that
+/// a picture of itself in it doesn't flicker.
+const EVERY_WHOLE: Duration = Duration::from_secs(1);
+
 /// How much too early one may be. Pictures are captured at times of their own, and waiting for
 /// the next one would often leave a gap twice as long.
 const SLACK: Duration = Duration::from_millis(5);
@@ -82,6 +86,8 @@ impl SmallCover {
 #[derive(Default)]
 struct Wanted {
     size: Option<PreviewSize>,
+    /// Of the whole screen, and not of what viewers see.
+    is_whole: bool,
     next: Option<Instant>,
 }
 
@@ -111,21 +117,39 @@ impl Previews {
         self.wanted().size = size;
     }
 
+    /// Gives the whole screen as it was captured from now on, or what viewers see. The next one is
+    /// due at once.
+    pub fn look(&self, is_whole: bool) {
+        let mut wanted = self.wanted();
+        wanted.is_whole = is_whole;
+        wanted.next = None;
+    }
+
     pub fn is_on(&self) -> bool {
         self.wanted().size.is_some()
     }
 
-    /// How large one may be, if it is time to make one. Then the next is not due before some
-    /// time has passed.
+    /// How large one of what viewers see may be, if it is time to make one. Then the next is not due
+    /// before some time has passed.
     pub fn is_due(&self, now: Instant) -> Option<PreviewSize> {
+        self.is_any_due(false, now)
+    }
+
+    /// The same for one of the whole screen. Only whoever captures can make it.
+    pub fn is_whole_due(&self, now: Instant) -> Option<PreviewSize> {
+        self.is_any_due(true, now)
+    }
+
+    fn is_any_due(&self, is_whole: bool, now: Instant) -> Option<PreviewSize> {
         let mut wanted = self.wanted();
-        let size = wanted.size?;
+        let size = wanted.size.filter(|_| wanted.is_whole == is_whole)?;
+        let every = if is_whole { EVERY_WHOLE } else { EVERY };
         let next = wanted.next.unwrap_or(now);
         if now + SLACK < next {
             return None;
         }
         // After a pause, go on from now instead of catching up.
-        wanted.next = Some((next + EVERY).max(now + EVERY - SLACK));
+        wanted.next = Some((next + every).max(now + every - SLACK));
         Some(size)
     }
 
@@ -218,6 +242,23 @@ mod tests {
         assert_eq!(previews.is_due(after(1010)), None);
         previews.turn(None);
         assert_eq!(previews.is_due(after(2000)), None);
+    }
+
+    #[test]
+    fn is_of_the_whole_screen_only_when_asked_for() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let (previews, _pictures) = Previews::new();
+        previews.look(true);
+        assert_eq!(previews.is_whole_due(start), None);
+        previews.turn(Some(HD));
+        assert_eq!(previews.is_due(start), None);
+        assert_eq!(previews.is_whole_due(start), Some(HD));
+        assert_eq!(previews.is_whole_due(after(900)), None);
+        assert_eq!(previews.is_whole_due(after(1000)), Some(HD));
+        previews.look(false);
+        assert_eq!(previews.is_whole_due(after(1001)), None);
+        assert_eq!(previews.is_due(after(1001)), Some(HD));
     }
 
     #[test]

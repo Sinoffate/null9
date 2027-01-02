@@ -29,6 +29,7 @@ import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
@@ -45,6 +46,7 @@ import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/in_reach.dart';
 import '../timer/timer_sign.dart';
+import '../screen_part/part_choice.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -161,6 +163,8 @@ Future<void> pickShare(
       startsWithSound: sharesSound(settings),
       maySendSound: session.callChannel?.may('share_sound') ?? true,
       offersFormats: session.triesLater,
+      mayHaveLight: session.triesLater,
+      offersPart: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
@@ -199,7 +203,10 @@ Future<void> pickShare(
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
-      encoder: choice.encoder ?? const EncoderChoice(),
+      encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+        mayZoom: session.triesLater,
+      ),
+      pickPart: pickPartOf(context, choice),
     ),
   );
 }
@@ -280,7 +287,7 @@ class CallActions {
 
   Future<void> Function()? get uncover {
     final card = _session.pauseCard;
-    return _canCover && card.covering.isOn ? () async => card.uncover() : null;
+    return _canCover && card.canUncover ? () async => card.uncover() : null;
   }
 
   bool get _canCover => _settings.triesLater && _session.pauseCard.canCover;
@@ -1072,12 +1079,16 @@ class CallBar extends StatelessWidget {
               children: [
                 if (!isSignFixed) sign,
                 if (isShort)
-                  CallDetailsButton(
-                    connection: calls.connection,
+                  MovingSign(
+                    isMoving: state.isMoving,
                     colour: palette.listText,
-                    warning: palette.listAccent,
-                    isSmall: true,
-                    onCheck: () => showSoundCheck(context, session),
+                    child: CallDetailsButton(
+                      connection: calls.connection,
+                      colour: palette.listText,
+                      warning: palette.listAccent,
+                      isSmall: true,
+                      onCheck: () => showSoundCheck(context, session),
+                    ),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],

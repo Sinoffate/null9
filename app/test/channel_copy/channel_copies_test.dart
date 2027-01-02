@@ -176,6 +176,23 @@ void main() {
     expect(Directory('${root.path}/state').listSync(), isEmpty);
   });
 
+  test('asks for no file that someone cleared', () async {
+    api.posted.add(
+      messageAt(
+        15,
+        now.subtract(const Duration(minutes: 1)),
+        files: const [
+          SharedFile(id: 'd', name: 'old.zip', size: 9, isCleared: true),
+        ],
+      ),
+    );
+    final copy = await begin(open());
+    await copy.whenDone;
+    expect((copy.stage, copy.missing), (CopyStage.ready, 0));
+    expect(api.log, isNot(contains('read d')));
+    expect(page(copy, 'left-out.html'), contains('old.zip'));
+  });
+
   test('tells the channel first, and saves nothing if that fails', () async {
     api.copyFailure = _offline;
     final copies = open();

@@ -6,6 +6,7 @@
 - NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 - For Linux, the headers of VA-API, which come with that library.
+- For Linux, one file of that library's source with our small patch, and the headers it needs.
 
 Run it before the first build, and after a change here or in patches/.
 """
@@ -58,6 +59,14 @@ WEBRTC = {
     ),
 }
 
+# What reads a share from PipeWire, from the branch m150_release that the library was built from.
+# It has to change together with WEBRTC_TAG.
+SCREENCAST_URL = (
+    "https://raw.githubusercontent.com/webrtc-sdk/webrtc/"
+    "02b23792db1a0b33902ef2a9fa6707c9b01e5966/"
+    "modules/desktop_capture/linux/wayland/shared_screencast_stream.cc"
+)
+SCREENCAST_SHA256 = "ac52752731847d9e66ff45b2e80ac56e77746b5b9cb63b5835d4552eadc1092e"
 
 # NVIDIA's header, under the MIT licence, as FFmpeg keeps it. The same as in
 # ../native/hw_share/CMakeLists.txt, where a comment says more.
@@ -104,6 +113,15 @@ def replace(name: str, stamp: str, fill) -> None:
     mark.write_text(stamp)
 
 
+def apply(patch: Path, folder: Path) -> None:
+    # No fuzz: a patch that does not fit exactly must stop the build.
+    subprocess.run(
+        ["patch", "--strip=1", "--fuzz=0", "--batch", "--input", str(patch)],
+        cwd=folder,
+        check=True,
+    )
+
+
 def get_crate(name: str, version: str, sha256: str) -> None:
     patch = HERE / "patches" / f"{name}-{version}.patch"
 
@@ -112,12 +130,7 @@ def get_crate(name: str, version: str, sha256: str) -> None:
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             archive.extractall(folder, filter="data")
         source = folder / f"{name}-{version}"
-        # No fuzz: a patch that does not fit exactly must stop the build.
-        subprocess.run(
-            ["patch", "--strip=1", "--fuzz=0", "--batch", "--input", str(patch)],
-            cwd=source,
-            check=True,
-        )
+        apply(patch, source)
         for file in added:
             target = source / "include" / file.parent.name
             target.mkdir(exist_ok=True)
@@ -152,14 +165,30 @@ def main() -> None:
 
     replace("nvenc", NVENC_SHA256, fill_nvenc)
 
+    # Only parts of it, because the rest of that folder is an older system's.
+    system = KIT / "webrtc/include/build/linux/debian_bullseye_amd64-sysroot/usr/include"
+    screencast = HERE / "patches/screencast.patch"
+
     def fill_va(folder: Path) -> Path:
-        # Only these, because the rest of that folder is an older system's.
-        system = KIT / "webrtc/include/build/linux/debian_bullseye_amd64-sysroot/usr/include"
         shutil.copytree(system / "va", folder / "va/va")
         return folder / "va"
 
+    def fill_screencast(folder: Path) -> Path:
+        target = folder / "screencast"
+        target.mkdir()
+        name = SCREENCAST_URL.rpartition("/")[2]
+        (target / name).write_bytes(download(SCREENCAST_URL, SCREENCAST_SHA256))
+        apply(screencast, target)
+        pipewire = ("pipewire-0.3/pipewire", "spa-0.2/spa")
+        for headers in (*pipewire, "libdrm", "EGL", "GL", "KHR", "X11"):
+            shutil.copytree(system / headers, target / Path(headers).name)
+        shutil.copy(system / "gbm.h", target)
+        return target
+
     if platform.system() == "Linux":
         replace("va", webrtc_sha256, fill_va)
+        ours = hashlib.sha256(screencast.read_bytes()).hexdigest()
+        replace("screencast", f"{webrtc_sha256} {SCREENCAST_SHA256} {ours}", fill_screencast)
 
 
 if __name__ == "__main__":

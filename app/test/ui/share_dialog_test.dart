@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/screen_part.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/share_check/share_picks.dart';
@@ -53,7 +54,9 @@ void main() {
     bool maySendSound = true,
     bool offersStream = false,
     bool offersFormats = true,
+    bool mayHaveLight = false,
     bool makesWay = false,
+    bool offersPart = false,
     ShareLimits limits = const ShareLimits(),
   }) async {
     hold = Completer<void>();
@@ -78,7 +81,9 @@ void main() {
                 maySendSound: maySendSound,
                 offersStream: offersStream,
                 offersFormats: offersFormats,
+                mayHaveLight: mayHaveLight,
                 makesWay: makesWay,
+                offersPart: offersPart,
                 sendTest: sendTest,
               ),
             ),
@@ -363,6 +368,91 @@ void main() {
     expect(choice?.maxKbps, 1400);
   });
 
+  group('a light picture goes along', () {
+    Future<void> shareWith(
+      WidgetTester tester, {
+      int? steps,
+      Set<ShareEncoder> encoders = const {ShareEncoder.nvenc},
+      bool mayHaveLight = true,
+      Set<ShareFormat> formats = const {},
+      SharePicks picks = const SharePicks(),
+    }) async {
+      var tests = 0;
+      calls.encoders = {for (final one in encoders) one: formats};
+      await open(
+        tester,
+        startsWithPicks: picks,
+        mayHaveLight: mayHaveLight,
+        startsWithEncoder: const EncoderChoice(),
+        limits: const ShareLimits(maxKbps: 5000),
+        // Three to learn the distance, and then one for each step.
+        sendTest: steps == null
+            ? null
+            : (size, content, {required stopped}) async {
+                if (++tests > 3 + steps) {
+                  throw const ApiException(ApiProblem.tooFast, 'Slow down.');
+                }
+              },
+      );
+    }
+
+    testWidgets('if the upload has room for both', (tester) async {
+      await shareWith(tester, steps: 5);
+      expect(find.textContaining('at least 10 Mbps'), findsOneWidget);
+      expect(find.textContaining('sends up to 6.2 Mbps'), findsOneWidget);
+      expect(find.textContaining('a smaller picture'), findsOneWidget);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isTrue);
+      // It comes on top.
+      expect(choice?.maxKbps, 5000);
+    });
+
+    testWidgets('but never at the cost of the sharp one', (tester) async {
+      await shareWith(tester, steps: 4);
+      expect(find.textContaining('at least 6.8 Mbps'), findsOneWidget);
+      expect(find.textContaining('a smaller picture'), findsNothing);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+    });
+
+    testWidgets('if nobody knows the upload', (tester) async {
+      await shareWith(tester);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isTrue);
+    });
+
+    testWidgets('with AV1, and not with H.265', (tester) async {
+      for (final (format, isTwo) in [
+        (ShareFormat.av1, true),
+        (ShareFormat.h265, false),
+      ]) {
+        await shareWith(
+          tester,
+          formats: {format},
+          picks: SharePicks(format: format),
+        );
+        await share(tester);
+        expect(choice?.encoder?.format, format);
+        expect(choice?.encoder?.inTwoSizes, isTwo);
+      }
+    });
+
+    testWidgets('only with the switch and a graphics card', (tester) async {
+      await shareWith(tester, steps: 5, mayHaveLight: false);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+      calls.encoders = {ShareEncoder.nvenc: {}};
+      await shareWith(tester, steps: 5);
+      await pick(
+        tester,
+        find.byType(DropdownButtonFormField<ShareEncoder>),
+        'Processor',
+      );
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+    });
+  });
+
   group('sound', () {
     const title = 'Share sound too';
     Finder about(String words) => find.textContaining(words);
@@ -608,5 +698,122 @@ void main() {
   testWidgets('offers no stream where OBS can not send one', (tester) async {
     await open(tester);
     expect(find.text('Stream from OBS'), findsNothing);
+  });
+
+  group('a part of the screen', () {
+    const screen = (width: 1920, height: 1080);
+    const windows = ShareSupport(
+      screens: true,
+      windows: true,
+      encodesOnCard: true,
+    );
+    final all = find.widgetWithText(ChoiceChip, 'All of it');
+    final some = find.widgetWithText(ChoiceChip, 'A part of it');
+
+    FakeCallService onWindows() => FakeCallService(shareSupport: windows)
+      ..state.value = const CallState(phase: CallPhase.inCall)
+      ..encoders = const {ShareEncoder.card: {}}
+      ..look = ScreenLook(
+        size: ValueNotifier(screen),
+        pictures: const Stream.empty(),
+        onSize: (_, _) {},
+        over: Completer<void>().future,
+      );
+
+    Future<void> openIt(WidgetTester tester, {bool offersPart = true}) => open(
+      tester,
+      startsWithEncoder: const EncoderChoice(),
+      offersPart: offersPart,
+    );
+
+    Future<void> press(WidgetTester tester, Finder what) async {
+      await tester.ensureVisible(what);
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is offered for a whole screen only', (tester) async {
+      calls = onWindows();
+      await openIt(tester);
+      expect(some, findsNothing);
+      await press(tester, find.text('Notes'));
+      expect(some, findsNothing);
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, find.text('Share Screen 1'));
+      expect(choice!.isInPart, isFalse);
+    });
+
+    testWidgets('is not offered before someone tries what comes', (
+      tester,
+    ) async {
+      calls = onWindows();
+      await openIt(tester, offersPart: false);
+      await press(tester, find.text('Screen 1'));
+      expect(some, findsNothing);
+    });
+
+    testWidgets('is drawn first, and counts for that screen only', (
+      tester,
+    ) async {
+      calls = onWindows();
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      await press(tester, find.text('Back'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, some);
+      await press(tester, find.text('Left half'));
+      await press(tester, find.text('Use this part'));
+      expect(tester.widget<ChoiceChip>(some).selected, isTrue);
+      expect(find.text('960 × 1080'), findsOneWidget);
+      await press(tester, find.text('Notes'));
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, some);
+      await press(tester, find.text('Right half'));
+      await press(tester, find.text('Use this part'));
+      await press(tester, find.text('Share Screen 1'));
+      expect(choice!.isInPart, isTrue);
+      expect(choice!.part, ScreenPart.rightHalf(screen));
+    });
+
+    testWidgets('needs a graphics card that encodes', (tester) async {
+      calls = onWindows()..encoders = const {};
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(some).onSelected, isNull);
+      expect(find.textContaining('needs a graphics card'), findsOneWidget);
+    });
+
+    testWidgets('says when the screen could not be shown', (tester) async {
+      calls = onWindows()..look = null;
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      expect(find.textContaining('could not show your screen'), findsOneWidget);
+    });
+
+    testWidgets('comes after the question of the desktop', (tester) async {
+      calls = FakeCallService(
+        shareSupport: const ShareSupport(
+          screens: true,
+          windows: false,
+          desktopAsks: true,
+          desktopOffers: true,
+          encodesOnCard: true,
+        ),
+      );
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      expect(
+        find.textContaining('once your desktop has asked'),
+        findsOneWidget,
+      );
+      await press(tester, find.text('Share Screen 1'));
+      expect((choice!.isInPart, choice!.part), (true, null));
+    });
   });
 }

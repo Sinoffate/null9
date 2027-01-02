@@ -8,6 +8,8 @@ import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
 import 'cover.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
+import 'screen_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
 
@@ -17,6 +19,7 @@ class PartLimits {
     required this.frameRate,
     required this.height,
     required this.kbps,
+    this.hasLight = false,
   });
 
   /// The nearest that the program accepts.
@@ -24,20 +27,30 @@ class PartLimits {
     required int frameRate,
     required int? height,
     required int kbps,
+    bool hasLight = false,
   }) : this(
          frameRate: frameRate.clamp(1, 1000),
          height: height == null ? null : max(16, height),
          kbps: max(1, kbps),
+         hasLight: hasLight,
        );
 
   final int frameRate;
   final int? height;
   final int kbps;
 
+  /// Whether a smaller size may go out too, on top of [kbps]. The program sends it only if the
+  /// graphics card encodes H.264 or AV1, and stops it when there is no room.
+  final bool hasLight;
+
+  PartLimits get withoutLight =>
+      PartLimits(frameRate: frameRate, height: height, kbps: kbps);
+
   Map<String, Object?> toJson() => {
     'frame_rate': frameRate,
     'height': height,
     'kbps': kbps,
+    if (hasLight) 'light': LightSize.toJson(),
   };
 
   @override
@@ -45,10 +58,11 @@ class PartLimits {
       other is PartLimits &&
       other.frameRate == frameRate &&
       other.height == height &&
-      other.kbps == kbps;
+      other.kbps == kbps &&
+      other.hasLight == hasLight;
 
   @override
-  int get hashCode => Object.hash(frameRate, height, kbps);
+  int get hashCode => Object.hash(frameRate, height, kbps, hasLight);
 }
 
 /// A screen or window, by the number that Windows and the kit's list give it.
@@ -85,6 +99,10 @@ enum ShareReport {
 
   /// Viewers get the newest [SharePart.cover], and nothing else.
   covered,
+
+  /// The screen has another size than [ScreenPart.of]. Nothing of it goes out before there is
+  /// another part. See [SharePart.screen].
+  resized,
 }
 
 /// Why the sound of a share does not go along.
@@ -219,6 +237,10 @@ class SharePart implements KeyHolder {
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
   final _encoders = Completer<CardFormats>();
+
+  /// Whether [zoom] works on this computer. Known once [encoders] completes.
+  bool get zooms => _zooms;
+  bool _zooms = false;
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -263,6 +285,28 @@ class SharePart implements KeyHolder {
     'preview': {'width': _previewSize.width, 'height': _previewSize.height},
   });
 
+  /// The same pictures of the whole screen, one each second, where [place] says what viewers
+  /// see of it. Meanwhile [previews] show the whole screen too.
+  Stream<PreviewPicture> get looks => _looks.stream;
+  late final _looks = StreamController<PreviewPicture>.broadcast(
+    onListen: _startLooking,
+    onCancel: _stopLooking,
+  );
+  StreamSubscription<PreviewPicture>? _looking;
+
+  Future<void> _startLooking() async {
+    final looking = _looking = previews.listen(null);
+    await _say({'look': true});
+    // Those from before show only the part.
+    if (_looking == looking) looking.onData(_looks.add);
+  }
+
+  void _stopLooking() {
+    unawaited(_looking?.cancel());
+    _looking = null;
+    unawaited(_say({'look': false}));
+  }
+
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
@@ -276,13 +320,15 @@ class SharePart implements KeyHolder {
   /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
   /// share. Gives its width and height, or null if there is nothing to share.
   /// [name] is what the media server must call it. With [withSound], it also records what
-  /// the source plays, or the whole computer, but never what this app plays.
+  /// the source plays, or the whole computer, but never what this app plays. With [isInPart],
+  /// nothing of the source goes out before [place].
   Future<(int, int)?> choose(
     String name,
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
     bool withSound = false,
+    bool isInPart = false,
   }) {
     _say({
       'start': {
@@ -295,8 +341,10 @@ class SharePart implements KeyHolder {
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
           if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
+          if (encoder.mayZoom) 'may_zoom': true,
         },
         if (withSound) 'sound_without': pid,
+        if (isInPart) 'in_part': true,
       },
     });
     return _chosen.future;
@@ -393,6 +441,18 @@ class SharePart implements KeyHolder {
     _cover = cover == null ? null : _count;
     return isConfirmed;
   }
+
+  /// Enlarges the part around the mouse for all viewers, or shows everything again. Where it
+  /// can't work, the program passes over it. Not for [receive].
+  Future<void> zoom({required bool isOn}) => _say({'zoom': isOn});
+
+  /// Lets only [part] of the screen out from now on. Needs [choose] with a part. If there was
+  /// one before, the share has to be covered, or the program ends.
+  Future<void> place(ScreenPart part) => _say({'area': part});
+
+  /// The size of the whole screen, as [ShareReport.resized] said last.
+  (int, int)? get screen => _screen;
+  (int, int)? _screen;
 
   /// The number of the command for the cover that is wanted now.
   int? _cover;
@@ -494,6 +554,7 @@ class SharePart implements KeyHolder {
                 ]),
         };
         if (known.length != work.length) return false;
+        _zooms = report['zooms'] == true;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
         final format = switch (report['format']) {
@@ -534,6 +595,14 @@ class SharePart implements KeyHolder {
           Uint8List(width * height * 4),
         );
         _arrived = 0;
+      case {
+            'is': 'resized',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 && height > 0:
+        _screen = (width, height);
+        _reports.add(ShareReport.resized);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:

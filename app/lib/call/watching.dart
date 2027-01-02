@@ -4,11 +4,13 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'call_key_link.dart';
 import 'call_service.dart' show CallException;
+import 'picture_sizes.dart';
 import 'stream_details.dart';
 import '../terminal/terminal_socket.dart';
 import '../terminal/terminals.dart';
 import 'watch_agreement.dart';
 
+export 'picture_sizes.dart' show PictureChoice;
 export 'watch_agreement.dart' show WatchEnd, WatchPhase;
 
 /// What watching needs from the Null9 server that the person is signed in to.
@@ -100,6 +102,10 @@ abstract interface class Watching {
 
   /// Changes how loud the sound of a share is, for this device only. 1 is normal.
   void setVolume(WatchedShare share, double volume);
+
+  /// Chooses how sharp the picture of a share is, for this device only. It counts where
+  /// [WatchedShare.hasTwoSizes].
+  void chooseSize(WatchedShare share, PictureChoice choice);
 
   /// Answers a question in [OwnShareState.questions].
   void answer(ShareDevice device, {required bool mayWatch});
@@ -223,6 +229,8 @@ class WatchedShare {
     this.volume = 1,
     this.volumeBefore = 1,
     this.isPaused = false,
+    this.hasTwoSizes = false,
+    this.choice = PictureChoice.automatic,
     this.isPausedBySharer = false,
     this.streamId,
   });
@@ -266,10 +274,18 @@ class WatchedShare {
   /// Whether there is nothing to see, and the share goes on.
   bool get isResting => isPaused || isPausedBySharer;
 
+  /// Whether the sharer sends a light picture next to the sharp one.
+  final bool hasTwoSizes;
+
+  /// Which of them this person wants.
+  final PictureChoice choice;
+
   /// The stream that this is the picture of. Null for a share that belongs to a call.
   final String? streamId;
 
   (
+    Object?,
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -299,6 +315,8 @@ class WatchedShare {
     volumeBefore,
     isPaused,
     isPausedBySharer,
+    hasTwoSizes,
+    choice,
     streamId,
   );
   @override

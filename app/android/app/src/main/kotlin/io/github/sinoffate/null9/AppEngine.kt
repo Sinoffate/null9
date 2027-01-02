@@ -83,6 +83,7 @@ object AppEngine {
         InstalledByChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
+        CallNetwork(messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)

@@ -361,8 +361,8 @@ pub async fn choose(
     let mut tx = app.db.begin().await?;
     let (Locked { message, vote }, access) = lock(&mut tx, message_id, caller.user_id).await?;
     let takes_back = body.games.is_empty() && body.times.is_empty();
-    if access.timed_out_until.is_some() && !takes_back {
-        return Err(Error::Forbidden("You can't vote during a timeout."));
+    if !takes_back {
+        access.require_more_than_reading("You can't vote during a timeout.")?;
     }
     if vote.state != Stage::Open {
         return Err(OVER);

@@ -59,6 +59,12 @@ final streamsPage = SettingsPage(
     settings: settings,
     hasCardDecoding: CardDecoding.here != null,
     hasPauseCard: settings.triesLater && canShare(session.calls, settings),
+    zoomOf:
+        settings.triesLater &&
+            canShare(session.calls, settings) &&
+            !session.calls.shareSupport.isPhone
+        ? session.calls
+        : null,
   ),
 );
 

@@ -69,6 +69,10 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **Your call comes along when you leave the Wi-Fi.** On Android, Windows and Linux, the call moves to
+  mobile data or another network by itself, and back again at home. On a phone that takes about a
+  second. On a computer, others can miss what you say for 3 to 4 seconds. "Changing networks" shows if it
+  takes longer than a moment. If your server can only be reached at home, Null9 says so.
 - **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
   quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
   stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this
@@ -111,11 +115,24 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Streams
 
+- **A light picture for slow connections.** When your graphics card encodes your share or stream and your upload has
+  room, Null9 sends a second, smaller picture of 540 lines. Viewers with a slow connection get that one, and all others
+  stay sharp. The small pictures of several streams use it too. To choose yourself, press the button for sharpness while
+  you watch: "Automatic", "Sharp" or "Light". Not for H.265, or streams from OBS.
 - **Cover your screen with a card.** While you share or stream, press "Cover", or a key of your own. Viewers stay and see
   a card instead of your screen: a few words on a color, or a picture of yours, from the page "Streams" in the settings. Null9
   says "Viewers see the pause card" once it is up. Look for that before you open something private. The sound of your computer
   stops meanwhile, unless you choose otherwise. Your microphone stays as it is. In some shares viewers see "Paused" and no
   picture instead of the card, such as from a phone. Not for streams from OBS, which has scenes for this.
+- **Zoom in for your viewers.** While you share a screen or a window, press "Zoom in", or hold a key that you choose
+  under "Hotkeys". Everyone who watches then sees the part around your mouse twice as large. It works on GNOME and KDE under
+  Wayland, and on Windows while your graphics card encodes the share. Null9 settings, under "Streams", say why if it can't.
+  Not for streams from OBS.
+- **Share only a part of your screen.** Choose a whole screen to share or stream, press "A part of it", and draw a frame on the
+  picture of your screen. Viewers see only what is inside it, such as your game on a very wide screen. "Move the frame" changes
+  it later, and viewers see the pause card meanwhile. The same happens when your screen changes its size, until you have
+  looked at the frame again. What opens inside the frame is seen too, such as a notification. It needs Wayland, or Windows
+  with a graphics card that encodes the share.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
@@ -334,6 +351,10 @@ without the switch "Try what comes after 0.5.0", which
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
   the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
   is removed there is out of Null9 within an hour, with Authelia within a day.
+- **See what takes up space, and clear old large files.** "What takes up space" is behind "Server" in the
+  server settings, for whoever may delete messages. It lists the files before anything goes, leaves out
+  pinned ones and the photo wall, and can bring files back for 7 days. The messages stay. "Health" shows how much each
+  server on the machine takes, without the names of files.
 
 ## Memories
 

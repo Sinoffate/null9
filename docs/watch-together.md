@@ -181,6 +181,8 @@ Each part is its own pull request. Everything that people can notice stays behin
 5. A trial that signs in to Plex and plays a film on the three systems. It also has to show that the
    token for a shared server doesn't open the account, and what the ids look like. If that token
    does open it, this part needs a new design.
+   [It doesn't, and the ids have the form above](../tests/plex/README.md#results). Playing a film on
+   the three systems is still to be tried.
 6. Plex in the app.
 
 Video files on someone's computer are not part of this, because the others don't have them.

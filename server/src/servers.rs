@@ -20,6 +20,7 @@ use crate::{
     lockdown::{self, Lockdown},
     log::Entry,
     move_in::MoveIn,
+    newcomers,
     permissions::Permissions,
     quotes, reports,
     role_limits::{Limit, Limits},
@@ -113,6 +114,9 @@ pub struct Details {
     /// When the caller's timeout ends, if they have one.
     #[serde(with = "time::serde::rfc3339::option")]
     timed_out_until: Option<OffsetDateTime>,
+    /// How many seconds the caller can only read because they are new, or null. Not a time, so
+    /// that a wrong clock does no harm.
+    writes_in_seconds: Option<i64>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -143,10 +147,16 @@ pub struct Details {
     has_pins: bool,
     /// The same for the game shelf.
     has_shelf: bool,
+    /// The same for shared save games.
+    has_shared_worlds: bool,
     /// The same for polls.
     has_polls: bool,
+    /// Whether a preview takes several roles, and a trial run says what some roles would see.
+    has_role_previews: bool,
     /// Whether people can ask for players here. That also takes calls.
     has_players: bool,
+    /// Whether asks for players and events can have spots.
+    has_spots: bool,
     /// Whether people can vote on a game night here.
     has_game_votes: bool,
     /// So that an app can tell that groups can lie in other groups.
@@ -177,8 +187,16 @@ pub struct Details {
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for the waiting list of a full team.
+    has_waiting_list: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
+    /// The same for lists of shared costs. Says nothing of whether there are any.
+    has_costs: bool,
+    /// The same for what members can help with.
+    has_can_help: bool,
+    /// The same for the history of a person.
+    has_history: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
     /// Missing on servers without a quote book.
@@ -187,10 +205,14 @@ pub struct Details {
     has_shared_list: bool,
     /// The host's own AI, or null without a model.
     ai: Option<ai::Seen>,
+    /// Whether files can be cleared here, for the same reason.
+    has_clearing: bool,
     /// Where idle people's apps move to, or null when this is off.
     away: Option<Away>,
     /// The one that is on, or null.
     lockdown: Option<Lockdown>,
+    /// What people have to do before they are in. Older servers ask nothing.
+    newcomer_checks: newcomers::Summary,
 }
 
 #[derive(Deserialize)]
@@ -304,7 +326,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let mut db = app.db.acquire().await?;
     // Read the event number first: anything that changes while the rest loads is
     // then delivered again as a live update instead of being missed.
-    let server: Server = sqlx::query_as(
+    let server: Option<Server> = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
@@ -314,8 +336,9 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     )
     .bind(id)
     .bind(user_id)
-    .fetch_one(&mut *db)
+    .fetch_optional(&mut *db)
     .await?;
+    let Some(server) = server else { return Err(newcomers::refusal(&mut db, id, user_id).await?) };
     let access = Access::load(&mut db, id, user_id).await?;
     let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
@@ -328,12 +351,14 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let away = away::seen_by(&mut db, &access).await?;
     let lockdown = lockdown::seen_by(&mut db, &access).await?;
     let owner_change = stand_ins::last_change(&mut db, id).await?;
+    let newcomer_checks = newcomers::summary(&mut db, id).await?;
     let quotes = quotes::summary(&mut db, &access, &visible).await?;
     Ok(Details {
         server,
         permissions: access.server,
         limits: access.limits,
         timed_out_until: access.timed_out_until,
+        writes_in_seconds: access.writes_in(),
         roles,
         groups,
         channels,
@@ -351,8 +376,11 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_shared_list: true,
         has_shelf: true,
+        has_shared_worlds: true,
         has_polls: true,
+        has_role_previews: true,
         has_players: app.media.is_some(),
+        has_spots: true,
         has_game_votes: true,
         has_inner_groups: true,
         has_forms: true,
@@ -368,12 +396,18 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_celebrations: true,
         has_predictions: true,
         has_picks: true,
+        has_waiting_list: true,
         has_stand_ins: true,
+        has_costs: true,
+        has_can_help: true,
+        has_history: true,
         owner_change,
         quotes,
         ai: ai::seen(app),
+        has_clearing: true,
         away,
         lockdown,
+        newcomer_checks,
     })
 }
 

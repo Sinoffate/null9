@@ -605,8 +605,9 @@ pub(super) async fn bring_back(
     }
     let files: Vec<(Uuid, bool)> = sqlx::query_as(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
-         WHERE EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept)
-         RETURNING id, gif_id IS NULL",
+         WHERE f.gone_at IS NOT NULL
+             OR EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept)
+         RETURNING id, gif_id IS NULL AND gone_at IS NULL",
     )
     .bind(&kept.files)
     .fetch_all(&mut *db)

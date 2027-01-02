@@ -576,6 +576,35 @@ abstract interface class Null9Api implements FileSource {
   /// Everyone whose files and links are in a channel, by name.
   Future<List<SharedBy>> sharedBy(String channelId);
 
+  /// What takes up space on a server, in the channels where the person may delete messages.
+  Future<ServerSpace> space(String serverId);
+
+  /// Files larger than [largerThan] bytes and older than [olderThan] days, the largest first.
+  /// The second part says whether there are more.
+  Future<(List<OldFile>, bool)> oldFiles(
+    String serverId, {
+    required int largerThan,
+    required int olderThan,
+    String? channelId,
+  });
+
+  /// Clears exactly these files, apart from those that are gone meanwhile. Pinned ones stay
+  /// unless [pinnedIds] has them too.
+  Future<FilesTotal> clearFiles(
+    String serverId,
+    List<String> ids, {
+    List<String> pinnedIds = const [],
+  });
+
+  /// Brings back what one clearing took. That fails once its 7 days are over.
+  Future<FilesTotal> bringBack(String serverId, String clearingId);
+
+  /// What files take on the whole machine. Only for whoever runs it.
+  Future<MachineSpace> machineSpace();
+
+  /// Takes cleared files off the disk for good, up to the clearing [upTo], on every server.
+  Future<FilesTotal> freeCleared(String upTo);
+
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});

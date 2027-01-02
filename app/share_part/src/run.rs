@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::area::Scope;
 use crate::capture::{self, Picture, Source};
 use crate::cover::{self, Cover};
 use crate::obs::receiver::{self, News};
@@ -118,6 +119,7 @@ impl Session {
         let mut source = Some(source);
         // Set while we may still be told where to wait for OBS.
         let mut may_open = false;
+        let mut may_zoom = false;
         loop {
             let message = match lines.next(SILENCE)? {
                 Ok(line) => reader.read(&line),
@@ -139,12 +141,16 @@ impl Session {
                     let (work, newer): (Vec<_>, Vec<_>) = capture::encoders()
                         .into_iter()
                         .partition(|(_, format)| *format == Format::H264);
-                    let work = work.into_iter().map(|(encoder, _)| encoder).collect();
-                    self.tell(&Report::Encoders { work, newer });
+                    let work = work.into_iter().map(|(encoder, _)| encoder).collect::<Vec<_>>();
+                    let zooms = capture::zooms(&work);
+                    self.tell(&Report::Encoders { work, newer, zooms });
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
-                (Command::Start(settings), None) => self.start(settings, source.take()?),
+                (Command::Start(settings), None) => {
+                    may_zoom = settings.may_zoom;
+                    self.start(settings, source.take()?);
+                }
                 (Command::Receive(Stream { name, limits }), None) => {
                     // The password comes next, and no desktop looks at us here.
                     process::hide_memory();
@@ -165,6 +171,17 @@ impl Session {
                 }
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
+                }
+                (Command::Zoom(is_wanted), Some(share)) if !share.is_stream() => {
+                    share.zoom(is_wanted && may_zoom);
+                }
+                (Command::Area(area), Some(share)) if share.has_picture() => {
+                    if !share.place(area) {
+                        return Some(Why::NotUnderstood);
+                    }
+                }
+                (Command::Look(is_wanted), Some(share)) if share.is_in_part() => {
+                    self.previews.look(is_wanted);
                 }
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {
@@ -246,6 +263,7 @@ impl Session {
             settings.limits,
             settings.format,
             with_sound,
+            if settings.in_part { Scope::Nothing } else { Scope::Whole },
             self.reporter(),
         );
         let _ = self.share.set(share);
@@ -269,7 +287,7 @@ impl Session {
             let show = Box::new(move |picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");
                 let Some(mut picture) = picture else { return share.wanted() };
-                if let Picture::Plain(picture) = &mut picture
+                if let Picture::Plain { picture, .. } = &mut picture
                     && let Some(most) = shown.previews.is_due(Instant::now())
                 {
                     // The person sees what viewers see.

@@ -17,6 +17,7 @@ import 'call/microphone_access.dart';
 import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
+import 'call/network_changes.dart';
 import 'call/placed_tracks.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
@@ -271,6 +272,7 @@ Future<void> main(List<String> arguments) async {
     idleTime: phone == null
         ? Pads.withThem(KeySystem.current.idleTime, pads)
         : () => notifications.screenOffTime(),
+    networks: NetworkChanges.ofThisSystem(),
     askStillThere: sounds.askStillThere,
     counted: sounds.counted,
     makingWay: switch (PhoneSystem.forThisSystem()) {

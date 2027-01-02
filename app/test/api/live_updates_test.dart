@@ -49,6 +49,31 @@ void main() {
     live.stop();
   });
 
+  testWidgets('connects again at once in another network', (tester) async {
+    live.networkChanged();
+    expect(server.attempts, 0);
+    live.start();
+    await tester.pump();
+    server.ready({'s1': 6});
+    await tester.pump();
+    final old = server.socket;
+    live.networkChanged();
+    // Whatever is sent before the next connection is lost.
+    expect(live.status.value.isConnected, isFalse);
+    expect(live.status.value.retryAt, isNull);
+    await tester.pump();
+    expect(server.attempts, 2);
+    expect(server.socket, isNot(old));
+    server.ready({'s1': 6});
+    await tester.pump();
+    expect(live.status.value.isConnected, isTrue);
+    live
+      ..stop()
+      ..networkChanged();
+    await tester.pump();
+    expect(server.attempts, 2);
+  });
+
   testWidgets('connects again with new cursors, waiting longer each time', (
     tester,
   ) async {

@@ -1022,6 +1022,104 @@ void main() {
     expect((ben.id, ben.name), ('u2', 'Ben'));
   });
 
+  test('shows what takes up space, and clears and brings back files', () async {
+    void asked(String method, String path, [Object? body]) {
+      expect((requests.last.$1, requests.last.$2), (method, '/api/v1$path'));
+      if (body != null) expect(requests.last.$3, body);
+    }
+
+    const total = {'files': 2, 'size': 30};
+    answer = (request, _) => reply(request, 200, {
+      ...total,
+      'channels': [
+        {'channel_id': 'c1', ...total},
+      ],
+      'people': [
+        {'user_id': 'u2', 'name': 'Ben', ...total},
+      ],
+      'kinds': [
+        {'kind': 'pictures', ...total},
+      ],
+      'cleared': [
+        {
+          'id': 'k1',
+          'cleared_by': 'u1',
+          'cleared_by_name': 'Ann',
+          'cleared_at': '2026-12-27T10:00:00Z',
+          'until': '2027-01-03T10:00:00Z',
+          ...total,
+        },
+      ],
+    });
+    final space = await api.space('s1');
+    asked('GET', '/servers/s1/space');
+    expect((space.total.files, space.total.size), (2, 30));
+    expect(space.channels.single.$1, 'c1');
+    expect(space.people.single.$1, 'Ben');
+    expect(space.kinds.single.$1, SharedKind.pictures);
+    final clearing = space.cleared.single;
+    expect((clearing.id, clearing.byName), ('k1', 'Ann'));
+    expect(clearing.until, DateTime.utc(2027, 1, 3, 10));
+
+    answer = (request, _) => reply(request, 200, {
+      'files': [
+        {
+          'id': 'f1',
+          'name': 'raid.mp4',
+          'size': 30,
+          'channel_id': 'c1',
+          'message_id': 'm1',
+          'author_id': 'u2',
+          'author_name': 'Ben',
+          'sent_at': '2025-03-14T10:00:00Z',
+          'pinned': true,
+        },
+      ],
+      'has_more': true,
+    });
+    final (files, hasMore) = await api.oldFiles(
+      's1',
+      largerThan: 20,
+      olderThan: 365,
+      channelId: 'c1',
+    );
+    asked('POST', '/servers/s1/space/files', {
+      'larger_than': 20,
+      'older_than': 365,
+      'channel_id': 'c1',
+    });
+    expect(
+      (files.single.id, files.single.isPinned, hasMore),
+      ('f1', true, true),
+    );
+
+    answer = (request, _) => reply(request, 200, {'id': null, ...total});
+    final cleared = await api.clearFiles('s1', ['f1', 'f2'], pinnedIds: ['f1']);
+    asked('POST', '/servers/s1/space/clearings', {
+      'file_ids': ['f1', 'f2'],
+      'pinned_file_ids': ['f1'],
+    });
+    expect(cleared.files, 2);
+    expect((await api.bringBack('s1', 'k1')).size, 30);
+    asked('DELETE', '/servers/s1/space/clearings/k1');
+    await api.freeCleared('k1');
+    asked('POST', '/space/free', {'up_to': 'k1'});
+
+    answer = (request, _) => reply(request, 200, {
+      'size': 90,
+      'most': 100,
+      'servers': [
+        {'name': 'nullHybrid', ...total},
+      ],
+      'private': total,
+      'cleared': {...total, 'servers': 1, 'up_to': 'k1'},
+    });
+    final machine = await api.machineSpace();
+    asked('GET', '/space');
+    expect((machine.size, machine.most, machine.upTo), (90, 100, 'k1'));
+    expect((machine.clearedServers, machine.private.size), (1, 30));
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',
