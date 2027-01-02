@@ -264,7 +264,7 @@ Someone who is not in the call connects to the channel's room as
 
 ## Two sizes
 
-A share that a graphics card encodes in H.264 can go out in two sizes: the one that the sharer
+A share that a graphics card encodes in H.264 or AV1 can go out in two sizes: the one that the sharer
 chose, and a light one of 540 lines with up to 1.2 Mbps. One encryptor with one key does both, as
 [call keys](call-keys.md) says. So both reach the same people, and nobody else.
 
