@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:material_ui/material_ui.dart' show Scrollable, Tooltip;
 import 'package:null9/api/models.dart';
 import 'package:null9/counters/counter_row.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/screens/settings_view.dart';
+import 'package:null9/screens/voice_pages.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
@@ -125,6 +128,69 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(hotkeys.choices[more], isNull);
+    });
+
+    testDesktop('not for one that went while the window was open', (
+      tester,
+    ) async {
+      await openMenu(tester);
+      await tapOn(tester, find.text('Hotkeys…'));
+      it.live.push({
+        'type': 'counters',
+        'server_id': 's1',
+        'channel_id': 'netcode',
+        'counters': <Object>[],
+      });
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Set').first);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+      await tester.pumpAndSettle();
+      expect(hotkeys.choices[more], isNotNull);
+      await tapOn(tester, button('Done'));
+      expect(hotkeys.choices[more], isNull);
+    });
+
+    testDesktop('the settings list those with a key, and clear them', (
+      tester,
+    ) async {
+      await openMenu(tester);
+      await tapOn(tester, find.text('Hotkeys…'));
+      await tapOn(tester, find.text('Set').first);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('Done'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(
+        tester,
+        find.descendant(
+          of: find.byType(SettingsList),
+          matching: find.text('Hotkeys'),
+        ),
+      );
+      final row = find.text('One more for Deaths');
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(HotkeysPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('Your counters'), findsOneWidget);
+      expect(find.text('One less for Deaths'), findsNothing);
+      await tapOn(
+        tester,
+        find.byWidgetPredicate(
+          (one) =>
+              one is Tooltip &&
+              one.message == 'Clear the key for One more for Deaths',
+        ),
+      );
+      expect(hotkeys.choices[more], isNull);
+      expect(row, findsNothing);
+      expect(find.text('Your counters'), findsNothing);
     });
 
     testDesktop('not without the right to count', (tester) async {

@@ -7,8 +7,28 @@ import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../permissions/parts.dart' show Muted;
 import '../screens/call_places.dart';
+import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import 'counter_words.dart';
 import 'kept_counters.dart';
+
+/// The counters that have a key on this device, by the names that may be on screen now.
+List<CounterHotkey> counterKeys(
+  BuildContext context,
+  Hotkeys hotkeys,
+  Settings settings,
+) => [
+  for (final use in hotkeys.choices.uses)
+    if (use is CounterHotkey)
+      switch (settings.nameOfCounter(use.counterId)) {
+        final name? => CounterHotkey(
+          use.counterId,
+          use.step,
+          name: StreamerScope.safeText(context, name),
+        ),
+        null => use,
+      },
+];
 
 /// Has the person choose keys that count [counter], for this device.
 Future<void> showCounterHotkeys(
@@ -28,7 +48,12 @@ Future<void> showCounterHotkeys(
     context,
     _HotkeysWindow(hotkeys: hotkeys, counter: counter, uses: uses),
   );
-  if (uses.every((use) => hotkeys.choices[use] == null)) {
+  if (kept.nameOf(counter.id) == null) {
+    // Someone removed the counter while the window was open.
+    await hotkeys.change(
+      uses.fold(hotkeys.choices, (all, use) => all.having(use, null)),
+    );
+  } else if (!hotkeys.choices.hasKeyFor(counter.id)) {
     kept.dropName(counter.id);
   }
 }

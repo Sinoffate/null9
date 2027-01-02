@@ -11,6 +11,7 @@ import '../cameras/camera_settings.dart';
 import '../control/programs.dart';
 import '../headset/headset_buttons.dart';
 import '../headset/headset_settings.dart';
+import '../counters/counter_hotkeys.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../sound_packs/app_sounds.dart';
@@ -251,6 +252,9 @@ class HotkeysPage extends StatelessWidget {
       children: [
         HotkeySettings(
           hotkeys: VoiceScope.hotkeysOf(context)!,
+          counters: settings.triesLater
+              ? counterKeys(context, VoiceScope.hotkeysOf(context)!, settings)
+              : const [],
           system: KeySystem.current,
           hasCameras: settings.triesNext,
           hasSigns: settings.triesLater,

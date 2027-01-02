@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_key_link.dart';
+import 'package:null9/call/streaming.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/counters/counter_on_stream.dart';
 
@@ -184,6 +185,29 @@ void main() {
       await tapOn(tester, button('Show it'));
       expect(it.api.log, contains('show d on hills bottomLeft'));
       expect(find.text('Show Deaths on my stream'), findsNothing);
+    });
+
+    testDesktop('can bring it back into their own preview', (tester) async {
+      it.api.posted.add(_stream(by: 'ann'));
+      it.calls.streaming
+        ..preview = const Text('what I stream')
+        ..state.value = const StreamState(
+          phase: StreamPhase.live,
+          channelId: 'room',
+          streamId: 'hills',
+        );
+      it.calls.watching.state.value = const WatchState(
+        own: OwnShareState(channelId: 'room', streamId: 'hills'),
+      );
+      await it.open(tester);
+      await tapOn(tester, button('Show preview').first);
+      expect(find.byTooltip('Show the counter'), findsNothing);
+      it.session.counters.setHiddenOn('hills', isHidden: true);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.byTooltip('Show the counter'));
+      expect(it.session.counters.isHiddenOn('hills'), isFalse);
+      expect(find.byTooltip('Show the counter'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testDesktop('takes it off', (tester) async {

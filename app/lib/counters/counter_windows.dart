@@ -9,6 +9,7 @@ import '../permissions/parts.dart' show Muted;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/covered.dart';
 import '../theme/palette.dart';
 import 'counter_words.dart';
 import 'counters_scope.dart';
@@ -143,6 +144,16 @@ class _CounterWindowState extends State<_CounterWindow> {
     }
   }
 
+  Widget _nameField() => LabelledField(
+    label: 'Name',
+    controller: _name,
+    autofocus: true,
+    isEnabled: !_isBusy,
+    longest: Counter.longestName,
+    onChanged: (_) => setState(() {}),
+    onSubmitted: () => unawaited(_send()),
+  );
+
   @override
   Widget build(BuildContext context) {
     final channel = widget.channel;
@@ -157,15 +168,12 @@ class _CounterWindowState extends State<_CounterWindow> {
         ),
       ],
       children: [
-        LabelledField(
-          label: 'Name',
-          controller: _name,
-          autofocus: true,
-          isEnabled: !_isBusy,
-          longest: Counter.longestName,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: () => unawaited(_send()),
-        ),
+        if (widget.counter case final old?
+            when counterName(context, old) != old.name)
+          // What is sent stays the name itself.
+          Covered(what: 'The name', child: _nameField())
+        else
+          _nameField(),
         LabelledField(
           label: channel == null ? 'Number' : 'Starts at',
           controller: _number,

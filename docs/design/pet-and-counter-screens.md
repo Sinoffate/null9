@@ -63,6 +63,8 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
 
 - **Hotkeys** belong to one person on one device. None is set at first. A key that Null9 already uses
   is refused, with what it does. They work while Null9 is connected, also outside the call.
+- **In the settings,** the page "Hotkeys" lists the counters that have a key under "Your counters", and can
+  clear it there. So nobody keeps a key for a counter that they can't see any more.
 - **On a Wayland desktop** they work only during a call, and the window says so. The desktop has to be
   asked for all of Null9's keys at once. Outside a call that would keep the key for talking from every other app.
   Someone who set a key for screenshots has accepted that, so their counter keys work outside a call too.
@@ -71,11 +73,12 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
   sounds. A press without a connection is not sent later.
 - **"Text file for OBS"** writes the file again at every change, while Null9 runs. It goes on after Null9
   restarts, until "Stop the text file", which takes the entry's place in the menu. The file is named after the
-  counter, with only its letters and numbers, and keeps that name if the counter is renamed, so
+  counter, with only its letters and numbers and never with an invite, and keeps that name if the counter is renamed, so
   that OBS still finds it. If the file can't be written, the window says so and why.
-- **Removing** asks first, because it can't be undone. Everyone's hotkeys for it go with it.
+- **Removing** asks first, because it can't be undone. Everyone's hotkeys for it go with it, as soon as their Null9 hears of it.
 - **In streamer mode** an invite or the server's address in a name is hidden, as in messages. That also
-  holds for the text file and for the corner of a stream.
+  holds for what the text file says, and for the corner of a stream. The window to change a counter shows
+  the name after "Show anyway".
 
 ### On a stream
 
@@ -88,7 +91,8 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
   picture if the counter is removed.
 - **"Hide the counter"** shows when the pointer is over the picture, or by keyboard. It hides it for
   this stream on this device. "Show the counter" is then in "More" below the picture.
-- **The person who streams** sees it in their own preview too, with "Take it off" in the menu.
+- **The person who streams** sees it in their own preview too, with "Take it off" in the menu. If they hide it
+  there, a button beside the preview shows it again.
 - **At a top corner** it stands 56 pixels lower, so that it never lies under the buttons there.
 - It has a dark background of its own, so it is readable on any picture. It gets smaller
   with the picture, down to 14 pixels for the text, and is left out below a width of 320.

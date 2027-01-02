@@ -51,8 +51,7 @@ class _FileWindowState extends State<_FileWindow> {
       _problem = null;
     });
     final kept = widget.kept;
-    await kept.startFile(widget.channel.id, _counter, _text);
-    final problem = kept.problemOf(_counter.id);
+    final problem = await kept.startFile(widget.channel.id, _counter, _text);
     // Otherwise it would go on trying without anyone having agreed.
     if (problem != null) kept.stopFile(_counter.id);
     if (!mounted) return;

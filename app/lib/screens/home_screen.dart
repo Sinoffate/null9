@@ -1117,16 +1117,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyUse use) {
+    // Has nothing to do with a call.
+    if (use case final CounterHotkey hotkey) {
+      unawaited(_count(hotkey));
+      return;
+    }
     // The call is on the page for guests, which has the buttons for it.
     if (_session.isCallElsewhere && !_worksWithoutCall.contains(use)) return;
     final call = CallActions(context, _session, widget.settings, _priority);
     if (use case SoundHotkey(:final soundId)) {
       final sound = _board?.find(soundId);
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
-      return;
-    }
-    if (use case final CounterHotkey hotkey) {
-      unawaited(_count(hotkey));
       return;
     }
     // The run timer hears about its own.
@@ -1336,7 +1337,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<KeptTab> _tabsOf(Channel channel) => [
     if (channel.kind == ChannelKind.text) ..._textTabsOf(channel),
     if (_session.hasCountersIn(channel.id) &&
-        (_keptTabs[channel.id] == KeptTab.counters || _hasCounters(channel)))
+        // While it is open, it stays although the last one was removed.
+        (_pins?.channelId == channel.id &&
+                _keptTabs[channel.id] == KeptTab.counters ||
+            _hasCounters(channel)))
       KeptTab.counters,
   ];
 
@@ -1399,6 +1403,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _task = null;
     _isTableOpen = false;
     _pins = (channelId: channel.id, covers: _session.thread);
+    // Otherwise the tab would be gone once the last thing in it is.
+    if (_tabsOf(channel).firstOrNull case final first?) {
+      _keptTabs[channel.id] ??= first;
+    }
   });
 
   void _showPins(Channel channel) => _showKept(channel, tab: KeptTab.pins);

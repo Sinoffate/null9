@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
+import '../counters/counter_on_stream.dart';
+import '../counters/counters_scope.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_reactions/floating_reactions.dart';
@@ -38,6 +41,15 @@ Widget? _previewOf(Session session, {bool hasControls = false}) {
   );
 }
 
+/// The own stream, if this person hid the counter on it for themselves.
+Message? _hiddenCounterOf(Session session) {
+  final own = session.calls.watching.state.value.own?.streamId;
+  final stream = own == null ? null : session.streams.find(own);
+  return stream != null && ShowCounterButton.isNeeded(session, stream)
+      ? stream
+      : null;
+}
+
 /// What this person shares or streams, as a window of its own shows it. The controls stay in
 /// the call panel.
 class OwnShareSource implements StreamSource {
@@ -45,6 +57,8 @@ class OwnShareSource implements StreamSource {
     : changes = Listenable.merge([
         _session.calls.state,
         _session.calls.streaming.state,
+        _session.calls.watching.state,
+        _session.counters,
       ]);
 
   final Session _session;
@@ -66,7 +80,10 @@ class OwnShareSource implements StreamSource {
   Widget picture() =>
       _previewOf(_session, hasControls: true) ?? const SizedBox.shrink();
   @override
-  List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
+  List<Widget> controls({ValueChanged<bool>? onHold}) => [
+    if (_hiddenCounterOf(_session) case final stream?)
+      ShowCounterButton(session: _session, stream: stream),
+  ];
   @override
   Widget? side({required VoidCallback onClose}) => null;
 }
@@ -192,6 +209,15 @@ class _OwnPreviewState extends State<OwnPreview> {
                     () => windows!.close(_source),
                   )
                 else ...[
+                  if (_hiddenCounterOf(widget.session) case final stream?)
+                    button(
+                      counterIcon,
+                      'Show the counter',
+                      () => widget.session.counters.setHiddenOn(
+                        stream.id,
+                        isHidden: false,
+                      ),
+                    ),
                   if (windows?.isSupported ?? false)
                     button(
                       Icons.open_in_new,

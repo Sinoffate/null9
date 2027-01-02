@@ -118,6 +118,12 @@ extension SavedCounters on Settings {
     counters.isEmpty ? null : jsonEncode(counters.toList()),
   );
 
+  /// The ids of all that the account has a hotkey for.
+  Iterable<String> countersWithKeys(String accountId) => [
+    for (final one in _countersOf(accountId))
+      if (one.hasHotkey) one.id,
+  ];
+
   /// Null for one that nothing is kept about.
   String? nameOfCounter(String id) => [
     for (final key in choicesWith(_prefix))
@@ -202,6 +208,13 @@ class KeptCounters extends ChangeNotifier {
   void keepName(String channelId, Counter counter) =>
       _put(counter, channelId, hasHotkey: true, file: fileOf(counter.id));
 
+  /// Forgets the names of counters without a hotkey, such as after all were reset.
+  void dropNamesWithout(bool Function(String counterId) hasKey) {
+    for (final one in _kept.values.toList()) {
+      if (one.hasHotkey && !hasKey(one.id)) dropName(one.id);
+    }
+  }
+
   /// To call when a counter has no hotkey any more.
   void dropName(String counterId) {
     if (_kept[counterId] case final one?) {
@@ -209,13 +222,26 @@ class KeptCounters extends ChangeNotifier {
     }
   }
 
+  /// [counter] as it is now, which may be later than when a window opened. Null if someone
+  /// removed it.
+  Counter? _nowOf(String channelId, Counter counter) {
+    final all = _counters.of(channelId);
+    return all == null
+        ? counter
+        : all.where((one) => one.id == counter.id).firstOrNull;
+  }
+
+  String _safe(String name) => _streamerMode?.safeText(name) ?? name;
+
   /// The file of [counter], or the one that it would get.
   CounterFile fileFor(Counter counter) =>
       fileOf(counter.id) ??
       CounterFile(
-        counterFileName(counter.name, {
-          for (final one in _kept.values) ?one.file?.name,
-        }),
+        // It stays on the disk, where streamer mode can't hide it later.
+        counterFileName(
+          _streamerMode?.withoutInvites(counter.name) ?? counter.name,
+          {for (final one in _kept.values) ?one.file?.name},
+        ),
         CounterFileText.nameAndNumber,
       );
 
@@ -234,11 +260,14 @@ class KeptCounters extends ChangeNotifier {
     file.name,
   ].join(Platform.pathSeparator);
 
-  Future<void> startFile(
+  /// Answers why there is no file then, or null.
+  Future<String?> startFile(
     String channelId,
-    Counter counter,
+    Counter opened,
     CounterFileText text,
-  ) {
+  ) async {
+    final counter = _nowOf(channelId, opened);
+    if (counter == null) return 'Someone removed this counter.';
     final name = fileFor(counter).name;
     if (fileOf(counter.id) == null) _counters.show(channelId);
     _put(
@@ -250,7 +279,8 @@ class KeptCounters extends ChangeNotifier {
     // It may have been changed or deleted meanwhile.
     _done.remove(counter.id);
     _write(counter);
-    return written;
+    await written;
+    return problemOf(counter.id);
   }
 
   /// Stops writing. The file stays as it is, because the person may still show it.
@@ -330,7 +360,7 @@ class KeptCounters extends ChangeNotifier {
 
   void _write(Counter counter) {
     final text = _kept[counter.id]!.file!.text.of(
-      _streamerMode?.safeText(counter.name) ?? counter.name,
+      _safe(counter.name),
       counter.number,
     );
     if (_wanted[counter.id] == text && _done[counter.id] == text) return;

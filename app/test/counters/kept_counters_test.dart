@@ -81,6 +81,30 @@ void main() {
     expect(read('Deaths.txt'), 'Deaths: 6');
   });
 
+  test('starts with what the counter says now', () async {
+    counters.apply('c', [at(50)]);
+    expect(await kept.startFile('c', deaths, CounterFileText.number), isNull);
+    expect(read('Deaths.txt'), '50');
+  });
+
+  test('does not start for a counter that is gone', () async {
+    counters.apply('c', const []);
+    expect(
+      await kept.startFile('c', deaths, CounterFileText.number),
+      'Someone removed this counter.',
+    );
+    expect(kept.fileOf('d'), isNull);
+    expect(Directory('${home.path}/Null9').existsSync(), isFalse);
+  });
+
+  test('forgets the names of counters that lost their keys', () {
+    kept
+      ..keepName('c', deaths)
+      ..keepName('c', const Counter(id: 'w', name: 'Wins', number: 1))
+      ..dropNamesWithout((id) => id == 'w');
+    expect((kept.nameOf('d'), kept.nameOf('w')), (null, 'Wins'));
+  });
+
   test('can hold only the number', () async {
     await kept.startFile('c', deaths, CounterFileText.number);
     await settle();
@@ -167,6 +191,8 @@ void main() {
     counters.apply('c', [named]);
     await settle();
     final file = kept.fileOf('d')!.name;
+    // It can't be hidden later.
+    expect(file, 'invitehidden.txt');
     expect(read(file), 'voice.example.org#abc123: 4');
 
     StreamerMode.setUse(settings, StreamerModeUse.always);

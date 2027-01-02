@@ -238,6 +238,19 @@ void main() {
       expect(find.text('Pins'), findsNothing);
     });
 
+    testDesktop('the list stays open when the last one goes', (tester) async {
+      await join(tester);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      expect(rowOf('Wins'), findsOneWidget);
+      await tell(tester, const []);
+      expect(tester.takeException(), isNull);
+      expect(button('New counter'), findsOneWidget);
+      // Closed, there is nothing left to open.
+      await tapOn(tester, find.byTooltip('Kept here'));
+      expect(button('New counter'), findsNothing);
+      expect(find.byTooltip('Kept here'), findsNothing);
+    });
+
     testDesktop('streamer mode hides an invite in a name', (tester) async {
       final handle = tester.ensureSemantics();
       StreamerMode.setUse(it.settings, StreamerModeUse.always);
@@ -254,6 +267,19 @@ void main() {
       await openMenu(tester, 'Join (invite hidden)');
       await tapOn(tester, find.text('Remove…'));
       expect(find.text('Remove Join (invite hidden)?'), findsOneWidget);
+      await tapOn(tester, button('Keep it'));
+      // Typing in a number leaves the hidden name as it is.
+      await openMenu(tester, 'Join (invite hidden)');
+      await tapOn(tester, find.text('Change the name or number…'));
+      expect(find.textContaining('null9.example'), findsNothing);
+      await tester.enterText(field('Number'), '9');
+      await tester.pump();
+      await tapOn(tester, button('Save'));
+      expect(it.api.log.last, allOf(contains('9'), isNot(contains('hidden'))));
+      await openMenu(tester, 'Join (invite hidden)');
+      await tapOn(tester, find.text('Change the name or number…'));
+      await tapOn(tester, find.text('Show anyway'));
+      expect(find.text('Join null9.example#abc123'), findsOneWidget);
       handle.dispose();
     });
 
@@ -412,6 +438,19 @@ void main() {
       expect(find.text('Mako counted since. Not undone'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
       expect(find.text('Last: Mako'), findsOneWidget);
+    });
+
+    testDesktop('two presses that fail leave nothing behind', (tester) async {
+      await openList(tester);
+      it.api.failure = ApiException.offline;
+      final more = find.byTooltip('One more: Deaths');
+      await tester.tap(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      it.api.failure = null;
+      await tapOn(tester, find.byTooltip('Kept here'));
+      await tester.pump(const Duration(seconds: 10));
+      expect(tester.takeException(), isNull);
     });
 
     testDesktop('without a connection nothing is counted', (tester) async {

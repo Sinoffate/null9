@@ -360,6 +360,7 @@ class AppModel extends ChangeNotifier {
   ]);
 
   /// So that no key goes on for a counter that is gone.
+  /// To call for a counter that is gone for good.
   void _dropCounterKeys(String counterId) {
     final hotkeys = this.hotkeys;
     if (hotkeys == null) return;
@@ -598,6 +599,9 @@ class AppModel extends ChangeNotifier {
       onGone: _dropCounterKeys,
       streamerMode: streamerMode,
     );
+    if (hotkeys case final hotkeys?) {
+      keptCounters!.dropNamesWithout(hotkeys.choices.hasKeyFor);
+    }
     hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);
     opened.start();
@@ -630,6 +634,7 @@ class AppModel extends ChangeNotifier {
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
         MyGames.forget(settings, session.account.id);
+        settings.countersWithKeys(session.account.id).forEach(_dropCounterKeys);
         SteamLink.forget(settings, session.account.id);
         settings
           ..saveWhispers(session.account.id, const [])

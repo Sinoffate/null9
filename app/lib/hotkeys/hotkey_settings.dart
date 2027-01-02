@@ -19,6 +19,7 @@ class HotkeySettings extends StatefulWidget {
     required this.system,
     this.sounds = const [],
     this.whispers = const [],
+    this.counters = const [],
     this.only,
     this.onlyTitle,
     this.aboutScreenshots,
@@ -35,6 +36,9 @@ class HotkeySettings extends StatefulWidget {
 
   /// The person's whispers, which can too.
   final List<WhisperHotkey> whispers;
+
+  /// Those with a key, also of counters that the person can't see any more.
+  final List<CounterHotkey> counters;
 
   /// Shows just the key for this, for a place that is about nothing else.
   final HotkeyUse? only;
@@ -108,13 +112,14 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     return false;
   }
 
-  /// The saved keys don't know what a sound or a whisper is called.
+  /// The saved keys don't know what a sound, a whisper or a counter is called.
   String _titleOf(HotkeyUse use) =>
       use == HotkeyAction.search && widget.showsLater
       ? 'Jump to a channel or person'
       : [
           ...widget.sounds,
           ...widget.whispers,
+          ...widget.counters,
           use,
         ].firstWhere((one) => one == use).title;
 
@@ -332,6 +337,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       final hasNoService = [
         for (final action in HotkeyAction.values) _hotkeys.resultOf(action),
       ].any(_isWithoutService);
+      final counters = [
+        for (final one in widget.counters)
+          if (_hotkeys.choices[one] != null) one,
+      ];
       return Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: _onPointer,
@@ -387,6 +396,18 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     _heading('Your sounds'),
                     const Text('These play a sound into the call.'),
                     for (final sound in widget.sounds) _row(sound),
+                  ],
+                  if (counters.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _heading('Your counters'),
+                    Text(
+                      _hotkeys.restsOutsideCalls
+                          ? 'These count during a call, also while another app '
+                                'is in front.'
+                          : 'These count without a call too, also while another '
+                                'app is in front.',
+                    ),
+                    for (final counter in counters) _row(counter),
                   ],
                   const SizedBox(height: 16),
                   _heading('In Null9'),

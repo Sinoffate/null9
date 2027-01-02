@@ -79,6 +79,8 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
       _isBusy = false;
     });
     if (problem == null) return;
+    // Two presses can fail one after the other.
+    _soon?.cancel();
     _soon = Timer(_problemFor, () => setState(() => _problem = null));
   }
 
