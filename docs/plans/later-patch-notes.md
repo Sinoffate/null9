@@ -269,6 +269,12 @@ without the switch "Try what comes after 0.5.0", which
   can hide it or give it back later. Whoever gave it isn't told.
 - A new permission, "Make and give badges". At first only the owner and administrators have it. Roles
   get it on the page "Roles", and the badges of a server have their own page in its settings.
+- **Days to celebrate.** Pick any day of the year that matters to you, and say what it is in your own words.
+  On that day, the server you choose writes a message about it in one of its channels. Nobody else
+  can add a day for you, and Null9 never asks for a year. You find it under "Profile" in the settings.
+- Your years as a member can be celebrated too, if you turn that on for a server.
+- In the message, "Take mine out" removes your entry at once. Removing the day takes it out of earlier messages too.
+- People who may manage the server pick the channel, under "Server" in its settings. Until then, no days show.
 
 ## Sound
 

@@ -479,7 +479,17 @@ class _TimelineViewState extends State<TimelineView>
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
-      onPin: PinsScope.of(context) != null && mayPin(widget.channel)
+      onTakeMineOut:
+          _session.triesLater &&
+              (message.celebration?.isAbout(_session.account.id) ?? false)
+          ? () => unawaited(
+              _attempt(() => _session.api.celebrations.takeOut(message.id)),
+            )
+          : null,
+      onPin:
+          PinsScope.of(context) != null &&
+              mayPin(widget.channel) &&
+              message.celebration == null
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
@@ -488,13 +498,15 @@ class _TimelineViewState extends State<TimelineView>
           DecisionsScope.of(context) != null &&
               mayDecide(widget.channel) &&
               !message.isStream &&
-              !message.isSavedCopy
+              !message.isSavedCopy &&
+              message.celebration == null
           ? () => unawaited(
               askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
       onMakeTask:
           !message.isSavedCopy &&
+              message.celebration == null &&
               _session.hasTasks(widget.channel) &&
               mayChangeTasks(widget.channel)
           ? () => unawaited(

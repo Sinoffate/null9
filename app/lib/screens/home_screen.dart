@@ -3680,6 +3680,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               open: _openServer,
               openMessage: _openMessage,
               openShortCommands: () => _showSettings(shortCommandsPage),
+              openOwnDays: () => _showSettings(profilePage),
               child: TasksScope(
                 show: _showTasks,
                 child: PinsScope(

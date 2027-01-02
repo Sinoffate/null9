@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../celebrations/celebration_card.dart';
+import '../celebrations/celebration_words.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
 import '../link_previews/preview_cards.dart';
@@ -14,6 +16,7 @@ import '../files/line_link.dart';
 import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
+import '../permissions/navigation.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../polls/poll_view.dart';
@@ -57,6 +60,7 @@ class MessageTile extends StatefulWidget {
     this.onEndPoll,
     this.onShowFreeList,
     this.onTakeFreeBack,
+    this.onTakeMineOut,
     this.onPin,
     this.onDecide,
     this.onMakeTask,
@@ -88,6 +92,9 @@ class MessageTile extends StatefulWidget {
 
   /// Deletes what the person answered to when they are free.
   final VoidCallback? onTakeFreeBack;
+
+  /// Takes this person out of a message about people's days.
+  final VoidCallback? onTakeMineOut;
 
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
@@ -131,7 +138,10 @@ class _MessageTileState extends State<MessageTile> {
 
   /// What someone gets who copies the message.
   String _textOf(Message message) => [
-    message.words,
+    if (message.celebration case final about? when widget.session.triesLater)
+      celebrationText(about, message.authorName)
+    else
+      message.words,
     if (message.freeTimes case final times?) askedText(context, times.days),
     for (final answer in message.poll?.answers ?? const <PollAnswer>[])
       '- ${answer.text}',
@@ -297,6 +307,20 @@ class _MessageTileState extends State<MessageTile> {
             onPressed: take,
           ),
       ],
+      if (widget.onTakeMineOut case final takeOut? when !message.isDeleted)
+        [
+          MenuRow(
+            icon: Icons.visibility_off_outlined,
+            text: 'Take mine out',
+            onPressed: takeOut,
+          ),
+          if (ServerNavigation.openOwnDaysOf(context) case final show?)
+            MenuRow(
+              icon: Icons.settings_outlined,
+              text: 'My days…',
+              onPressed: show,
+            ),
+        ],
       [
         if (about.isNotEmpty)
           SubmenuButton(
@@ -402,6 +426,7 @@ class _MessageTileState extends State<MessageTile> {
       child: CopiedLines(
         child: MessageFrame(
           authorId: message.authorId,
+          isServer: message.celebration != null && session.triesLater,
           name: message.authorId == session.account.id
               ? 'You'
               : message.authorName,
@@ -425,7 +450,11 @@ class _MessageTileState extends State<MessageTile> {
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
             else
-              MessageContent(session: session, message: message),
+              MessageContent(
+                session: session,
+                message: message,
+                paperFalls: !widget.isInThread,
+              ),
             if (!message.isDeleted &&
                 session.linkPreviewsOf(message).isNotEmpty)
               PreviewCards(
@@ -475,6 +504,7 @@ class MessageContent extends StatelessWidget {
     required this.session,
     required this.message,
     this.foundInPictures = const {},
+    this.paperFalls = false,
   });
 
   final Session session;
@@ -482,6 +512,9 @@ class MessageContent extends StatelessWidget {
 
   /// The files whose words a search found.
   final Set<String> foundInPictures;
+
+  /// Whether the paper of a message about people's days falls at the first look.
+  final bool paperFalls;
 
   /// Those that do not stand among the answers of a form.
   List<SharedFile> get _files {
@@ -506,6 +539,13 @@ class MessageContent extends StatelessWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
+        )
+      else if (message.celebration case final about? when session.triesLater)
+        CelebrationCard(
+          session: session,
+          message: message,
+          about: about,
+          falls: paperFalls,
         )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
@@ -563,6 +603,7 @@ class MessageFrame extends StatelessWidget {
   const MessageFrame({
     super.key,
     required this.authorId,
+    this.isServer = false,
     required this.name,
     this.nameColour,
     required this.time,
@@ -574,6 +615,9 @@ class MessageFrame extends StatelessWidget {
   });
 
   final String authorId;
+
+  /// Whether the server itself wrote it, so that it has the sign of Null9 as its picture.
+  final bool isServer;
   final String name;
 
   /// Null for the usual one.
@@ -622,14 +666,16 @@ class MessageFrame extends StatelessWidget {
           SizedBox(width: palette.picture)
         else
           SelectionContainer.disabled(
-            child: PersonPicture(
-              id: authorId,
-              name: name,
-              size: palette.picture,
-              opensProfile: true,
-              // The list of people leads there too.
-              takesFocus: false,
-            ),
+            child: isServer
+                ? const _ServerPicture()
+                : PersonPicture(
+                    id: authorId,
+                    name: name,
+                    size: palette.picture,
+                    opensProfile: true,
+                    // The list of people leads there too.
+                    takesFocus: false,
+                  ),
           ),
         const SizedBox(width: 12),
         Expanded(
@@ -651,7 +697,7 @@ class MessageFrame extends StatelessWidget {
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
-                      roleColour: authorId == deletedAccountId
+                      roleColour: authorId == deletedAccountId && !isServer
                           ? palette.muted
                           : nameColour,
                     ),
@@ -691,7 +737,9 @@ class MessageFrame extends StatelessWidget {
         fontWeight: FontWeight.bold,
         color: palette.warning,
       ),
-      roleColour: authorId == deletedAccountId ? palette.muted : nameColour,
+      roleColour: authorId == deletedAccountId && !isServer
+          ? palette.muted
+          : nameColour,
       maxLines: maxLines,
       overflow: overflow,
     );
@@ -754,6 +802,28 @@ class MessageFrame extends StatelessWidget {
       explicitChildNodes: true,
       label: follows ? '$name, $when' : null,
       child: row,
+    );
+  }
+}
+
+/// Stands where the picture of a person would.
+class _ServerPicture extends StatelessWidget {
+  const _ServerPicture();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ExcludeSemantics(
+      child: Container(
+        width: palette.picture,
+        height: palette.picture,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.list,
+          borderRadius: Avatar.cornersOf(context, palette.picture),
+        ),
+        child: Mark(width: palette.picture * 0.66),
+      ),
     );
   }
 }

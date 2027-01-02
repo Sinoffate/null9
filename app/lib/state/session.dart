@@ -20,6 +20,7 @@ import '../call/cameras.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
+import '../celebrations/fallen_paper.dart';
 import '../forms/channel_form.dart';
 import '../call/whisper_agreement.dart';
 import '../games_in_common/steam_link.dart';
@@ -830,6 +831,19 @@ class Session extends ChangeNotifier {
   /// Whether the person sees tournaments on the server on screen, which may be too old for
   /// them.
   bool get showsTournaments => triesLater && (server?.hasTournaments ?? false);
+
+  /// What paper fell already in messages about people's days.
+  late final fallenPaper = FallenPaper(_settings);
+
+  /// The id of the server that has the channel, if it is loaded.
+  String? serverOfChannel(String channelId) => _serverOf(channelId);
+
+  /// The servers that celebrate people's days, if the person sees that.
+  List<ServerSummary> get celebratingServers => [
+    if (triesLater)
+      for (final server in servers)
+        if (_details[server.id]?.hasCelebrations ?? false) server,
+  ];
 
   /// Whether the person sees what was decided on the server on screen.
   bool get showsDecisions => triesLater && (server?.hasDecisions ?? false);
@@ -1857,8 +1871,9 @@ class Session extends ChangeNotifier {
       b.entries.every((one) => mapEquals(a[one.key], one.value));
 
   void _announce(String serverId, Message message) {
-    // Nobody is told that someone streams. It stands in the list.
-    if (message.isStream) return;
+    // Nobody is told that someone streams. It stands in the list. The server tells nobody
+    // of people's days either.
+    if (message.isStream || message.celebration != null) return;
     final server = _details[serverId];
     final channel = _channel(server, message.channelId);
     if (channel == null || message.authorId == account.id) return;

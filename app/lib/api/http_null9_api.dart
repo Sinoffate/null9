@@ -11,6 +11,8 @@ import '../guests/http_guest_api.dart';
 import '../guests/models.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../celebrations/celebration_api.dart';
+import '../celebrations/http_celebration_api.dart';
 import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
@@ -80,6 +82,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);
+
+  @override
+  late final CelebrationApi celebrations = HttpCelebrationApi(_ask);
 
   @override
   late final GuestApi guests = HttpGuestApi(

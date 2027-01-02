@@ -78,6 +78,7 @@ const _labels = {
   'code': 'Report',
   'outcome': 'Outcome',
   'message_deleted': 'The message was deleted',
+  'is_celebration': "It was about people's days",
   'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
 };

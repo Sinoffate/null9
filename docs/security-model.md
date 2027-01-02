@@ -497,7 +497,8 @@ must never do anything.
   nothing. Names can't lead to another folder, have none that Windows reserves, and have no signs that turn text
   around. On Windows, files keep the mark that they came from someone else.
 - **What it can't do.** A copy is not locked, and nobody can take it back. What is deleted in the channel later
-  stays in it. The app says both before it saves. A picture or sound can still attack a weakness in the
+  stays in it. The app says both before it saves. Because people can take themselves out of a message about
+  [their days](server-api.md#celebrations) at any time, a copy only says that there was one. A picture or sound can still attack a weakness in the
   program that opens it.
 - **On the device.** Until a copy is done, the app keeps its state in its own folder: the channel, the folder and the names of the files,
   but no messages. It is deleted when the copy is done or thrown away.

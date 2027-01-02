@@ -6,6 +6,8 @@ import 'package:null9/files/image_check.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/free_times/free_times.dart';
 
+import 'package:null9/celebrations/celebration.dart';
+
 import '../fake_null9_api.dart' show benId;
 import 'page_check.dart';
 import 'samples.dart';
@@ -48,6 +50,42 @@ CopyContent content({
 
 void main() {
   final day = DateTime(2026, 12, 30, 14, 2);
+
+  test('leaves out whose days were celebrated', () {
+    Message celebrated(int seq, {int replies = 0}) => Message(
+      id: 'm$seq',
+      channelId: 'c',
+      seq: seq,
+      authorId: deletedAccountId,
+      authorName: 'nullHybrid',
+      body: 'Celebrating today: Vee, "The coast".',
+      nonce: 'n$seq',
+      createdAt: day,
+      replyCount: replies,
+      celebration: const Celebration(
+        month: 12,
+        day: 30,
+        people: [
+          CelebratedPerson(userId: 'vee', name: 'Vee', words: 'The coast'),
+        ],
+      ),
+    );
+    final pages = pagesOf(
+      content(
+        messages: [celebrated(1, replies: 1)],
+        replies: {
+          'm1': [messageAt(2, day, root: 'm1', body: 'Cheers')],
+        },
+      ),
+    );
+    for (final page in pages.values) {
+      expect(page, isNot(contains('The coast')));
+      expect(page, isNot(contains('Vee')));
+      expectHarmless(page);
+    }
+    expect(pages['2026-12.html'], contains('Copies leave out whose'));
+    expect(pages['threads.html'], contains('Copies leave out whose'));
+  });
 
   test('one page for each month, and lists of what is in it', () {
     final pages = pagesOf(

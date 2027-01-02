@@ -425,11 +425,18 @@ class _Pages {
     ),
   ]);
 
+  /// In place of whose days they were. People can take themselves out of the message at any
+  /// time, and nobody could do that in a copy.
+  static const _celebrated =
+      "Celebrated people's days. Copies leave out whose, and their words.";
+
   List<Html> _body(Message message) => [
     if (message.isDeleted)
       Html.tag(Tag.p, [_quiet('This message was deleted.')])
     else if (message.isSavedCopy)
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
+    else if (message.celebration != null)
+      Html.tag(Tag.p, [_quiet(_celebrated)])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
     else if (message.form case final form?)
@@ -617,6 +624,7 @@ class _Pages {
   static String _firstLine(Message message) {
     if (message.isDeleted) return 'A deleted message';
     if (message.isStream) return 'Stream: ${streamTitle(message)}';
+    if (message.celebration != null) return _celebrated;
     final line = message.words
         .split('\n')
         .firstWhere((one) => one.trim().isNotEmpty, orElse: () => 'A file');

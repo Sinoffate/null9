@@ -89,6 +89,8 @@ const logActions = {
   'server_updated': 'Server settings',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
+  'celebrations_channel_set': 'Channel for celebrations chosen',
+  'celebrations_channel_unset': 'Celebrations turned off in a channel',
 };
 
 /// What [entry] says happened, to go after the name of who did it. Roles, channels and groups
@@ -155,6 +157,8 @@ String logText(Session session, LogEntry entry) {
     'join_sound_allowed' => 'allowed the join sound of $whom again',
     'banner_turned_off' => 'turned off the banner of $whom',
     'banner_allowed' => 'allowed the banner of $whom again',
+    'message_deleted' when details['is_celebration'] == true =>
+      "deleted the message about people's days in $place",
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
@@ -259,6 +263,9 @@ String logText(Session session, LogEntry entry) {
     'invite_deleted' => 'deleted an invite that $whom made',
     'owner_changed' => 'made $whom the owner',
     'server_updated' => _serverChange(details),
+    'celebrations_channel_set' => "chose $place for people's days",
+    'celebrations_channel_unset' =>
+      "no longer celebrates people's days in $place",
     'away_channel_set' => switch (details['minutes']) {
       final int minutes =>
         'made $place the away channel, after ${minutesText(minutes)}',

@@ -11,6 +11,7 @@ Message? newestIn(List<Message> messages) => messages.reversed
       (message) =>
           !message.isDeleted &&
           !message.isSavedCopy &&
+          message.celebration == null &&
           headlineOf(message, _asIs) != '',
     )
     .firstOrNull;

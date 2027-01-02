@@ -121,8 +121,10 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasCelebrations = false,
 }) => ServerDetails(
   hasForms: hasForms,
+  hasCelebrations: hasCelebrations,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,

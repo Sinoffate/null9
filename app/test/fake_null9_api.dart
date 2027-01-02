@@ -13,6 +13,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/celebrations/celebration.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
@@ -32,6 +33,7 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'badges/fake_badge_api.dart';
+import 'celebrations/fake_celebration_api.dart';
 import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
@@ -113,6 +115,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeBadgeApi badges = FakeBadgeApi(this);
+
+  @override
+  late final FakeCelebrationApi celebrations = FakeCelebrationApi(this);
 
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
@@ -259,6 +264,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    Celebration? celebration,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -275,8 +281,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       id: 'm${++seq}',
       channelId: channelId,
       seq: seq,
-      authorId: by,
-      authorName: memberList.firstWhere((m) => m.id == by).displayName,
+      authorId: celebration == null ? by : deletedAccountId,
+      authorName: celebration == null
+          ? memberList.firstWhere((m) => m.id == by).displayName
+          : 'nullHybrid',
       body: body,
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
@@ -287,6 +295,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      celebration: celebration,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,

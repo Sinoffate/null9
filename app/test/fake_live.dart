@@ -101,6 +101,22 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.celebration case final about?) ...{
+    'kind': 'celebration',
+    'celebration': {
+      'month': about.month,
+      'day': about.day,
+      'people': [
+        for (final person in about.people)
+          {
+            'user_id': person.userId,
+            'name': person.name,
+            'words': person.words,
+            'years': person.years,
+          },
+      ],
+    },
+  },
   if (message.previews.isNotEmpty)
     'previews': [
       for (final preview in message.previews)

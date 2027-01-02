@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../celebrations/celebration_api.dart';
 import '../direct/direct_api.dart';
 import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
@@ -27,6 +28,8 @@ class _NoTasks with _Closed implements TaskApi {}
 class _NoReports with _Closed implements ReportApi {}
 
 class _NoTournaments with _Closed implements TournamentApi {}
+
+class _NoCelebrations with _Closed implements CelebrationApi {}
 
 class _NoDirect with _Closed implements DirectApi {}
 
@@ -83,6 +86,8 @@ class GuestServer with _Closed implements Null9Api {
   final ReportApi reports = _NoReports();
   @override
   final TournamentApi tournaments = _NoTournaments();
+  @override
+  final CelebrationApi celebrations = _NoCelebrations();
   @override
   final DirectApi direct = _NoDirect();
   @override

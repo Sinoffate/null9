@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
+import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../permissions/models.dart';
@@ -253,6 +254,7 @@ class ServerDetails extends ServerSummary {
     this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.hasCelebrations = false,
   });
 
   ServerDetails.fromJson(super.json)
@@ -304,6 +306,7 @@ class ServerDetails extends ServerSummary {
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      hasCelebrations = json['has_celebrations'] as bool? ?? false,
       super.fromJson();
 
   final String? ownerId;
@@ -455,6 +458,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
 
+  /// Whether people can have days celebrated.
+  final bool hasCelebrations;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -518,6 +524,7 @@ class ServerDetails extends ServerSummary {
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasCelebrations: hasCelebrations,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
@@ -1400,6 +1407,7 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.celebration,
   });
 
   Message.fromJson(Json json)
@@ -1462,7 +1470,8 @@ class Message {
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
         _ => null,
-      };
+      },
+      celebration = Celebration.read(json['celebration']);
 
   final String id;
   final String channelId;
@@ -1531,6 +1540,10 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// People's days, if it is the server's message about them. [authorId] is nobody's then, and
+  /// [body] says the same in a line, for apps that don't know it.
+  final Celebration? celebration;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1566,6 +1579,7 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      celebration: celebration,
     );
   }
 }

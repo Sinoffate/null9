@@ -102,6 +102,7 @@ class ServerNavigation extends InheritedWidget {
     required this.open,
     this.openMessage,
     this.openShortCommands,
+    this.openOwnDays,
     required super.child,
   });
 
@@ -112,6 +113,9 @@ class ServerNavigation extends InheritedWidget {
 
   /// Shows the page of the person's short commands.
   final void Function()? openShortCommands;
+
+  /// Shows the page with the days that the person wants celebrated.
+  final void Function()? openOwnDays;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
       maybeOf(context)!;
@@ -127,6 +131,9 @@ class ServerNavigation extends InheritedWidget {
   static void Function()? openShortCommandsOf(BuildContext context) => context
       .getInheritedWidgetOfExactType<ServerNavigation>()
       ?.openShortCommands;
+
+  static void Function()? openOwnDaysOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ServerNavigation>()?.openOwnDays;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;
