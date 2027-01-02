@@ -73,6 +73,8 @@ tar -xf null9-linux-x64.tar.gz
 null9/install.sh
 ```
 
+`null9-linux-x64.tar.xz` holds the same and is smaller. The app takes it by itself when it updates.
+
 This installs Null9 for you alone, in `~/.local/share/null9`, and adds it to your apps. If
 a library is missing, it says which, and how to install it. To remove Null9:
 

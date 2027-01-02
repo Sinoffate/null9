@@ -7,6 +7,9 @@ import 'release.dart';
 enum UpdateSystem {
   windows('windows-x64', 'null9-windows-x64.exe'),
   linux('linux-x64', 'null9-linux-x64.tar.gz'),
+
+  /// The same archive, packed smaller. Not every computer can unpack it.
+  linuxXz('linux-x64-xz', 'null9-linux-x64.tar.xz', orElse: linux),
   android('android', 'null9-android.apk'),
 
   /// The same app with only what the processor of most phones needs.
@@ -17,8 +20,8 @@ enum UpdateSystem {
   final String id;
   final String fileName;
 
-  /// What to take from a list without a file for this one. Releases had no small file for
-  /// phones at first.
+  /// What to take from a list without a file for this one. The first releases had no small
+  /// files.
   final UpdateSystem? orElse;
 
   bool get isAndroid => this == android || this == androidArm64;

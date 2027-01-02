@@ -28,7 +28,7 @@ const _failed = UpdateException(
 /// Installs beside the running version, in the person's own folder, with the
 /// script that comes in the archive.
 class LinuxInstaller implements UpdateInstaller {
-  LinuxInstaller._(this._base, this._running, this._environment);
+  LinuxInstaller._(this._base, this._running, this.system, this._environment);
 
   /// Null if the app was not installed by that script. Then whatever installed
   /// it, such as the system's package tool, has to update it too.
@@ -47,12 +47,22 @@ class LinuxInstaller implements UpdateInstaller {
           .resolveSymbolicLinksSync();
       final ours = Directory(base).resolveSymbolicLinksSync();
       return real == '$ours/$installed/null9'
-          ? LinuxInstaller._(ours, installed, environment)
+          ? LinuxInstaller._(
+              ours,
+              installed,
+              _hasXz(variables) ? UpdateSystem.linuxXz : UpdateSystem.linux,
+              environment,
+            )
           : null;
     } on FileSystemException {
       return null;
     }
   }
+
+  /// Whether tar finds the program that it unpacks the smaller archive with.
+  static bool _hasXz(Map<String, String> variables) => (variables['PATH'] ?? '')
+      .split(':')
+      .any((folder) => folder.isNotEmpty && File('$folder/xz').existsSync());
 
   final String _base;
   final AppVersion _running;
@@ -61,14 +71,14 @@ class LinuxInstaller implements UpdateInstaller {
   final Map<String, String>? _environment;
 
   @override
-  UpdateSystem get system => UpdateSystem.linux;
+  final UpdateSystem system;
 
   @override
   Future<void> install(CheckedUpdate update) async {
     final unpacked = await Directory(_base).createTemp('update.');
     try {
       final tar = await Process.start('tar', [
-        '-xzf',
+        update.file.path.endsWith('.xz') ? '-xJf' : '-xzf',
         '-',
         '-C',
         unpacked.path,

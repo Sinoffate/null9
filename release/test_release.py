@@ -1,11 +1,13 @@
 """Tests for version.py, sign.py, test_builds.py, make_test_keys.py, small_android.py and fdroid_list.py, with throwaway keys and a stand-in for GitHub.
 
-Run with the folder that holds the five built files: python3 -I release/test_release.py built
+Run with the folder that holds the six built files: python3 -I release/test_release.py built
 """
 
 import base64
+import gzip
 import hashlib
 import json
+import lzma
 import os
 import pty
 import re
@@ -33,7 +35,7 @@ OLD = "e" * 40
 MIDDLE = "b" * 40
 PASSWORD = "only for this test"
 FILES = (
-    "null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk",
+    "null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-linux-x64.tar.xz", "null9-android.apk",
     "null9-android-arm64.apk", "null9-server-linux-x64.tar.gz",
 )
 
@@ -679,6 +681,16 @@ sys.exit(done)
         """sign.py takes only stable names, so a test build can't become a release."""
         self.assertIsNone(sign.TAG.fullmatch("0.3.0-test.57"))
         self.assertIsNone(test_builds.TEST.fullmatch("0.3.0"))
+
+
+class SmallLinuxTest(unittest.TestCase):
+    def test_holds_the_same_as_the_large_one(self):
+        small, large = BUILT / "null9-linux-x64.tar.xz", BUILT / "null9-linux-x64.tar.gz"
+        self.assertLess(small.stat().st_size, large.stat().st_size * 0.9)
+        with lzma.open(small) as one, gzip.open(large) as other:
+            while part := one.read(1 << 20):
+                self.assertEqual(part, other.read(len(part)))
+            self.assertEqual(other.read(1), b"")
 
 
 class SmallAndroidTest(unittest.TestCase):

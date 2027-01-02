@@ -48,6 +48,8 @@ void main() {
   Future<CheckedUpdate> makeUpdate({
     String? script,
     String version = '0.3.0',
+    UpdateSystem system = UpdateSystem.linux,
+    bool isBroken = false,
   }) async {
     final app = '${home.path}/make/null9';
     void write(String name, String text) => File('$app/$name')
@@ -63,20 +65,21 @@ void main() {
     Process.runSync('chmod', ['+x', '$app/null9']);
     final archive = '${home.path}/archive';
     Process.runSync('tar', [
-      '-czf',
+      system == UpdateSystem.linuxXz ? '-cJf' : '-czf',
       archive,
       '-C',
       '${home.path}/make',
       'null9',
     ]);
     final content = File(archive).readAsBytesSync();
+    if (isBroken) content[content.length ~/ 2] ^= 255;
     final list = jsonEncode({
       'format': 1,
       'version': '0.3.0',
       'files': [
         {
-          'system': 'linux-x64',
-          'name': 'null9-linux-x64.tar.gz',
+          'system': system.id,
+          'name': system.fileName,
           'size': content.length,
           'sha256': '${sha256.convert(content)}',
         },
@@ -85,11 +88,15 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen(
       (request) => request.response
-        ..add(request.uri.path.endsWith('.gz') ? content : utf8.encode(list))
+        ..add(
+          request.uri.path.endsWith(system.fileName)
+              ? content
+              : utf8.encode(list),
+        )
         ..close(),
     );
     return UpdateDownload(
-      system: UpdateSystem.linux,
+      system: UpdateSystem.linuxXz,
       folder: () async => Directory('${home.path}/cache'),
       downloads: Uri.parse('http://127.0.0.1:${server.port}/'),
       isSigned: ({required list, required signature, required isTest}) async =>
@@ -123,6 +130,40 @@ void main() {
       expect(started.existsSync(), isTrue);
     },
   );
+
+  test('installs the smaller archive too', () async {
+    final update = await makeUpdate(system: UpdateSystem.linuxXz);
+    expect(update.file.path, endsWith('.tar.xz'));
+    await find('${base.path}/0.2.0/null9')!.install(update);
+    expect(Link('${base.path}/current').targetSync(), '0.3.0');
+  });
+
+  test('stops when a signed archive can not be unpacked', () async {
+    final update = await makeUpdate(
+      system: UpdateSystem.linuxXz,
+      isBroken: true,
+    );
+    await expectLater(
+      find('${base.path}/0.2.0/null9')!.install(update),
+      throwsA(isA<UpdateException>()),
+    );
+    expect(Link('${base.path}/current').targetSync(), '0.2.0');
+    expect(
+      base.listSync(followLinks: false).map((e) => e.path.split('/').last),
+      unorderedEquals(['current', '0.1.0', '0.2.0']),
+    );
+  });
+
+  test('asks for the smaller archive only where xz can unpack it', () {
+    final running = '${base.path}/0.2.0/null9';
+    final bin = Directory('${home.path}/other')..createSync();
+    environment['PATH'] = '/missing:${bin.path}';
+    expect(find(running)!.system, UpdateSystem.linux);
+    File('${bin.path}/xz').createSync();
+    expect(find(running)!.system, UpdateSystem.linuxXz);
+    environment.remove('PATH');
+    expect(find(running)!.system, UpdateSystem.linux);
+  });
 
   test('changes nothing when the script refuses, and says why', () async {
     final update = await makeUpdate(script: 'echo "No libsecret." >&2; exit 1');
