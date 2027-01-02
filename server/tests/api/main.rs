@@ -26,6 +26,7 @@ mod decisions;
 mod deletion;
 mod direct;
 mod emoji;
+mod file_versions;
 mod files;
 mod forms;
 mod free_times;

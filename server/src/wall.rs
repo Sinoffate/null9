@@ -81,6 +81,9 @@ pub struct Picture {
     put_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     put_at: Option<OffsetDateTime>,
+    /// Only for an older version, which the message itself does not show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<File>,
 }
 
 #[derive(Deserialize)]
@@ -297,9 +300,12 @@ async fn candidates(
         "SELECT f.id, f.name, w.put_at, w.put_by, coalesce(w.stays_off, false) AS stays_off,
              coalesce(w.for_good, false) AS for_good
          FROM files f LEFT JOIN wall w ON w.file_id = f.id
-         WHERE f.message_id = $1 AND f.clearing_id IS NULL",
+         WHERE f.message_id = $1 AND f.clearing_id IS NULL
+             -- An older version only counts if it is on the wall, or was and is asked for.
+             AND (f.replaced_at IS NULL OR w.put_at IS NOT NULL OR w.file_id IS NOT NULL AND $2)",
     )
     .bind(message_id)
+    .bind(chosen.is_some())
     .fetch_all(db)
     .await?;
     pictures.retain(|p| is_picture(&p.name));

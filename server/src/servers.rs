@@ -197,6 +197,8 @@ pub struct Details {
     has_can_help: bool,
     /// The same for the history of a person.
     has_history: bool,
+    /// The same for new versions of a file.
+    has_file_versions: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
     /// Missing on servers without a quote book.
@@ -401,6 +403,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_costs: true,
         has_can_help: true,
         has_history: true,
+        has_file_versions: true,
         owner_change,
         quotes,
         ai: ai::seen(app),

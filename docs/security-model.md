@@ -403,6 +403,19 @@ destroy, and keeps a record.
 - What keeps an account from being stolen is the second step at sign-in, and signing out a lost
   device.
 
+## New versions of a file
+
+Someone could exchange a file that others already trust. So a [new version](server-api.md#new-versions-of-a-file)
+never comes in secret:
+
+- Only the person who sent a file can put in another, while they may still send files there.
+- The server adds the version and the line about it in one step, so there is never one without the other.
+  Nobody can write such a line as a message, or edit one. Whoever put in the version can't delete it
+  without the message that has the file. Another moderator can, as with any message, and the log says so.
+- The message shows the number, and the older versions stay open to everyone who can see the channel, until
+  ten newer ones came or the sender deletes them. Numbers are never used twice, so a gap shows.
+- Each version has an id of its own and follows its channel, like any file. The app opens nothing by itself.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs

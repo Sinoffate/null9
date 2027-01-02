@@ -82,7 +82,7 @@ pub async fn size(
              SELECT f.size, $4::bigint IS NULL OR f.size <= $4 AS fits,
                  f.name ~* '\\.(jpe?g|png|gif|webp)$' AS is_picture
              FROM files f JOIN found ON found.id = f.message_id
-             WHERE f.clearing_id IS NULL)
+             WHERE f.clearing_id IS NULL AND f.replaced_at IS NULL)
          SELECT m.*, f.* FROM
              (SELECT count(*) FILTER (WHERE NOT deleted) AS messages,
                  min(seq) FILTER (WHERE NOT deleted) AS first_seq,

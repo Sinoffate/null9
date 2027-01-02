@@ -40,6 +40,7 @@ use crate::{
     deletion, direct,
     error::{Error, Result, invalid},
     extract::{Json, Path},
+    file_versions,
     permissions::Permissions,
     role_limits::Limit,
     shelf, slow_mode, text,
@@ -70,6 +71,10 @@ pub struct File {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[sqlx(default)]
     pub cleared: bool,
+    /// Only from the second version on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub version: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -674,8 +679,9 @@ pub async fn remove_deleted_now(app: &App) -> Result<()> {
     }
 }
 
-/// Cancels a file that has not been sent. Deleting a message removes the files in it. This
-/// server can't tell which private message is gone, so there the app deletes its files.
+/// Cancels a file that has not been sent, or deletes an older version of one that has. Deleting
+/// a message removes the files in it. This server can't tell which private message is gone, so
+/// there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let store = store(&app)?;
     let cancelled = sqlx::query(
@@ -688,7 +694,7 @@ pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     .execute(&app.db)
     .await?;
     if cancelled.rows_affected() == 0 {
-        return Err(Error::NotFound);
+        file_versions::remove(&app, caller, id).await?;
     }
     store.removed.notify_one();
     Ok(StatusCode::NO_CONTENT)

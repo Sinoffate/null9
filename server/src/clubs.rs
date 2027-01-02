@@ -103,6 +103,7 @@ pub fn seen_by(message: &mut Message, viewer: Uuid) {
     message.emoji = None;
     message.roll = None;
     message.form = None;
+    message.new_version = None;
     message.decision = None;
     message.poll = None;
     message.players = None;

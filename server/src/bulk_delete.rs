@@ -23,6 +23,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::{Json, Path},
+    file_versions,
     log::Entry,
     messages,
     overrides::{self, Place},
@@ -210,10 +211,14 @@ pub async fn selection(
              -- A game club still needs the messages that start its talks.
              AND NOT EXISTS (SELECT FROM club_parts p WHERE p.root_id = m.id AND NOT p.removed)
              -- Nobody can delete what says where the AI is allowed.
-             AND m.kind IN ('message', 'ai_answer', 'game_news', 'celebration')",
+             AND m.kind IN ('message', 'ai_answer', 'game_news', 'celebration')
+             -- Whoever put in a new version can't delete the line about it alone.
+             AND (m.new_version IS NULL OR m.author_id <> $3
+                 OR (m.new_version->>'message_id')::uuid = ANY($1))",
     )
     .bind(&body.message_ids)
     .bind(channel_id)
+    .bind(caller.user_id)
     .fetch_all(&mut *tx)
     .await?;
     let mut may = HashMap::from([(caller.user_id, true)]);
@@ -366,9 +371,11 @@ impl Deletion {
 
     /// Deletes these messages, notes it in the log and tells everyone, one time for each channel.
     async fn erase(&mut self, db: &mut PgConnection, access: &Access, ids: &[Uuid]) -> Result<()> {
+        let lines = file_versions::line_ids(db, ids).await?;
+        let ids = [ids, &lines].concat();
         let deleted: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
             "UPDATE messages SET body = '', emoji = NULL, roll = NULL, form = NULL,
-                 deleted_at = now()
+                 new_version = NULL, deleted_at = now()
              WHERE id = ANY($1) AND deleted_at IS NULL RETURNING id, channel_id, author_id",
         )
         .bind(ids)
@@ -387,7 +394,10 @@ impl Deletion {
             let author = if let [one] = author[..] { one } else { None };
             self.note(db, access, channel, author, &messages, files).await?;
             parts.announce(db, access.server_id, channel).await?;
-            events::emit_deleted(db, access.server_id, channel, &messages).await?;
+            // Lines about new versions can make it more than one batch.
+            for messages in messages.chunks(BATCH as usize) {
+                events::emit_deleted(db, access.server_id, channel, messages).await?;
+            }
             self.messages += messages.len() as i32;
             self.files += files;
         }

@@ -130,7 +130,9 @@ pub async fn bring_back(db: &mut PgConnection, files: &[Uuid], kept: &JsonValue)
 pub async fn matching(db: &mut PgConnection, messages: &[Uuid], query: &str) -> Result<Vec<Uuid>> {
     let files = sqlx::query_scalar(
         "SELECT f.id FROM files f JOIN picture_words w ON w.file_id = f.id
-         WHERE f.clearing_id IS NULL AND f.message_id = ANY($1) AND w.search @@ websearch_to_tsquery('simple', $2)
+         WHERE f.message_id = ANY($1) AND f.clearing_id IS NULL
+             AND f.replaced_at IS NULL
+             AND w.search @@ websearch_to_tsquery('simple', $2)
          ORDER BY array_position($1, f.message_id), f.position",
     )
     .bind(messages)

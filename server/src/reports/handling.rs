@@ -15,6 +15,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
+    file_versions,
     files::File,
     free_times, game_votes, incidents,
     log::{self, Entry},
@@ -102,7 +103,7 @@ pub async fn list(
              ARRAY(SELECT words FROM report_senders WHERE report_id = r.id AND words <> ''
                    GROUP BY words ORDER BY min(created_at)) AS words,
              coalesce((SELECT json_agg(json_build_object('id', f.file_id, 'name', f.name,
-                     'size', f.size) ORDER BY f.position)
+                     'size', f.size) ORDER BY f.position, f.file_id DESC)
                  FROM report_files f WHERE f.report_id = r.id), '[]') AS files,
              EXISTS (SELECT FROM messages m WHERE m.id = r.message_id AND m.deleted_at IS NULL)
                  AS is_there,
@@ -492,8 +493,11 @@ async fn put_away(
     // The report's own copy may be from before the last edit.
     sqlx::query(
         "INSERT INTO hidden_messages (message_id, report_id, body, emoji, roll, form, poll, free_times,
-             players, game_vote, wall, files)
-         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4, $5, $6, $7,
+             players, game_vote, wall, new_version, version_lines, files)
+         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4, $5, $6, $7, m.new_version,
+             (SELECT jsonb_agg(jsonb_build_object('id', l.id, 'body', l.body,
+                     'new_version', l.new_version))
+                 FROM messages l WHERE l.new_version->>'message_id' = m.id::text),
              coalesce((SELECT jsonb_agg(to_jsonb(f) || jsonb_build_object('words', w.words))
                  FROM files f LEFT JOIN picture_words w ON w.file_id = f.id
                  WHERE f.message_id = m.id), '[]')
@@ -558,6 +562,8 @@ struct Kept {
     players: Option<JsonValue>,
     game_vote: Option<JsonValue>,
     wall: Option<JsonValue>,
+    new_version: Option<JsonValue>,
+    version_lines: Option<JsonValue>,
     files: JsonValue,
 }
 
@@ -571,7 +577,7 @@ pub(super) async fn bring_back(
     let found: Option<Kept> = sqlx::query_as(
         "DELETE FROM hidden_messages WHERE report_id = $1
          RETURNING message_id, body, emoji, roll, form, poll, free_times, players, game_vote,
-             wall, files",
+             wall, new_version, version_lines, files",
     )
     .bind(report_id)
     .fetch_optional(&mut *db)
@@ -579,7 +585,8 @@ pub(super) async fn bring_back(
     let Some(kept) = found else { return Ok(()) };
     let message_id = kept.message_id;
     let channel_id: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET body = $2, emoji = $3, roll = $4, form = $5, deleted_at = NULL
+        "UPDATE messages SET body = $2, emoji = $3, roll = $4, form = $5, new_version = $6,
+             deleted_at = NULL
          WHERE id = $1 AND author_id IS NOT NULL RETURNING channel_id",
     )
     .bind(message_id)
@@ -587,10 +594,14 @@ pub(super) async fn bring_back(
     .bind(kept.emoji)
     .bind(kept.roll)
     .bind(kept.form)
+    .bind(&kept.new_version)
     .fetch_optional(&mut *db)
     .await?;
     let Some(channel_id) = channel_id else { return Ok(()) };
-    messages::set_mentions(db, server_id, message_id, &kept.body).await?;
+    // The name of a file mentions nobody.
+    if kept.new_version.is_none() {
+        messages::set_mentions(db, server_id, message_id, &kept.body).await?;
+    }
     if let Some(poll) = kept.poll {
         polls::bring_back(db, message_id, poll).await?;
     }
@@ -605,8 +616,14 @@ pub(super) async fn bring_back(
     }
     let files: Vec<(Uuid, bool)> = sqlx::query_as(
         "INSERT INTO files SELECT f.* FROM jsonb_populate_recordset(NULL::files, $1) f
-         WHERE f.gone_at IS NOT NULL
-             OR EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept)
+         WHERE (f.gone_at IS NOT NULL
+                 OR EXISTS (SELECT FROM report_files k WHERE k.file_id = f.id AND k.kept))
+             -- Older versions don't come back without the newest.
+             AND (f.replaced_at IS NULL OR EXISTS (
+                 SELECT FROM jsonb_populate_recordset(NULL::files, $1) n
+                 WHERE n.position = f.position AND n.replaced_at IS NULL
+                     AND (n.gone_at IS NOT NULL OR EXISTS (
+                         SELECT FROM report_files k WHERE k.file_id = n.id AND k.kept))))
          RETURNING id, gif_id IS NULL AND gone_at IS NULL",
     )
     .bind(&kept.files)
@@ -631,8 +648,13 @@ pub(super) async fn bring_back(
         wall::bring_back(db, &all, wall).await?;
     }
     incidents::message_changed(db, server_id, message_id).await?;
-    let event = Event::MessageUpdated { channel: channel_id, message: message_id };
-    events::emit(db, server_id, event).await?;
+    let mut shown = vec![message_id];
+    if let Some(lines) = &kept.version_lines {
+        shown.extend(file_versions::bring_back(db, lines).await?);
+    }
+    for message in shown {
+        events::emit(db, server_id, Event::MessageUpdated { channel: channel_id, message }).await?;
+    }
     Ok(())
 }
 

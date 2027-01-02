@@ -395,15 +395,23 @@ async fn insert(
         Err(e) if is_duplicate(&e) => return Err(Error::Unavailable("Try again.")),
         other => other?,
     };
+    list_files(db, id).await?;
+    Ok(id)
+}
+
+/// Lists the files of the reported message in the report, with their older versions. Again before
+/// the message is hidden, because there can be a new version since.
+async fn list_files(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
     sqlx::query(
         "INSERT INTO report_files (report_id, file_id, position, name, size)
-         SELECT $1, id, position, name, size FROM files WHERE message_id = $2",
+         SELECT r.id, f.id, f.position, f.name, f.size
+         FROM reports r JOIN files f ON f.message_id = r.message_id WHERE r.id = $1
+         ON CONFLICT DO NOTHING",
     )
-    .bind(id)
-    .bind(target.message_id)
+    .bind(report_id)
     .execute(db)
     .await?;
-    Ok(id)
+    Ok(())
 }
 
 /// The most bytes that reports may hold on the disk. Files that someone deleted no longer count
@@ -431,12 +439,14 @@ impl Room {
 }
 
 /// Keeps the files of a report on the disk, even if their message is deleted, as far as there is
-/// room for them. The one that was reported comes first. What finds no room stays in the report
-/// with its name and size. Lock the server first, and call this while the files are still there.
+/// room for them. The one that was reported comes first, and older versions last. What finds no
+/// room stays in the report with its name and size. Lock the server first, and call this while the
+/// files are still there.
 /// Says whether all are kept now.
 async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result<bool> {
     let Some(store) = &app.files else { return Ok(false) };
     files::lock_space(db).await?;
+    list_files(db, report_id).await?;
     let (for_host, user_id): (bool, Option<Uuid>) =
         sqlx::query_as("SELECT for_host, user_id FROM reports WHERE id = $1")
             .bind(report_id)
@@ -446,8 +456,10 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
     let room = Room::new(&store.config, for_host);
     let waiting: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT k.file_id, k.size FROM report_files k JOIN reports r ON r.id = k.report_id
+         LEFT JOIN files f ON f.id = k.file_id
          WHERE r.id = $1 AND NOT k.kept
-         ORDER BY k.file_id IS NOT DISTINCT FROM r.file_id DESC, k.position",
+         ORDER BY k.file_id IS NOT DISTINCT FROM r.file_id DESC, f.replaced_at IS NOT NULL,
+             k.position, k.file_id DESC",
     )
     .bind(report_id)
     .fetch_all(&mut *db)
@@ -478,7 +490,8 @@ async fn keep_files(db: &mut PgConnection, app: &App, report_id: Uuid) -> Result
         // One that another report holds takes no more space.
         if is_held || is_there && fits {
             set_kept(db, app, report_id, Some(file_id)).await?;
-        } else {
+        } else if is_there {
+            // Otherwise it is an older version that was deleted alone.
             all_kept = false;
         }
     }

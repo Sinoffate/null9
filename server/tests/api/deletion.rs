@@ -129,6 +129,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("hidden_messages.form", "goes with the row"),
     ("hidden_messages.players", "goes with the row"),
     ("hidden_messages.game_vote", "goes with the row"),
+    ("hidden_messages.new_version", "goes with the row"),
+    ("hidden_messages.version_lines", "goes with the row"),
     ("hidden_messages.poll", "goes with the row"),
     ("hidden_messages.roll", "goes with the row"),
     ("guest_passes.made_by", "goes with the row"),
@@ -154,6 +156,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.by_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.form", "emptied"),
+    ("messages.new_version", "emptied"),
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
     ("newcomers.answer", "goes with the row"),
@@ -349,7 +352,7 @@ const OTHERS: &str = "
     clearings: id server_id cleared_at files
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup shelf_of section_id world_id is_save sha256
-        clearing_id cleared_at gone_at
+        clearing_id cleared_at gone_at version replaced_at
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -773,7 +776,23 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let shared = json!({ "body": "a zanzibar file", "file_ids": [files[0]] });
     let shared = text(&zan.post_message(channel, shared).await.ok(201)["id"]);
     zan.post_message(channel, json!({ "roll": "d6 zanzibar" })).await.ok(201);
-    let cleared = json!({ "file_ids": [files[0]] });
+    // New versions: one of that file, which is hidden with it later, and two of another. One of
+    // the lines about those is hidden by itself.
+    let new_version = async |old: &str| {
+        let file = zan.announce(channel, "zanzibar 3.txt", 5).await;
+        assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
+        let body = json!({ "file_id": file, "nonce": Uuid::new_v4() });
+        let line = zan.post(&format!("/files/{old}/versions"), body).await.ok(201);
+        (file, text(&line["id"]))
+    };
+    new_version(&files[0]).await;
+    let other = zan.announce(channel, "zanzibar 4.txt", 5).await;
+    assert_eq!(zan.upload(&other, b"hello".to_vec()).await, 204);
+    zan.post_message(channel, json!({ "file_ids": [other] })).await.ok(201);
+    let (other, hidden_line) = new_version(&other).await;
+    new_version(&other).await;
+    // Of one that stays, so that it also has a name of its own.
+    let cleared = json!({ "file_ids": [other] });
     zan.post(&format!("/servers/{id}/space/clearings"), cleared).await.ok(200);
 
     let mut theirs = plan(&voice, "Zanzibar's night", 2);
@@ -827,7 +846,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
     let poll = json!({ "answers": ["zanzibar", "home"], "several": false, "minutes": 60 });
     let ask = json!({ "spots": spots, "spot": 0, "channel_id": voice });
-    let mut messages = vec![filled];
+    let mut messages = vec![filled, hidden_line];
     let vote = json!({ "games": ["zanzibar", "Rust"], "times": [in_hours(48)],
         "channel_id": voice, "ends_at": in_hours(24) });
     for body in [

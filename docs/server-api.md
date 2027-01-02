@@ -689,7 +689,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_file_versions`, for those that know [new versions of a file](#new-versions-of-a-file), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), `has_shared_list`, for those with the
 [list of files and links](#files-and-links-of-a-channel), and `has_clearing`, for those where
@@ -2300,7 +2300,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
 | `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`? or [`club_part_id`](#game-clubs)?, `file_ids`?, [`poll`](#polls)?, [`players`](#asking-for-players)?, [`free_times`](#finding-a-time)?, [`game_vote`](#votes-on-a-game-night)?, or only a [`form`](#forms) and `nonce`. Or `body` with [`ask_ai`](#the-hosts-own-ai) | `send_messages`. With files, also `attach_files`, and with a `game_vote`, also `make_events` |
 | `PATCH /messages/{message}` | `body` | Being the author |
-| `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
+| `DELETE /messages/{message}` | | Being the author, or `manage_messages`. Never one's own line about a [new version](#new-versions-of-a-file) |
 | `GET /messages/{message}/reactions` | | `view_channel` |
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `GET /channels/{channel}/pins` | | `view_channel` |
@@ -2354,6 +2354,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   with the same `nonce` does not roll again.
 - **Times** are only text to the server. The app writes "2 January 2027, 17:00 UTC" between U+2068 and
   U+2069, and shows that in the time zone of whoever reads it.
+- **New versions.** A message with `new_version` says that a file in another message got a
+  [new version](#new-versions-of-a-file). Nobody can send one as a message.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -3221,9 +3223,12 @@ does: an empty record stays.
   Nothing says that there are others in channels that the caller can't see. `kept_ids`, for a
   selection, are those that were not deleted. The post of a running stream
   is always kept, and so are the message that starts [a talk](#the-talks) of a running game club and the lines that tell of [a saved copy](#saving-a-copy) or [where the AI is allowed](#where-it-is-allowed).
+  The caller's own line about a [new version](#new-versions-of-a-file) only goes with the message that has the file. Any message with
+  versions takes the lines about them along, and they count too.
 - One account can delete 20,000 messages in a day with these, on each server. After that they answer
   `429` with the code `deletion_limit`, and `wait_seconds` in the error.
-- Everyone gets one live event for each request and channel, `messages_deleted`.
+- Everyone gets one live event for each request and channel, `messages_deleted`. With many lines about new
+  versions, it can be more than one.
 
 ### The host's own AI
 
@@ -3532,7 +3537,7 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text, files, a
-  roll, a form, and a poll, question about free times, [ask for players](#asking-for-players) or [vote on a game night](#votes-on-a-game-night) as it was asked. A tie then ends without an event, because its votes are gone. Reactions, votes, answers, a pin, previews of links and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
+  roll, a form, every [version](#new-versions-of-a-file) of a file with the lines about them, and a poll, question about free times, [ask for players](#asking-for-players) or [vote on a game night](#votes-on-a-game-night) as it was asked. A tie then ends without an event, because its votes are gone. Reactions, votes, answers, a pin, previews of links and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
   it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
   `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
@@ -3620,7 +3625,9 @@ Each server has a quote book, for things that its members said.
 | `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel`, or seeing its section or [world](#shared-worlds) on the [game shelf](#game-shelf) |
-| `DELETE /files/{file}` | | Having announced it, and not sent it yet |
+| `DELETE /files/{file}` | | Having announced it, and not sent it yet. Or having sent it, `view_channel`, and a [newer version](#new-versions-of-a-file) |
+| `GET /files/{file}/versions` | | `view_channel` |
+| `POST /files/{file}/versions` | `file_id`, `nonce` | Having sent it, `send_messages` and `attach_files` |
 | `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
 | `GET /files/{file}/words` | | `view_channel` |
 | `DELETE /files/{file}/words` | | Having sent it, and `view_channel` |
@@ -3636,7 +3643,7 @@ To share a file:
 
 - A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
   [words](#words-in-pictures) to ask for. One that was [cleared](#what-takes-up-space) has
-  `cleared`: `true`, which is left out otherwise.
+  `cleared`: `true`, which is left out otherwise. From the second [version](#new-versions-of-a-file) on, it also has `version`.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -3648,6 +3655,45 @@ To share a file:
 
 Files in [private messages](#private-messages) work the same, with a few
 [differences](direct-message-interface.md#files).
+
+### New versions of a file
+
+The person who sent a file in a channel can put in a new version of it, while they may still send files
+there. The message then shows the newest one. An app that knows nothing of versions shows that too.
+
+1. Announce and upload the new one, like any other file in the same channel. Its name can be different.
+2. `POST` its id as `file_id` to the versions of the file that the message shows now, with a new `nonce`.
+
+- **The answer is a line in the channel,** because nothing is swapped in secret. It is a message by the
+  same person, in the same thread as the file. It has `new_version`, with the `message_id` of the message
+  with the file, the `version` and the `name`. Its `body` says the same for older apps:
+  `Put in version 3 of plan.pdf`. The message with the file arrives as `message_updated`, and its
+  `edited_at` stays as it is.
+- **The line counts as a message:** it makes the channel unread, and [slow mode](#slow-mode) and the limits
+  for messages hold for it. It mentions nobody.
+- **Nobody can edit the line,** and whoever put in the version can't delete it alone. That answers `403`.
+  Others with `manage_messages` can. It goes with the message that has the file.
+- **Sending the same `nonce` again** answers `200` with the first line.
+- **`409`** means that the file has a newer version already, such as from another device. The same goes for a
+  [GIF](#gifs), a file in a [form](#forms), and a thread whose first message was deleted. In a channel that takes
+  only forms, a file outside of a thread gets no new versions either, which answers as for any other message.
+- **`GET` lists** the `versions` that are left, the newest first, each with `id`, `version`, `name`, `size` and
+  `created_at`, which is when it was put in. The id of any of them leads to the same list. Each is
+  loaded like any file. One that was [cleared](#what-takes-up-space) has `cleared`: `true`. In a talk of a
+  [game club](#game-clubs) that is closed for the caller, the answer is `404`.
+- **The last 10 stay.** One more deletes the oldest. `DELETE /files/{file}` deletes a single older one, and the
+  message arrives again as `message_updated`. The newest goes only with its message, and alone answers
+  `404`. Numbers are never used twice.
+- **All of them take up space,** and count for the person who sent them.
+- **Deleting** the message, the channel or the account deletes every version from the disk. A
+  [report](#reports) lists them all, the newest of each file first, and keeps what it has room for.
+- **Search** looks only at the [words](#words-in-pictures) in the newest picture. The
+  [list of a channel](#files-and-links-of-a-channel) and a [saved copy](#saving-a-copy) have only the newest version too.
+- **On the [photo wall](#photo-wall)** the picture stays as it was. A new version is not on the wall, and has to
+  stay off it if the one before had to.
+- **[Clearing old files](#what-takes-up-space)** lists older versions first. A version is as old as the day it was put in.
+- **[The AI](#the-hosts-own-ai)** is never given the line, because it has the name of a file. Nobody can [quote](#quotes) it.
+- Files in private messages have no versions.
 
 ### Words in pictures
 
@@ -3714,8 +3760,9 @@ such a channel the answer is `403`.
   `kinds`, the largest first. The kinds are `pictures`, `voice_messages` and `files`, as in the
   [list of a channel](#files-and-links-of-a-channel). `cleared` lists what can still come back: `id`, `cleared_by`,
   `cleared_by_name`, `cleared_at`, `until`, `files` and `size`.
-- The second lists `files` to clear, the largest first: `id`, `name`, `size`, `channel_id`, `message_id`, `author_id`,
-  `author_name`, `sent_at` and `pinned`. It has up to 500, and `has_more` says whether that was all. `older_than`
+- The second lists `files` to clear, with [older versions](#new-versions-of-a-file) before the rest, and the largest of each first: `id`, `name`, `size`, `channel_id`, `message_id`, `author_id`,
+  `author_name`, `sent_at` and `pinned`. From the second version on, it has `version`, and `sent_at` is when that was put in.
+  One that a newer version replaced has `replaced`: `true`. The list has up to 500, and `has_more` says whether that was all. `older_than`
   is at most 36,500.
 - **Rank counts,** as for [deleting many at once](#deleting-many-at-once): only the caller's own files, and those of
   people whom they rank above [in that channel](#roles-in-one-channel-or-group), are on the list and can be cleared. The
@@ -3770,7 +3817,8 @@ details is `true` on servers that have one, and missing on older ones.
   `put_by`, `put_by_name` and `put_at`. For a deleted account the first two are as for the author of
   a message. An entry with `stays_off` set to `true` is not on the wall, and only the person who
   posted it can put it there. With `for_good` set to `true`, not even they can. Its other fields
-  are `null`. A change arrives live as `message_updated`, leaves `edited_at` alone and makes
+  are `null`. If the file is an [older version](#new-versions-of-a-file), which `files` of the message doesn't have, the entry
+  has it as `file`. A change arrives live as `message_updated`, leaves `edited_at` alone and makes
   nothing unread.
 - **Taking off** is for the person who posted the picture, whoever put it up, and `manage_messages`.
   Everyone else who can see it can send `shows_me`, because they may be in it. Nobody has to

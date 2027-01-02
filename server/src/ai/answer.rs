@@ -140,10 +140,13 @@ async fn messages_for(
 ) -> Result<Vec<Row>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT m.id, m.author_id, coalesce(a.text, m.body) AS body, m.edited_at,
-             (SELECT count(*) FROM files f WHERE f.message_id = m.id) AS files
+             (SELECT count(*) FROM files f WHERE f.message_id = m.id
+                 AND f.replaced_at IS NULL) AS files
          FROM messages m LEFT JOIN ai_answers a ON a.message_id = m.id
          WHERE m.channel_id = $1 AND (m.id = $2 OR m.thread_root_id = $2)
              AND m.seq > $3 AND m.seq <= $4 AND m.deleted_at IS NULL
+             -- It has the name of a file, and the AI is given none.
+             AND m.new_version IS NULL
              AND (m.kind = 'message' AND m.author_id IS NOT NULL OR a.text IS NOT NULL)
          ORDER BY m.seq DESC LIMIT 1000",
     )
