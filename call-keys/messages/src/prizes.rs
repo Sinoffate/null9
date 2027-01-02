@@ -4,6 +4,7 @@
 
 use null9_call_keys::{Person, direct::Kind};
 use openmls::prelude::MlsGroup;
+use rusqlite::OptionalExtension;
 use uuid::Uuid;
 
 use crate::{
@@ -25,11 +26,19 @@ fn came(conversation: Uuid) -> String {
     format!("prizes:{conversation}")
 }
 
-fn has_key(content: &[u8]) -> bool {
-    matches!(
-        content::open(content).content,
-        Some(Content::Text(Text { prize: Some(Prize { key: Some(_), .. }), .. }))
-    )
+/// Where the message with the key of a giveaway stands, as conversation and message. The app
+/// reads it for the card in the channel.
+fn won(giveaway: Uuid) -> String {
+    format!("won:{giveaway}")
+}
+
+fn giveaway_of(content: &[u8]) -> Option<Uuid> {
+    match content::open(content).content {
+        Some(Content::Text(Text { prize: Some(Prize { giveaway, key: Some(_), .. }), .. })) => {
+            Some(giveaway)
+        }
+        _ => None,
+    }
 }
 
 impl Change<'_> {
@@ -62,6 +71,24 @@ impl Change<'_> {
     pub fn give_anyway(&self, id: Uuid, message: Uuid, devices: &[DeviceKey]) -> Result<()> {
         self.agree(message, devices)?;
         self.retry(id, message)
+    }
+
+    /// The server did not take what has this nonce, but may take it later. A key must not wait
+    /// for that, because the giver may have given it to someone else by then.
+    pub fn hold_prize(&self, id: Uuid, nonce: Uuid) -> Result<()> {
+        let plan: Option<String> = self
+            .db
+            .query_row(
+                "SELECT plan FROM outbox
+                 WHERE conversation = ?1 AND nonce = ?2 AND what = 'message'",
+                [id, nonce],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match plan.map(|plan| serde_json::from_str(&plan)) {
+            Some(Ok(Content::Text(Text { prize: Some(_), .. }))) => self.refused(id, nonce),
+            _ => Ok(()),
+        }
     }
 
     fn agree(&self, message: Uuid, devices: &[DeviceKey]) -> Result<()> {
@@ -106,9 +133,11 @@ impl Change<'_> {
     /// whole history would take long.
     pub fn note_prize(&self, id: Uuid, message: Uuid, content: &[u8]) -> Result<()> {
         // Most messages have none, so only what may have one is opened.
-        if !content.windows(7).any(|part| part == b"\"prize\"") || !has_key(content) {
+        if !content.windows(7).any(|part| part == b"\"prize\"") {
             return Ok(());
         }
+        let Some(giveaway) = giveaway_of(content) else { return Ok(()) };
+        self.set_note(&won(giveaway), Some(&format!("{id} {message}")))?;
         let mut all = self.noted_prizes(id)?;
         if !all.contains(&message) {
             all.push(message);
@@ -124,8 +153,17 @@ impl Change<'_> {
         })
     }
 
-    pub fn forget_prizes(&self, id: Uuid) -> Result<()> {
+    fn forget_noted(&self, id: Uuid) -> Result<()> {
         self.set_note(&came(id), None)
+    }
+
+    /// For when the whole conversation goes.
+    pub fn forget_prizes(&self, id: Uuid) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM note WHERE name LIKE 'won:%' AND text LIKE ?1 || ' %'",
+            [id.to_string()],
+        )?;
+        self.forget_noted(id)
     }
 
     /// Tells the giver of every key that came here that it did. Returns how many were new.
@@ -147,7 +185,7 @@ impl Change<'_> {
                 new += 1;
             }
         }
-        self.forget_prizes(id)?;
+        self.forget_noted(id)?;
         Ok(new)
     }
 

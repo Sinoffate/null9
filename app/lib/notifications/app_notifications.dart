@@ -16,6 +16,8 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../giveaways/giveaway.dart';
+import '../giveaways/won_news.dart';
 import '../tasks/task_news.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
@@ -59,6 +61,7 @@ class AppNotifications {
         openHealth: () => _healthOpened.add(null),
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
+        openWon: _openedWins.add,
         textOf: (arrival) => readMentions(
           arrival.message.words,
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
@@ -181,9 +184,13 @@ class AppNotifications {
 
   late final ToldTasks _told = ToldTasks(_device);
   final _openedTasks = _Clicks<GivenTask>();
+  final _openedWins = _Clicks<WonNotice>();
 
   /// The tasks that others give this person. Null while nobody is signed in.
   TaskNews? taskNews;
+
+  /// What this person won. Null while nobody is signed in.
+  WonNews? wonNews;
 
   NotificationSettingsStore get store => _store;
 
@@ -211,6 +218,9 @@ class AppNotifications {
 
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
+
+  /// Things that the person won, whose notification was clicked.
+  Stream<WonNotice> get openedWins => _openedWins.stream;
 
   /// Events whose notification was clicked.
   Stream<EventNotice> get openedEvents => _openedEvents.stream;
@@ -248,8 +258,11 @@ class AppNotifications {
     _openedEvents.forget();
     _openedMatches.forget();
     _openedTasks.forget();
+    _openedWins.forget();
     taskNews?.dispose();
     taskNews = null;
+    wonNews?.dispose();
+    wonNews = null;
     if (_session != null) {
       _events?.clearAll();
       _matches?.clearAll();
@@ -272,6 +285,14 @@ class AppNotifications {
       isInFront: _isInFront,
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
+    );
+    wonNews = WonNews(
+      session,
+      settings: _store.settings,
+      isReady: () => _store.current,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      notify: _onWon,
+      clear: (id) => unawaited(_notifier?.clearWon(id)),
     );
     final notifier = _notifier;
     _listening = [
@@ -379,6 +400,12 @@ class AppNotifications {
     unawaited(_notifier?.taskGiven(task));
   }
 
+  /// As for tasks.
+  void _onWon(WonNotice won) {
+    if (_isInFront() || phone?.isOn == false) return;
+    unawaited(_notifier?.won(won));
+  }
+
   void _onNotices(Notices notices, Map<String, int> known) {
     unawaited(
       _notifier!.replace(
@@ -388,6 +415,7 @@ class AppNotifications {
       ),
     );
     if (!_device.triesLater) return;
+    unawaited(_notifier!.replaceWins(notices.won));
     unawaited(
       _notifier!.replaceTasks(
         notices.tasks,
@@ -411,6 +439,7 @@ class AppNotifications {
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    wonNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
@@ -645,6 +674,7 @@ class AppNotifications {
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
+    wonNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
@@ -660,6 +690,7 @@ class AppNotifications {
     _openedMatches.close();
     _healthOpened.close();
     _openedTasks.close();
+    _openedWins.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
   }

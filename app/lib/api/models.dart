@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../call/voice_sound.dart';
+import '../giveaways/giveaway.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../permissions/models.dart';
@@ -202,6 +203,7 @@ class ServerDetails extends ServerSummary {
     this.hasPins = false,
     this.hasPolls = false,
     this.hasFreeTimes = false,
+    this.hasGiveaways = false,
     this.hasForms = false,
     this.hasInnerGroups = false,
     this.cameraLimits,
@@ -246,6 +248,7 @@ class ServerDetails extends ServerSummary {
       hasPins = json['has_pins'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
+      hasGiveaways = json['has_giveaways'] as bool? ?? false,
       hasForms = json['has_forms'] as bool? ?? false,
       hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
       cameraLimits = switch (json['camera_limits']) {
@@ -338,6 +341,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to ask when people are free.
   final bool hasFreeTimes;
+
+  /// Whether people can give away game keys here.
+  final bool hasGiveaways;
 
   /// Whether the server is new enough for forms.
   final bool hasForms;
@@ -454,6 +460,7 @@ class ServerDetails extends ServerSummary {
     hasPins: hasPins,
     hasPolls: hasPolls,
     hasFreeTimes: hasFreeTimes,
+    hasGiveaways: hasGiveaways,
     hasForms: hasForms,
     hasInnerGroups: hasInnerGroups,
     cameraLimits: cameraLimits,
@@ -1207,6 +1214,7 @@ class Message {
     this.decision,
     this.poll,
     this.freeTimes,
+    this.giveaway,
     this.form,
     this.emoji = const {},
   });
@@ -1252,6 +1260,10 @@ class Message {
       },
       freeTimes = switch (json['free_times']) {
         final Json times => FreeTimes.fromJson(times),
+        _ => null,
+      },
+      giveaway = switch (json['giveaway']) {
+        final Json giveaway => Giveaway.fromJson(giveaway),
         _ => null,
       },
       form = switch (json['form']) {
@@ -1303,11 +1315,15 @@ class Message {
   /// When people are free, if it asks for that. [body] is only a text then too.
   final FreeTimes? freeTimes;
 
+  /// What its author gives away here. [body] is only a text then too. It never has the key.
+  final Giveaway? giveaway;
+
   /// If there is one, [body] says the same as text, for apps that know no forms.
   final FilledForm? form;
 
   /// What was written, on its own.
-  String get words => poll?.question ?? freeTimes?.title ?? body;
+  String get words =>
+      poll?.question ?? freeTimes?.title ?? giveaway?.game ?? body;
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1342,6 +1358,7 @@ class Message {
       decision: decision,
       poll: poll,
       freeTimes: freeTimes,
+      giveaway: giveaway,
       form: form,
       emoji: emoji,
     );

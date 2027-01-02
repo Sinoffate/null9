@@ -174,6 +174,9 @@ abstract class MessageStore implements RustOpaqueInterface {
   /// person may add them again, whatever the server says.
   Future<bool> hasLeft({required String conversation, required String userId});
 
+  /// The server did not take this now. Holds it back if it carries a key.
+  Future<void> holdKey({required String conversation, required String nonce});
+
   /// Whether the person approved this device of theirs before, with the same key.
   Future<bool> isKnown({required OfferedDevice device});
 

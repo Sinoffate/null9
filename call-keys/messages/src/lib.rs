@@ -341,6 +341,12 @@ impl Messages {
         self.change(|change| change.give_anyway(conversation, id, agreed))
     }
 
+    /// The server did not take what has this nonce now, though it may later. A key that it
+    /// carries waits as refused then, until the giver tries it again. Nothing else changes.
+    pub fn hold_prize(&mut self, conversation: Uuid, nonce: Uuid) -> Result<()> {
+        self.change(|change| change.hold_prize(conversation, nonce))
+    }
+
     /// Whether the app of whoever won said that it has the key of this message.
     pub fn has_got(&self, conversation: Uuid, id: Uuid) -> Result<bool> {
         self.store.look(|change| change.has_got(conversation, id))

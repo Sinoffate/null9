@@ -25,6 +25,7 @@ import 'locked_backup.dart';
 import 'message_file.dart';
 import 'sealed_files.dart';
 import 'synced_chat.dart';
+import 'synced_gifts.dart';
 
 /// Private conversations: reads and writes them with the library, keeps them in the sealed
 /// file, and exchanges what is sealed with the server. `docs/direct-messages.md` says how.
@@ -82,6 +83,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final Listenable _blocks;
   final SealedFiles sealedFiles;
   late final files = DirectFiles(this, sealedFiles);
+  @override
+  late final SyncedGifts gifts = SyncedGifts(this);
   late final _copies = HistoryCopies(this);
   late final _backup = LockedBackup(this, _null9);
   late final List<StreamSubscription<void>> _listening;
@@ -712,6 +715,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     if (before?.state != server.state) run(files.look);
     await _allowLinks(line);
     await _wasRead(line.id, server.read);
+    // The person may have accepted it only now.
+    if (_isHere(line)) await gifts.sayGot(line);
     if (_isHere(line)) await _chatOf(line).refresh();
   }
 
@@ -912,7 +917,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
         case LineEventKind.out:
       }
     }
-    if (chat != null) return chat.refresh();
+    if (chat != null) {
+      await gifts.sayGot(line);
+      return chat.refresh();
+    }
     // Another device may be trusted now, or not any more.
     if (events.isNotEmpty) await _refreshOwn();
     // This takes in a copy of the history, once every line was read.
@@ -1045,6 +1053,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       if (found != null) await _known.remove(found);
     }
   }
+
+  /// Whether the person compared codes with any device of [userId].
+  bool hasVerified(String userId) =>
+      _known.verified.any((one) => one.userId == userId);
 
   Future<void> noteVerified(DirectPerson person, String deviceKey) =>
       _known.verify(

@@ -7,6 +7,7 @@ import '../files/outgoing_file.dart';
 import '../own_login/models.dart';
 import '../two_factor/models.dart';
 import '../voice_messages/voice_draft.dart';
+import 'direct_gifts.dart';
 
 /// Private conversations, as the screens see them. Keys, storing and sending are behind
 /// this, and `docs/direct-messages.md` says how they work.
@@ -41,6 +42,9 @@ abstract interface class DirectMessages implements Listenable, FileSource {
   /// Finds whole words in what is stored on this device, the newest first. Nothing leaves
   /// the device.
   Future<List<DirectFound>> search(String words);
+
+  /// The game keys that go to winners as private messages.
+  DirectGifts get gifts;
 
   WhoMayWrite get whoMayWrite;
   Future<void> setWhoMayWrite(WhoMayWrite choice);
@@ -598,6 +602,7 @@ class DirectMessage extends DirectEntry {
     this.reactions = const [],
     this.isEdited = false,
     this.saidAt,
+    this.gift,
   });
 
   final String id;
@@ -617,6 +622,10 @@ class DirectMessage extends DirectEntry {
 
   /// The time on the sender's clock, if it is more than an hour off.
   final DateTime? saidAt;
+
+  /// A game key that one of the two won. [body] says so without the key, for everything that
+  /// shows only text.
+  final GiftedKey? gift;
 }
 
 /// Something that happened, or that is missing.
@@ -706,6 +715,9 @@ abstract interface class DirectOutgoing {
   String get body;
   String? get replyTo;
   List<OutgoingFile> get files;
+
+  /// Set if it brings a winner their key, which is not in it.
+  GiftedKey? get gift;
   DateTime get createdAt;
   OutgoingState get state;
 

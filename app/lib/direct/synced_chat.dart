@@ -11,9 +11,11 @@ import '../files/outgoing_file.dart';
 import '../random_id.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_file.dart';
+import 'direct_gifts.dart';
 import 'direct_messages.dart';
 import 'line_sync.dart';
 import 'synced_direct.dart';
+import 'synced_gifts.dart';
 
 DateTime _timeOf(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
 
@@ -23,6 +25,7 @@ class _Outgoing implements DirectOutgoing {
     required this.body,
     this.replyTo,
     this.files = const [],
+    this.gift,
     required this.createdAt,
   });
 
@@ -34,6 +37,8 @@ class _Outgoing implements DirectOutgoing {
   final String? replyTo;
   @override
   final List<OutgoingFile> files;
+  @override
+  final GiftedKey? gift;
   @override
   final DateTime createdAt;
   @override
@@ -369,6 +374,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       ],
       isEdited: message.isEdited,
       saidAt: isOff ? said : null,
+      gift: giftOf(text),
     );
   }
 
@@ -397,6 +403,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
             body: one.text.body ?? '',
             replyTo: one.text.replyTo,
             files: _filesOf[one.id] ?? const [],
+            gift: giftOf(one.text),
             createdAt: _timeOf(one.writtenAt),
           )
           ..state = one.isRefused
@@ -528,12 +535,18 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     }
   }
 
+  Future<void>? _beginning;
+
+  /// Makes the conversation on the server, once.
+  Future<void> begin() =>
+      _beginning ??= _direct.create(this).whenComplete(() => _beginning = null);
+
   /// Why the conversation could not begin.
   ApiProblem? _firstTrouble;
 
   Future<void> _write(_Outgoing one) async {
     if (line == null) {
-      await _direct.create(this);
+      await begin();
       _firstTrouble = null;
     }
     // Another chat may have taken over what waits here.

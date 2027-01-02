@@ -87,6 +87,10 @@ fn a_key_goes_to_a_verified_device_and_is_gone_from_the_giver() {
 
     tess.run(&mut server, id);
     assert_eq!(key(&tess, id, message).as_deref(), Some(KEY));
+    // The card in the channel finds it by the giveaway, as long as the conversation is there.
+    let note = format!("won:{}", prize().giveaway);
+    assert_eq!(tess.messages.note(&note).unwrap(), Some(format!("{id} {message}")));
+    assert_eq!(ann.messages.note(&note).unwrap(), None);
     // The text that older apps, notices and the search use has no key.
     let shown = tess.messages.message(id, message).unwrap().unwrap().text;
     let body = shown.body.unwrap();
@@ -236,6 +240,29 @@ fn a_key_that_waits_can_be_taken_back() {
 }
 
 #[test]
+fn a_key_that_the_server_did_not_take_waits_for_its_giver() {
+    let Setting { mut server, id, mut ann, mut tess, .. } = setting();
+    verify(&mut ann, id, &tess);
+    let message = give(&mut ann, id, &[]);
+    let Next::Post(post) = ann.messages.next(id, NOW, false).unwrap() else { panic!("it can go") };
+    assert!(matches!(ann.messages.discard(id, message), Err(Error::OnItsWay)));
+    ann.messages.hold_prize(id, post.nonce).unwrap();
+    assert_eq!(refused(&ann, id), [message]);
+    assert!(message_of(ann.messages.next(id, NOW, false).unwrap()).is_none());
+    ann.messages.discard(id, message).unwrap();
+    assert!(!ann.messages.holds(KEY));
+
+    // What else waits stays as it is.
+    ann.messages.write(id, &Content::text("Hello"), NOW).unwrap();
+    let Next::Post(post) = ann.messages.next(id, NOW, false).unwrap() else { panic!("it can go") };
+    ann.messages.hold_prize(id, post.nonce).unwrap();
+    assert!(refused(&ann, id).is_empty());
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    assert_eq!(tess.messages.outgoing(id).unwrap().len(), 0);
+}
+
+#[test]
 fn a_key_goes_only_to_one_person() {
     let mut server = Server::new();
     let mut ann = person(&mut server, ANN, 1).1.remove(0);
@@ -248,4 +275,16 @@ fn a_key_goes_only_to_one_person() {
     let text = Text { prize: Some(prize()), ..Text::default() };
     let written = ann.messages.write(group, &Content::Text(text), NOW);
     assert!(matches!(written, Err(Error::Rule(_))));
+}
+
+#[test]
+fn nothing_about_a_key_stays_once_the_conversation_is_forgotten() {
+    let Setting { mut server, id, mut ann, mut tess, .. } = setting();
+    verify(&mut ann, id, &tess);
+    give(&mut ann, id, &[]);
+    ann.run(&mut server, id);
+    tess.run(&mut server, id);
+    tess.messages.forget(id).unwrap();
+    assert!(!tess.messages.holds(KEY));
+    assert_eq!(tess.messages.note(&format!("won:{}", prize().giveaway)).unwrap(), None);
 }

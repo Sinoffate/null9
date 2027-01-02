@@ -654,7 +654,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
+`has_pins`, for servers with pinned messages, `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_giveaways`, for [giving away a key](#giving-away-a-key), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
@@ -808,7 +808,7 @@ moderators.
   Messages, replies, edits, files, themes, new streams, whose title is a message, and
   [planned streams](#planned-streams) answer `403` with the code `read_only`. Someone who could
   not write in a channel before can still stream there, and plan it. Votes in [polls](#polls),
-  answers to [finding a time](#finding-a-time), words with a [knock](#knocking) and
+  answers to [finding a time](#finding-a-time), entering to win a [key](#giving-away-a-key), words with a [knock](#knocking) and
   [the line on a voice channel](#the-line-on-a-voice-channel) are refused the same way for everyone but
   moderators. Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
   streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
@@ -1720,7 +1720,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, [`giveaway`](#giving-away-a-key)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1733,6 +1733,13 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `GET /messages/{message}/free-times` | | `view_channel` |
 | `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `GET /servers/{server}/giveaways` | | Membership |
+| `PUT /messages/{message}/giveaway/entry` | `entered` | `view_channel` to take yourself out. To enter, also `send_messages`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `POST /messages/{message}/giveaway/draw` | | Giving it away |
+| `POST /messages/{message}/giveaway/end` | | Giving it away |
+| `POST /messages/{message}/giveaway/again` | `minutes` | Giving it away, and `send_messages` |
+| `POST /messages/{message}/giveaway/draw-instead` | `user_id` | Giving it away |
+| `PUT /messages/{message}/giveaway/seen` | `got` | `view_channel`. Does nothing for anyone who didn't win |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -1813,7 +1820,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls), [question about free times](#finding-a-time) and [giveaway](#giving-away-a-key) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
   Its pictures go off the [wall](#photo-wall).
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
@@ -1973,6 +1980,47 @@ everyone sees which of them suit most. Send it like any other message, with what
   and is `null` again once the event is called off or deleted.
 - Another event from the same message answers `409` until then. A message that doesn't ask for free times
   in this server answers `400`, and one that the caller can't see `404`.
+
+### Giving away a key
+
+A message can give away up to 5 game keys, each to another person. People enter with one press, and
+the server draws who wins. **The keys never come here.** They stay on the device of whoever gives them away, whose app
+sends each one as a [private message](direct-messages.md#giving-away-a-key). Send it like any other
+message, with the name of the game as its `body` and `giveaway`:
+
+```json
+{ "keys": 2, "by_hand": false, "minutes": 1440 }
+```
+
+- `keys` is 1 to 5, and `minutes`, until the draw, 5 to 20,160 (14 days). `by_hand` is for a gift without a
+  key, which the giver hands over in their own way. An app must never put a key into `body` or anything
+  else that it sends here.
+- The `body` has up to 100 characters on one line. Such a message holds no files and nothing else of this kind, and
+  can't be edited, which answers `409`.
+- The message then has it in `giveaway`, and `null` stands there in any other. It has the `game`, `keys`, `by_hand`,
+  `ends_at`, `state`, `entered` (how many people did), `mine` (whether the caller did), `winners` with their `user_id`
+  and `name`, and `left`, the keys that nobody won. `won` is `null` for everyone who didn't win. For a winner it has
+  `got`: whether their app said that it has the key. **Nobody learns who entered,** not even the giver.
+- **Older apps** only know `body`. In such a message it is a text with the game, the end in UTC, and a
+  line that says to update. Show `game` instead, and never `body`.
+- **`state`** is `open` until the draw, and `drawn` after it. `called_off` is for one that its giver ended before, and `ended`
+  for one that they ended after it.
+- **The draw** comes at `ends_at`, or a little later if the server was off. The giver can have it sooner with `draw`. It picks at random among those who
+  entered and can see the channel at that moment. Whoever left the server, or lost the channel, can't win.
+  Neither can the giver, or anyone who was drawn there before. If the giver left the server, nobody wins.
+- **If keys are left,** because too few people entered, the giver can give them away once more with `again`. Whoever is in stays in.
+  Or they `end` it. Before a draw, `end` calls it off.
+- **If a winner can't get their key,** or it was used up, `draw-instead` draws someone else for the winner `user_id`.
+  Sent again for the same one, it changes nothing.
+- **The server could cheat.** Whoever runs it could change who is drawn. So an app says before someone gives
+  something away that the server picks the winner.
+- **What the giver's app does.** `GET /servers/{server}/giveaways` lists up to 100 of the caller's own, the newest first, each with `message_id`,
+  `channel_id`, `nonce` and `giveaway`. One whose message was deleted is missing. Ask after every connection and every `giveaways_changed`. Keep the keys under the `nonce` before the message is sent, so that a lost answer loses no key.
+- **Telling the winner.** Whoever wins gets `giveaway_won` on every connected device. Those with the app in the
+  background get it over the [quiet connection](#the-quiet-connection-for-phones) until an app calls `seen`, for a day at most. None of this
+  names the game, because it can show on a locked screen. `seen` with `got` set to `true` says
+  that the key arrived. It changes `won` and nothing else: the giver's app only believes the winner's own sealed answer.
+- Entering arrives live as `message_updated`, leaves `edited_at` alone and makes nothing unread.
 
 ### Tasks
 
@@ -2235,7 +2283,7 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text, files, a
-  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
+  roll, a form, and a poll or question about free times as it was asked. What was [given away](#giving-away-a-key) comes back without anyone who entered or won, and is over if the draw was. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
   it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
   `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
@@ -2595,6 +2643,8 @@ kind of message by itself, at the start and whenever it changes:
   [private messages](direct-message-interface.md#live-updates) to show. It never has their text.
 - The server applies the settings above, and checks what the person may see each time it
   sends something.
+- `won` is there when the person [won something](#giving-away-a-key) in the last day that they don't know of, at most 20. Each has
+  `message_id`, `server_id`, `server_name`, `channel_id` and `channel_name`.
 - `tasks` is there when someone gave the person [tasks](#tasks) that they have not seen, at most 20
   from the last day. Each has `task_id`, `server_id`, `server_name`, `channel_id`,
   `channel_name`, `given_by_name` and `title`. The same rules hold for them. There are none from a
@@ -3864,6 +3914,9 @@ start from now. The server then sends:
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
+| `giveaways_changed` | Something changed about what the person [gives away](#giving-away-a-key) in `server_id` | Load `GET /servers/{server}/giveaways` again, and send the keys that have to go |
+| `giveaway_won` | The person won in the message `message_id` of `channel_id` in `server_id` | Tell them, without the game or the key |
+| `giveaway_over` | The person knows of what they won in `message_id`, or someone else was drawn | Take the notification away |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
@@ -4170,7 +4223,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, pictures on the wall, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
+| Reactions, pins, pictures on the wall, decisions, votes, answers about free times and everything about [giving away a key](#giving-away-a-key) by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

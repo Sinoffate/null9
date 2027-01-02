@@ -26,6 +26,7 @@ class AttachButton extends StatefulWidget {
     required this.maxFileBytes,
     this.onMakePoll,
     this.onFindTime,
+    this.onGiveAway,
     this.onAddTask,
     this.picker = const SystemFilePicker(),
   });
@@ -40,6 +41,9 @@ class AttachButton extends StatefulWidget {
 
   /// Asks when people are free. Null when nobody can do that here.
   final VoidCallback? onFindTime;
+
+  /// Gives away a game key. Null when nobody can do that here.
+  final VoidCallback? onGiveAway;
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
@@ -88,6 +92,8 @@ class _AttachButtonState extends State<AttachButton> {
           MenuAction(Icons.notes, 'Make a poll', make),
         if (widget.onFindTime case final find?)
           MenuAction(Icons.event_available_outlined, 'Find a time', find),
+        if (widget.onGiveAway case final give?)
+          MenuAction(Icons.key_outlined, 'Give away a key', give),
       ],
       [
         if (widget.onAddTask case final add?)
@@ -110,7 +116,10 @@ class _AttachButtonState extends State<AttachButton> {
           [for (final action in group) MenuRow.of(action)],
       ]),
       builder: (context, menu, _) => IconButton(
-        tooltip: widget.onAddTask != null || widget.onFindTime != null
+        tooltip:
+            widget.onAddTask != null ||
+                widget.onFindTime != null ||
+                widget.onGiveAway != null
             ? 'Add something'
             : 'Add files or a poll',
         color: colour,

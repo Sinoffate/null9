@@ -660,10 +660,15 @@ Future<void> signOutOf(
       content: SizedBox(
         width: 440,
         child: Text(
-          isLast
-              ? _lastDevice(context, direct.backup)
-              : 'Your direct messages are deleted here. They stay on your other '
-                    'devices.',
+          [
+            isLast
+                ? _lastDevice(context, direct.backup)
+                : 'Your direct messages are deleted here. They stay on your '
+                      'other devices.',
+            if (session.giveaways.all.any((one) => one.hasKeys))
+              'The game keys that you give away are only on this device, and go '
+                  'too.',
+          ].join('\n\n'),
           style: const TextStyle(fontSize: 16, height: 1.5),
         ),
       ),

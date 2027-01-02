@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/direct/direct_gifts.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/own_login/models.dart';
@@ -114,6 +115,9 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
     await did('search $words');
     return found;
   }
+
+  @override
+  late final FakeGifts gifts = FakeGifts(this);
 
   @override
   WhoMayWrite whoMayWrite = WhoMayWrite.accepted;
@@ -497,9 +501,87 @@ class FakeOutgoing implements DirectOutgoing {
   @override
   final DateTime createdAt = DateTime.now();
   @override
+  GiftedKey? gift;
+  @override
   OutgoingState state;
   @override
   double? progress;
+}
+
+/// The keys on their way, without any sending. A test says how far each one is.
+class FakeGifts implements DirectGifts {
+  FakeGifts(this._direct);
+
+  final FakeDirect _direct;
+  String? text;
+
+  /// What became of each, by the person who won.
+  final states = <String, GiftState>{};
+
+  /// What [give] leads to, by the person who won.
+  final answers = <String, GiftState>{};
+
+  /// Everything that was sent, by the person who won.
+  final given = <String, GiftedKey>{};
+  final ids = <String, Set<String>>{};
+  final found = <String, ({DirectChat chat, String messageId})>{};
+
+  /// Thrown by everything while it is set.
+  ApiException? problem;
+
+  void _check() {
+    if (problem case final problem?) throw problem;
+  }
+
+  void tell(String userId, GiftState state) =>
+      _direct.change(() => states[userId] = state);
+
+  @override
+  Future<String?> kept() async {
+    _check();
+    return text;
+  }
+
+  @override
+  Future<void> keep(String? text) async {
+    _check();
+    this.text = text;
+  }
+
+  @override
+  Future<GiftState> give(
+    String userId, {
+    required String messageId,
+    required GiftedKey gift,
+    bool anyway = false,
+  }) async {
+    _check();
+    (ids[userId] ??= {}).add(messageId);
+    final answer = answers[userId] ?? GiftState.sent;
+    if (answer == GiftState.asks && !anyway) return states[userId] = answer;
+    given[userId] = gift;
+    return states[userId] = answer == GiftState.asks ? GiftState.sent : answer;
+  }
+
+  @override
+  Future<GiftState> look(String userId, String messageId) async {
+    _check();
+    return states[userId] ?? GiftState.none;
+  }
+
+  @override
+  Future<bool> takeBack(String userId, String messageId) async {
+    _check();
+    if (states[userId] case GiftState.sent || GiftState.arrived) return false;
+    states.remove(userId);
+    return true;
+  }
+
+  @override
+  Future<({DirectChat chat, String messageId})?> find(String giveawayId) async {
+    _check();
+    return found[giveawayId];
+  }
 }
 
 /// A message at [minute] past 18:00 today.
@@ -512,6 +594,7 @@ DirectMessage wrote(
   List<Reaction> reactions = const [],
   bool isEdited = false,
   DateTime? saidAt,
+  GiftedKey? gift,
 }) => DirectMessage(
   number,
   at(18, minute),
@@ -521,6 +604,7 @@ DirectMessage wrote(
   replyTo: replyTo,
   reactions: reactions,
   isEdited: isEdited,
+  gift: gift,
   saidAt: saidAt,
 );
 

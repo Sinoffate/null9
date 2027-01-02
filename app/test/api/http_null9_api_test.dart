@@ -11,6 +11,7 @@ import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/giveaways/giveaway.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
@@ -560,6 +561,86 @@ void main() {
       ('GET', '/api/v1/messages/m1/votes'),
     );
     expect(votes.answers.first.people.single, (id: 'u2', name: 'Ben'));
+  });
+
+  test('gives something away without telling the server the key', () async {
+    final giveaway = {
+      'game': 'Tower of Hats',
+      'keys': 2,
+      'by_hand': false,
+      'ends_at': '2026-12-27T10:00:00Z',
+      'state': 'drawn',
+      'entered': 3,
+      'mine': true,
+      'winners': [
+        {'user_id': 'u2', 'name': 'Ben'},
+      ],
+      'left': 1,
+      'won': {'got': false},
+    };
+    answer = (request, _) => reply(request, 200, {
+      ..._message,
+      'body': 'I give away keys for Tower of Hats. Update Null9 to join in.',
+      'giveaway': giveaway,
+    });
+    final sent = await api.send(
+      'c1',
+      body: 'Tower of Hats',
+      nonce: 'n1',
+      giveaway: (keys: 2, byHand: false, minutes: 60),
+    );
+    expect(requests.last.$3, {
+      'body': 'Tower of Hats',
+      'nonce': 'n1',
+      'giveaway': {'keys': 2, 'by_hand': false, 'minutes': 60},
+    });
+    final read = sent.giveaway!;
+    expect((read.game, read.keys, read.left), ('Tower of Hats', 2, 1));
+    expect((read.entered, read.isIn), (3, true));
+    expect((read.hasWon, read.hasKey), (true, false));
+    expect(read.state, GiveawayState.drawn);
+    expect(read.endsAt, DateTime.utc(2026, 12, 27, 10).toLocal());
+    expect(read.winners.single, (id: 'u2', name: 'Ben'));
+
+    Future<void> asks(
+      Future<void> Function() ask,
+      String method,
+      String what, [
+      Json? body,
+    ]) async {
+      await ask();
+      final (asked, path, sent, _) = requests.last;
+      expect((asked, path), (method, '/api/v1/messages/m1/giveaway/$what'));
+      expect(sent, body);
+    }
+
+    final all = api.giveaways;
+    await asks(() => all.enter('m1', isIn: true), 'PUT', 'entry', {
+      'entered': true,
+    });
+    await asks(() => all.drawNow('m1'), 'POST', 'draw');
+    await asks(() => all.end('m1'), 'POST', 'end');
+    await asks(() => all.again('m1', minutes: 240), 'POST', 'again', {
+      'minutes': 240,
+    });
+    await asks(() => all.drawInstead('m1', 'u2'), 'POST', 'draw-instead', {
+      'user_id': 'u2',
+    });
+    answer = (request, _) => reply(request, 204, null);
+    await asks(() => all.seen('m1', hasKey: true), 'PUT', 'seen', {
+      'got': true,
+    });
+    answer = (request, _) => reply(request, 200, [
+      {
+        'message_id': 'm1',
+        'channel_id': 'c1',
+        'nonce': 'n1',
+        'giveaway': giveaway,
+      },
+    ]);
+    final own = (await all.mine('s1')).single;
+    expect(requests.last.$2, '/api/v1/servers/s1/giveaways');
+    expect((own.messageId, own.channelId, own.nonce), ('m1', 'c1', 'n1'));
   });
 
   test('asks when people are free, reads the answers and saves one', () async {

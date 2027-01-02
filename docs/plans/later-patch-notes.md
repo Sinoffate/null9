@@ -129,6 +129,12 @@ without the switch "Try what comes after 0.5.0", which
   zone, and Null9 shows which times suit most. "Plan it" makes an event with whoever is free.
 - Everyone who can see the channel sees who is free when. The answers are deleted a week after
   the last day, and you can delete yours at any time.
+- **Give away a spare key.** "Give away a key", in the plus beside the message box, puts a card with the name of the
+  game into the channel. Everyone who would like it presses once, and the server draws who wins. Your Null9 then sends the key as an
+  encrypted private message. The server never gets it.
+- Give away up to 5 keys at once, each to another person. If you never compared codes with the winner, Null9 asks you
+  before it sends anything. Your copy is deleted once the winner has theirs.
+- For a gift without a key, choose "I hand it over myself".
 - **Tournaments.** On the same page, behind a tab of their own: plan one for 2 to 32 people or
   teams, and Null9 works out who plays whom. The loser is out, or everyone plays everyone.
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever

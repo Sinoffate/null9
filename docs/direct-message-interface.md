@@ -285,7 +285,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 
 | `kind` | Other fields | `quiet` |
 | --- | --- | --- |
-| `text` | `body`?, `reply_to`?: a message id, `files`?: up to 10, `voice`?: `true` for a voice message, `length_ms`? | no |
+| `text` | `body`?, `reply_to`?: a message id, `files`?: up to 10, `voice`?: `true` for a voice message, `length_ms`?, `prize`?: [a game key](#a-game-key) | no |
 | `edit` | `of`, `body`. Only by the author of `of` | yes |
 | `delete` | `of`. Only by the author | yes |
 | `react` | `of`, `emoji`, `on` | yes |
@@ -295,6 +295,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `my_devices` | `device_keys`: a list. The author says that these devices in the conversation are its person's. Only keys that the own group approved, and only of members with the author's own user id | yes |
 | `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
 | `backup` | `key`: the backup key, or `null` when it was turned off or waits for a new code. Only in the own conversation, from an approved device | yes |
+| `got` | `of`: a message with a `prize`. Says that its key is on the author's device. Only by the person whom it was for | yes |
 | `history` | `session_id`: the device it is for, `file`. Only in the own conversation, from an approved device | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
@@ -302,6 +303,13 @@ a higher `v`. Something about a message that the app doesn't have is kept for wh
 
 **A file** in `files` is `{ "id", "name", "size", "type", "key" }`. `size` is that of the readable file,
 `type` its media type, which the app doesn't rely on, and `key` 32 bytes.
+
+### A game key
+
+`prize` is `{ "giveaway", "game", "channel", "key" }`: the id of the message that [gave it away](server-api.md#giving-away-a-key), and the name
+of its channel. `body` beside it is "You won a key for …. Update Null9 to see it.", for apps that don't know `prize`. It is only sent in a pair.
+[Giving away a key](direct-messages.md#giving-away-a-key) has the rules. The giver's own devices get the
+same message, and store it without `key`.
 
 ## Files
 

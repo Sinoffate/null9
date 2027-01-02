@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../giveaways/won_key.dart';
 import '../files/file_list.dart';
 import '../files/line_link.dart';
 import '../message_body/message_body.dart';
@@ -361,7 +362,10 @@ class _ChatMessageState extends State<ChatMessage> {
             onPressed: () =>
                 Clipboard.setData(ClipboardData(text: _message.body)),
           ),
-        if (isMine && widget.mayWrite && _message.voiceLength == null)
+        if (isMine &&
+            widget.mayWrite &&
+            _message.voiceLength == null &&
+            _message.gift == null)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: _edit),
       ],
       if (_chat.isGroup && person != null && !widget.isRequest)
@@ -438,7 +442,13 @@ class _ChatMessageState extends State<ChatMessage> {
           trailing: _menu(isMine),
           children: [
             ?widget.answered,
-            if (widget.isRequest) ...[
+            if (message.gift case final gift?)
+              WonKey(
+                gift: gift,
+                from: session.nameInChat(_chat, message.authorId),
+                to: isMine ? _chat.others.firstOrNull?.name : null,
+              )
+            else if (widget.isRequest) ...[
               // Plain, so that no link in it opens.
               if (message.body.isNotEmpty)
                 ReadableWidth(
@@ -521,7 +531,13 @@ class ChatOutgoing extends StatelessWidget {
         follows: follows,
         children: [
           ?answered,
-          if (message.body.isNotEmpty)
+          if (message.gift case final gift?)
+            WonKey(
+              gift: gift,
+              from: session.account.displayName,
+              to: chat.others.firstOrNull?.name,
+            )
+          else if (message.body.isNotEmpty)
             ReadableWidth(
               child: MessageBody(
                 text: message.body,

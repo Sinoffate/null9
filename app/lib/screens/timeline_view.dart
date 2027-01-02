@@ -36,6 +36,9 @@ import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import '../giveaways/give_window.dart';
+import '../giveaways/giveaway.dart';
+import '../giveaways/key_notes.dart';
 import '../free_times/ask_window.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_window.dart';
@@ -145,6 +148,8 @@ class _TimelineViewState extends State<TimelineView>
       DecisionsScope.of(context) == null,
       _session.showsPolls,
       _session.showsFreeTimes,
+      _session.showsGiveaways,
+      _session.giveaways.version,
       _session.showsForms,
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
@@ -339,6 +344,10 @@ class _TimelineViewState extends State<TimelineView>
     if (isSent && mounted) _toNewest();
   }
 
+  Future<void> _giveAway() async {
+    if (await giveAway(context, _session, _timeline) && mounted) _toNewest();
+  }
+
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     _writeAgain(message);
@@ -444,6 +453,7 @@ class _TimelineViewState extends State<TimelineView>
           isMine &&
               message.poll == null &&
               message.freeTimes == null &&
+              message.giveaway == null &&
               message.form == null
           ? () => _edit(message)
           : null,
@@ -461,6 +471,14 @@ class _TimelineViewState extends State<TimelineView>
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
+      onReplaceKey: switch (_session.giveaways.of(message.id)) {
+        final kept?
+            when isMine &&
+                message.giveaway?.state == GiveawayState.drawn &&
+                kept.keys.any((key) => key.winner != null) =>
+          () => unawaited(replaceKey(context, _session, kept)),
+        _ => null,
+      },
       onPin: PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
@@ -493,6 +511,7 @@ class _TimelineViewState extends State<TimelineView>
                 message.body.trim().isNotEmpty &&
                 message.poll == null &&
                 message.freeTimes == null &&
+                message.giveaway == null &&
                 message.form == null =>
           () => unawaited(
             editShortCommand(
@@ -848,6 +867,9 @@ class _TimelineViewState extends State<TimelineView>
                                   onFindTime: _session.hasFreeTimes
                                       ? () => unawaited(_findTime())
                                       : null,
+                                  onGiveAway: _session.hasGiveaways
+                                      ? () => unawaited(_giveAway())
+                                      : null,
                                   onAddTask: _session.hasTasks(widget.channel)
                                       ? () => unawaited(
                                           makeTaskIn(
@@ -1086,6 +1108,7 @@ class Composer extends StatelessWidget {
     required this.onMakePoll,
     required this.onSendGif,
     required this.onFindTime,
+    required this.onGiveAway,
     required this.onAddTask,
     required this.onSend,
     required this.onTyped,
@@ -1120,6 +1143,9 @@ class Composer extends StatelessWidget {
 
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
+
+  /// The same for giving away a game key.
+  final VoidCallback? onGiveAway;
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
@@ -1252,6 +1278,7 @@ class Composer extends StatelessWidget {
                           maxFileBytes == null &&
                               onMakePoll == null &&
                               onFindTime == null &&
+                              onGiveAway == null &&
                               onAddTask == null
                           ? null
                           : AttachButton(
@@ -1259,6 +1286,7 @@ class Composer extends StatelessWidget {
                               maxFileBytes: maxFileBytes,
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
+                              onGiveAway: onGiveAway,
                               onAddTask: onAddTask,
                             ),
                       suffixIcon: Row(

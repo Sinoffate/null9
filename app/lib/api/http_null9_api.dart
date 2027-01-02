@@ -29,6 +29,8 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../giveaways/giveaway.dart';
+import '../giveaways/giveaway_api.dart';
 import '../tasks/task_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -69,6 +71,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final GiveawayApi giveaways = HttpGiveawayApi(_ask);
 
   @override
   void Function(ApiProblem why)? onSignedOut;
@@ -1109,6 +1114,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    NewGiveaway? giveaway,
   }) => readAnswer(
     _ask(
       'POST',
@@ -1124,6 +1130,8 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'free_times': {
             'days': [for (final day in freeTimes) day.toJson()],
           },
+        if (giveaway case (:final keys, :final byHand, :final minutes))
+          'giveaway': {'keys': keys, 'by_hand': byHand, 'minutes': minutes},
         if (form case (:final id, :final version, :final answers))
           'form': {
             'id': id,

@@ -911,6 +911,11 @@ impl MessageStore {
         Ok(self.library()?.refused(id(&conversation)?, id(&nonce)?)?)
     }
 
+    /// The server did not take this now. Holds it back if it carries a key.
+    pub fn hold_key(&mut self, conversation: String, nonce: String) -> Answer<()> {
+        Ok(self.library()?.hold_prize(id(&conversation)?, id(&nonce)?)?)
+    }
+
     fn write(&mut self, conversation: &str, content: &Content, now: i64) -> Answer<()> {
         Ok(self.library()?.write(id(conversation)?, content, now).map(drop)?)
     }

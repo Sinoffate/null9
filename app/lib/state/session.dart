@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../giveaways/own_giveaways.dart';
 import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
@@ -222,6 +223,7 @@ class Session extends ChangeNotifier {
     voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    giveaways.addListener(notifyListeners);
   }
 
   final ServerAddress address;
@@ -585,6 +587,7 @@ class Session extends ChangeNotifier {
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
+  final _giveawayNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -723,6 +726,9 @@ class Session extends ChangeNotifier {
 
   /// Each [LiveTaskGiven] and [LiveTaskSeen].
   Stream<LiveUpdate> get taskNews => _taskNews.stream;
+
+  /// Each [LiveGiveawaysChanged], [LiveGiveawayWon] and [LiveGiveawayOver].
+  Stream<LiveUpdate> get giveawayNews => _giveawayNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1514,6 +1520,12 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveGiveawayWon(:final serverId):
+        if (triesLater && _cursors.containsKey(serverId)) {
+          _giveawayNews.add(update);
+        }
+      case LiveGiveawaysChanged() || LiveGiveawayOver():
+        _giveawayNews.add(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2107,6 +2119,24 @@ class Session extends ChangeNotifier {
 
   /// Whether the person can ask that on this server.
   bool get hasFreeTimes => showsFreeTimes && (server?.hasFreeTimes ?? false);
+
+  /// Whether the person sees what others give away as a card.
+  bool get showsGiveaways => triesLater;
+
+  /// Whether the person can give something away on this server.
+  bool get hasGiveaways => showsGiveaways && (server?.hasGiveaways ?? false);
+
+  /// The keys that this person gives away from this device.
+  late final OwnGiveaways giveaways = OwnGiveaways(this);
+
+  /// Waits for a [change] to a giveaway, and shows its card as it is then. Throws an
+  /// [ApiException].
+  Future<void> giveawayChange(Future<Message> change) async {
+    final changed = await change;
+    if (_isDisposed) return;
+    _onMessage(changed);
+    if (giveaways.of(changed.id) != null) unawaited(giveaways.refresh());
+  }
 
   /// Marks [message] as decided, or changes what was said about it. Throws an
   /// [ApiException].
@@ -2939,6 +2969,9 @@ class Session extends ChangeNotifier {
         (channel) => channel.kind == ChannelKind.text,
       );
 
+  /// The id of the server that a channel is on, if it is loaded.
+  String? serverOfChannel(String id) => _serverOf(id);
+
   /// A channel of any server that is loaded.
   Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
 
@@ -3538,6 +3571,7 @@ class Session extends ChangeNotifier {
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();
+    giveaways.dispose();
     _friends.dispose();
     _startAgain?.cancel();
     _askAgain?.cancel();
@@ -3571,6 +3605,7 @@ class Session extends ChangeNotifier {
       _eventNotices,
       _reads,
       _taskNews,
+      _giveawayNews,
       _deletions,
       _messageChanges,
       _lostChannels,
