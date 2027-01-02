@@ -413,10 +413,7 @@ void main() {
       );
       expect(find.text('Reconnecting'), findsNWidgets(2));
       await show(tester, [share(isPaused: true, hasPicture: false)]);
-      expect(
-        find.text('Paused, so that your call stays clear'),
-        findsOneWidget,
-      );
+      expect(find.text('Paused, so that the rest stays clear'), findsOneWidget);
     });
 
     _testDesktop('is asked before a doubtful device is shown', (tester) async {

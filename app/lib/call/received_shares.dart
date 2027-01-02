@@ -80,6 +80,13 @@ class ReceivedShares implements ShareReceiver {
     for (final (watch, track) in wanted) {
       _ask(watch, track);
     }
+    for (final MapEntry(key: (watch, track), value: received)
+        in _open.entries) {
+      final publication = received.publication;
+      // The kit takes this only once the picture is there.
+      if (track != WatchTrack.picture || publication.track == null) continue;
+      (watch.isResting ? publication.disable() : publication.enable()).ignore();
+    }
     // It can arrive after we no longer want it.
     final kept = {...publications};
     for (final person in _room.remoteParticipants.values) {

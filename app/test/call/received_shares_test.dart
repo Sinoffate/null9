@@ -46,6 +46,13 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
   Future<void> subscribe() async => asked++;
   @override
   Future<void> unsubscribe() async => track = null;
+
+  /// Whether the media server was last told to send it.
+  bool? isComing;
+  @override
+  Future<void> enable() async => isComing = true;
+  @override
+  Future<void> disable() async => isComing = false;
 }
 
 class _Sharer extends Fake implements RemoteParticipant {
@@ -130,6 +137,8 @@ class _Watch extends Fake implements Watch {
   bool get isHeardInCall => false;
   @override
   double get volume => 1;
+  @override
+  bool isResting = false;
 }
 
 void main() {
@@ -159,6 +168,23 @@ void main() {
     shares.update([watch]);
     shares.update([watch]);
     expect(share.asked, 1);
+  });
+
+  test('a share that nobody sees does not come in', () {
+    final share = arrive();
+    watch.isResting = true;
+    shares.update([watch]);
+    expect(share.isComing, isNull, reason: 'the kit knows no picture yet');
+    final picture = share.track = _Picture();
+    encryption.working.add(picture);
+    shares.update([watch]);
+    expect(share.isComing, isFalse);
+    // It stays ours, so that it is there again at once.
+    expect(shares.trackOf(watch), picture);
+    watch.isResting = false;
+    shares.update([watch]);
+    expect(share.isComing, isTrue);
+    expect((share.asked, watch.group.given), (1, 1));
   });
 
   test('a share comes back after the connection was rebuilt', () {

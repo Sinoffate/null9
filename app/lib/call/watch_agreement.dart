@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
@@ -789,6 +790,14 @@ class Watch {
 
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
+
+  /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
+  /// and before it first came.
+  Size? shownSize;
+
+  /// Whether nobody has seen the picture for a while, so that it need not come in. The
+  /// sound goes on.
+  bool isResting = false;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
