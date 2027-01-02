@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../call/part_in_screen.dart';
 import '../call/watching.dart';
 import '../pointing/dot_over.dart';
 import '../state/session.dart';
@@ -24,9 +25,9 @@ void showPreview(Settings settings, {required bool isShown}) =>
 
 Widget? _previewOf(Session session, {bool hasControls = false}) {
   final calls = session.calls;
-  final preview = calls.streaming.state.value.isOn
-      ? calls.streaming.preview
-      : calls.preview;
+  final stream = calls.streaming.state.value;
+  final preview = stream.isOn ? calls.streaming.preview : calls.preview;
+  final zooming = stream.isOn ? stream.zooming : calls.state.value.zooming;
   if (preview == null) return null;
   return ValueListenableBuilder(
     valueListenable: calls.watching.state,
@@ -38,6 +39,12 @@ Widget? _previewOf(Session session, {bool hasControls = false}) {
       child: DotOver(
         dot: calls.watching.ownDot,
         name: state.own?.pointer?.name ?? '',
+        // Others show what viewers see, and this one the whole screen, never enlarged.
+        area: switch (preview) {
+          PartInScreen() when zooming.isOn => null,
+          PartInScreen(:final part) => part.area,
+          _ => PointedDot.everything,
+        },
         child: child!,
       ),
     ),

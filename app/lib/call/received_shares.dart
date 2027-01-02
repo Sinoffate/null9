@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -7,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'call_encryption.dart';
 import 'incoming_tracks.dart';
 import 'kept_streams.dart';
+import 'picture_sizes.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
 import 'share_support.dart';
@@ -26,6 +29,15 @@ abstract interface class ShareReceiver {
 
   /// Whether a share comes with sound that can be heard, or with the sharer's voice.
   bool hasSound(Watch watch);
+
+  /// Whether the picture of a share comes in two sizes, of which this viewer gets one.
+  bool hasTwoSizes(Watch watch);
+
+  /// Whether it gets the sharp size now, but may get the light one to save something.
+  bool canGoLight(Watch watch);
+
+  /// Asks for the size of each picture that its [Watch] wants now.
+  void applySizes();
 
   /// Plays the sound of each share, and the voice, as loud as its [Watch.volume] says now.
   void applyVolumes();
@@ -63,6 +75,19 @@ class ReceivedShares implements ShareReceiver {
   final KeepLibrary? _keepLibrary;
   late final _kept = KeptStreams(_keepLibrary, show);
 
+  /// Runs while a picture comes in two sizes.
+  Timer? _sizes;
+  final _clock = Stopwatch()..start();
+  static const _lookEvery = Duration(milliseconds: 500);
+
+  /// How many pictures to count at each look, in turns. Each asks the media library.
+  static const _mostCounted = 4;
+  int _turn = 0;
+  bool _isCounting = false;
+
+  /// With more pictures than this, they begin with the light size.
+  static const _many = 4;
+
   /// Call this also when the media server has something else.
   @override
   void update(Iterable<Watch> watches) {
@@ -70,8 +95,12 @@ class ReceivedShares implements ShareReceiver {
       for (final watch in watches)
         if (watch.mayReceive)
           for (final track in WatchTrack.values)
-            // Nobody hears the same person twice.
-            if (track != WatchTrack.voice || !watch.isHeardInCall)
+            if (switch (track) {
+              WatchTrack.picture => !watch.isPictureClosed,
+              WatchTrack.sound => true,
+              // Nobody hears the same person twice.
+              WatchTrack.voice => !watch.isHeardInCall,
+            })
               (watch, track),
     };
     for (final MapEntry(:key, value: received) in _open.entries.toList()) {
@@ -90,6 +119,7 @@ class ReceivedShares implements ShareReceiver {
       if (track != WatchTrack.picture || publication.track == null) continue;
       (watch.isResting ? publication.disable() : publication.enable()).ignore();
     }
+    applySizes();
     // It can arrive after we no longer want it.
     final kept = {...publications};
     for (final person in _room.remoteParticipants.values) {
@@ -266,8 +296,84 @@ class ReceivedShares implements ShareReceiver {
     }
   }
 
+  @override
+  bool hasTwoSizes(Watch watch) =>
+      _open[(watch, WatchTrack.picture)]?.hasTwoSizes ?? false;
+
+  @override
+  bool canGoLight(Watch watch) =>
+      hasTwoSizes(watch) &&
+      watch.choice == PictureChoice.automatic &&
+      !_open[(watch, WatchTrack.picture)]!.isLight;
+
+  Iterable<(Watch, _Received)> get _inTwoSizes => [
+    for (final MapEntry(key: (watch, track), value: received) in _open.entries)
+      if (track == WatchTrack.picture && received.hasTwoSizes)
+        (watch, received),
+  ];
+
+  @override
+  void applySizes() {
+    final pictures = _inTwoSizes;
+    if (pictures.isEmpty) {
+      _sizes?.cancel();
+      _sizes = null;
+      return;
+    }
+    _sizes ??= Timer.periodic(_lookEvery, (_) => unawaited(_lookAtSizes()));
+    for (final (watch, received) in pictures) {
+      final wantsLight = received.picker.wantsLight(
+        watch.choice,
+        lines: received.linesIn(watch.shownSize),
+        isOneOfMany: pictures.length > _many,
+        mustSave: watch.mustSave,
+        now: _clock.elapsed,
+      );
+      received.isLight = wantsLight;
+      received.publication
+          .setVideoQuality(wantsLight ? VideoQuality.LOW : VideoQuality.HIGH)
+          .ignore();
+    }
+  }
+
+  Future<void> _lookAtSizes() async {
+    if (!_isCounting) {
+      _isCounting = true;
+      try {
+        final pictures = [..._inTwoSizes];
+        final now = [
+          for (var n = 0; n < pictures.length && n < _mostCounted; n++)
+            pictures[(_turn + n) % pictures.length],
+        ];
+        _turn += _mostCounted;
+        await Future.wait([
+          for (final (watch, received) in now) _countPictures(watch, received),
+        ]);
+      } catch (_) {
+        // The connection is being rebuilt.
+      } finally {
+        _isCounting = false;
+      }
+    }
+    if (_sizes != null) applySizes();
+  }
+
+  Future<void> _countPictures(Watch watch, _Received received) async {
+    final track = received.publication.track;
+    if (watch.isResting || received.publication.muted || track == null) {
+      return received.picker.rest();
+    }
+    for (final report in await track.receiver?.getStats() ?? const []) {
+      final frames = report.values['framesReceived'];
+      if (report.type != 'inbound-rtp' || frames is! num) continue;
+      received.picker.count(frames.toInt(), _clock.elapsed);
+    }
+  }
+
   /// Call this when the connection closes. The speaker for streams would keep the tracks.
-  void forgetPlayed() {
+  void stop() {
+    _sizes?.cancel();
+    _sizes = null;
     for (final received in _open.values) {
       received.forgetPlayed();
     }
@@ -332,6 +438,24 @@ class _Received {
   final String name;
   final String sender;
   final RemoteTrackPublication publication;
+
+  /// The sharer's app has to send H.264 or AV1 for that. The kit takes a wish for a size only once
+  /// the picture is there.
+  bool get hasTwoSizes => publication.simulcasted && publication.track != null;
+  final picker = SizePicker();
+
+  /// Whether it asked for the light size last.
+  bool isLight = false;
+
+  /// How many lines the picture has in a place of this [size], which it fills in one
+  /// direction only.
+  double? linesIn(Size? size) => switch ((size, publication.dimensions)) {
+    (null, _) => null,
+    (final size?, VideoDimensions(:final width, :final height))
+        when width > 0 && height > 0 =>
+      min(size.height, size.width * height / width),
+    (final size?, _) => size.height,
+  };
 
   /// The track that has its volume, and which.
   (String?, double)? played;

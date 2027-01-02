@@ -47,7 +47,7 @@ class OwnShare {
       keys.maySend &&
       !sent.needsNewKey &&
       sent.keys != null &&
-      _encryption.hasKeys;
+      _encryption.maySend;
 
   /// Sends sound too, until [removeSound]. [onFailed] runs when it could not be encrypted.
   void addSound(ShareOutput sound, {required void Function() onFailed}) {

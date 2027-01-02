@@ -193,7 +193,9 @@ void main() {
     double volume = 1,
     double volumeBefore = 1,
     bool isPaused = false,
+    bool isPictureClosed = false,
     bool isPausedBySharer = false,
+    bool hasTwoSizes = false,
     int id = 1,
     String user = 'mako',
     String name = 'Mako',
@@ -219,6 +221,8 @@ void main() {
     volumeBefore: volumeBefore,
     isPausedBySharer: isPausedBySharer,
     isPaused: isPaused,
+    isPictureClosed: isPictureClosed,
+    hasTwoSizes: hasTwoSizes,
   );
 
   Future<void> show(
@@ -292,6 +296,22 @@ void main() {
       expect(find.text('Viewers, 3'), findsOneWidget);
     });
 
+    _testDesktop('chooses how sharp a share is, if it comes in two sizes', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      final size = find.bySemanticsLabel("Sharpness of Mako's screen");
+      expect(size, findsNothing);
+      await show(tester, [share(hasTwoSizes: true)]);
+      await tapOn(tester, size);
+      await tapOn(tester, find.text('Light'));
+      expect(watching().asked.last, 'size 1 light');
+      handle.dispose();
+    });
+
     _testDesktop('chooses how loud the sound of a share is', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester);
@@ -326,6 +346,141 @@ void main() {
       expect(watching().asked.last, 'volume 1 0.2');
       handle.dispose();
     });
+
+    WatchedShare onlySound({
+      int id = 1,
+      String name = 'Mako',
+      bool hasSound = true,
+      WatchPhase phase = WatchPhase.watching,
+    }) => share(
+      id: id,
+      name: name,
+      phase: phase,
+      hasPicture: false,
+      hasSound: hasSound,
+      isPictureClosed: true,
+    );
+
+    /// As someone who tries what comes after 0.5.0.
+    void tryLater() => app.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+
+    _testDesktop('closes the picture, and opens it again', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share(hasSound: true));
+      expect(find.byTooltip('Only the sound'), findsNothing);
+      tryLater();
+      await show(tester, [share()]);
+      expect(find.byTooltip('Only the sound'), findsNothing);
+      await show(tester, [share(hasSound: true)]);
+      await tapOn(tester, find.byTooltip('Only the sound'));
+      expect(watching().asked.last, 'close picture 1');
+
+      await show(tester, [onlySound()]);
+      expect(find.text('picture 1'), findsNothing);
+      expect(find.text('Only the sound'), findsOneWidget);
+      expect(find.text("Listening to Mako's screen"), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(find.textContaining('only what is shared'), findsOneWidget);
+      // One in the line, and one in the panel. None is above it.
+      expect(volumeOf('Mako'), findsNWidgets(2));
+      expect(find.byTooltip('Full screen'), findsNothing);
+      // They are still on the list.
+      expect(find.text('Viewers, 3'), findsOneWidget);
+      await tapOn(
+        tester,
+        find.bySemanticsLabel("Show the picture of Mako's screen"),
+      );
+      expect(watching().asked.last, 'open picture 1');
+      await tapOn(tester, find.bySemanticsLabel("Stop watching Mako's screen"));
+      expect(watching().asked.last, 'close 1');
+
+      // The sound goes on while the picture comes back, and there is a way back from there.
+      await show(tester, [share(hasPicture: false, hasSound: true)]);
+      expect(find.text('Opening the picture'), findsNWidgets(2));
+      await tapOn(tester, button('Only the sound'));
+      expect(watching().asked.last, 'close picture 1');
+
+      await show(tester, [onlySound(hasSound: false)]);
+      expect(find.text('No sound right now'), findsNWidgets(2));
+      // The end and a question need the whole place.
+      await show(tester, [onlySound(phase: WatchPhase.asking)]);
+      expect(find.text('Is this Mako?'), findsOneWidget);
+      handle.dispose();
+    });
+
+    _testDesktop('listens while they read, and goes back to the picture', (
+      tester,
+    ) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, onlySound());
+      await tapOn(tester, find.text('netcode').first);
+      expect(find.text('Only the sound'), findsNothing);
+      await tapOn(tester, button('Show the picture'));
+      expect(watching().asked.last, 'open picture 1');
+      await show(tester, [share(hasSound: true)]);
+      expect(find.text('picture 1'), findsOneWidget);
+
+      // In a call, the panel is smaller.
+      await join(tester);
+      await show(tester, [onlySound()]);
+      await tapOn(tester, find.byTooltip('Show the picture'));
+      expect(watching().asked.last, 'open picture 1');
+      await tapOn(tester, find.byTooltip('Stop listening'));
+      expect(watching().asked.last, 'close 1');
+    });
+
+    _testDesktop('hears one of several without its picture', (tester) async {
+      await open(tester);
+      await present(tester);
+      final tess = share(id: 2, user: 'tess', name: 'Tess', hasSound: true);
+      await watch(tester, share());
+      await show(tester, [onlySound(), tess]);
+      await tapOn(tester, find.text('Watching 2 screens'));
+      expect(find.text('Shared screens'), findsOneWidget);
+      expect(find.text('picture 2'), findsOneWidget);
+      expect(find.text('picture 1'), findsNothing);
+      expect(find.text('Only the sound'), findsOneWidget);
+      expect(button('Show the picture'), findsOneWidget);
+      // Small beside another one, a press makes it large.
+      await tapOn(tester, find.byTooltip("Make Tess's screen large"));
+      expect(find.text('Only the sound'), findsOneWidget);
+      await tapOn(tester, find.text("Mako's screen"));
+      expect(button('Show the picture'), findsOneWidget);
+    });
+
+    _testDesktop('closes its own window with the picture', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await present(tester);
+      await watch(tester, share(hasSound: true));
+      await tapOn(tester, find.byTooltip('Open in its own window'));
+      expect(system.opened, isNotEmpty);
+      await show(tester, [onlySound()]);
+      expect(system.opened, isEmpty);
+      expect(button('Show the picture'), findsWidgets);
+    });
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets('hears only the sound on a phone with text at $text', (
+        tester,
+      ) async {
+        await open(tester, size: _phone, text: text);
+        await present(tester);
+        await show(tester, [onlySound()]);
+        await tapOn(tester, find.text("Listening to Mako's screen"));
+        expect(find.text('Only the sound'), findsOneWidget);
+        // The viewers get the room of the picture.
+        expect(
+          tester.getTopLeft(find.text('Viewers, 3')).dy,
+          lessThan(300 * text),
+        );
+      });
+    }
 
     _testDesktop('keeps watching while they read, and finds the way back', (
       tester,

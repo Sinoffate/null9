@@ -814,7 +814,12 @@ test_builds.sign_files(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         index = json.loads(index)
         self.assertEqual(index["repo"]["name"]["en-US"], "Null9 test versions")
         self.assertIn("less protected", index["repo"]["description"]["en-US"])
-        ((digest, version),) = index["packages"]["io.github.sinoffate.null9"]["versions"].items()
+        listed = index["packages"]["io.github.sinoffate.null9"]
+        shown = subprocess.run(
+            ["aapt", "dump", "badging", self.released / "null9-android.apk"],
+            check=True, capture_output=True, text=True).stdout
+        self.assertIn(f"application-label:'{listed['metadata']['name']['en-US']}'\n", shown)
+        ((digest, version),) = listed["versions"].items()
         app = (self.released / "null9-android.apk").read_bytes()
         self.assertEqual(digest, hashlib.sha256(app).hexdigest())
         self.assertEqual((repo / version["file"]["name"].lstrip("/")).read_bytes(), app)
@@ -873,7 +878,7 @@ class FdroidGuideTest(unittest.TestCase):
         fingerprint = (HERE / "fdroid-test.sha256").read_text().strip().upper()
         guide = (HERE.parent / "docs/installing.md").read_text()
         self.assertIn(f"{fdroid_list.ADDRESS}?fingerprint={fingerprint}", guide)
-        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("Comparethefingerprint")[1])
+        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("fingerprintis")[1])
 
 
 class VersionTest(unittest.TestCase):

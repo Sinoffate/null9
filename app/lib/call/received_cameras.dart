@@ -24,6 +24,7 @@ class ReceivedCameras {
     required this._isConnected,
     required this._mayLoad,
     required this._areHidden,
+    required this._isOffScreen,
   });
 
   final Room _room;
@@ -34,6 +35,9 @@ class ReceivedCameras {
   final bool Function() _isConnected;
   final bool Function() _mayLoad;
   final bool Function() _areHidden;
+
+  /// Whether the app itself can't be seen, as on a phone whose screen is off.
+  final bool Function() _isOffScreen;
 
   final _cameras = <String, _Received>{};
   final _hidden = <String>{};
@@ -98,7 +102,7 @@ class ReceivedCameras {
   }
 
   bool _isWanted(String id) =>
-      _mayReceive(id) && (_shown[id]?.isNotEmpty ?? false);
+      _mayReceive(id) && !_isOffScreen() && (_shown[id]?.isNotEmpty ?? false);
 
   bool _mayReceive(String id) =>
       _mayLoad() && !_areHidden() && !_hidden.contains(id);

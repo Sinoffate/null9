@@ -27,6 +27,7 @@ makers ships with Null9, and the picture stays on the card until it is encoded.
 | `nvenc.cc` | NVENC |
 | `media_foundation.cc` | Media Foundation |
 | `to_nv12.cc` | Turns a picture into the form that encoders take |
+| `part.h` | Which part of a picture both of them take, for the [zoom](../../share_part/README.md#the-zoom) |
 | `small_picture.cc` | Makes a small copy on the card for the preview, and never waits for it |
 | `hw_share_test.cc` | The test, also for real graphics cards |
 

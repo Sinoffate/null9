@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../live_alerts/live_follows.dart';
+import '../call/picture_sizes.dart';
+import '../call/screen_part.dart';
+import '../screen_part/part_choice.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/share_picks.dart';
@@ -52,6 +55,8 @@ class ShareChoice {
     this.picks,
     this.tellsFollowers = false,
     this.isPlanned = true,
+    this.isInPart = false,
+    this.part,
   });
 
   final ShareSource source;
@@ -81,6 +86,13 @@ class ShareChoice {
 
   /// False if the person said that it is not the stream that they planned.
   final bool isPlanned;
+
+  /// Whether viewers may see only a part of the screen.
+  final bool isInPart;
+
+  /// That part. Null where the person chooses it once the desktop has let Null9 see the
+  /// screen.
+  final ScreenPart? part;
 }
 
 /// What people can pick besides the listed sizes and frame rates.
@@ -113,6 +125,7 @@ class ShareDialog extends StatefulWidget {
     this.maySendSound = true,
     this.offersStream = false,
     this.offersFormats = false,
+    this.mayHaveLight = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -124,6 +137,7 @@ class ShareDialog extends StatefulWidget {
     this.plannedFor,
     this.startsPlanned = true,
     this.onTerminal,
+    this.offersPart = false,
   });
 
   final CallService calls;
@@ -159,6 +173,9 @@ class ShareDialog extends StatefulWidget {
   /// Whether someone can choose a newer format than H.264.
   final bool offersFormats;
 
+  /// Whether a graphics card may send a smaller picture too.
+  final bool mayHaveLight;
+
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
   final String title;
@@ -188,6 +205,9 @@ class ShareDialog extends StatefulWidget {
   /// Opens a terminal in place of a screen or a window. Null where there is none.
   final VoidCallback? onTerminal;
 
+  /// Whether someone can share only a part of a screen.
+  final bool offersPart;
+
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
@@ -212,6 +232,10 @@ class _ShareDialogState extends State<ShareDialog> {
   late bool _isPlanned = widget.startsPlanned;
   String? _problem;
   bool _isTerminal = false;
+
+  /// The part that viewers see. It is for the chosen source only, and never one from before.
+  ScreenPart? _part;
+  bool _isInPart = false;
 
   /// Those of the graphics card that work here.
   CardFormats _encoders = const {};
@@ -381,9 +405,26 @@ class _ShareDialogState extends State<ShareDialog> {
     );
   }
 
+  /// Whether the upload has room for a smaller picture next to one of [kbps]. If nobody
+  /// knows, the share part finds out.
+  bool _hasLight(int kbps) =>
+      widget.mayHaveLight &&
+      _chosenFormat != ShareFormat.h265 &&
+      _expectedEncoder != ShareEncoder.processor &&
+      switch (_upload) {
+        final upload? => ShareAdvice.fits(
+          kbps + LightSize.kbps,
+          uploadKbps: upload.kbps,
+        ),
+        null => true,
+      };
+
   /// Nothing tells the size of a window, or which screen is which. It is at most that of
   /// the tallest screen, and a share is never made larger than it is.
   Size? _sizeOfSource() {
+    if (_part case final part?) {
+      return Size(part.width.toDouble(), part.height.toDouble());
+    }
     Size? tallest;
     for (final display in View.of(context).platformDispatcher.displays) {
       if (display.size.height > (tallest?.height ?? 0)) tallest = display.size;
@@ -392,6 +433,30 @@ class _ShareDialogState extends State<ShareDialog> {
       return Size(tallest.longestSide, tallest.shortestSide);
     }
     return tallest;
+  }
+
+  void _choose(ShareSource source) => setState(() {
+    if (source != _source) _forgetPart();
+    _source = source;
+    _advise();
+  });
+
+  void _forgetPart() {
+    _isInPart = false;
+    _part = null;
+  }
+
+  /// Why this computer can only share all of a screen. Null if it can share a part.
+  String? get _whyNoPart {
+    final support = widget.calls.shareSupport;
+    if (support.desktopOffers) return null;
+    if (!support.encodesOnCard) {
+      return 'This computer can only share all of it.';
+    }
+    return _expectedEncoder == ShareEncoder.processor
+        ? 'A part needs a graphics card that encodes the picture. Share a '
+              'single window instead.'
+        : null;
   }
 
   void _useAdvice() {
@@ -432,6 +497,7 @@ class _ShareDialogState extends State<ShareDialog> {
       return;
     }
     final isAdvice = frameRate == _advice.frameRate && height == _advice.height;
+    final maxKbps = isAdvice ? _advice.kbps : null;
     Navigator.pop(
       context,
       ShareChoice(
@@ -439,13 +505,30 @@ class _ShareDialogState extends State<ShareDialog> {
         frameRate,
         height,
         width: width,
-        maxKbps: isAdvice ? _advice.kbps : null,
+        maxKbps: maxKbps,
         withSound: _offersSound ? _withSound : null,
         tellsFollowers: _tellsFollowers,
         isPlanned: widget.plannedFor == null || _isPlanned,
+        isInPart: _isInPart,
+        part: _part,
         encoder: _encoders.isEmpty
             ? null
-            : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
+            : EncoderChoice(
+                _chosenEncoder,
+                _preset,
+                _chosenFormat,
+                _hasLight(
+                  widget.limits
+                          .apply(
+                            frameRate: frameRate,
+                            sourceHeight: _sizeOfSource()?.height.round(),
+                            height: height,
+                            mostKbps: maxKbps,
+                          )
+                          .bitrate ~/
+                      1000,
+                ),
+              ),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
@@ -653,7 +736,10 @@ class _ShareDialogState extends State<ShareDialog> {
       };
 
   String get _aboutAdvice => [
-    'It sends up to ${_mbps(_advice.kbps)}.',
+    _hasLight(_advice.kbps)
+        ? 'It sends up to ${_mbps(_advice.kbps + LightSize.kbps)}. A part of '
+              'that is a smaller picture for viewers with a slow connection.'
+        : 'It sends up to ${_mbps(_advice.kbps)}.',
     if (widget.sendTest != null) _aboutUpload,
     ?switch (_advice.bound) {
       ShareBound.server => 'This server allows no more.',
@@ -779,11 +865,24 @@ class _ShareDialogState extends State<ShareDialog> {
                           trailing: other == source
                               ? const Icon(Icons.check)
                               : null,
-                          onTap: () => setState(() => _source = other),
+                          onTap: () => _choose(other),
                         ),
                     ],
                   ),
                 ),
+              ),
+            if (widget.offersPart && source?.kind == ShareKind.screen)
+              PartChoice(
+                calls: widget.calls,
+                source: source!,
+                whyNot: _whyNoPart,
+                isInPart: _isInPart,
+                part: _part,
+                onChanged: (isInPart, part) => setState(() {
+                  _isInPart = isInPart;
+                  _part = part;
+                  _advise();
+                }),
               ),
             if (_offersSound && !isStream)
               SwitchListTile(
@@ -891,6 +990,7 @@ class _ShareDialogState extends State<ShareDialog> {
                   ],
                   onChanged: (encoder) => setState(() {
                     _encoder = encoder!;
+                    if (_whyNoPart != null) _forgetPart();
                     _advise();
                   }),
                 ),

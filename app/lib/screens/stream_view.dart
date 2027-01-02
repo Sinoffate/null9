@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/watching.dart';
+import '../call_activities/call_activities.dart';
+import '../predictions/prediction_places.dart';
 import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -14,7 +16,9 @@ import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../watch_together/video_view.dart';
 import 'call_bar.dart';
+import 'only_sound.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streams_view.dart';
@@ -93,7 +97,11 @@ class _StreamPageState extends State<StreamPage> {
 
   @override
   void dispose() {
-    scheduleMicrotask(() => _session.leaveStream(widget.stream.id));
+    scheduleMicrotask(() {
+      _session
+        ..videos.leave(widget.stream.id)
+        ..leaveStream(widget.stream.id);
+    });
     super.dispose();
   }
 
@@ -107,6 +115,9 @@ class _StreamPageState extends State<StreamPage> {
     final session = _session;
     final watching = session.calls.watching;
     final name = stream.authorName;
+    if (stream.isVideo) {
+      return VideoView(session: session, video: stream, onList: widget.onList);
+    }
     if (stream.streamEndedAt != null) {
       final isMine = stream.authorId == session.account.id;
       return PictureMessage(
@@ -142,6 +153,9 @@ class _StreamPageState extends State<StreamPage> {
                 attemptCall(context, () => session.streams.stop(stream)),
             child: const Text('Stop streaming'),
           ),
+          // On a computer, the panel about the stream is beside it and has the button.
+          if (widget.onBack != null)
+            ActivitiesButton.besideStream(session: session),
           SizedBox(
             width: 360,
             child: StreamMicrophone(session: session, isInPanel: false),
@@ -183,7 +197,13 @@ class _StreamPageState extends State<StreamPage> {
       final stream = _stream;
       final isEnded = stream.streamEndedAt != null;
       final share = isEnded ? null : watchedStream(_session, stream.id);
-      final source = share == null ? null : WatchedShareSource(_session, share);
+      final onlySound = share != null && share.isOnlySound
+          ? OnlySoundLine(session: _session, share: share)
+          : null;
+      // The line has all that is left to do.
+      final source = share == null || onlySound != null
+          ? null
+          : WatchedShareSource(_session, share);
       final others = [
         for (final other in _session.calls.watching.state.value.watched)
           if (other.streamId != stream.id) other,
@@ -232,6 +252,13 @@ class _StreamPageState extends State<StreamPage> {
             ),
             if (others.isNotEmpty)
               ShowAllButton(onPressed: widget.onShowAll, isSmall: true),
+            if (!isSideOpen)
+              PredictionOpener(
+                session: _session,
+                place: (channelId: stream.channelId, streamId: stream.id),
+                // It stands above the chat.
+                onPressed: () => widget.settings.setChoice(_side, null),
+              ),
             if (!isPhone && !isSideOpen)
               TextButton.icon(
                 onPressed: () => widget.settings.setChoice(_side, null),
@@ -242,41 +269,49 @@ class _StreamPageState extends State<StreamPage> {
           ],
         ),
       );
+      const inset = EdgeInsets.fromLTRB(16, 0, 16, 16);
       final inside = _picture(stream, share);
-      final picture = Padding(
-        padding: isPhone
-            ? EdgeInsets.zero
-            : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: WithPointing(
-          watching: _session.calls.watching,
-          share: share,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.code,
-              border: isPhone ? null : Border.all(color: palette.line),
-              borderRadius: isPhone ? null : palette.corners,
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (source == null)
-                  inside
-                else
-                  StreamPicture(
-                    source: source,
-                    hasHeading: false,
-                    child: inside,
+      final picture = onlySound != null
+          ? Align(
+              alignment: Alignment.topCenter,
+              child: SingleChildScrollView(padding: inset, child: onlySound),
+            )
+          : Padding(
+              padding: isPhone ? EdgeInsets.zero : inset,
+              child: WithPointing(
+                watching: _session.calls.watching,
+                share: share,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.code,
+                    border: isPhone ? null : Border.all(color: palette.line),
+                    borderRadius: isPhone ? null : palette.corners,
                   ),
-                if (isPhone && source != null && (share?.hasPicture ?? false))
-                  Align(
-                    alignment: Alignment.topRight,
-                    child: OverPicture(child: StreamButtons(source: source)),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (source == null)
+                        inside
+                      else
+                        StreamPicture(
+                          source: source,
+                          hasHeading: false,
+                          child: inside,
+                        ),
+                      if (isPhone &&
+                          source != null &&
+                          (share?.hasPicture ?? false))
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: OverPicture(
+                            child: StreamButtons(source: source),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
-          ),
-        ),
-      );
+                ),
+              ),
+            );
       Widget side({VoidCallback? onClose}) =>
           StreamSide(session: _session, stream: stream, onClose: onClose);
       return LayoutBuilder(
@@ -295,6 +330,23 @@ class _StreamPageState extends State<StreamPage> {
                   child: LayoutBuilder(
                     builder: (context, box) {
                       if (!isSideOpen) return picture;
+                      if (onlySound != null) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: max(0, box.maxHeight - least),
+                              ),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                                child: onlySound,
+                              ),
+                            ),
+                            Expanded(child: side(onClose: close)),
+                          ],
+                        );
+                      }
                       final height = min(
                         box.maxHeight * 0.42,
                         box.maxHeight - least,
@@ -495,7 +547,12 @@ class _StreamSideState extends State<StreamSide> {
                         ),
                       ],
                     )
-                  : _chat(),
+                  : PredictionAboveChat(
+                      session: session,
+                      channelId: widget.stream.channelId,
+                      streamId: widget.stream.id,
+                      chat: _chat(),
+                    ),
             ),
           ],
         );

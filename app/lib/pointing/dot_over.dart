@@ -16,6 +16,7 @@ class DotOver extends StatefulWidget {
     required this.name,
     this.onPoint,
     this.isResting = false,
+    this.area = PointedDot.everything,
     required this.child,
   });
 
@@ -29,6 +30,9 @@ class DotOver extends StatefulWidget {
 
   /// This person goes on pointing in a while, once the picture is not covered any more.
   final bool isResting;
+
+  /// The part of [child] that viewers see. Null while nobody knows, so there is no dot.
+  final Rect? area;
   final Widget child;
 
   @override
@@ -114,7 +118,8 @@ class _DotOverState extends State<DotOver> with SingleTickerProviderStateMixin {
   };
 
   (Offset, Rect)? _place() {
-    final dot = widget.dot.value;
+    final area = widget.area;
+    final dot = area == null ? null : widget.dot.value?.within(area);
     final picture = dot == null ? null : _find();
     if (picture == null) return null;
     return (

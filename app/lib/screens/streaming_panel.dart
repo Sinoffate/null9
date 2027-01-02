@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../call/streaming.dart';
+import '../call_activities/call_activities.dart';
+import '../predictions/prediction_places.dart';
 import '../pointing/own_pointing.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
@@ -30,6 +32,7 @@ class StreamingPanel extends StatelessWidget {
       session.calls.streaming.state,
       session.calls.watching.state,
       session.calls.viewerVoice.state,
+      session.predictions,
     ]),
     builder: (context, _) {
       final streaming = session.calls.streaming;
@@ -40,6 +43,10 @@ class StreamingPanel extends StatelessWidget {
       final stream = session.streams.find(state.streamId ?? '');
       final viewers = session.calls.watching.state.value.own?.viewers.length;
       final isInCall = session.callChannel != null;
+      final prediction = (
+        channelId: state.channelId!,
+        streamId: state.streamId,
+      );
       final status = switch (state.phase) {
         StreamPhase.starting => 'Starting',
         StreamPhase.reconnecting => 'Reconnecting',
@@ -120,9 +127,15 @@ class StreamingPanel extends StatelessWidget {
           OwnPointing(
             watching: session.calls.watching,
             hasPreview: hasOwnPreview(session),
+            child: OwnPreview(session: session),
           ),
-          OwnPreview(session: session),
           OwnReactions(session: session),
+          // In a call, both stand there.
+          if (!isInCall) ...[
+            if (PredictionPanel.isNeeded(session, prediction))
+              PredictionPanel(session: session, place: prediction),
+            ActivitiesButton.besideStream(session: session),
+          ],
           Text(
             [
               [

@@ -9,6 +9,7 @@ import 'package:null9/call/check_microphone.dart';
 import 'package:null9/call/cover.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/call/night_voice.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
@@ -101,12 +102,23 @@ class FakeWatching implements Watching {
   @override
   void point(WatchedShare share, PointedDot spot) => points.add(spot);
 
+  @override
+  void closePicture(WatchedShare share) =>
+      asked.add('close picture ${share.id}');
+  @override
+  void openPicture(WatchedShare share) => asked.add('open picture ${share.id}');
+  @override
+  void stopListening() => asked.add('stop listening');
+
   StreamDetails? details;
   @override
   Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);
   @override
   void setVolume(WatchedShare share, double volume) =>
       asked.add('volume ${share.id} $volume');
+  @override
+  void chooseSize(WatchedShare share, PictureChoice choice) =>
+      asked.add('size ${share.id} ${choice.name}');
   @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
@@ -126,6 +138,7 @@ class FakeStreaming implements Streaming {
   ShareLimits? limits;
   final started = <(ShareSource, int, int?, int?)>[];
   bool? withSound;
+  PickPart? pickPart;
   int stops = 0;
   EncoderChoice? encoder;
 
@@ -139,7 +152,9 @@ class FakeStreaming implements Streaming {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    PickPart? pickPart,
   }) async {
+    this.pickPart = pickPart;
     this.encoder = encoder;
     this.withSound = withSound;
     started.add((source, frameRate, height, maxKbps));
@@ -186,8 +201,15 @@ class FakeStreaming implements Streaming {
     showCovering(cover == null ? Covering.off : Covering.coming);
   }
 
-  /// Says how far the cover is.
-  void showCovering(Covering covering) {
+  @override
+  SharedPart? sharedPart;
+
+  @override
+  void zoom({required bool isOn}) =>
+      showCovering(state.value.covering, zooming: isOn ? .on : .off);
+
+  /// Says how far the cover is, and whether viewers see only a part.
+  void showCovering(Covering covering, {Zooming? zooming, Framing? framing}) {
     final old = state.value;
     state.value = StreamState(
       phase: old.phase,
@@ -198,6 +220,8 @@ class FakeStreaming implements Streaming {
       encoder: old.encoder,
       isHeld: old.isHeld,
       covering: covering,
+      zooming: zooming ?? old.zooming,
+      framing: framing ?? old.framing,
     );
   }
 
@@ -364,6 +388,16 @@ class FakeCallService implements CallService {
   late final FakeCheckMicrophone check = FakeCheckMicrophone(this);
 
   int leaveCount = 0;
+  final moves = <NetworkKind>[];
+
+  void Function()? onMove;
+
+  @override
+  void networkChanged(NetworkKind kind) {
+    moves.add(kind);
+    onMove?.call();
+  }
+
   int stopShareCount = 0;
   CallAccess? joined;
 
@@ -485,6 +519,9 @@ class FakeCallService implements CallService {
   void setEvenVoices(bool isOn) => evensVoices = isOn;
   @override
   void setMicrophoneAlerts(bool isOn) => hasMicrophoneAlerts = isOn;
+  bool followsVoices = false;
+  @override
+  void setFollowsVoices(bool isOn) => followsVoices = isOn;
   @override
   void closeMicrophoneTrouble() => findTrouble(null);
 
@@ -501,6 +538,8 @@ class FakeCallService implements CallService {
     PhoneBreak? phone,
     Set<String>? overdue,
     Covering? covering,
+    Zooming? zooming,
+    Framing? framing,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -526,6 +565,8 @@ class FakeCallService implements CallService {
       lastRecording: end ?? old.lastRecording,
       phone: phone ?? old.phone,
       covering: covering ?? old.covering,
+      zooming: zooming ?? old.zooming,
+      framing: framing ?? old.framing,
     );
   }
 
@@ -540,6 +581,22 @@ class FakeCallService implements CallService {
 
   /// Says how far the cover is.
   void showCovering(Covering covering) => _change(covering: covering);
+
+  @override
+  void zoom({required bool isOn}) => showZoom(isOn ? .on : .off);
+
+  void showZoom(Zooming zooming) => _change(zooming: zooming);
+
+  @override
+  SharedPart? sharedPart;
+
+  void showFraming(Framing framing) => _change(framing: framing);
+
+  /// What [canZoom] answers.
+  bool zooms = true;
+
+  @override
+  Future<bool> canZoom() async => zooms;
 
   /// What the real one did, in order.
   final phoneLog = <String>[];
@@ -853,7 +910,9 @@ class FakeCallService implements CallService {
     int? maxKbps,
     bool withSound = false,
     EncoderChoice encoder = const EncoderChoice(),
+    PickPart? pickPart,
   }) async {
+    sharedPickPart = pickPart;
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
@@ -867,6 +926,22 @@ class FakeCallService implements CallService {
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
       ],
     );
+  }
+
+  /// Asks which part of a screen viewers see. Null for a share of all of it.
+  PickPart? sharedPickPart;
+
+  /// What [lookAt] shows. Null if it can't.
+  ScreenLook? look;
+
+  @override
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  ) async {
+    final look = this.look;
+    if (look != null) await show(look);
+    return look != null;
   }
 
   /// Set while it waits for OBS.

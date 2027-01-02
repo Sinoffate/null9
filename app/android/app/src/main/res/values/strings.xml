@@ -9,6 +9,11 @@
     <string name="call_muted_by_phone">You are muted since your phone rang</string>
     <string name="call_show">Open</string>
     <string name="viewers_title">Viewers hear you</string>
+    <!-- No names, because everyone can read it on the locked phone. -->
+    <string name="listening_title">Listening to a stream</string>
+    <string name="listening_text">You hear only the sound. The picture is closed.</string>
+    <string name="listening_stop">Stop</string>
+    <string name="listening_stop_sound">Stop the stream\'s sound</string>
     <string name="messages">Messages</string>
     <string name="new_message">New message</string>
     <string name="sleep_timer">Sleep timer</string>

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show Size;
+import 'dart:ui' show Rect, Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,11 +12,12 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
-import 'package:null9/terminal/terminal_socket.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
 import 'package:null9/pointing/screen_dot.dart';
+import 'package:null9/terminal/terminal_socket.dart';
 
 final _bytes = base64Encode([1, 2, 3]);
 const _me = 'me:1';
@@ -93,9 +94,11 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
 class _ScreenDot extends Fake implements ScreenDot {
   bool isInSight = true;
   final shown = <SharedPlace>[];
+  PointedDot? dot;
   @override
   Future<bool> show(SharedPlace place, PointedDot dot, String name) async {
     shown.add(place);
+    this.dot = dot;
     return isInSight;
   }
 
@@ -126,7 +129,13 @@ class _Server implements WatchServer {
   @override
   Listenable get trustChanges => trust;
   @override
-  void send(Map<String, Object?> message) => sent.add(message['type']);
+  void send(Map<String, Object?> message) {
+    sent.add(message['type']);
+    if (message['type'] == 'watch_ask') asked.add(message['formats']);
+  }
+
+  /// The formats that each question named.
+  final asked = <Object?>[];
   @override
   CallDevices get devices => _Devices();
   @override
@@ -170,13 +179,25 @@ class _Receiver implements ShareConnection {
 
   @override
   VideoTrack? trackOf(Watch watch) =>
-      watches.contains(watch) && watch.mayReceive ? picture : null;
+      _has(watch) && !watch.isPictureClosed ? picture : null;
+  bool _has(Watch watch) => watches.contains(watch) && watch.mayReceive;
   bool isHeldBack = false;
   @override
   bool isPaused(Watch watch) => watches.contains(watch) && isHeldBack;
   @override
-  bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
+  bool hasSound(Watch watch) => _has(watch) && isLoud;
   bool isLoud = false;
+
+  bool inTwoSizes = false;
+  @override
+  bool hasTwoSizes(Watch watch) => trackOf(watch) != null && inTwoSizes;
+  bool isLight = false;
+  @override
+  bool canGoLight(Watch watch) =>
+      hasTwoSizes(watch) && watch.choice == PictureChoice.automatic && !isLight;
+  int sizesAsked = 0;
+  @override
+  void applySizes() => sizesAsked++;
 
   /// The volume of each share when it was last asked for.
   List<double> volumes = const [];
@@ -361,9 +382,39 @@ void main() {
       screen.isInSight = true;
       shared.dot.clear();
       expect(await point(), isTrue);
+
+      // Viewers see only a part, and then an enlarged one.
+      watching.dotArea = const Rect.fromLTRB(0.5, 0, 1, 0.5);
+      expect(await point(), isTrue);
+      final (:x, :y) = (x: screen.dot!.x, y: screen.dot!.y);
+      final sent = shared.dot.value!;
+      expect((x, y), (0.5 + sent.x / 2, sent.y / 2));
+      final before = screen.shown.length;
+      watching.dotArea = null;
+      expect(await point(), isFalse);
+      expect(screen.shown, hasLength(before));
+      watching.dotArea = PointedDot.everything;
+      expect(await point(), isTrue);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWatching('asks for another format as soon as H.265 is off', (
+    tester,
+  ) async {
+    addTearDown(() => ShareFormat.h265Played.value = false);
+    ShareFormat.h265Played.value = true;
+    await open(tester);
+    expect(server.asked.single, contains('h265'));
+    ShareFormat.h265Played.value = false;
+    expect(server.asked, hasLength(2));
+    expect(server.asked.last ?? const <Object?>[], isNot(contains('h265')));
+    // So the H.265 that still comes in is gone, and the next picture is another track.
+    expect(alone['here']!.isClosed, isTrue);
+    welcome();
+    say('watch_sending', {'epoch': 1});
+    expect(shown().phase, WatchPhase.watching);
   });
 
   testWatching('keeps the last seconds of a share only when asked', (
@@ -448,6 +499,47 @@ void main() {
     // Silence never makes it forget how loud it was.
     watching.setVolume(shown(), 0);
     expect((shown().volume, shown().volumeBefore), (0, 0.5));
+  });
+
+  testWatching('closes the picture, and the sound goes on', (tester) async {
+    await open(tester);
+    final there = alone['here']!
+      ..picture = _Picture()
+      ..isLoud = true;
+    pictureChanged();
+    final viewers = shown().viewers;
+    server.sent.clear();
+
+    watching.closePicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+    expect((shown().isOnlySound, shown().isComplete), (true, true));
+    expect(watching.state.value.isListening, isTrue);
+    expect(there.watches.single.isPictureClosed, isTrue);
+    // We stay a viewer, and the server hears nothing.
+    expect(shown().viewers, viewers);
+    expect(server.sent, isEmpty);
+    expect(there.isClosed, isFalse);
+
+    // Also over the connection of a call.
+    final call = _Call('here');
+    call.receiver
+      ..picture = _Picture()
+      ..isLoud = true;
+    watching.useCall(call);
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+
+    watching.openPicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (true, true));
+    expect(watching.state.value.isListening, isFalse);
+    expect(server.sent, isEmpty);
+
+    // "Stop" in the notification of a phone.
+    watching.stopListening();
+    expect(watching.state.value.watched, hasLength(1));
+    watching.closePicture(shown());
+    watching.stopListening();
+    expect(watching.state.value.watched, isEmpty);
+    expect(server.sent, ['watch_leave']);
   });
 
   testWatching('uses the connection of the call, and goes on after it', (
@@ -539,6 +631,14 @@ void main() {
     expect(there.watches, hasLength(1));
     expect((shown().hasPicture, shown().isPaused), (true, false));
 
+    // Without its picture there is nothing to pause, and the sound must not.
+    watching.closePicture(shown());
+    hear(4, losing: 30);
+    expect(there.watches, hasLength(1));
+    expect(shown().isPaused, isFalse);
+    hear(2, losing: 0);
+    watching.openPicture(shown());
+
     // In the same call, the connection itself puts the voice first.
     hear(2, losing: 30);
     expect(shown().isPaused, isTrue);
@@ -546,6 +646,60 @@ void main() {
     watching.useCall(here);
     expect(here.receiver.watches, hasLength(1));
     expect(shown().isPaused, isFalse);
+  });
+
+  testWatching('takes the light size before it pauses', (tester) async {
+    var (now, received, lost) = (Duration.zero, 0, 0);
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        now += const Duration(seconds: 2);
+        received += 100 - losing;
+        lost += losing;
+        watching.lookAtVoice(
+          now: now,
+          delay: const Duration(milliseconds: 30),
+          received: received,
+          lost: lost,
+        );
+      }
+    }
+
+    watching.useCall(_Call('elsewhere'));
+    await open(tester);
+    final there = alone['here']!
+      ..picture = _Picture()
+      ..inTwoSizes = true;
+    pictureChanged();
+    expect(shown().hasTwoSizes, isTrue);
+    final watch = there.watches.single;
+    hear(3, losing: 0);
+    expect(watch.mustSave, isFalse);
+    hear(2, losing: 30);
+    expect((watch.mustSave, shown().isPaused), (true, false));
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    hear(8, losing: 0);
+    expect((watch.mustSave, shown().isPaused), (true, false));
+    hear(8, losing: 0);
+    expect(watch.mustSave, isFalse);
+
+    // One that is small on the screen is light already, so nothing waits for that.
+    there.isLight = true;
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    there.isLight = false;
+    for (var i = 0; i < 40 && (watch.mustSave || shown().isPaused); i++) {
+      hear(1, losing: 0);
+    }
+    expect((watch.mustSave, shown().isPaused), (false, false));
+
+    // Someone who chose a size keeps it, so there is nothing to save.
+    watching.chooseSize(shown(), PictureChoice.light);
+    expect(watch.choice, PictureChoice.light);
+    expect(shown().choice, PictureChoice.light);
+    expect(there.sizesAsked, greaterThan(0));
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
   });
 
   testWatching('pauses some of several, and the preferred one last', (
@@ -686,6 +840,76 @@ void main() {
     expect(resting(), [true, false, false]);
   });
 
+  testWatching('lets every picture rest while the app is off the screen', (
+    tester,
+  ) async {
+    await openThree(tester);
+    final [first, second, _] = watching.state.value.watched;
+    List<bool> resting() => alone['here']!.resting;
+    watching
+      ..place(first.id, 'tile', const Size(1280, 720))
+      ..place(second.id, 'tile', const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    // A look at another app is over soon.
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 4));
+    watching.isOffScreen = false;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [true, true, true]);
+    expect(server.sent, isNot(contains('watch_leave')));
+    // One that was closed meanwhile does not wake up with the others.
+    watching.place(second.id, 'tile', null);
+    expect(resting(), [true, true, true]);
+    watching.isOffScreen = false;
+    expect(resting(), [false, true, true]);
+  });
+
+  testWatching('a closed picture does not rest, and comes back awake', (
+    tester,
+  ) async {
+    watching.isOffScreen = true;
+    await open(tester);
+    final here = alone['here']!
+      ..picture = _Picture()
+      ..isLoud = true;
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+    watching.closePicture(shown());
+    expect(here.watches.single.isResting, isFalse);
+    expect((shown().isOnlySound, shown().isComplete), (true, true));
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isFalse);
+    watching.isOffScreen = false;
+    watching.openPicture(shown());
+    watching.place(shown().id, 'tile', const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect((shown().hasPicture, here.watches.single.isResting), (true, false));
+  });
+
+  testWatching('a picture that first comes off the screen rests too', (
+    tester,
+  ) async {
+    watching.isOffScreen = true;
+    await open(tester);
+    final here = alone['here']!;
+    watching.place(
+      watching.state.value.watched.single.id,
+      'tile',
+      const Size(320, 180),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isFalse);
+    here.picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+  });
+
   testWatching('a share that is kept for clips never rests', (tester) async {
     await open(tester);
     final here = alone['here']!..picture = _Picture();
@@ -697,6 +921,10 @@ void main() {
     expect(here.resting, [false]);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [false]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [false]);
+    watching.isOffScreen = false;
     watching.keep(share, isKept: false);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [true]);

@@ -4,7 +4,9 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../call/voice_sound.dart';
+import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news.dart';
@@ -240,9 +242,11 @@ class ServerDetails extends ServerSummary {
     this.cameraLimits,
     this.hasTasks = false,
     this.hasSharedList = false,
+    this.hasClearing = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.hasGameNews = false,
@@ -254,8 +258,11 @@ class ServerDetails extends ServerSummary {
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
+    this.hasVideos = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.hasCelebrations = false,
+    this.ai,
   });
 
   ServerDetails.fromJson(super.json)
@@ -293,9 +300,11 @@ class ServerDetails extends ServerSummary {
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
       hasSharedList = json['has_shared_list'] as bool? ?? false,
+      hasClearing = json['has_clearing'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       hasGameNews = json['has_game_news'] as bool? ?? false,
@@ -307,8 +316,14 @@ class ServerDetails extends ServerSummary {
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
+      hasVideos = json['has_videos'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      hasCelebrations = json['has_celebrations'] as bool? ?? false,
+      ai = switch (json['ai']) {
+        final Json ai => ServerAi.fromJson(ai),
+        _ => null,
+      },
       super.fromJson();
 
   final String? ownerId;
@@ -405,6 +420,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to list the files and links of a channel.
   final bool hasSharedList;
 
+  /// Whether it shows what takes up space, and can clear old files. False on an older one.
+  final bool hasClearing;
+
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
 
@@ -416,6 +434,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
+
+  /// Whether the server has a game shelf.
+  final bool hasShelf;
 
   /// Whether people can plan events there.
   final bool hasEvents;
@@ -460,11 +481,20 @@ class ServerDetails extends ServerSummary {
   /// Whether people can guess who wins, in calls and on streams.
   final bool hasPredictions;
 
+  /// Whether people can watch videos together there.
+  final bool hasVideos;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
+
+  /// Whether people can have days celebrated.
+  final bool hasCelebrations;
+
+  /// Null if the host has connected none, or the server is too old for that.
+  final ServerAi? ai;
 
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
@@ -526,14 +556,19 @@ class ServerDetails extends ServerSummary {
     hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
+    hasVideos: hasVideos,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasCelebrations: hasCelebrations,
+    ai: ai,
     hasSharedList: hasSharedList,
+    hasClearing: hasClearing,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,
@@ -749,6 +784,7 @@ class Channel implements ListRow {
     this.isFormOnly = false,
     this.allowsVisitors,
     this.permissions = const {},
+    this.ai,
   }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
@@ -785,7 +821,11 @@ class Channel implements ListRow {
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       allowsVisitors = json['allows_visitors'] as bool?,
-      permissions = permissionsIn(json['permissions']);
+      permissions = permissionsIn(json['permissions']),
+      ai = switch (json['ai']) {
+        final Json ai => ChannelAi.fromJson(ai),
+        _ => null,
+      };
 
   @override
   final String id;
@@ -846,6 +886,9 @@ class Channel implements ListRow {
   final bool? allowsVisitors;
   final Set<String> permissions;
 
+  /// Null where the AI of the host is not allowed.
+  final ChannelAi? ai;
+
   bool may(String permission) => permissions.contains(permission);
 
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
@@ -884,6 +927,7 @@ class Channel implements ListRow {
     isFormOnly: isFormOnly,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
+    ai: ai,
   );
 }
 
@@ -1121,6 +1165,7 @@ class SharedFile {
     this.hasWords = false,
     this.loadBy,
     this.isGone = false,
+    this.isCleared = false,
   });
 
   SharedFile.fromJson(Json json)
@@ -1129,7 +1174,8 @@ class SharedFile {
       size = json['size'] as int,
       hasWords = json['has_words'] as bool? ?? false,
       loadBy = null,
-      isGone = false;
+      isGone = false,
+      isCleared = json['cleared'] as bool? ?? false;
 
   final String id;
 
@@ -1147,6 +1193,9 @@ class SharedFile {
 
   /// Whether nobody can give it to this device any more.
   final bool isGone;
+
+  /// Someone cleared it to save space, so it can't be loaded.
+  final bool isCleared;
 }
 
 /// How a person can count.
@@ -1427,6 +1476,11 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.celebration,
+    this.kind = MessageKind.person,
+    this.aiAnswer,
+    this.aiState,
+    this.videoFrom,
     this.news,
   });
 
@@ -1451,6 +1505,7 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      videoFrom = json['video_from'] as String?,
       streamCounter = switch (json['stream_counter']) {
         final Json counter => StreamCounter.fromJson(counter),
         _ => null,
@@ -1491,6 +1546,13 @@ class Message {
         final Json form => FilledForm.fromJson(form),
         _ => null,
       },
+      celebration = Celebration.read(json['celebration']),
+      kind = MessageKind.read(json['kind']),
+      aiAnswer = switch (json['ai_answer']) {
+        final Json answer => AiAnswer.fromJson(answer),
+        _ => null,
+      },
+      aiState = AiState.read(json['ai_question']),
       news = GamePost.read(json['game_news']);
 
   final String id;
@@ -1521,6 +1583,11 @@ class Message {
   /// Whether this says that someone streams. [body] is the title then, which can be empty,
   /// and the thread is the chat.
   final bool isStream;
+
+  /// Where the video is from, if this is one that people watch together and no stream of a
+  /// screen. [isStream] is true then as well.
+  final String? videoFrom;
+  bool get isVideo => videoFrom != null;
 
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
@@ -1564,6 +1631,20 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// People's days, if it is the server's message about them. [authorId] is nobody's then, and
+  /// [body] says the same in a line, for apps that don't know it.
+  final Celebration? celebration;
+
+  /// Says who wrote this. Never go by [authorName], which anyone can choose.
+  final MessageKind kind;
+
+  /// What the AI wrote, for [MessageKind.aiAnswer]. [body] only says that it answered. Null
+  /// for a deleted answer.
+  final AiAnswer? aiAnswer;
+
+  /// What became of the question, if this asked the AI.
+  final AiState? aiState;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1588,6 +1669,7 @@ class Message {
       lastReplyBy: reply.authorId,
       files: files,
       isStream: isStream,
+      videoFrom: videoFrom,
       streamEndedAt: streamEndedAt,
       streamCounter: streamCounter,
       isPinned: isPinned,
@@ -1599,6 +1681,10 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      celebration: celebration,
+      kind: kind,
+      aiAnswer: aiAnswer,
+      aiState: aiState,
       news: news,
     );
   }
@@ -1858,6 +1944,10 @@ enum SharedKind {
 
   const SharedKind(this.id);
 
+  /// A kind that only a newer server knows is one of the other files.
+  static SharedKind of(Object? id) =>
+      values.firstWhere((kind) => kind.id == id, orElse: () => files);
+
   /// As the server calls it.
   final String id;
 }
@@ -1908,6 +1998,162 @@ class SharedBy {
 
   final String id;
   final String name;
+}
+
+/// How many files, and what they take together in bytes.
+class FilesTotal {
+  const FilesTotal(this.files, this.size);
+
+  FilesTotal.fromJson(Json json)
+    : files = json['files'] as int,
+      size = json['size'] as int;
+
+  final int files;
+  final int size;
+}
+
+/// What takes up space in the channels where the person may delete messages. Each list has the
+/// largest first.
+class ServerSpace {
+  const ServerSpace({
+    required this.total,
+    this.channels = const [],
+    this.people = const [],
+    this.kinds = const [],
+    this.cleared = const [],
+  });
+
+  ServerSpace.fromJson(Json json)
+    : total = FilesTotal.fromJson(json),
+      channels = listOf(
+        json['channels'],
+        (json) => (json['channel_id'] as String, FilesTotal.fromJson(json)),
+      ),
+      people = listOf(
+        json['people'],
+        (json) => (json['name'] as String, FilesTotal.fromJson(json)),
+      ),
+      kinds = listOf(
+        json['kinds'],
+        (json) => (SharedKind.of(json['kind']), FilesTotal.fromJson(json)),
+      ),
+      cleared = listOf(json['cleared'], Clearing.fromJson);
+
+  final FilesTotal total;
+
+  /// By the id of the channel.
+  final List<(String, FilesTotal)> channels;
+
+  /// By name.
+  final List<(String, FilesTotal)> people;
+  final List<(SharedKind, FilesTotal)> kinds;
+
+  /// What can still be brought back, the newest first.
+  final List<Clearing> cleared;
+}
+
+/// Files that someone cleared at once.
+class Clearing {
+  const Clearing({
+    required this.id,
+    required this.byId,
+    required this.byName,
+    required this.at,
+    required this.until,
+    required this.total,
+  });
+
+  Clearing.fromJson(Json json)
+    : id = json['id'] as String,
+      byId = json['cleared_by'] as String,
+      byName = json['cleared_by_name'] as String,
+      at = DateTime.parse(json['cleared_at'] as String),
+      until = DateTime.parse(json['until'] as String),
+      total = FilesTotal.fromJson(json);
+
+  final String id;
+  final String byId;
+  final String byName;
+  final DateTime at;
+
+  /// Until then the files can come back.
+  final DateTime until;
+  final FilesTotal total;
+}
+
+/// A file that could be cleared.
+class OldFile {
+  const OldFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.channelId,
+    required this.authorName,
+    required this.sentAt,
+    this.isPinned = false,
+  });
+
+  OldFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      channelId = json['channel_id'] as String,
+      authorName = json['author_name'] as String,
+      sentAt = DateTime.parse(json['sent_at'] as String),
+      isPinned = json['pinned'] as bool;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+  final int size;
+  final String channelId;
+  final String authorName;
+  final DateTime sentAt;
+  final bool isPinned;
+}
+
+/// What files take on the whole machine, for whoever runs it. It has no names of files.
+class MachineSpace {
+  const MachineSpace({
+    required this.size,
+    required this.most,
+    required this.servers,
+    required this.private,
+    required this.cleared,
+    this.clearedServers = 0,
+    this.upTo,
+  });
+
+  MachineSpace.fromJson(Json json)
+    : size = json['size'] as int,
+      most = json['most'] as int,
+      servers = listOf(
+        json['servers'],
+        (json) => (json['name'] as String, FilesTotal.fromJson(json)),
+      ),
+      private = FilesTotal.fromJson(json['private'] as Json),
+      cleared = FilesTotal.fromJson(json['cleared'] as Json),
+      clearedServers = (json['cleared'] as Json)['servers'] as int,
+      upTo = (json['cleared'] as Json)['up_to'] as String?;
+
+  final int size;
+
+  /// The most that all files may take.
+  final int most;
+
+  /// By name, the largest first.
+  final List<(String, FilesTotal)> servers;
+
+  /// Files in private messages.
+  final FilesTotal private;
+  final FilesTotal cleared;
+
+  /// On how many servers something is cleared.
+  final int clearedServers;
+
+  /// The newest clearing. What came after it is not freed with it.
+  final String? upTo;
 }
 
 class MessagePage {
@@ -2120,6 +2366,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasLine = false,
     this.hasTimer = false,
     this.hasTeams = false,
   });
@@ -2129,6 +2376,7 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      hasLine = json['has_line'] as bool? ?? false,
       hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
@@ -2138,6 +2386,10 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether people in the call can write what is going on there. Older servers don't know
+  /// of it.
+  final bool hasLine;
 
   /// Whether the server can run a timer in a call.
   final bool hasTimer;

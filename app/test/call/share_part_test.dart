@@ -121,6 +121,18 @@ void main() {
     });
   });
 
+  test('says from the start whether the person may zoom', () {
+    run((time) {
+      const choice = EncoderChoice(ShareEncoder.nvenc, 4);
+      part.choose('a:b:share', _limits, encoder: choice.zooming(mayZoom: true));
+      time.flushMicrotasks();
+      expect(
+        (program.commands.first! as Map)['start'],
+        allOf(containsPair('may_zoom', true), containsPair('preset', 4)),
+      );
+    });
+  });
+
   test('asks for a newer format, and hears which one it is', () {
     run((time) {
       part.choose(
@@ -132,7 +144,7 @@ void main() {
       time.flushMicrotasks();
       expect(
         (program.commands.first! as Map)['start'],
-        containsPair('format', 'h265'),
+        allOf(containsPair('format', 'h265'), isNot(contains('may_zoom'))),
       );
       expect(program.commands.last, {'format': 'h264'});
       program.say({'is': 'encoded_by', 'encoder': 'card', 'format': 'av1'});
@@ -192,6 +204,17 @@ void main() {
       // The best first.
       expect(encoders!.keys.first, ShareEncoder.nvenc);
     });
+  });
+
+  test('says whether it can enlarge what it shares', () {
+    for (final (said, zooms) in [(true, true), (false, false), (null, false)]) {
+      run((time) {
+        part.encoders().ignore();
+        program.say({'is': 'encoders', 'work': <Object?>[], 'zooms': ?said});
+        time.flushMicrotasks();
+        expect(part.zooms, zooms);
+      });
+    }
   });
 
   test('no encoder works when the program ends without a word', () {
@@ -528,13 +551,15 @@ void main() {
         ..say({'is': 'problem', 'what': 'settings'})
         ..say({'is': 'problem', 'what': 'key_frames'})
         ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
-        ..say({'is': 'no_sound', 'why': 'is_ours'});
+        ..say({'is': 'no_sound', 'why': 'is_ours'})
+        ..say({'is': 'resized', 'width': 800, 'height': 600});
       time.flushMicrotasks();
       expect(reports, [
         for (final report in ShareReport.values)
           if (report != ShareReport.covered) report,
       ]);
       expect(part.whyNoSound, WhyNoSound.isOurs);
+      expect(part.screen, (800, 600));
     });
   });
 

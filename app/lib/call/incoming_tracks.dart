@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
 import 'allowed_codecs.dart';
+import 'call_network.dart';
 import 'constant_bitrate.dart';
 import 'resending.dart';
 import 'steady_recording.dart';
@@ -181,6 +182,12 @@ class _Connection extends RTCPeerConnectionNative {
     }
     if (unnumbered != named) await apply(named);
     _isSafe = true;
+  }
+
+  @override
+  Future<void> setConfiguration(Map<String, dynamic> configuration) async {
+    await super.setConfiguration(configuration);
+    await CallNetwork.preferAgain();
   }
 
   @override

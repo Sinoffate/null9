@@ -940,6 +940,7 @@ async fn finish(app: &App, call: &mut Option<Call>, room: Room) {
     app.priority.keep_only(id, |device| app.keys.is_in_call(device, id));
     rounds::follow(app, id, &HashSet::new());
     app.tables.follow(id, &people, Instant::now());
+    app.waiting_lists.follow(id, &people, Instant::now());
     app.signs.keep_only(id, &people);
     app.lines.keep_only(id, &people);
     knocks::update(app, id, &people);

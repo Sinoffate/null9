@@ -32,16 +32,16 @@ use crate::{
     direct::{self, News},
     error::{Error, Result},
     events::{self, Personal, Wake},
-    health, keys,
+    game_votes, health, keys,
     messages::Message,
     own_login::ties::HOURS_WITHOUT,
-    planned, pokes, predictions,
+    planned, players, pokes, predictions,
     presence::Present,
     quality::{self, Qualities},
-    rounds, statuses, stream_reactions, table,
+    rounds, spots, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
-    videos, voice_state,
+    videos, voice_state, waiting,
 };
 
 type State = axum::extract::State<App>;
@@ -105,6 +105,8 @@ enum ToApp {
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
         #[serde(flatten)]
+        club: Option<ChangedClub>,
+        #[serde(flatten)]
         deleted: Option<Deleted>,
         #[serde(flatten)]
         incident: Option<ChangedIncident>,
@@ -150,6 +152,14 @@ enum ToApp {
     },
     /// Something that the people in this device's call do together started, changed or ended.
     RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
+    /// The waiting list of a call changed, or is over.
+    WaitingListChanged {
+        channel_id: Uuid,
+        waiting_list: Option<Arc<waiting::Shown>>,
+        /// This device is in the call, and its person just came in and has to say so.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        your_turn: bool,
+    },
     /// A prediction that this device takes part in started, changed or ended.
     PredictionChanged { server_id: Uuid, channel_id: Uuid, prediction: predictions::Shown },
     /// Another device wants to connect directly.
@@ -168,6 +178,21 @@ enum ToApp {
         #[serde(flatten)]
         notice: planned::Notice,
     },
+    /// Something about a game that this person is in for.
+    PlayersNotice {
+        #[serde(flatten)]
+        notice: players::Notice,
+    },
+    /// A spot opened that this person stands by for.
+    SpotNotice {
+        #[serde(flatten)]
+        notice: spots::Notice,
+    },
+    /// The result of a vote on a game night, or a tie that this person has to decide.
+    GameVoteNotice {
+        #[serde(flatten)]
+        notice: game_votes::Notice,
+    },
 }
 
 /// The app loads it again if it shows it.
@@ -175,6 +200,13 @@ enum ToApp {
 struct ChangedTournament {
     channel_id: Uuid,
     tournament_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
+struct ChangedClub {
+    channel_id: Uuid,
+    club_id: Uuid,
 }
 
 /// The app loads it again if it shows it.
@@ -325,6 +357,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut predictions = app.predictions.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
+    let mut waiting_lists = app.waiting_lists.subscribe();
     let mut counters = app.counters.subscribe();
     let mut questions = app.ai.line.news.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -498,6 +531,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
+                news = waiting_lists.recv() => match news {
+                    Ok(news) => feed.show_waiting_list(news).await?,
+                    // One of them may have been the end of it.
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 told = rings.recv() => match told {
                     Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
                         feed.show_call(&told.call).await?;
@@ -633,12 +672,46 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::PlayersNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = players::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::PlayersNotice { notice }).await?;
+                }
+                Ok(())
+            }
+            Personal::SpotNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = spots::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::SpotNotice { notice }).await?;
+                }
+                Ok(())
+            }
+            Personal::GameVoteNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = game_votes::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::GameVoteNotice { notice }).await?;
+                }
+                Ok(())
+            }
             change => self.wire.send(&change).await,
         }
     }
 
     async fn tell_devices(&self) -> Result<(), End> {
-        Ok(planned::tell_devices(&self.app.db, &self.app.wakes, self.wire.caller.user_id).await?)
+        let (app, user_id) = (&self.app, self.wire.caller.user_id);
+        planned::tell_devices(&app.db, &app.wakes, user_id).await?;
+        players::tell_devices(&app.db, &app.wakes, user_id).await?;
+        spots::tell_devices(&app.db, &app.wakes, user_id).await?;
+        Ok(game_votes::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
     /// Tells the app how far its private conversations are, if it can take part in any.
@@ -801,6 +874,17 @@ impl Feed {
         Ok(())
     }
 
+    async fn show_waiting_list(&mut self, news: waiting::News) -> Result<(), End> {
+        let device = (self.wire.caller.user_id, self.wire.caller.session_id);
+        let channel_id = news.channel_id;
+        if !self.can_view_now(news.server_id, channel_id).await? {
+            return Ok(());
+        }
+        let your_turn = news.is_turn_of(device.0) && self.app.keys.is_in_call(device, channel_id);
+        let waiting_list = news.list;
+        self.wire.send(&ToApp::WaitingListChanged { channel_id, waiting_list, your_turn }).await
+    }
+
     /// Goes to whoever would get the message, apart from the person's own devices.
     async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
         let Typing { server_id, user_id, news } = typing;
@@ -939,6 +1023,14 @@ impl Feed {
                     .await?
             };
 
+            // A timeout runs out without an event, so `access` may still know of it.
+            let mut newest_access = None;
+            if batch.messages.values().any(|m| m.players.as_ref().is_some_and(|p| p.is_going_on()))
+            {
+                newest_access = self.find_access(server_id).await?;
+            }
+            let newest_access = newest_access.as_ref().unwrap_or(&access);
+
             for row in &batch.rows {
                 let is_message = row.is_message();
                 if row.channel_id.is_some_and(|id| {
@@ -967,6 +1059,11 @@ impl Feed {
                         channel_id,
                         tournament_id,
                     });
+                let club = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::CLUB_CHANGED)
+                    .map(|(channel_id, club_id)| ChangedClub { channel_id, club_id });
                 let incident = row
                     .channel_id
                     .zip(row.subject_id)
@@ -974,7 +1071,7 @@ impl Feed {
                     .map(|(channel_id, incident_id)| ChangedIncident { channel_id, incident_id });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
-                    Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
+                    Arc::make_mut(shared).seen_by(newest_access);
                 }
                 let deleted = deleted.map(|(channel_id, ids)| Deleted {
                     channel_id,
@@ -1006,6 +1103,7 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        club,
                         deleted,
                         incident,
                     })

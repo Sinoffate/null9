@@ -10,6 +10,7 @@ import 'keys/api.dart';
 import 'keys/terminals.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
 import 'pointing.dart';
 import 'share_support.dart';
 
@@ -634,6 +635,12 @@ class SharedWatch {
     });
   }
 
+  void _networkChanged() {
+    if (_keys == null || !_isStarted) return;
+    _isResuming = true;
+    _all._onChanged();
+  }
+
   void _receive(Map<String, Object?> message) {
     final keys = _keys!;
     switch (message['type']) {
@@ -967,9 +974,19 @@ class Watch {
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 
+  /// Whether the person wants only the sound, so that the picture must not come in. Nobody
+  /// else is told.
+  bool isPictureClosed = false;
+
   /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
   /// and before it first came.
   Size? shownSize;
+
+  /// How sharp the person wants it, if it comes in two sizes.
+  PictureChoice choice = PictureChoice.automatic;
+
+  /// Whether the picture is to make room for a voice or for other pictures.
+  bool mustSave = false;
 
   /// Whether nobody has seen the picture for a while, so that it need not come in. The
   /// sound goes on.
@@ -1152,17 +1169,22 @@ class Watch {
   /// the person who shares then sends H.264. If some of it [hasPlayed], this device can play
   /// it, so the next time it watches a share, it may be [format] again.
   void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
-    if (_end != null || !_playable.contains(format)) return;
+    if (_end != null || !_askedFor.contains(format)) return;
     _stopped.add(format);
     if (!hasPlayed) _all._host.cannotPlay(format);
     _askAgain();
   }
 
+  /// Without one that we named, the picture would not be allowed any more.
+  void _formatsChanged() {
+    if (!_all._host.playableFormats.containsAll(_askedFor)) _askAgain();
+  }
+
+  /// The newer formats that we said we can play.
+  Set<ShareFormat> _askedFor = const {};
+
   /// The formats that stopped playing in this share.
   final _stopped = <ShareFormat>{};
-
-  Set<ShareFormat> get _playable =>
-      _all._host.playableFormats.difference(_stopped);
 
   void _ask() {
     _drop();
@@ -1177,7 +1199,7 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    final formats = _playable;
+    final formats = _askedFor = _all._host.playableFormats.difference(_stopped);
     _all._tell(_groupId, 'watch_ask', {
       'key_package': base64Encode(package),
       if (!_all._isForTerminals) 'points': true,
@@ -1531,6 +1553,18 @@ class WatchAgreement {
   void sharesChanged() {
     for (final watch in [..._watches]) {
       watch._sharesChanged();
+    }
+  }
+
+  /// This device went to another network, and the connection to the server is being made
+  /// anew. Nothing of our share is sent until the server has said which keys are in use.
+  void networkChanged() => _shared?._networkChanged();
+
+  /// [WatchHost.playableFormats] has changed. A share that named one which is gone asks again
+  /// without it. One that is new counts from the next time on that a share asks.
+  void formatsChanged() {
+    for (final watch in [..._watches]) {
+      watch._formatsChanged();
     }
   }
 

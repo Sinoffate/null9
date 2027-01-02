@@ -99,3 +99,58 @@ Future<Map<int, (double, double)>> tonesIn(MediaStreamTrack track) async {
       hertz: (loudness(hertz, 0), loudness(hertz, 1)),
   };
 }
+
+/// The longest stretch without the tone of [hertz] in what arrives on a track, while
+/// [during] happens.
+Future<Duration> longestGap(
+  RemoteTrack track,
+  int hertz,
+  Future<void> Function() during,
+) async {
+  const rate = 48000;
+  const window = rate ~/ 100;
+  final capture = createAudioFrameCapture();
+  final sound = <int>[];
+  var channels = 0;
+  final listening = capture.frameStream.listen((piece) {
+    channels = piece.channels;
+    final data = Uint8List.fromList(piece.data);
+    sound.addAll(data.buffer.asInt16List(0, data.length ~/ 2));
+  });
+  final isStarted = await capture.start(
+    track: track.mediaStreamTrack,
+    rendererId: 'gap${DateTime.now().microsecondsSinceEpoch}',
+    sampleRate: rate,
+    channels: 2,
+    format: AudioFormat.Int16,
+  );
+  expect(isStarted, isTrue);
+  final time = Stopwatch()..start();
+  await during();
+  time.stop();
+  await capture.stop();
+  await listening.cancel();
+  final heard = sound.length ~/ channels;
+  // Otherwise the capture itself stopped, and a gap would not show.
+  expect(heard / rate, greaterThan(time.elapsedMilliseconds / 1000 - 0.5));
+  final loud = [
+    for (var at = 0; at + window <= heard; at += window)
+      () {
+        var (real, other) = (0.0, 0.0);
+        for (var i = at; i < at + window; i++) {
+          final turn = 2 * pi * hertz * i / rate;
+          real += sound[channels * i] * cos(turn);
+          other += sound[channels * i] * sin(turn);
+        }
+        return sqrt(real * real + other * other) / window * 2;
+      }(),
+  ];
+  final usual = ([...loud]..sort())[loud.length ~/ 2];
+  expect(usual, greaterThan(1000));
+  var (gap, longest) = (0, 0);
+  for (final one in loud) {
+    gap = one < usual / 2 ? gap + 1 : 0;
+    longest = max(longest, gap);
+  }
+  return Duration(milliseconds: longest * 10);
+}

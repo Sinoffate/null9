@@ -102,8 +102,8 @@ class OwnSharePanel extends StatelessWidget {
             OwnPointing(
               watching: session.calls.watching,
               hasPreview: hasOwnPreview(session),
+              child: OwnPreview(session: session),
             ),
-            OwnPreview(session: session),
             OwnReactions(session: session),
             if (shareEncoder != null)
               Text(

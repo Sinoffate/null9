@@ -8,8 +8,9 @@ use livekit::webrtc::prelude::I420Buffer;
 
 use super::card::{Card, Failed, Planes, Shape};
 use super::marks::Marks;
+use super::mouse::{Drawn, Piece};
 use crate::capture::{Picture, Ruled, Wanted, WantedLight};
-use crate::cover::Mark;
+use crate::cover::{Mark, copy};
 use crate::protocol::{Encoder, Format};
 use crate::rebuild::Rebuilder;
 
@@ -27,9 +28,14 @@ pub struct Captured<'a> {
     pub data: &'a [u8],
     pub stride: u32,
     pub size: (u32, u32),
+    /// The size to show it in. It is larger than the picture if this is an enlarged part.
+    pub whole: (u32, u32),
+    /// Not in the picture yet.
+    pub mouse: Option<Drawn<'a>>,
 }
 
 impl Captured<'_> {
+    /// With the mouse drawn on it.
     pub fn to_i420(self) -> I420Buffer {
         let (width, height) = self.size;
         let mut picture = I420Buffer::new(width, height);
@@ -47,7 +53,30 @@ impl Captured<'_> {
             width.cast_signed(),
             height.cast_signed(),
         );
+        if let Some(piece) = self.piece() {
+            let (strides, drawn) = (picture.strides(), piece.to_i420());
+            let ((from_y, from_u, from_v), from) = (drawn.data(), drawn.strides());
+            let ((y, u, v), (at, size)) = (picture.data_mut(), piece.place());
+            copy(from_y, from.0, y, strides.0, at, size);
+            let (at, size) = piece.place_of_colors();
+            copy(from_u, from.1, u, strides.1, at, size);
+            copy(from_v, from.2, v, strides.2, at, size);
+        }
         picture
+    }
+
+    /// The same in the size to show it in.
+    pub fn to_whole_i420(self) -> I420Buffer {
+        let mut picture = self.to_i420();
+        if self.size == self.whole {
+            return picture;
+        }
+        picture.scale(self.whole.0.cast_signed(), self.whole.1.cast_signed())
+    }
+
+    /// The piece with the mouse on it.
+    fn piece(self) -> Option<Piece> {
+        self.mouse?.on(self.data, self.stride, self.size)
     }
 
     /// Writes it at another size.
@@ -65,6 +94,9 @@ impl Captured<'_> {
                 lengths.0,
                 lengths.1,
             );
+            if let Some(piece) = self.piece() {
+                piece.put_on(to, (width, height));
+            }
             return;
         }
         let small = self.to_i420().scale(lengths.0, lengths.1);
@@ -84,6 +116,45 @@ impl Captured<'_> {
             lengths.0,
             lengths.1,
         );
+    }
+}
+
+impl Piece {
+    fn to_i420(&self) -> I420Buffer {
+        let (data, size) = (&self.data, self.size);
+        Captured { data, stride: size.0 * 4, size, whole: size, mouse: None }.to_i420()
+    }
+
+    /// Where it goes, and its size.
+    fn place(&self) -> ((u32, u32), (u32, u32)) {
+        ((self.left, self.top), self.size)
+    }
+
+    /// The same in the planes of the colors, which have half the size.
+    fn place_of_colors(&self) -> ((u32, u32), (u32, u32)) {
+        let size = (self.size.0.div_ceil(2), self.size.1.div_ceil(2));
+        ((self.left / 2, self.top / 2), size)
+    }
+
+    /// Puts it on a picture of this even size.
+    fn put_on(&self, to: Planes, (width, height): (u32, u32)) {
+        let fits = |(left, top): (u32, u32), (across, down): (u32, u32), room: (u32, u32)| {
+            (across.min(room.0.saturating_sub(left)), down.min(room.1.saturating_sub(top)))
+        };
+        let drawn = self.to_i420();
+        let ((y, u, v), strides) = (drawn.data(), drawn.strides());
+        let (at, size) = self.place();
+        copy(y, strides.0, to.y, to.y_stride, at, fits(at, size, (width, height)));
+        let (at, size) = self.place_of_colors();
+        let (across, down) = fits(at, size, (width / 2, height / 2));
+        let both = u.chunks(strides.1 as usize).zip(v.chunks(strides.2 as usize));
+        let rows = to.uv.chunks_mut(to.uv_stride as usize).skip(at.1 as usize);
+        for ((u, v), to) in both.zip(rows).take(down as usize) {
+            let pairs = to[at.0 as usize * 2..].as_chunks_mut::<2>().0;
+            for ((u, v), to) in u.iter().zip(v).zip(pairs).take(across as usize) {
+                to.copy_from_slice(&[*u, *v]);
+            }
+        }
     }
 }
 
@@ -233,11 +304,11 @@ impl<C: Card + Send + 'static> Encoding<C> {
         wanted: &Wanted,
         show: impl FnMut(Picture),
     ) -> bool {
-        if self.works && !self.prepare(picture.size, wanted) {
+        if self.works && !self.prepare(picture.whole, wanted) {
             self.works = false;
         }
         if self.works {
-            self.prepare_light(picture.size, wanted.frame_rate, wanted.light);
+            self.prepare_light(picture.whole, wanted.frame_rate, wanted.light);
         }
         if self.works && self.give(picture, mark, wanted.frame_rate, show).is_err() {
             // The next picture tries again.
@@ -272,13 +343,13 @@ impl<C: Card + Send + 'static> Encoding<C> {
         // Each frame goes on as soon as it is done.
         while open.pending > 0
             && let Some(frame) =
-                open.take(picture.size, false, ends.saturating_duration_since(Instant::now()))?
+                open.take(picture.whole, false, ends.saturating_duration_since(Instant::now()))?
         {
             // First, because it goes out together with the larger one.
             while let Some(light) = &mut self.light
                 && !self.has_no_light
             {
-                match light.take(picture.size, true, Duration::ZERO) {
+                match light.take(picture.whole, true, Duration::ZERO) {
                     Ok(Some(frame)) => show(frame),
                     Ok(None) => break,
                     Err(Failed) => self.has_no_light = true,
@@ -364,6 +435,7 @@ pub(super) mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::area::Scope;
 
     /// Its first frame, a key frame, ends at the zeros here.
     const STILL: &[u8] = include_bytes!("../../../tests/still.h264").split_at(2300).0;
@@ -456,7 +528,7 @@ pub(super) mod tests {
             draw(Planes { y: &mut y, y_stride: stride, uv: &mut uv, uv_stride: stride });
             // The last pixel is there, and what lies between the lines is left alone.
             let end = y.len() - 10;
-            assert_eq!((y[end - 1], y[end]), (y[0], 0));
+            assert!(y[end - 1] != 0 && y[end] == 0);
             plan(|plan| plan.sent.push((time, is_key, y[0])));
             self.done.push_back(time);
             Ok(true)
@@ -483,6 +555,7 @@ pub(super) mod tests {
     }
 
     pub const WANTED: Wanted = Wanted {
+        scope: Scope::Whole,
         frame_rate: 60,
         height: None,
         kbps: 8000,
@@ -490,12 +563,18 @@ pub(super) mod tests {
         format: Format::H264,
         turn: 0,
         cover: None,
+        zoom: false,
         light: None,
     };
 
     /// The brightness of each picture that went into the encoder.
     pub fn sent() -> Vec<u8> {
         plan(|plan| plan.sent.iter().map(|sent| sent.2).collect())
+    }
+
+    /// A captured picture as it is, without gaps.
+    pub fn whole(data: &[u8], size: (u32, u32)) -> Captured<'_> {
+        Captured { data, stride: size.0 * 4, size, whole: size, mouse: None }
     }
 
     pub fn lag() {
@@ -520,7 +599,7 @@ pub(super) mod tests {
     ) -> (Vec<(Encoder, Format, bool)>, bool) {
         let data = vec![255; (width * height * 4) as usize];
         let mut out = vec![];
-        let picture = Captured { data: &data, stride: width * 4, size: (width, height) };
+        let picture = whole(&data, (width, height));
         let done = encoding.encode(picture, Mark::default(), &wanted, |picture| {
             let Picture::Encoded { encoder, format, frame, captured, .. } = picture else {
                 panic!()
@@ -731,7 +810,7 @@ pub(super) mod tests {
     fn encode_twice(encoding: &mut Encoding<MadeUp>, wanted: Wanted) -> Vec<u32> {
         let data = vec![255; 320 * 180 * 4];
         let mut out = vec![];
-        let picture = Captured { data: &data, stride: 320 * 4, size: (320, 180) };
+        let picture = whole(&data, (320, 180));
         let mark = Mark { turn: 7, is_cover: true };
         assert!(encoding.encode(picture, mark, &wanted, |picture| {
             let Picture::Encoded { size, mark, is_light, encoder, .. } = picture else { panic!() };

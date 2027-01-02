@@ -149,6 +149,14 @@ It has 30 seconds before it is removed. The server answers with one of these:
 - `call_rejoin`, when the app cannot catch up.
 - `call_ended`.
 
+**After a move to another network,** the app drops its connection to the server at once and makes a new
+one. The call goes on with the same group and the same keys, but the app sends no sound and no picture
+until `call_resumed` has come and it uses the keys of the epoch named there. Nobody else can know sooner
+whether the keys changed during the gap. With a later epoch it changes over as soon as it has the commits,
+without the usual 2 seconds, because the others have had theirs for a while. A share and
+a whisper wait for the same answers as after any lost connection. If none comes for 30 seconds, the app
+joins again.
+
 After a restart of the server, `call_resumed` can take up to 10 seconds, and is limited to
 one missing commit. The app carries on with its current keys while it waits.
 

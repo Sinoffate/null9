@@ -14,6 +14,7 @@ import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/permissions/server_settings.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
@@ -123,8 +124,16 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasClearing = false,
+  bool hasCelebrations = false,
+  bool hasShelf = false,
+  bool hasPredictions = false,
 }) => ServerDetails(
+  hasClearing: hasClearing,
+  hasShelf: hasShelf,
+  hasPredictions: hasPredictions,
   hasForms: hasForms,
+  hasCelebrations: hasCelebrations,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
@@ -303,6 +312,7 @@ class OpenApp {
   final guestApi = FakeNull9Api();
   final guestLive = FakeLive();
   final guestStore = FakeSecretStore();
+  final sectionDrafts = FakeSecretStore();
   InviteLinks? links;
   bool isSignedIn = true;
 
@@ -370,6 +380,7 @@ class OpenApp {
       connectLive: (_, _) => live.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
+      sectionDrafts: sectionDrafts,
       now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
@@ -418,7 +429,21 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, settingsPage(part));
+    final entry = settingsPage(part);
+    if (entry.evaluate().isEmpty) {
+      // Below the edge of a phone's screen.
+      await tester.scrollUntilVisible(
+        entry,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(ServerSettingsList),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+    }
+    await tapOn(tester, entry);
     api.log.clear();
   }
 }

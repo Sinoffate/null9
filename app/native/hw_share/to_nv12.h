@@ -4,6 +4,8 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include "part.h"
+
 namespace hw_share {
 
 // Every function throws Failure if the graphics card refuses.
@@ -13,8 +15,9 @@ class ToNv12 {
 
   // Fills `to`, an NV12 texture of `width` x `height`, with `picture`, scaled if it has
   // another size. The colors are BT.601 with limited range, like those that flutter_webrtc
-  // sends.
-  void Convert(ID3D11ShaderResourceView* picture, ID3D11Texture2D* to, int width, int height);
+  // sends. With a `part`, only that goes in, enlarged.
+  void Convert(ID3D11ShaderResourceView* picture, ID3D11Texture2D* to, int width, int height,
+               const Part& part = {});
 
  private:
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
@@ -23,6 +26,7 @@ class ToNv12 {
   Microsoft::WRL::ComPtr<ID3D11PixelShader> to_y_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> to_uv_;
   Microsoft::WRL::ComPtr<ID3D11SamplerState> between_pixels_;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> shown_;
 };
 
 }  // namespace hw_share

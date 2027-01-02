@@ -177,6 +177,16 @@ def remake(new, file, disk, change):
     return out
 
 
+def only_zeros_last(new, file):
+    """The same file with a longer end, so that the last block that age locks holds nothing else."""
+    age, = (new.folder / "move").glob("age-v*/age")
+    key = new.folder / "move/key"
+    plain = subprocess.run([age, "-d", "-i", key, file], capture_output=True, check=True).stdout
+    recipient = run(f"{age}-keygen", "-y", key).stdout.strip()
+    plain += bytes(-len(plain) % 65536 + 1000)
+    return subprocess.run([age, "-r", recipient], input=plain, capture_output=True, check=True).stdout
+
+
 def noted(**changes):
     def change(parts):
         for index, (entry, content) in enumerate(parts):
@@ -206,10 +216,12 @@ def bad_files(new, file, shown, disk):
     changed = disk / "changed.age"
     changed.write_bytes(content)
     new.refuses("[2] a file with one changed bit is refused", "another check", "open", changed, typed=(shown,))
-    new.refuses("[2] also if someone types its check", "Error", "open", changed, typed=(check_of(changed),))
+    new.refuses("[2] also if someone types its check", "the file is damaged", "open", changed, typed=(check_of(changed),))
     changed.write_bytes(file.read_bytes()[:-2000])
     new.refuses("[2] and one that was cut off", "another check", "open", changed, typed=(shown,))
-    new.refuses("[2] also with its check", "Error", "open", changed, typed=(check_of(changed),))
+    new.refuses("[2] also with its check", "the file is damaged", "open", changed, typed=(check_of(changed),))
+    changed.write_bytes(only_zeros_last(new, file)[:-500])
+    new.refuses("[2] also if only the empty end is missing", "the file is damaged", "open", changed, typed=(check_of(changed),))
     now = int(time.time())
     for what, why, change in (
         ("[7] a file from the day before yesterday", "too old", noted(packed=now - 48 * 3600)),

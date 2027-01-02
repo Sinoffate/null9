@@ -1,5 +1,7 @@
-"""Check that relative links resolve and that agent files match docs/team.md."""
+"""Check that relative links resolve, that agent files match docs/team.md, and that
+deploy/install.sh fits the guide and the release keys."""
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -46,8 +48,31 @@ def agent_errors(root):
     return errors
 
 
+def install_errors(root):
+    """People run install.sh as root, with the hash from the guide and the keys inside it."""
+    errors = []
+    script = (root / "deploy/install.sh").read_bytes()
+    found = hashlib.sha256(script).hexdigest()
+    guide = (root / "docs/self-hosting.md").read_text(encoding="utf-8")
+    if re.findall(r'^echo "(\S*)  install\.sh" \| sha256sum -c ', guide, re.MULTILINE) != [found]:
+        errors.append(f"docs/self-hosting.md: the hash of deploy/install.sh is {found}")
+    lines = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', script.decode(), re.MULTILINE))
+    for name in ("main", "backup", "test"):
+        file = root / f"app/release-keys/{name}.pub"
+        key = file.read_text(encoding="utf-8").split()[-1] if file.exists() else ""
+        if lines.get(f"{name}_signer") != key:
+            errors.append(f"deploy/install.sh: {name}_signer has to be '{key}', as in app/release-keys")
+    # The newest entry of a version that is out has a date.
+    notes = (root / "app/CHANGELOG.md").read_text(encoding="utf-8")
+    released = re.search(r"^## \d+\.\d+\.\d+ - \d{4}-", notes, re.MULTILINE)
+    channel = "stable" if released else "test"
+    if lines.get("channel") != channel:
+        errors.append(f'deploy/install.sh: the line has to be channel="{channel}". See docs/releasing.md')
+    return errors
+
+
 def main():
-    errors = link_errors(ROOT, markdown_files(ROOT)) + agent_errors(ROOT)
+    errors = link_errors(ROOT, markdown_files(ROOT)) + agent_errors(ROOT) + install_errors(ROOT)
     for error in errors:
         print(error)
     print(f"{len(errors)} problem(s) found")

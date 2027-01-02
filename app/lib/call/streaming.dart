@@ -41,12 +41,19 @@ abstract interface class Streaming {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    PickPart? pickPart,
   });
 
   Future<void> stop();
 
   /// The same as [CallService.cover], for the stream.
   void cover(Cover? cover);
+
+  /// The same as [CallService.zoom], for the stream.
+  void zoom({required bool isOn});
+
+  /// The same as [CallService.sharedPart], for the stream.
+  SharedPart? get sharedPart;
 
   /// The same as [CallService.preview], for the stream.
   Widget? get preview;
@@ -84,6 +91,8 @@ class StreamState {
     this.format,
     this.isHeld = false,
     this.covering = Covering.off,
+    this.zooming = Zooming.impossible,
+    this.framing = Framing.whole,
   });
 
   final StreamPhase phase;
@@ -119,6 +128,12 @@ class StreamState {
   /// How far the cover is that [Streaming.cover] asked for.
   final Covering covering;
 
+  /// Whether viewers see only a part of it, as [Streaming.zoom] asked.
+  final Zooming zooming;
+
+  /// How much of the screen viewers see.
+  final Framing framing;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -133,6 +148,8 @@ class StreamState {
     format,
     isHeld,
     covering,
+    zooming,
+    framing,
   ];
   @override
   bool operator ==(Object other) =>

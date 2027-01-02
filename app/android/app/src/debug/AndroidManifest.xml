@@ -4,4 +4,11 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <application>
+        <!-- For integration_test/placed_voice_test.dart. -->
+        <provider
+            android:name=".HeardSound"
+            android:authorities="${applicationId}.heard"
+            android:exported="false" />
+    </application>
 </manifest>

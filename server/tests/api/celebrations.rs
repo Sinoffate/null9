@@ -588,6 +588,18 @@ async fn a_timeout_keeps_someone_out(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn someone_who_only_reads_at_first_stays_out_too(db: PgPool) {
+    let home = home(db.clone()).await;
+    home.add(&home.bob, moving()).await;
+    home.server.only_reads(&home.bob, true).await;
+    let another = json!({ "month": 5, "day": 5, "words": "x" });
+    let refused = home.bob.post(&format!("{}/days", home.own()), another).await.ok(403);
+    assert_eq!(refused["error"]["code"], "new_here");
+    home.day_comes(date(YEAR, 5, 4)).await;
+    assert!(home.messages().await.is_empty());
+}
+
+#[sqlx::test]
 async fn whoever_manages_the_server_picks_a_text_channel_that_they_see(db: PgPool) {
     let home = without_channel(db).await;
     let path = format!("/servers/{}", home.id);

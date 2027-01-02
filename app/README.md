@@ -67,6 +67,8 @@ computer.
 - `BackgroundService.kt` keeps running during a share, with the notification that Android
   wants. It holds the microphone too, or the person would go silent as soon as they opened
   the app that they want to show.
+- The same service keeps the sound of a stream going while its picture is closed, also with the
+  screen off. Its notification then has a button that stops the sound.
 - The share ends when the screen turns off. Newer versions of Android do that by themselves,
   and on older ones the app does, so that nobody shares from a pocket.
 - The sound of other apps is not shared. Android needs a second recorder for that, and lets
@@ -232,6 +234,11 @@ first.
 - `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
   `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
   Steam.
+- `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
+  drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
+  a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
+  `SectionWorks` holds the sections that someone writes now, in memory. Open a window for editors with
+  `showShelfWindow`, so that it closes when they may not edit any more.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
@@ -241,7 +248,8 @@ first.
   secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
-  LiveKit.
+  LiveKit. While nothing of the app can be seen, the service lets pictures rest. On a phone it then also asks
+  less often who is talking. Something that isn't drawn but needs to know that at once calls `setFollowsVoices`.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
@@ -260,6 +268,12 @@ first.
   captures itself can't carry it, so there the picture stops and viewers see "Paused". Say "covered" only for `Covering.isDone`.
   Whatever keeps pictures of a share for its viewers has to empty them while `WatchedShare.isPausedBySharer` is true, and needs a
   sign of its own for the card of the share part, which looks like any picture.
+- `lib/zoom/` enlarges one's own share for viewers, around the mouse. `ShareZoom` follows the button and the key, and the
+  [share part](share_part/README.md#the-zoom) does it. It is off where `CallService.canZoom` says so.
+- `lib/screen_part/` is for sharing only [a part of a screen](share_part/README.md#a-part-of-the-screen). `PartPage` has the
+  frame, and `ShareFrame` keeps the pause card up while the frame moves or after the screen has changed. Whoever takes
+  the card away has to go through `PauseCard.uncover`, which refuses meanwhile. `ScreenPart` in `lib/call/` is the part itself.
+  Nothing may share the whole screen in its place, so a share with `pickPart` fails where the share part can't do it.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -351,6 +365,8 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `native/youtube/` and `youtube/page.html` show [YouTube's player](native/youtube/README.md) over a part of
+  the app. Under Linux this needs `libwebkit2gtk-4.1-dev` to build.
 - `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
   color. `native/guard.h` stands in the media library between the camera and everything else, and
   `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
@@ -383,6 +399,8 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
+  may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/picture_words/` reads the words in a picture, with the locked program in
@@ -634,9 +652,10 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
-`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
-speakers with two channels, or virtual ones, but no server. Run it after each new version of
-`flutter_webrtc` or the media library.
+`placed_voice_test.dart` places a voice that the app sends to itself. On Windows and Linux it needs
+speakers with two channels, or virtual ones, but no server. It also runs on an Android phone or emulator,
+and waits there until `adb shell pm grant io.github.sinoffate.null9 android.permission.RECORD_AUDIO` allows
+the microphone. Run it after each new version of `flutter_webrtc` or the media library.
 
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
@@ -672,7 +691,9 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
 manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
-Windows after every change of the Flutter version.
+Windows after every change of the Flutter version. Run `integration_test/hidden_window_test.dart`
+then too. It minimizes and hides real windows and needs nothing else. It finds out whether the
+app knows that nobody can see it, because pictures rest then.
 
 The runners remember where the app's window was (`window_memory` in `linux/runner` and
 `windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.

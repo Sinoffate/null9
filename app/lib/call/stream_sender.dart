@@ -88,6 +88,7 @@ class StreamSender implements Streaming {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    PickPart? pickPart,
   }) async {
     if (_now != null) {
       throw const CallException('You are streaming already. Stop that first.');
@@ -111,9 +112,12 @@ class StreamSender implements Streaming {
       await _watching.prepare();
       if (stream.isOver) return;
       final hasChosen = _support.desktopOffers
-          ? await _choose(stream, null, encoder)
-          : await _chooseOnCard(stream, source, encoder) ??
-                await _capture(stream, source);
+          ? await _choose(stream, null, encoder, pickPart)
+          : await _chooseOnCard(stream, source, encoder, pickPart) ??
+                // The kit knows nothing of parts.
+                (pickPart == null
+                    ? await _capture(stream, source)
+                    : throw const CallException(noPartOfScreen));
       if (stream.isOver) return;
       if (!hasChosen) return await _end(stream, null);
       final place = await server.begin();
@@ -261,12 +265,13 @@ class StreamSender implements Streaming {
     _Stream stream,
     ShareSource source,
     EncoderChoice encoder,
+    PickPart? pickPart,
   ) async {
     final onCard = await _encoders.sourceFor(source, encoder);
     if (stream.isOver) return false;
     if (onCard == null) return null;
     try {
-      if (await _choose(stream, onCard, encoder)) return true;
+      if (await _choose(stream, onCard, encoder, pickPart)) return true;
     } on CallException {
       return null; // The program did not start.
     }
@@ -284,6 +289,7 @@ class StreamSender implements Streaming {
     _Stream stream, [
     PartSource? source,
     EncoderChoice? encoder,
+    PickPart? pickPart,
   ]) async {
     final SharePart part;
     try {
@@ -309,6 +315,7 @@ class StreamSender implements Streaming {
         _limitPart();
         _refresh();
       },
+      canZoom: _encoders.canZoom,
       onNoSound: (why) {
         if (stream.isOver || !stream.wantsSound) return;
         stream
@@ -342,6 +349,7 @@ class StreamSender implements Streaming {
       source: source,
       encoder: encoder,
       withSound: stream.wantsSound,
+      pickPart: pickPart,
     );
   }
 
@@ -352,6 +360,8 @@ class StreamSender implements Streaming {
       frameRate: encoding.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
       kbps: encoding.bitrate ~/ 1000,
+      // Once the voice has suffered, the second size is the first thing to go.
+      hasLight: !(_allowance?.isCareful ?? false),
     );
   }
 
@@ -666,6 +676,15 @@ class StreamSender implements Streaming {
     _watching.restPointing(rests: cover != null);
   }
 
+  @override
+  void zoom({required bool isOn}) {
+    _now?.part?.zoom(isOn: isOn);
+    _refresh();
+  }
+
+  @override
+  SharedPart? get sharedPart => _now?.part?.sharedPart;
+
   /// Whether the picture that the kit captures has to stay here.
   bool get _isPaused => _isHeld || _cover != null;
 
@@ -678,6 +697,7 @@ class StreamSender implements Streaming {
       ?..mediaStreamTrack.enabled = isOut && !_isPaused
       ..isPaused = _isPaused;
     stream.sound?.check();
+    if (stream.part case final part?) _watching.dotArea = part.area;
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
     final isLive = keys != null && keys.isStarted && isConnected;
@@ -703,6 +723,8 @@ class StreamSender implements Streaming {
       covering: _cover == null
           ? Covering.off
           : stream.part?.covering ?? Covering.stopped,
+      zooming: stream.part?.zooming ?? Zooming.impossible,
+      framing: stream.part?.framing ?? Framing.whole,
     );
   }
 }

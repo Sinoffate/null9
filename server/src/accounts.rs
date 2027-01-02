@@ -59,6 +59,9 @@ pub struct Register {
     username: String,
     password: String,
     display_name: Option<String>,
+    /// As for `/invites/accept`.
+    #[serde(default)]
+    knows_checks: bool,
     #[serde(default)]
     device_name: String,
 }
@@ -156,7 +159,7 @@ pub async fn register(
 
     let mut tx = app.db.begin().await?;
     let account = insert(&mut tx, &username, &display_name, &password_hash, false).await?;
-    invites::redeem(&mut tx, &body.invite, account.id).await?;
+    invites::redeem(&mut tx, &body.invite, account.id, body.knows_checks).await?;
     let token = auth::start_session(&mut tx, account.id, &device_name).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(SignedIn { account, token })))

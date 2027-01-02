@@ -21,7 +21,11 @@ void main() {
   });
 
   /// The dot over a picture of 1600 by 900 in a square.
-  Future<DotOnShare> show(WidgetTester tester, {bool isStill = false}) async {
+  Future<DotOnShare> show(
+    WidgetTester tester, {
+    bool isStill = false,
+    Rect? area = PointedDot.everything,
+  }) async {
     tester.view
       ..physicalSize = const Size(400, 400)
       ..devicePixelRatio = 1;
@@ -35,6 +39,7 @@ void main() {
           child: DotOver(
             dot: dot,
             name: 'Tess',
+            area: area,
             child: const Center(
               child: AspectRatio(
                 aspectRatio: 16 / 9,
@@ -71,6 +76,20 @@ void main() {
     expect(layer, paints..circle(x: 0, y: 312.5, radius: 28));
     await tester.pump(const Duration(milliseconds: 400));
     expect(layer, paints..circle(x: 0, y: 312.5, radius: 17));
+  });
+
+  testWidgets('it lies inside the part that viewers see', (tester) async {
+    final dot = await show(tester, area: const Rect.fromLTRB(0.5, 0, 1, 0.5));
+    dot.show(const PointedDot(0.5, 1));
+    await tester.pump();
+    expect(layer, paints..circle(x: 300, y: 200, radius: 17));
+  });
+
+  testWidgets('it is not there while nobody knows the place', (tester) async {
+    final dot = await show(tester, area: null);
+    dot.show(const PointedDot(0.5, 1));
+    await tester.pump();
+    expect(layer, isNot(paints..circle()));
   });
 
   for (final isStill in [false, true]) {

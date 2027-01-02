@@ -247,6 +247,7 @@ void main() {
   late List<_MediaTrack> opened;
   late _Background background;
   var hasBackgrounds = false;
+  var stopsOffScreen = true;
   var isConnected = true;
   var people = ['me', 'ann', 'ben'];
 
@@ -270,7 +271,10 @@ void main() {
           MockStreamHandler.inline(onListen: (_, _) {}),
         );
         isConnected = true;
-        addTearDown(() => hasBackgrounds = false);
+        addTearDown(() {
+          hasBackgrounds = false;
+          stopsOffScreen = true;
+        });
         people = ['me', 'ann', 'ben'];
         room = _Room();
         encryption = _Encryption();
@@ -289,7 +293,7 @@ void main() {
             );
           },
           hasBackgrounds: hasBackgrounds,
-          stopsOffScreen: true,
+          stopsOffScreen: stopsOffScreen,
         );
         unawaited(cameras.useCall(call()));
         await body(tester);
@@ -638,6 +642,18 @@ void main() {
       await preview.close();
     });
 
+    group('on a computer', () {
+      setUp(() => stopsOffScreen = false);
+
+      testCameras('stays on while the window is minimized', (tester) async {
+        await turnOn(tester);
+        final ann = _Theirs();
+        room.add('ann', ann);
+        cameras.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        expect((cameras.isOn, cameras.mayOpen(ann)), (true, false));
+      });
+    });
+
     testCameras('is off in the next call', (tester) async {
       await turnOn(tester);
       final old = opened.single;
@@ -703,6 +719,29 @@ void main() {
       await show(tester, ['ann'], size: const Size(700, 400));
       expect(camera.isResting, isFalse);
       expect(camera.size, const VideoDimensions(640, 360));
+    });
+
+    testCameras('rest while the app is off the screen', (tester) async {
+      final (ann, ben) = (_Theirs(), _Theirs());
+      room
+        ..add('ann', ann)
+        ..add('ben', ben);
+      await show(tester, ['ann']);
+      cameras.refresh();
+      expect((ann.isResting, ben.subscribed), (false, false));
+      cameras.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(ann.isResting, isFalse);
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(ann.isResting, isTrue);
+      expect(cameras.mayOpen(ann), isFalse);
+      // Coming back wakes only what is in sight.
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect((ann.isResting, ben.subscribed), (false, false));
+      expect(cameras.mayOpen(ann), isTrue);
     });
 
     testCameras('show nothing before their encryption works', (tester) async {

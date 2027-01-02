@@ -50,6 +50,15 @@ Future<num> countOf(RemoteTrack? track, String name) async {
       0;
 }
 
+/// How much has come in over the whole connection that [track] belongs to.
+Future<num> allBytes(RemoteTrack track) async {
+  final reports = await track.receiver?.getStats() ?? const [];
+  return reports
+      .where((report) => report.type == 'transport')
+      .map((report) => report.values['bytesReceived'] as num)
+      .single;
+}
+
 /// Subscribes to everything of one kind in a room, as a changed app could, and gives the
 /// first such track.
 Future<RemoteTrack> force(Room room, TrackType kind) async {

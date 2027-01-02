@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
@@ -12,6 +13,16 @@ class PointedDot {
 
   /// The ring is larger for a moment. It presses nothing.
   final bool isPressed;
+
+  /// The same place in something larger, of which the picture is only this [area].
+  PointedDot within(Rect area) => PointedDot(
+    area.left + x * area.width,
+    area.top + y * area.height,
+    isPressed: isPressed,
+  );
+
+  /// All of something, for [within].
+  static const everything = Rect.fromLTWH(0, 0, 1, 1);
 }
 
 /// The dot on one share, which goes away by itself. It tells its listeners about each place,

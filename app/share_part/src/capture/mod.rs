@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::area::Scope;
 use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
@@ -23,8 +24,13 @@ pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 /// graphics card fails. The share then connects again, so this should be rare.
 pub enum Picture {
     /// The media library makes it smaller, and encodes it with the processor. It always shows the
-    /// screen, and the share puts the cover in its place.
-    Plain(I420Buffer),
+    /// screen, or the part of it that is enlarged, and the share puts the cover in its place.
+    Plain {
+        picture: I420Buffer,
+        /// What the share wanted of the screen when this was cut. If it wants something else by now,
+        /// this may not go out.
+        scope: Scope,
+    },
     /// The graphics card did both already.
     Encoded {
         encoder: Encoder,
@@ -43,6 +49,9 @@ pub enum Picture {
     },
     /// Nothing changed since the last encoded one, so that none was made this time.
     SameAsBefore,
+    /// There is a picture of a screen of this size, and nothing of it may go out, see [`Scope`].
+    /// This also comes along with pictures of the cover.
+    Withheld { screen: (u32, u32) },
 }
 
 /// What a source should capture and encode.
@@ -60,8 +69,13 @@ pub struct Wanted {
     pub format: Format,
     /// The turn for the marks of encoded pictures from now on.
     pub turn: u64,
+    /// What may go out of each picture of the screen.
+    pub scope: Scope,
     /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
     pub cover: Option<Arc<Cover>>,
+    /// Enlarge the part of the screen around the mouse, but never the cover. Whoever can't know where
+    /// the mouse is goes on without it.
+    pub zoom: bool,
     /// Encode every picture in this size too. Whoever can't, leaves it out, and the larger size
     /// goes on.
     pub light: Option<WantedLight>,
@@ -102,7 +116,9 @@ impl Wanted {
             key_frame: false,
             format,
             turn: 0,
+            scope: if settings.in_part { Scope::Nothing } else { Scope::Whole },
             cover: None,
+            zoom: false,
             // Only a connection can take it.
             light: None,
         }
@@ -192,6 +208,18 @@ pub fn encoders() -> Vec<(Encoder, Format)> {
     return windows::encoders();
     #[cfg(target_os = "linux")]
     return linux::encoders();
+}
+
+/// Whether the part around the mouse can be enlarged on this computer, where these encoders work.
+pub fn zooms(encoders: &[Encoder]) -> bool {
+    #[cfg(target_os = "windows")]
+    return !encoders.is_empty();
+    #[cfg(target_os = "linux")]
+    {
+        // The processor can do it too, but the desktop has to say where the mouse is.
+        let _ = encoders;
+        livekit::webrtc::desktop_capturer::gives_mouse_apart()
+    }
 }
 
 /// Every encoder of a graphics card with every format that `works` says it can make.

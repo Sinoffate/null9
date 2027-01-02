@@ -137,6 +137,19 @@ void main() {
     expect(find.text('Copy address'), findsOneWidget);
   });
 
+  testDesktop('a kind that is picked while typing keeps the name', (
+    tester,
+  ) async {
+    post('', files: ['notes.pdf', 'map.pdf']);
+    await open(tester);
+    await tester.enterText(
+      find.descendant(of: list, matching: find.byType(TextField)),
+      'notes',
+    );
+    await pick(tester, 'Kind', 'Other files');
+    expect(lastAsked(), 'shared netcode files notes');
+  });
+
   testDesktop('looks for a kind, a person and a name', (tester) async {
     post('https://a.example/route', files: ['route.pdf']);
     post('', by: 'mako', files: ['route.png', 'other.zip']);

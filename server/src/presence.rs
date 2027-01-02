@@ -105,7 +105,7 @@ pub struct Streaming {
 pub struct Present {
     online: BTreeSet<Uuid>,
     /// The people in each voice channel.
-    calls: Calls,
+    pub calls: Calls,
     /// What the people in these calls say that they are doing.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     lines: BTreeMap<Uuid, Line>,
@@ -117,7 +117,7 @@ pub struct Present {
     boards: OpenBoards,
     /// What people play, if they want others to know. Only of those who are online.
     #[serde(skip_serializing_if = "Activities::is_empty")]
-    activities: Activities,
+    pub activities: Activities,
     /// Those online who use none of their devices, if they want others to know.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     idle: BTreeSet<Uuid>,

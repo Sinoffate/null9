@@ -103,6 +103,9 @@ bool FlutterWindow::OnCreate() {
   screen_dot_ =
       std::make_unique<ScreenDot>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  youtube_ = std::make_unique<YoutubeWindow>(
+      flutter_controller_->engine()->messenger(), GetHandle(),
+      flutter_controller_->view()->GetNativeWindow());
   frame_.Start(GetHandle(), flutter_controller_->view()->GetNativeWindow(),
                flutter_controller_->engine()->messenger());
 
@@ -121,6 +124,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   frame_.Stop();
   tray_.Stop();
+  youtube_ = nullptr;
   headset_buttons_ = nullptr;
   screen_dot_ = nullptr;
   links_.Stop();
@@ -138,6 +142,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   memory_.OnMessage(hwnd, message, wparam);
+  if (youtube_) youtube_->OnMessage(message);
   if (std::optional<LRESULT> result = edge_.OnMessage(hwnd, message, wparam)) {
     return *result;
   }

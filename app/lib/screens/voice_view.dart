@@ -9,6 +9,7 @@ import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../call_signs/knock_parts.dart';
+import '../call_signs/line_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
@@ -18,6 +19,7 @@ import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
 import '../places/places_window.dart';
+import '../predictions/prediction_places.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -25,6 +27,7 @@ import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../tabletop/call_table.dart';
@@ -89,23 +92,45 @@ class VoiceView extends StatelessWidget {
       session.knocks,
       recordings,
       table,
+      predictionNews(session),
       SignRow.changesOf(session),
     ]),
-    builder: (context, _) => session.callChannel?.id == channel.id
-        ? _InCall(
-            session: session,
-            state: session.calls.state.value,
-            channel: channel,
-            volumes: volumes,
-            priority: priority,
-            recordings: recordings,
-            onShowCameras: onShowCameras,
-            table: table,
-            onTable: onTable,
-            isPhone: isPhone,
-          )
-        : _Join(session: session, channel: channel),
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasLineRow(session, channel))
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              context.palette.inset,
+              0,
+              context.palette.inset,
+              12,
+            ),
+            child: CallLineRow(
+              key: ValueKey(channel.id),
+              session: session,
+              channel: channel,
+            ),
+          ),
+        Expanded(child: _page()),
+      ],
+    ),
   );
+
+  Widget _page() => session.callChannel?.id == channel.id
+      ? _InCall(
+          session: session,
+          state: session.calls.state.value,
+          channel: channel,
+          volumes: volumes,
+          priority: priority,
+          recordings: recordings,
+          onShowCameras: onShowCameras,
+          table: table,
+          onTable: onTable,
+          isPhone: isPhone,
+        )
+      : _Join(session: session, channel: channel);
 }
 
 /// The way in for someone who looks at a channel without being in its call.
@@ -288,6 +313,23 @@ class _InCallState extends State<_InCall> {
   String? _large;
 
   void _enlarge(String? personId) => setState(() => _large = personId);
+
+  /// Keeps what someone chose in the card while the page around it changes.
+  final _predictionKey = GlobalKey();
+
+  /// The prediction, above the people.
+  Widget? _prediction() => switch (session.predictions.inCall(channel.id)) {
+    null => null,
+    final one => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SessionPrediction(
+        key: _predictionKey,
+        session: session,
+        channelId: channel.id,
+        prediction: one,
+      ),
+    ),
+  };
 
   /// Those that this person wants to see something of.
   Map<String, CallCamera> get _cameras => {
@@ -499,6 +541,24 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    // Beside something large, the prediction is only a sign in the row.
+    final hasLarge = state.shares.isNotEmpty || cameras[_large] != null;
+    final hasPrediction =
+        !isJoining && session.predictions.inCall(channel.id) != null;
+    final prediction = hasPrediction && !hasLarge ? _prediction() : null;
+    final above = blocked == null || prediction == null
+        ? blocked ?? prediction
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [blocked, prediction],
+          );
+    final turns = switch (widget.table) {
+      final table? when table.isOn && table.turns.current != null => TurnSign(
+        table: table,
+        onOpen: widget.onTable,
+      ),
+      _ => null,
+    };
     // For one thumb, the button to talk is in the panel of the call.
     final isTalkBelow =
         isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
@@ -508,11 +568,15 @@ class _InCallState extends State<_InCall> {
         _PhoneShare(),
       ],
       if (isPhone && state.phase == CallPhase.inCall)
-        CallDetailsButton(
-          connection: calls.connection,
-          colour: palette.muted,
-          warning: palette.warning,
-          onCheck: () => showSoundCheck(context, session),
+        MovingSign(
+          isMoving: state.isMoving,
+          colour: palette.text,
+          child: CallDetailsButton(
+            connection: calls.connection,
+            colour: palette.muted,
+            warning: palette.warning,
+            onCheck: () => showSoundCheck(context, session),
+          ),
         ),
       Wrap(
         spacing: 12,
@@ -619,12 +683,23 @@ class _InCallState extends State<_InCall> {
                     KnocksInCall(session: session, channel: channel),
                   if (!isJoining && session.signs.hands.isNotEmpty)
                     HandsUp(session: session, channel: channel),
-                  if (widget.table case final table?
-                      when table.isOn && table.turns.current != null)
-                    TurnSign(table: table, onOpen: widget.onTable),
+                  if (turns != null || hasPrediction && hasLarge)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ?turns,
+                        if (hasPrediction && hasLarge)
+                          PredictionOpener(
+                            session: session,
+                            place: (channelId: channel.id, streamId: null),
+                          ),
+                      ],
+                    ),
                   if (cameras.isNotEmpty) ...[
                     Expanded(
-                      child: _cameraRoom(context, cameras, above: blocked),
+                      child: _cameraRoom(context, cameras, above: above),
                     ),
                     below(box),
                   ] else if (voice.usesButton) ...[
@@ -633,7 +708,7 @@ class _InCallState extends State<_InCall> {
                     Expanded(
                       child: ListView(
                         children: [
-                          ?blocked,
+                          ?above,
                           if (isJoining)
                             ..._waitingFor(context)
                           else
@@ -667,7 +742,7 @@ class _InCallState extends State<_InCall> {
                                 for (final share in state.shares)
                                   _picture(share),
                               ],
-                              above: blocked,
+                              above: above,
                               below: CallLimits(
                                 session: session,
                                 channel: channel,

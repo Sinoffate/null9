@@ -11,8 +11,8 @@ short way through this page.
   It must be x86-64 or 64-bit ARM.
   Some internet providers share one address between customers. If `setup.sh` warns
   about an address between 100.64 and 100.127, ask yours for a public one.
-- Docker Engine with its Compose and Buildx plugins, and Git. The next section
-  installs them.
+- Docker Engine with its Compose and Buildx plugins, and Git if you
+  [build Null9 yourself](#build-it-yourself). The next section installs them.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
   need it for a trusted HTTPS connection.
 - These ports open in the firewall, and forwarded if the server is behind a home
@@ -70,6 +70,44 @@ limit on a home connection. These are estimates, not measurements yet:
 
 ## Start it
 
+There are two ways, which end in the same server and the same folder. The first one is shorter and builds nothing. Take the
+second one on ARM, or if you want to build from the source.
+
+### Set it up with one command
+
+It gets the finished server, asks five questions and starts everything. Go to the folder in which
+Null9's own folder should be. Then run these two lines, the first to download the script and the second to run it. As
+root, such as on Unraid, leave out `sudo`:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/Sinoffate/null9/main/deploy/install.sh
+echo "9d3c79f255049a80a56d7c3fba58f0353fed87f6ad9b4e341ddee42be89f05a1  install.sh" | sha256sum -c && sudo sh install.sh
+```
+
+Between the two, you can read what it does. The long number is the script's hash. If the second line says
+`FAILED`, the script was changed a few minutes ago: reload this page, and run both lines again.
+
+- **First it looks** for Docker, free space and ports that are taken, and says what to type for what is missing.
+- **Then it asks** for your server's name, whether there is another web proxy, what people see about you, and whether you want
+  [nightly backups](#back-up-every-night) and [updates from the app](#update-from-the-app). Each question says what it means.
+- **At the end** it shows which ports to open and the setup code, with which you
+  [make the first account](#make-the-first-account). Keep the code to yourself.
+
+Good to know:
+
+- **Until the first stable version is out, it takes the newest test version.** Those have faults. GitHub holds the key that signs them, so
+  someone who breaks into Null9's GitHub account could put a harmful server there. Stable versions need a
+  key that is kept offline.
+- **It checks before it unpacks.** The script holds Null9's public key, and checks the signature and the hash of what
+  it downloads. It contacts only GitHub and the places that Docker gets the other parts from, and they see your internet address.
+- **If it stops, run it again.** It goes on where it was and keeps your answers and keys. On a machine that has a
+  server it changes nothing.
+- **It doesn't** install Docker, change your firewall or router, or touch other containers.
+- **On Unraid,** install **Compose Manager Plus** from the Apps tab first. The server goes to
+  `/mnt/user/appdata/null9`, and the script shows [what to enter in Nginx Proxy Manager](#unraid-with-nginx-proxy-manager).
+
+### Build it yourself
+
 ```sh
 git clone https://github.com/Sinoffate/null9.git
 cd null9/deploy
@@ -89,6 +127,8 @@ minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
 To see whether all is well, [check your setup](#check-your-setup).
+
+### Make the first account
 
 Now make the first account, which can create servers and invite people. Open the
 [Null9 app](installing.md), enter your server's address with the username and password you
@@ -138,7 +178,8 @@ These are common, and it names them:
 
 ## If the machine already has a web proxy
 
-Null9 can share a machine with other containers. If a proxy such as Traefik, Nginx
+The [one command](#set-it-up-with-one-command) asks about this. What follows is for doing it by hand, and for the proxy
+itself. Null9 can share a machine with other containers. If a proxy such as Traefik, Nginx
 Proxy Manager or Caddy already has ports 80 and 443, let it handle HTTPS for Null9
 too. Pick a free port and give it to `setup.sh`, every time you run it:
 
@@ -169,7 +210,7 @@ network could claim the same. That only weakens the limit on password guesses.
 ### Unraid with Nginx Proxy Manager
 
 Install **Compose Manager Plus** from the Apps tab, which adds `docker compose`. Then
-open Unraid's terminal:
+open Unraid's terminal and use the [one command](#set-it-up-with-one-command), or build Null9 yourself:
 
 ```sh
 mkdir -p /mnt/user/appdata/null9
@@ -332,6 +373,13 @@ first time, such as `--proxy-port 8480` or a second address:
 ```sh
 cd deploy
 git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate
+```
+
+If you set it up [with one command](#set-it-up-with-one-command), there is no Git in that folder. Then run this in the `null9` folder
+in place of `git pull`, and the rest as above:
+
+```sh
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
 ```
 
 To [try it on a copy of your data](#try-a-version-first) first, run
@@ -551,8 +599,8 @@ it is safer than your main one. Whoever misuses its token then gets little.
 If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
 `@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
 model here, and then until someone who may manage the server allows it in a channel.
-[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
-have the screens for it yet.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app only shows
+it to people who chose "Try what comes after 0.5.0".
 
 1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
    `ollama pull <model>`.
@@ -611,15 +659,15 @@ NULL9_GAME_NEWS=on
 
 If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
 play and which map it is on. People you trust can also restart them from the app.
-**The app part is not built yet.** It is off until you turn it on.
+It is off until you turn it on. So far, only test versions of the app show it.
 
 1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
    example.
 2. Write your game servers into that file, as below.
 3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
    anything yet.
-4. Choose in the app which of them a server shows. That takes an account that can create servers and
-   may manage that server.
+4. In the app, open "Server settings" and then "Game servers", and choose which of them that server shows. That takes an account
+   that can create servers and may manage that server. People then see "Game servers" above the channels.
 
 ```ini
 [friends-world]
@@ -698,7 +746,8 @@ NULL9_TIME_ZONE=Europe/Berlin
 
 - The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
   one that doesn't exist, the server uses UTC and says so in its log.
-- The app does not have the screens for celebrations and predictions yet.
+- Celebrations and predictions are not in a release yet. In a test version, turn on "Try what comes after 0.5.0" on
+  the page "Updates".
 
 ### Delete an account
 
@@ -981,7 +1030,7 @@ ls nightly/backups
 ./restore.sh nightly/backups/2027-01-31T020000Z
 ```
 
-On a new machine, first [install the server](#start-it) with your copy of `two-factor-key`.
+On a new machine, first [build the server](#build-it-yourself) with your copy of `two-factor-key`.
 
 `./backups.sh on --no-copy` stops using the second folder, and `./backups.sh off` turns it all off.
 Neither deletes a backup.
@@ -1359,7 +1408,11 @@ The test also needs Python 3, which a server does not.
 Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
 as root, and uses ports 80 and 443 at addresses that it makes for itself.
 
+`deploy/test_install.py` runs a copy of `install.sh` with throwaway keys, offers it changed downloads, and stops it on the way. Run it as
+root too. After a change in `install.sh`, `python3 -I scripts/check_docs.py` says the new hash for
+[the guide](#set-it-up-with-one-command).
+
 `deploy/test_updates.py` updates a throwaway server the way the app asks for it. Most of the time of these
-last three goes into building the server. To build it once for all of them, run
+last four goes into building the server. To build it once for all of them, run
 `python3 -I deploy/test_updates.py --pack package.tar.gz` and name that file in `NULL9_TEST_PACKAGE`. Build it
 again after every change, as the tests refuse a package only if its files from `deploy` are not the same.

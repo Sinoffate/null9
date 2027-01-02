@@ -29,6 +29,7 @@ import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/moving_sign.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
@@ -38,12 +39,14 @@ import '../terminal/terminal_places.dart';
 import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../predictions/prediction_places.dart';
 import '../tabletop/table_parts.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/in_reach.dart';
 import '../timer/timer_sign.dart';
+import '../screen_part/part_choice.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -160,6 +163,8 @@ Future<void> pickShare(
       startsWithSound: sharesSound(settings),
       maySendSound: session.callChannel?.may('share_sound') ?? true,
       offersFormats: session.triesLater,
+      mayHaveLight: session.triesLater,
+      offersPart: session.triesLater,
       startsWithEncoder: encoderIn(settings),
       startsWithPicks: SharePicks.load(settings),
       sendTest: session.api.testUpload,
@@ -198,7 +203,10 @@ Future<void> pickShare(
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
-      encoder: choice.encoder ?? const EncoderChoice(),
+      encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+        mayZoom: session.triesLater,
+      ),
+      pickPart: pickPartOf(context, choice),
     ),
   );
 }
@@ -279,7 +287,7 @@ class CallActions {
 
   Future<void> Function()? get uncover {
     final card = _session.pauseCard;
-    return _canCover && card.covering.isOn ? () async => card.uncover() : null;
+    return _canCover && card.canUncover ? () async => card.uncover() : null;
   }
 
   bool get _canCover => _settings.triesLater && _session.pauseCard.canCover;
@@ -542,12 +550,17 @@ List<Widget> _shares(
   required VoidCallback? stopSharing,
   required VoidCallback onWatch,
   required bool isStreamOpen,
+  bool isCallPageOpen = false,
 }) {
   final calls = session.calls;
   final next = _nextShare(session, channel);
   final table = CallPlaces.of(context).table;
+  final prediction = (channelId: channel.id, streamId: null);
   return [
     if (table.isOn && table.isMyTurn) MyTurnPanel(table: table),
+    // The page of the call has the card itself.
+    if (!isCallPageOpen && PredictionPanel.isNeeded(session, prediction))
+      PredictionPanel(session: session, place: prediction),
     if (next != null)
       FilledButton.icon(
         onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -604,6 +617,7 @@ class CallShares extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        session.predictions,
         CallPlaces.of(context).table,
       ]),
       builder: (context, _) {
@@ -656,6 +670,7 @@ class CallBar extends StatelessWidget {
     this.isTyping = false,
     this.isLow = false,
     this.isCallOpen = true,
+    this.isCallPageOpen = false,
     this.isStreamOpen = false,
     this.hasButtons = true,
     this.above,
@@ -706,6 +721,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
+
+  /// Whether the page of the call is on screen, which shows what goes on in it.
+  final bool isCallPageOpen;
 
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
@@ -852,6 +870,7 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        session.predictions,
         CallPlaces.of(context).table,
         sleepTimer,
         starter,
@@ -1060,12 +1079,16 @@ class CallBar extends StatelessWidget {
               children: [
                 if (!isSignFixed) sign,
                 if (isShort)
-                  CallDetailsButton(
-                    connection: calls.connection,
+                  MovingSign(
+                    isMoving: state.isMoving,
                     colour: palette.listText,
-                    warning: palette.listAccent,
-                    isSmall: true,
-                    onCheck: () => showSoundCheck(context, session),
+                    child: CallDetailsButton(
+                      connection: calls.connection,
+                      colour: palette.listText,
+                      warning: palette.listAccent,
+                      isSmall: true,
+                      onCheck: () => showSoundCheck(context, session),
+                    ),
                   ),
                 WhoSign(checks: session.codeChecks),
               ],
@@ -1108,6 +1131,7 @@ class CallBar extends StatelessWidget {
                 stopSharing: actions.stopSharing,
                 onWatch: onWatch,
                 isStreamOpen: isStreamOpen,
+                isCallPageOpen: isCallPageOpen,
               )
             : const <Widget>[];
         final trouble = TroubleNote.of(calls);

@@ -1,11 +1,15 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart' show ObjectKey, Widget;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show ObjectKey, Rect, Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
 import 'cover.dart';
 import 'media_keys.dart';
+import 'part_in_screen.dart';
+import 'pointing.dart';
+import 'screen_part.dart';
 import 'share_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -15,7 +19,8 @@ import 'share_support.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted], [height], [encoder] or [covering] may have changed,
+  /// share. [_onChanged] runs when [isEncrypted], [height], [encoder],
+  /// [covering], [zooming] or [framing] may have changed,
   /// [_onProblem] with what to change in OBS, and [_onNoSound] when the picture goes out
   /// without the sound that we asked for.
   SeparateShare({
@@ -23,11 +28,13 @@ class SeparateShare {
     required this._part,
     required this._askForPlace,
     required this._onChanged,
+    Future<bool> Function()? canZoom,
     this._onProblem,
     this._onNoSound,
   }) {
     _part.reports.listen(_onReport);
     unawaited(_part.ended.then(_onEnd));
+    if (canZoom != null) unawaited(canZoom().then(_onZooms));
   }
 
   static const _tryAgainAfter = Duration(seconds: 1);
@@ -66,10 +73,19 @@ class SeparateShare {
   ShareFormat _wish = ShareFormat.h264;
   ShareFormat _format = ShareFormat.h264;
   Timer? _changeBack;
+
+  /// Whether the person's upload has room for a second size.
+  bool _mayHaveLight = false;
   bool _isStopping = false;
   bool _isSending = false;
   bool _isStream = false;
   bool _isHeld = false;
+  bool _zooms = false;
+  bool _mayZoom = false;
+
+  /// Whether the person picked from our own list, as on Windows. Only the graphics card can
+  /// enlarge it there.
+  bool _isPicked = false;
 
   /// Why we stopped it, in words for the person.
   String? _problem;
@@ -77,8 +93,8 @@ class SeparateShare {
   /// Whether it passes on what OBS sends.
   bool get isStream => _isStream;
 
-  /// The size of the chosen screen or window, or the stream. Null until there is one. It
-  /// stays the same when a window changes size later.
+  /// The size of the chosen screen or window, of the part of it that viewers see, or of the
+  /// stream. Null until there is one. It stays the same when a window changes size later.
   PictureSize? get size => _size;
   PictureSize? _size;
   int? get height => _size?.height;
@@ -109,25 +125,95 @@ class SeparateShare {
   Future<String?> get ended => _ended.future;
 
   /// Captures [source] and encodes it with [encoder]. Without a source, it lets the person
-  /// choose. With [withSound], it records the sound too. False if there is nothing to share, or it was stopped meanwhile. It sends
+  /// choose. With [withSound], it records the sound too. With [pickPart], the person then
+  /// chooses what viewers see of it, and nothing goes out before that. False if there is nothing to share, or it was stopped meanwhile. It sends
   /// nothing before [use].
   Future<bool> start(
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
     bool withSound = false,
+    PickPart? pickPart,
   }) async {
-    _limits = limits;
+    _mayHaveLight = encoder?.inTwoSizes ?? false;
+    _isPicked = source != null;
+    _mayZoom = encoder?.mayZoom ?? false;
+    limits = _limits = _fitting(limits);
     _wish = _format = encoder?.format ?? ShareFormat.h264;
-    return _begin(
+    final hasBegun = _begin(
       await _part.choose(
         name,
         limits,
         source: source,
         encoder: encoder,
         withSound: withSound,
+        isInPart: pickPart != null,
       ),
     );
+    if (!hasBegun || pickPart == null) return hasBegun;
+    final screen = _screen = ValueNotifier(_size!);
+    look = ScreenLook(
+      size: screen,
+      pictures: _part.looks,
+      onSize: _part.resizePreviews,
+      over: ended,
+    );
+    final part = await pickPart(look!);
+    if (_isStopping) return false;
+    if (part == null) {
+      unawaited(stop());
+      return false;
+    }
+    _place(part);
+    return true;
+  }
+
+  /// Shows all of the screen to the person. Null unless viewers see only a part.
+  ScreenLook? look;
+  ValueNotifier<PictureSize>? _screen;
+  ScreenPart? _shown;
+
+  Framing get framing => _framing;
+  var _framing = Framing.whole;
+
+  /// What the person can move. Null unless viewers see only a part.
+  SharedPart? get sharedPart => switch ((look, _shown)) {
+    (final look?, final part?) when !_isStopping => _SharedPart(
+      look,
+      part,
+      _move,
+    ),
+    _ => null,
+  };
+
+  /// Where viewers' picture is on what was chosen, for [PointedDot.within]. Null while the app
+  /// doesn't know: an enlarged picture follows the mouse, and a lost frame is nowhere.
+  Rect? get area => switch ((_framing, _shown)) {
+    _ when zooming.isOn => null,
+    (Framing.lost, _) => null,
+    (Framing.part, final part?) => part.area,
+    _ => PointedDot.everything,
+  };
+
+  void _move(ScreenPart part) {
+    // Viewers would see it move, so the program would end the share.
+    if (_isStopping || !_covering.isOn) return;
+    _place(part);
+  }
+
+  void _place(ScreenPart part) {
+    _shown = part;
+    _size = part.size;
+    // The program passes over one for another screen.
+    _framing = part.of == _screen!.value ? Framing.part : Framing.lost;
+    unawaited(_part.place(part));
+    _onChanged();
+  }
+
+  void _onResized() {
+    final (width, height) = _part.screen!;
+    _screen?.value = (width: width, height: height);
+    if (_shown != null) _framing = Framing.lost;
   }
 
   /// Waits for OBS to stream to this [port] with this [password]. False if it was stopped
@@ -184,6 +270,9 @@ class SeparateShare {
   /// stream, which OBS shows itself.
   Widget? get preview => _isStream || _size == null || _isStopping
       ? null
+      // No line on the screen shows the part there.
+      : look != null && _shown != null && !_isPicked
+      ? PartInScreen(key: ObjectKey(this), look: look!, part: _shown!)
       : PartPreview(
           key: ObjectKey(this),
           pictures: _part.previews,
@@ -234,7 +323,40 @@ class SeparateShare {
     _onChanged();
   }
 
+  /// Whether viewers see only the part around the mouse.
+  Zooming get zooming {
+    if (_isStream ||
+        _isStopping ||
+        _size == null ||
+        !_mayZoom ||
+        !_zooms ||
+        _isPicked && _part.encoder == ShareEncoder.processor) {
+      return Zooming.impossible;
+    }
+    return _isZoomed ? Zooming.on : Zooming.off;
+  }
+
+  var _isZoomed = false;
+
+  void _onZooms(bool zooms) {
+    if (!zooms || _isStopping) return;
+    _zooms = true;
+    _onChanged();
+  }
+
+  /// Enlarges the part around the mouse for everyone who watches, or shows everything again.
+  void zoom({required bool isOn}) {
+    if (!zooming.isPossible || isOn == _isZoomed) return;
+    _isZoomed = isOn;
+    unawaited(_part.zoom(isOn: isOn));
+    _onChanged();
+  }
+
+  PartLimits _fitting(PartLimits limits) =>
+      _mayHaveLight ? limits : limits.withoutLight;
+
   void limit(PartLimits limits) {
+    limits = _fitting(limits);
     if (limits == _limits) return;
     _limits = limits;
     unawaited(_part.limit(limits));
@@ -332,6 +454,8 @@ class SeparateShare {
         _onNoSound?.call(_part.whyNoSound!);
       case ShareReport.covered:
         _covering = Covering.shown;
+      case ShareReport.resized:
+        _onResized();
       case ShareReport.otherEncoder:
         break;
     }
@@ -370,4 +494,17 @@ class SeparateShare {
                 'stopped working.',
     });
   }
+}
+
+class _SharedPart implements SharedPart {
+  const _SharedPart(this.look, this.part, this._move);
+
+  @override
+  final ScreenLook look;
+  @override
+  final ScreenPart part;
+  final void Function(ScreenPart part) _move;
+
+  @override
+  void place(ScreenPart part) => _move(part);
 }
