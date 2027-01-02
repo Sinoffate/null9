@@ -17,9 +17,13 @@ import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
+
+import 'package:null9/ai/ai_machine.dart';
+import 'package:null9/ai/models.dart';
 
 import '../health/health_samples.dart';
 import '../predictions/samples.dart';
@@ -2078,6 +2082,131 @@ void main() {
     await expectLater(api.sharedSettings(), throwsA(ApiException.notNull9));
   });
 
+  test('asks the AI of the host, and reads what it answered', () async {
+    answer = (request, _) => reply(request, 201, {
+      ..._message,
+      'author_id': deletedAccountId,
+      'kind': 'ai_answer',
+      'ai_answer': {
+        'text': 'Because.',
+        'cut_off': true,
+        'question_id': 'm0',
+        'asked_by': null,
+        'asked_by_name': 'Deleted account',
+        'given': 3,
+        'changed': {
+          'message_id': 'm0',
+          'name': 'Ann',
+          'at': '2026-12-26T12:00:00Z',
+        },
+      },
+    });
+    final message = await api.send(
+      'c1',
+      body: '@ai why?',
+      nonce: 'n',
+      asksAi: true,
+    );
+    expect((requests.single.$3! as Map)['ask_ai'], isTrue);
+    expect(message.kind, MessageKind.aiAnswer);
+    final read = message.aiAnswer!;
+    expect((read.text, read.isCutOff, read.given), ('Because.', true, 3));
+    expect(read.askedBy, isNull);
+    expect(read.changed!.name, 'Ann');
+
+    // Nobody asks by mistake.
+    await api.send('c1', body: '@ai why?', nonce: 'n');
+    expect((requests.last.$3! as Map).containsKey('ask_ai'), isFalse);
+  });
+
+  test('uses the requests of the AI as the server has them', () async {
+    answer = (request, _) => reply(request, 200, {
+      'answers': false,
+      'questions': [
+        {
+          'question_id': 'q',
+          'root_id': 'q',
+          'asked_by': 'u1',
+          'ahead': 2,
+          'answering': false,
+        },
+      ],
+      'count': 4,
+      'messages': [
+        {'id': 'm1', 'seq': 7},
+      ],
+    });
+    final now = await api.ai.now('c1');
+    expect(now.answers, isFalse);
+    expect(now.questions.single.ahead, 2);
+    expect(await api.ai.answersOf('c1', ['m1']), 4);
+    expect(await api.ai.given('m2'), [(id: 'm1', seq: 7)]);
+    await api.ai.allow('c1', allowed: true);
+    await api.ai.askAgain('m1');
+    await api.ai.stop('m1');
+    final sent = [
+      for (final (method, path, _, _) in requests)
+        '$method ${path.substring(path.indexOf(RegExp('/(channels|messages)')))}',
+    ];
+    expect(sent, [
+      'GET /channels/c1/ai',
+      'POST /channels/c1/ai/answers',
+      'GET /messages/m2/given',
+      'PUT /channels/c1/ai',
+      'POST /messages/m1/ask',
+      'DELETE /messages/m1/ask',
+    ]);
+    expect(requests[1].$3, {
+      'message_ids': ['m1'],
+    });
+    expect(requests[3].$3, {'allowed': true});
+  });
+
+  test('reads how the AI does for a host, and asks a test question', () async {
+    answer = (request, _) => reply(request, 200, {
+      'is_on': true,
+      'model': 'small:8b',
+      'words': 'A small model',
+      'address': 'http://192.168.1.20:11434/',
+      'place': 'home_network',
+      'others_could_read': true,
+      'last_answer': null,
+      'problem': {'kind': 'wrong_key', 'since': '2027-01-01T12:00:00Z'},
+      'asked_in_a_day': 1,
+      'test': {'is_running': false, 'text': null, 'problem': 'wrong_key'},
+      'channels': 0,
+      'servers': 0,
+    });
+    final ai = (await api.ai.onMachine())!;
+    expect(ai.problem!.kind, AiProblem.wrongKey);
+    expect(ai.othersCouldRead, isTrue);
+    expect(ai.lastTook, isNull);
+    expect(ai.test, (isRunning: false, text: null));
+    await api.ai.test();
+    expect(
+      [for (final (method, path, _, _) in requests) '$method $path'],
+      ['GET /api/v1/ai', 'POST /api/v1/ai/test'],
+    );
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.ai.onMachine(), isNull, reason: 'an older server');
+  });
+
+  test('tells why a question was refused, and for how long', () async {
+    answer = (request, _) => reply(request, 429, {
+      'error': {'code': 'ai_too_many', 'message': 'Wait.', 'wait_seconds': 90},
+    });
+    await expectLater(
+      api.send('c1', body: '@ai?', nonce: 'n', asksAi: true),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.code, 'code', 'ai_too_many')
+            .having((e) => e.waitSeconds, 'waitSeconds', 90),
+      ),
+    );
+  });
+
   test('passes on what the server says is wrong', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {'code': 'forbidden', 'message': 'Not allowed here.'},
@@ -2444,6 +2573,37 @@ void main() {
       [for (final (method, path, _, _) in requests) (method, path)],
       [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
     );
+  });
+
+  test('asks for the time, and starts and stops a timer', () async {
+    answer = (request, _) => request.uri.path.endsWith('/clock')
+        ? reply(request, 200, {'now': 1767000000123})
+        : reply(request, 204);
+    expect(await api.serverTime(), 1767000000123);
+    await api.startTimer(
+      'c1',
+      const TimerPlan(
+        round: Duration(minutes: 25),
+        pause: Duration(minutes: 5),
+        rounds: 4,
+        name: 'Chess',
+      ),
+    );
+    await api.stopTimer('c1');
+    expect(
+      [for (final (method, path, _, _) in requests) '$method $path'],
+      [
+        'GET /api/v1/clock',
+        'PUT /api/v1/channels/c1/timer',
+        'DELETE /api/v1/channels/c1/timer',
+      ],
+    );
+    expect(requests[1].$3, {
+      'round_seconds': 1500,
+      'break_seconds': 300,
+      'rounds': 4,
+      'name': 'Chess',
+    });
   });
 
   test('says who was in the way of a change', () async {

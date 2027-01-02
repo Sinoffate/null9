@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
 import '../guests/models.dart';
@@ -17,6 +18,7 @@ import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -189,6 +191,11 @@ sealed class LiveUpdate {
               id: Guest.fromJson(guest as Json),
           },
       },
+      timers: {
+        for (final MapEntry(key: channelId, value: timer)
+            in (json['timers'] as Json? ?? const {}).entries)
+          channelId: CallTimer.fromJson(timer as Json),
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -245,6 +252,7 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'shelf_changed' => LiveShelfChanged(json['server_id'] as String),
     'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
     'dice_rolled' => LiveDiceRolled(
       json['channel_id'] as String,
@@ -294,6 +302,10 @@ sealed class LiveUpdate {
       by: json['by'] as String,
       secondsLeft: json['seconds_left'] as int,
     ),
+    'ai_questions' => LiveAiQuestions(json['channel_id'] as String, [
+      for (final question in json['questions'] as List)
+        AiWaiting.fromJson(question as Json),
+    ]),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -345,6 +357,7 @@ class LivePresence extends LiveUpdate {
     this.splits = const {},
     this.shownTeams = const {},
     this.guests = const {},
+    this.timers = const {},
   });
 
   final String serverId;
@@ -368,6 +381,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;
+
+  /// The timer of the call that this person is in, by its channel.
+  final Map<String, CallTimer> timers;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -633,6 +649,12 @@ class LiveBadgesChanged extends LiveUpdate {
   final String serverId;
 }
 
+/// What this person can see on the game shelf of a server is no longer as it was.
+class LiveShelfChanged extends LiveUpdate {
+  const LiveShelfChanged(this.serverId);
+  final String serverId;
+}
+
 /// A device changed something that all of the person's devices have in common.
 class LiveSettingsChanged extends LiveUpdate {
   const LiveSettingsChanged();
@@ -718,6 +740,14 @@ class LiveLetIn extends LiveUpdate {
 
   /// How long they have to join.
   final int secondsLeft;
+}
+
+/// All questions that wait for the AI in a channel, as they are now.
+class LiveAiQuestions extends LiveUpdate {
+  const LiveAiQuestions(this.channelId, this.questions);
+
+  final String channelId;
+  final List<AiWaiting> questions;
 }
 
 /// Another device changed a notification setting.

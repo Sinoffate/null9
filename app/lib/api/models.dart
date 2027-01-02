@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../call/voice_sound.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
@@ -243,6 +244,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.hasGameNews = false,
@@ -256,6 +258,7 @@ class ServerDetails extends ServerSummary {
     this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.ai,
   });
 
   ServerDetails.fromJson(super.json)
@@ -296,6 +299,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       hasGameNews = json['has_game_news'] as bool? ?? false,
@@ -309,6 +313,10 @@ class ServerDetails extends ServerSummary {
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      ai = switch (json['ai']) {
+        final Json ai => ServerAi.fromJson(ai),
+        _ => null,
+      },
       super.fromJson();
 
   final String? ownerId;
@@ -417,6 +425,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server has a game shelf.
+  final bool hasShelf;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -465,6 +476,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
+
+  /// Null if the host has connected none, or the server is too old for that.
+  final ServerAi? ai;
 
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
@@ -529,11 +543,13 @@ class ServerDetails extends ServerSummary {
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    ai: ai,
     hasSharedList: hasSharedList,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,
@@ -749,6 +765,7 @@ class Channel implements ListRow {
     this.isFormOnly = false,
     this.allowsVisitors,
     this.permissions = const {},
+    this.ai,
   }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
@@ -785,7 +802,11 @@ class Channel implements ListRow {
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       allowsVisitors = json['allows_visitors'] as bool?,
-      permissions = permissionsIn(json['permissions']);
+      permissions = permissionsIn(json['permissions']),
+      ai = switch (json['ai']) {
+        final Json ai => ChannelAi.fromJson(ai),
+        _ => null,
+      };
 
   @override
   final String id;
@@ -846,6 +867,9 @@ class Channel implements ListRow {
   final bool? allowsVisitors;
   final Set<String> permissions;
 
+  /// Null where the AI of the host is not allowed.
+  final ChannelAi? ai;
+
   bool may(String permission) => permissions.contains(permission);
 
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
@@ -884,6 +908,7 @@ class Channel implements ListRow {
     isFormOnly: isFormOnly,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
+    ai: ai,
   );
 }
 
@@ -1427,6 +1452,9 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.kind = MessageKind.person,
+    this.aiAnswer,
+    this.aiState,
     this.news,
   });
 
@@ -1491,6 +1519,12 @@ class Message {
         final Json form => FilledForm.fromJson(form),
         _ => null,
       },
+      kind = MessageKind.read(json['kind']),
+      aiAnswer = switch (json['ai_answer']) {
+        final Json answer => AiAnswer.fromJson(answer),
+        _ => null,
+      },
+      aiState = AiState.read(json['ai_question']),
       news = GamePost.read(json['game_news']);
 
   final String id;
@@ -1564,6 +1598,16 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// Says who wrote this. Never go by [authorName], which anyone can choose.
+  final MessageKind kind;
+
+  /// What the AI wrote, for [MessageKind.aiAnswer]. [body] only says that it answered. Null
+  /// for a deleted answer.
+  final AiAnswer? aiAnswer;
+
+  /// What became of the question, if this asked the AI.
+  final AiState? aiState;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1599,6 +1643,9 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      kind: kind,
+      aiAnswer: aiAnswer,
+      aiState: aiState,
       news: news,
     );
   }
@@ -2120,6 +2167,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTimer = false,
     this.hasTeams = false,
   });
 
@@ -2128,6 +2176,7 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
@@ -2136,6 +2185,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can run a timer in a call.
+  final bool hasTimer;
 
   /// Whether the server can split a call into teams. Older ones can't.
   final bool hasTeams;

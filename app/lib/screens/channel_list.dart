@@ -16,6 +16,7 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -107,7 +108,6 @@ class ChannelList extends StatefulWidget {
     required this.onShown,
     required this.onThreads,
     required this.onEvents,
-    required this.onGameServers,
     required this.onStreams,
     required this.onGames,
     required this.onFindGame,
@@ -121,7 +121,6 @@ class ChannelList extends StatefulWidget {
     this.isElsewhere = false,
     this.isInThreads = false,
     this.isInEvents = false,
-    this.isInGameServers = false,
     this.isInStreams = false,
     this.isInGames = false,
     this.isInRequests = false,
@@ -148,12 +147,11 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
   final VoidCallback onEvents;
-  final VoidCallback onGameServers;
 
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
-  /// Opens the games in common with the people of this person's call.
+  /// Opens the page "Games".
   final VoidCallback onGames;
 
   /// The same with the people in the call of a channel.
@@ -184,7 +182,6 @@ class ChannelList extends StatefulWidget {
   final bool isElsewhere;
   final bool isInThreads;
   final bool isInEvents;
-  final bool isInGameServers;
   final bool isInStreams;
   final bool isInGames;
   final bool isInRequests;
@@ -793,7 +790,6 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isElsewhere &&
         !widget.isInThreads &&
         !widget.isInEvents &&
-        !widget.isInGameServers &&
         !widget.isInStreams &&
         !widget.isInGames &&
         widget.openTool == null &&
@@ -1212,40 +1208,32 @@ class _ChannelListState extends State<ChannelList> {
               );
             },
           ),
-        if (session.triesLater || session.comparesGames)
+        if (session.triesLater || session.gamesPage != null)
           GameServerWatch(
             all: session.gameServers,
             serverId: server.id,
             every: const Duration(minutes: 2),
             builder: (context) {
-              final panel = session.hasGameServers
-                  ? session.gameServers.of(server.id)
-                  : null;
-              if (panel == null && !session.comparesGames) {
-                return const SizedBox.shrink();
-              }
-              final playing = panel == null
-                  ? null
-                  : playingText(panel.gameServers);
-              // As the page calls itself, which has a tab for each.
-              final text = panel == null
-                  ? 'Games in common'
-                  : session.comparesGames
-                  ? 'Games'
-                  : 'Game servers';
-              final isOpen = widget.isInGames || widget.isInGameServers;
+              final title = session.gamesPage;
+              if (title == null) return const SizedBox.shrink();
+              final all = session.gameServers;
+              final playing = switch (all.of(server.id)) {
+                final panel?
+                    when session.hasGameServers &&
+                        !isOldNews(panel, all.clockOf(server.id)) =>
+                  playingText(panel.gameServers),
+                _ => null,
+              };
               return ListButton(
-                icon: panel == null || session.comparesGames
-                    ? Icons.videogame_asset_outlined
-                    : gameServersIcon,
-                text: text,
+                icon: gamesIcon,
+                text: title,
                 label: [
-                  text,
+                  title,
                   if (playing != null) '$playing on the game servers',
                 ].join(', '),
-                isBold: isOpen,
-                isSelected: isOpen,
-                colour: isOpen ? palette.listText : palette.listMuted,
+                isBold: widget.isInGames,
+                isSelected: widget.isInGames,
+                colour: widget.isInGames ? palette.listText : palette.listMuted,
                 trailing: playing == null
                     ? null
                     : Text(
@@ -1255,7 +1243,7 @@ class _ChannelListState extends State<ChannelList> {
                           color: palette.listMuted,
                         ),
                       ),
-                onTap: panel == null ? widget.onGames : widget.onGameServers,
+                onTap: widget.onGames,
               );
             },
           ),

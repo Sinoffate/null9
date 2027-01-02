@@ -150,7 +150,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
-        gameServers: opens(InterfacePage.gameServers),
+        games: opens(InterfacePage.games),
         people: opens(InterfacePage.people),
         decisions: switch ((_host.showDecisions, _host.textChannel)) {
           (final show?, final channel?) => () => show(channel),

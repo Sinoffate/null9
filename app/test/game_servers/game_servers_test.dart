@@ -9,9 +9,11 @@ import 'package:null9/game_servers/game_server.dart';
 import 'package:null9/game_servers/game_server_words.dart';
 import 'package:null9/game_servers/game_servers_page.dart';
 import 'package:null9/game_servers/game_servers_view.dart';
+import 'package:null9/game_shelf/shelves.dart';
 import 'package:null9/games_in_common/games_in_common_view.dart';
 import 'package:null9/permissions/ranks.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/page_tab.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../permissions/open_app.dart';
@@ -157,6 +159,16 @@ void main() {
       expect(row('5 play'), findsNothing);
       expect(row('Game servers'), findsOneWidget);
     });
+
+    testDesktop('says nothing from an old answer', (tester) async {
+      await open(tester);
+      expect(row('5 play'), findsOneWidget);
+      show([world, wipe], askedAt: DateTime(2027, 1, 1, 14, 10));
+      await it.session.gameServers.load('s1');
+      await tester.pumpAndSettle();
+      expect(row('5 play'), findsNothing);
+      expect(row('Game servers'), findsOneWidget);
+    });
   });
 
   testDesktop('shares the page "Games" with the games in common', (
@@ -188,6 +200,66 @@ void main() {
     await tapOn(tester, row('Games in common'));
     expect(find.byType(GamesInCommonView), findsOneWidget);
     expect(find.text('Servers'), findsNothing);
+  });
+
+  testDesktop('has a tab between the shelf and the games in common', (
+    tester,
+  ) async {
+    it.settings.triesNext = true;
+    it.api
+      ..account = const Account(
+        id: 'ann',
+        username: 'ann',
+        displayName: 'Ann',
+        sharesGames: true,
+      )
+      ..serverList = [serverWith(hasShelf: true)]
+      ..shelf.put('Factorio');
+    await open(tester);
+    await tapOn(tester, row('Games'));
+    expect(
+      [
+        for (final tab in tester.widgetList<PageTab>(find.byType(PageTab)))
+          tab.text,
+      ],
+      ['Shelf', 'Servers', 'In common'],
+    );
+    expect(find.text('Factorio'), findsOneWidget);
+    await tapOn(tester, find.text('Servers'));
+    expect(find.byType(GameServersView), findsOneWidget);
+    expect(find.text('Factorio'), findsNothing);
+    // A game that is open on the shelf doesn't keep the other tabs from showing.
+    await tapOn(tester, find.text('Shelf'));
+    await tapOn(tester, find.text('Factorio'));
+    await tapOn(tester, row('netcode'));
+    it.session.shelves.tab = GamesTab.servers;
+    await tapOn(tester, row('Games'));
+    expect(find.byType(GameServersView), findsOneWidget);
+  });
+
+  testWidgets('the three tabs fit on a small phone with large text', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    it.settings.triesNext = true;
+    it.api
+      ..account = const Account(
+        id: 'ann',
+        username: 'ann',
+        displayName: 'Ann',
+        sharesGames: true,
+      )
+      ..serverList = [serverWith(hasShelf: true)]
+      ..shelf.put('Factorio');
+    await open(tester, size: const Size(360, 640));
+    await tapOn(tester, row('Games'));
+    expect(find.byType(PageTab), findsNWidgets(3));
+    await tapOn(tester, find.text('In common'));
+    expect(find.byType(GamesInCommonView), findsOneWidget);
+    await tapOn(tester, find.text('Servers'));
+    expect(find.byType(GameServersView), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testDesktop('the page shows them in their order, and asks every 30 seconds', (
@@ -376,9 +448,10 @@ void main() {
 
     await tapOn(tester, button('Join'));
     expect(find.textContaining('Steam did not open'), findsOneWidget);
-    for (final bad in [
-      [InternetAddress('127.0.0.1')],
-      <InternetAddress>[],
+    for (final (bad, words) in [
+      ([InternetAddress('127.0.0.1')], 'This address does not work.'),
+      // It can be this device's connection.
+      (<InternetAddress>[], 'Are you online? Try again'),
     ]) {
       ScaffoldMessenger.of(tester.element(find.byType(GameServersView)))
           .clearSnackBars();
@@ -386,10 +459,7 @@ void main() {
       found = bad;
       await tapOn(tester, button('Join'));
       expect(opened, hasLength(2));
-      expect(
-        find.textContaining('This address does not work.'),
-        findsOneWidget,
-      );
+      expect(find.textContaining(words), findsOneWidget);
     }
   });
 

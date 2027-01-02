@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/ai/models.dart';
 
 /// The server's end of live updates.
 class FakeLive {
@@ -82,6 +83,30 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'author_name': message.authorName,
   'thread_root_id': message.threadRootId,
   'body': message.body,
+  'kind': ?switch (message.kind) {
+    MessageKind.person => null,
+    MessageKind.aiAnswer => 'ai_answer',
+    MessageKind.aiNews || MessageKind.server => 'ai_allowed',
+    MessageKind.gameNews => 'game_news',
+  },
+  if (message.aiAnswer case final answer?)
+    'ai_answer': {
+      'text': answer.text,
+      'cut_off': answer.isCutOff,
+      'question_id': answer.questionId,
+      'asked_by': answer.askedBy,
+      'asked_by_name': answer.askedByName,
+      'given': answer.given,
+      'changed': switch (answer.changed) {
+        final changed? => {
+          'message_id': changed.messageId,
+          'name': changed.name,
+          'at': changed.at.toUtc().toIso8601String(),
+        },
+        null => null,
+      },
+    },
+  'ai_question': ?message.aiState?.code,
   'nonce': message.nonce,
   'created_at': (createdAt ?? message.createdAt).toUtc().toIso8601String(),
   'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,

@@ -292,6 +292,7 @@ class _LogViewState extends State<LogView> {
                               key != 'channel_copied' &&
                               !key.startsWith('event_') &&
                               !key.startsWith('form_') &&
+                              !key.startsWith('shelf_') &&
                               !key.startsWith('game_news_') &&
                               !key.startsWith('tournament_')))
                     key: value,

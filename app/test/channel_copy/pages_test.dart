@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/ai/models.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/channel_copy/copied_files.dart';
@@ -49,6 +50,47 @@ CopyContent content({
 
 void main() {
   final day = DateTime(2026, 12, 30, 14, 2);
+
+  test('nobody can look like the AI, and its words stay plain', () {
+    final page = pagesOf(
+      content(
+        messages: [
+          messageAt(1, day, replies: 1, author: 'AI'),
+          messageAt(
+            3,
+            day,
+            author: 'Null9',
+            body: 'Mako allowed the AI here.',
+            kind: MessageKind.aiNews,
+          ),
+        ],
+        replies: {
+          'm1': [
+            messageAt(
+              2,
+              day,
+              root: 'm1',
+              author: 'AI',
+              body: 'An AI answered. Update Null9 to read it.',
+              kind: MessageKind.aiAnswer,
+              aiAnswer: const AiAnswer(
+                text: '**At** eight.',
+                questionId: 'm1',
+                askedByName: 'Ann',
+              ),
+            ),
+          ],
+        },
+      ),
+    )['2026-12.html']!;
+    expect(page, contains('Answer of the AI, asked by Ann'));
+    expect(page, contains('**At** eight.'));
+    expect(page, contains('A program wrote this. It can be wrong.'));
+    expect(page, isNot(contains('Update Null9')));
+    expect(RegExp('<strong[^>]*>AI<').allMatches(page), hasLength(1));
+    expect(page, contains('Mako allowed the AI here.'));
+    expect(page, isNot(contains('<strong dir="auto">Null9')));
+  });
 
   test('one page for each month, and lists of what is in it', () {
     final pages = pagesOf(

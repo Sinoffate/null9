@@ -16,7 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
-| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -264,6 +264,19 @@ A group can keep the addresses and passwords of its game servers here, for some 
 - **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
   backups. So it is a place for the password of a game server, not for one that protects more.
 - Someone who could read a password may have kept it. After taking a role away, change it.
+- On the page of a game and in earlier versions, the app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
+  or streamer mode comes on, each time. Whoever edits a section sees them, but not in streamer mode. What it copies stays out of the clipboard history of Windows and the preview of Android.
+- A text that someone did not save stays in the system's key store on their device, with the roles chosen for it, but
+  never with an address, a password or a file. Signing out erases it, and so does leaving the server or losing the
+  permission, once the app hears of it. A timeout does not, because the permission comes back. An address that someone
+  types into the text itself is kept with it.
+- What is asked about is what is saved: nobody can change who can read a section while it saves. If someone else
+  opened the section to more people while a text for it was written, the app says so before it saves the text.
+- While the app runs, a section that someone writes stays in memory with its addresses and passwords, so that a look at
+  a channel loses nothing. Saving it, giving it up, and all that erases the text also end that.
+- Before an address or a password goes into a section that everyone can read, or a section or game with one opens to
+  everyone, the app asks. It shows how many
+  people can read a section, as the server counts them.
 - Other parts of the server that link to a section ask `shelf::seen` each time, and say
   nothing about one that the person may not see.
 
@@ -731,8 +744,7 @@ server asks Steam. A person's browser contacts Steam only when they press the li
 
 ## The host's own AI
 
-A host can connect a model that answers questions in the channels where that is allowed. The server has
-this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+A host can connect a model that answers questions in the channels where that is allowed. [Asking your own AI](own-ai.md) has the whole design.
 
 - **We take for granted that people can trick the model.** So it can only answer, and only where
   everyone who reads the answer can read all that it was given: one thread of one channel.
@@ -1020,7 +1032,7 @@ for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
-  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+  addresses and passwords on the [game shelf](#game-shelf), and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.

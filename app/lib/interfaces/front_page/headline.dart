@@ -11,6 +11,8 @@ Message? newestIn(List<Message> messages) => messages.reversed
       (message) =>
           !message.isDeleted &&
           !message.isSavedCopy &&
+          // A headline has the name of whoever said it.
+          message.kind.isPost &&
           headlineOf(message, _asIs) != '',
     )
     .firstOrNull;

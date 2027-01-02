@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/ai_messages.dart';
+import '../ai/models.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
@@ -55,6 +57,7 @@ class MessageTile extends StatefulWidget {
     this.follows = false,
     this.mayReact = false,
     this.mayModerate = false,
+    this.mayStopAi = false,
     required this.onReact,
     this.onEdit,
     this.onEndPoll,
@@ -79,6 +82,9 @@ class MessageTile extends StatefulWidget {
 
   /// Whether this person may remove the reactions of others.
   final bool mayModerate;
+
+  /// Whether this person may take others' questions to the AI out of the line.
+  final bool mayStopAi;
   final React onReact;
 
   /// Null when this person may not.
@@ -416,6 +422,23 @@ class _MessageTileState extends State<MessageTile> {
     final palette = context.palette;
     final session = widget.session;
     final message = widget.message;
+    // Only the server can choose the kind, so nobody can write something that looks like this.
+    if (!message.kind.isPost) {
+      final answer = session.triesLater ? message.aiAnswer : null;
+      return answer == null || message.isDeleted
+          ? ServerLine(message: message)
+          : AiAnswerTile(
+              session: session,
+              message: message,
+              answer: answer,
+              onDelete: widget.onDelete,
+            );
+    }
+    final hasState =
+        session.triesLater &&
+        !message.isDeleted &&
+        message.aiState != null &&
+        message.aiState != AiState.answered;
     return MouseRegion(
       onEnter: (_) => setState(() => _isPointedAt = true),
       onExit: (_) => setState(() => _isPointedAt = false),
@@ -471,6 +494,12 @@ class _MessageTileState extends State<MessageTile> {
               ),
             if (message.replyCount > 0 && !widget.isInThread)
               _Replies(session: session, message: message),
+            if (hasState)
+              AiQuestionState(
+                session: session,
+                question: message,
+                mayStop: widget.mayStopAi,
+              ),
           ],
         ),
       ),
@@ -869,6 +898,8 @@ class _Replies extends StatelessWidget {
     final palette = context.palette;
     final by = message.lastReplyBy;
     final at = message.lastReplyAt;
+    // Deleted messages don't count here, so nobody else can have this id.
+    final isFromAi = by == deletedAccountId;
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
         backgroundColor: palette.panel,
@@ -879,13 +910,19 @@ class _Replies extends StatelessWidget {
       onPressed: () => session.openThread(message),
       child: Text.rich(
         TextSpan(
-          text: repliesText(message.replyCount),
+          text: message.replyCount == 1 && isFromAi
+              ? '1 answer'
+              : repliesText(message.replyCount),
           children: [
             if (by != null && at != null)
               TextSpan(
                 text:
                     '  Last from '
-                    '${by == session.account.id ? 'you' : session.nameOf(by)}, '
+                    '${isFromAi
+                        ? 'the AI'
+                        : by == session.account.id
+                        ? 'you'
+                        : session.nameOf(by)}, '
                     '${timeOf(context, at)}',
                 style: TextStyle(
                   color: palette.muted,

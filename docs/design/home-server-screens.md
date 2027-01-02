@@ -23,7 +23,7 @@ The rules from [main screens](main-screens.md) and
 
 | What | On a computer | On Android |
 | --- | --- | --- |
-| Game servers | "Game servers" above the channels, below "Events" | The same |
+| Game servers | "Games" above the channels, below "Events", under the tab "Servers". "Game servers" where the page has no other tab | The same |
 | New on Plex | "Plex", below that, in the tab "New" | The same |
 | Which game servers a server shows | The server's settings, "Game servers" under "Connections" | The same |
 
@@ -31,7 +31,7 @@ The places follow the map of the whole app in
 [pull request 675](https://github.com/Sinoffate/null9/pull/675), which puts pages that belong together
 behind one line.
 
-- **"Game servers"** is there if the person can see at least one. The number beside it counts
+- **The line** is there if the person can see at least one. The number beside it counts
   who plays on those, and is left out at zero or if none of them says so. Once a server has a
   [game shelf](https://github.com/Sinoffate/null9/issues/580) too, the line becomes "Games", and this page is its
   tab "Servers".

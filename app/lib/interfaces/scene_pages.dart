@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../events/event_words.dart';
 import '../permissions/server_settings.dart';
 import '../screens/menu_parts.dart';
 import 'interface_host.dart';
-import '../game_servers/game_server_words.dart' show gameServersIcon;
 
 /// Leads to the pages that a scene has no picture for. They open in the normal view.
 class ScenePages extends StatelessWidget {
@@ -28,8 +28,8 @@ class ScenePages extends StatelessWidget {
         (Icons.monitor, 'Streams', InterfacePage.streams),
         if (host.session.hasEventsPage)
           (eventsIcon, 'Events', InterfacePage.events),
-        if (host.session.hasGameServers)
-          (gameServersIcon, 'Game servers', InterfacePage.gameServers),
+        if (host.session.gamesPage case final title?)
+          (gamesIcon, title, InterfacePage.games),
         if (host.session.seerrAddress != null)
           (Icons.movie_outlined, 'Requests on Plex', InterfacePage.requests),
         (Icons.people_outline, 'People', InterfacePage.people),

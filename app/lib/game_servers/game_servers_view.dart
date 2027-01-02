@@ -206,22 +206,25 @@ class _GameServerCardState extends State<GameServerCard> {
     if (address == null) return _tell(_broken);
     setState(() => _isJoining = true);
     Uri? link;
-    var isOpen = false;
+    var isOpen = false, isFound = true;
     try {
       link = await address
           .steamLink(_all.lookUp)
           .timeout(const Duration(seconds: 10));
       if (link != null) isOpen = await _all.openLink(link);
     } on SocketException {
-      // Below.
+      isFound = false;
     } on TimeoutException {
-      // Below.
+      isFound = false;
     } on PlatformException {
       // Below.
     }
     if (!mounted) return;
     setState(() => _isJoining = false);
-    if (link == null) {
+    if (!isFound) {
+      // It can be this device's connection, too.
+      _tell('Could not find this game server. Are you online? Try again');
+    } else if (link == null) {
       _tell(_broken);
     } else if (!isOpen) {
       _tell('Steam did not open. Is it on this computer?');

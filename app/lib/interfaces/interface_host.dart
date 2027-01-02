@@ -18,7 +18,7 @@ enum InterfacePage {
   threads,
   streams,
   events,
-  gameServers,
+  games,
   requests,
   settings,
   serverSettings,

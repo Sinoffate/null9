@@ -5,6 +5,8 @@ import '../call_signs/knocks.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
+import '../game_shelf/shelf.dart' show ListedGame;
+import '../game_shelf/shelves.dart' show GamesTab, ShelfPlace;
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
 import '../state/command_names.dart';
@@ -16,6 +18,7 @@ import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
 import '../times/moment.dart';
+import '../timer/call_timer.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -197,7 +200,7 @@ class CommandPlaces {
     required this.threads,
     required this.streams,
     required this.events,
-    required this.gameServers,
+    required this.games,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -244,7 +247,7 @@ class CommandPlaces {
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
-  final void Function() gameServers;
+  final void Function() games;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -547,6 +550,47 @@ List<Command> commandsFor(
     };
   }
 
+  final timers = session.timer;
+  Future<Said> startTimer(int minutes) async {
+    if (timers.isRunning) {
+      return _cannot(
+        timers.isMine
+            ? 'Your timer is still running.'
+            : "${timers.starter}'s timer is still running.",
+      );
+    }
+    final plan = TimerPlan(round: Duration(minutes: minutes));
+    final problem = await timers.start(plan);
+    return problem == null
+        ? _did('You started a timer, ${minutesText(minutes)}.')
+        : _cannot(problem);
+  }
+
+  List<Suggestion> timerLengths(String typed) {
+    final digits = typed.trim();
+    final number = int.tryParse(digits);
+    if (digits.isNotEmpty && number == null) return const [];
+    final least = TimerPlan.shortestRound.inMinutes;
+    final most = TimerPlan.longestRound.inMinutes;
+    if (number != null && (number < least || number > most)) {
+      return [
+        Suggestion(
+          '/timer $digits',
+          'It can take $least to $most minutes',
+          null,
+        ),
+      ];
+    }
+    return [
+      for (final minutes in number == null ? const [15, 5, 25, 45] : [number])
+        Suggestion(
+          '/timer $minutes',
+          '${minutesText(minutes)}, for everyone in the call',
+          () => startTimer(minutes),
+        ),
+    ];
+  }
+
   /// Its page then says how it goes on, and has the button to join.
   Future<Said> knock(Channel channel) async {
     final knocks = session.knocks;
@@ -786,6 +830,13 @@ List<Command> commandsFor(
           '',
         ),
       ),
+    if (timers.isOffered)
+      Command.about(
+        'timer',
+        'minutes',
+        'Start a timer that everyone in the call sees',
+        timerLengths,
+      ),
     if (to.soundboard case final soundboard?)
       Command(
         'soundboard',
@@ -867,16 +918,38 @@ List<Command> commandsFor(
         return go(to.events, '');
       }),
     if (session.hasGameServers)
-      Command(
-        'servers',
-        'See the game servers of this group',
-        () => go(to.gameServers, ''),
-      ),
+      Command('servers', 'See the game servers of this group', () {
+        session.shelves.tab = GamesTab.servers;
+        return go(to.games, '');
+      }),
     if (session.showsTournaments)
       Command('tournaments', 'See who plays whom', () {
         session.tournaments.isOnTab = true;
         return go(to.events, '');
       }),
+    if (session.gamesPage != null)
+      Command(
+        'games',
+        'See the games of this server',
+        () {
+          final shelves = session.shelves;
+          if (shelves.isThereOn(session.serverId)) {
+            shelves.open(session.serverId!, null);
+          }
+          return go(to.games, '');
+        },
+        options: (typed) => [
+          for (final game in _called(
+            typed,
+            session.shelves.of(session.serverId)?.games ?? const <ListedGame>[],
+            (one) => one.name,
+          ))
+            Suggestion('/games ${game.name}', 'Open it', () {
+              session.shelves.open(session.serverId!, ShelfPlace(game.id));
+              return go(to.games, '');
+            }),
+        ],
+      ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
       Command(

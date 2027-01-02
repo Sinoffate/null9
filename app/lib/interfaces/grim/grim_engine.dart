@@ -9,6 +9,7 @@ import '../scene_theme.dart';
 import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
+import '../../game_shelf/shelf_words.dart' show gamesIcon;
 import '../../events/event_words.dart';
 import '../../screens/menu_parts.dart';
 import '../../theme/palette.dart';
@@ -30,7 +31,6 @@ import 'rite.dart';
 import 'scenery.dart';
 import 'switches.dart';
 import 'toys.dart';
-import '../../game_servers/game_server_words.dart' show gameServersIcon;
 
 /// A joke: far too much machine for a voice chat. Messages, warnings and the buttons of the
 /// call are the ones of the normal view, and nothing here covers or delays them.
@@ -948,8 +948,8 @@ class _Pages extends StatelessWidget {
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
         if (host.session.hasEventsPage)
           (InterfacePage.events, eventsIcon, 'Events'),
-        if (host.session.hasGameServers)
-          (InterfacePage.gameServers, gameServersIcon, 'Game servers'),
+        if (host.session.gamesPage case final title?)
+          (InterfacePage.games, gamesIcon, title),
         if (host.session.seerrAddress != null)
           (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),
         (InterfacePage.people, Icons.people_outline, 'People'),

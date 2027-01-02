@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
@@ -318,6 +319,9 @@ class Notifier {
             title: noticeTitle(arrival),
             body: switch (arrival.message.body) {
               _ when _settings.value.hideText => 'Sent a message',
+              _ when arrival.message.kind == MessageKind.aiAnswer => noticeText(
+                arrival.message.aiAnswer?.text ?? 'Open Null9 to read it.',
+              ),
               '' => 'Sent a file',
               _ => noticeText(_textOf(arrival)),
             },
@@ -521,6 +525,22 @@ class Notifier {
       if (_takeKnock(id) case final notice?) _onKnock?.call(notice, answer);
     }
     _others[id]?.call(action);
+  }
+
+  static const _timerId = -5;
+
+  /// Says that the timer of the call has ended.
+  Future<void> timeIsUp() async {
+    if (_settings.value.doNotDisturb) return;
+    await _inOrder(
+      () => _system.show(
+        const Notice(
+          id: _timerId,
+          title: 'Time is up',
+          body: 'The timer in your call has ended.',
+        ),
+      ),
+    );
   }
 
   static const _turnId = -9;

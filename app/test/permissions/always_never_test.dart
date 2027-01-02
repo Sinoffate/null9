@@ -36,6 +36,7 @@ const _serverOnly = {
   'use_join_sound',
   'poke',
   'give_badges',
+  'edit_shelf',
   'make_events',
   'restart_game_servers',
 };

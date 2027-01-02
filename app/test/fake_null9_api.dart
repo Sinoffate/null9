@@ -30,12 +30,17 @@ import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/teams/team_models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
+import 'package:null9/ai/models.dart';
+
+import 'ai/fake_ai_api.dart';
 import 'fake_card_reader.dart';
 import 'badges/fake_badge_api.dart';
+import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
@@ -119,6 +124,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   late final FakeBadgeApi badges = FakeBadgeApi(this);
 
+  @override
+  late final FakeShelfApi shelf = FakeShelfApi(this);
+
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
       throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
@@ -139,6 +147,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeAiApi ai = FakeAiApi(this);
 
   @override
   late final FakeGameNewsApi gameNews = FakeGameNewsApi(this);
@@ -267,6 +278,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    AiState? aiState,
     GamePost? news,
   }) {
     if (freeTimes != null) {
@@ -298,7 +310,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      aiState: aiState,
       news: news,
+      kind: news == null ? MessageKind.person : MessageKind.gameNews,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1663,10 +1677,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) async {
-    _check('send $body');
+    _check(asksAi ? 'ask $body' : 'send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
+    }
+    if (asksAi) {
+      if (ai.refusal case final refusal?) throw refusal;
     }
     final filled = form == null ? null : _checkForm(channelId, form);
     fileIds = [...fileIds, ...?filled?.fileIds.cast<String>()];
@@ -1676,6 +1694,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       by: account.id,
       nonce: nonce,
       root: threadRootId,
+      aiState: asksAi ? AiState.waiting : null,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,
@@ -2642,6 +2661,23 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// By the server's clock.
+  int Function() clock = () => 1767000000000;
+
+  @override
+  Future<int> serverTime() async {
+    if (failure case final failure?) throw failure;
+    return clock();
+  }
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) async =>
+      _check('timer $channelId ${plan.toJson()}');
+
+  @override
+  Future<void> stopTimer(String channelId) async =>
+      _check('stop timer $channelId');
 
   /// What the next answer about knocking is instead of success.
   ApiException? knockFailure;

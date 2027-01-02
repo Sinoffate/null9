@@ -2,9 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
+import '../ai/ai_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
@@ -30,6 +32,7 @@ import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -42,6 +45,7 @@ abstract interface class Null9Api implements FileSource {
   /// Roles and permissions.
   PermissionApi get permissions;
   BadgeApi get badges;
+  ShelfApi get shelf;
   TournamentApi get tournaments;
   GameNewsApi get gameNews;
 
@@ -52,6 +56,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Private messages.
   DirectApi get direct;
+
+  /// The AI of the host.
+  AiApi get ai;
 
   /// What a guest may ask, with [token] for the one that they got for their pass.
   GuestApi get guests;
@@ -446,6 +453,7 @@ abstract interface class Null9Api implements FileSource {
     required String body,
     required String nonce,
     String? threadRootId,
+    bool asksAi,
     List<String> fileIds,
     NewPoll? poll,
     FilledIn? form,
@@ -713,6 +721,13 @@ abstract interface class Null9Api implements FileSource {
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
 
+  /// The time by the server's clock, in milliseconds since 1970.
+  Future<int> serverTime();
+
+  /// Starts a timer for everyone in a call that this device is in.
+  Future<void> startTimer(String channelId, TimerPlan plan);
+  Future<void> stopTimer(String channelId);
+
   /// Asks the people in a call to let this person in. They read [message].
   Future<void> knock(String channelId, {String message = ''});
 
@@ -908,6 +923,7 @@ class ApiException implements Exception {
     this.secondStep,
     this.waitSeconds,
     this.fields = const {},
+    this.code,
   });
 
   static const notNull9 = ApiException(
@@ -935,6 +951,9 @@ class ApiException implements Exception {
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;
+
+  /// The server's own word for the reason, if it gave one.
+  final String? code;
 
   /// Whether the server no longer accepts the session, whatever the reason.
   bool get isSignedOut => problem.endsSession;

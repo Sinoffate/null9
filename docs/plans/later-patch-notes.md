@@ -156,6 +156,11 @@ without the switch "Try what comes after 0.5.0", which
   before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
   "Keep". You can have 50, and say where the cursor goes. They follow your
   account to your other devices, so whoever runs the server could read them. Keep no passwords in them.
+- **Ask your own AI.** If whoever runs your server connected a model to it, people who manage the
+  server can allow it in a text channel. Then write `@ai` and a question, and the answer comes in a
+  thread, in a frame that no person can have. A sign beside the channel's name says that it is
+  allowed, and before your first question Null9 tells you what the model gets. Nothing written
+  before it was allowed is given to it, and deleting a message deletes the answers that used it.
 
 ## Game nights
 
@@ -164,6 +169,11 @@ without the switch "Try what comes after 0.5.0", which
   and "Bring everyone back" ends it. This needs the permission to move people.
 - Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
 - Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -188,7 +198,7 @@ without the switch "Try what comes after 0.5.0", which
 - **Game news.** When a game gets an update on Steam, a post in a channel says so, with a button to read it in
   your browser. Whoever manages the server chooses the games and their channels under "Game news" in its
   settings. The app offers the Steam games on your computer, and only the one that you choose leaves it.
-- **Game servers.** "Game servers", below "Events", shows which of your group's game servers run and how many
+- **Game servers.** "Servers" on the page "Games" shows which of your group's game servers run and how many
   people play, if whoever runs your Null9 server set that up.
 - "Join" opens Steam at a game server. For other games, "Copy address" gives you what to paste.
 - People with the new permission "Restart game servers" can restart one that hangs. Null9 first says who is
@@ -197,6 +207,20 @@ without the switch "Try what comes after 0.5.0", which
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
   connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
+
+### The game shelf
+
+- **One place for what your group knows about its games.** "Game shelf" above the channels has a page for each game: how
+  to join, mods, rules, maps, with text, pictures and files. Once you have "Games in common" too, both
+  are behind "Games".
+- **Some of it can be for a few roles only.** Whoever can't read a section is not told that there is one.
+- **Addresses and passwords stay covered** until you press "Show". "Copy" works without showing
+  them. In streamer mode they are covered while you write too.
+- Whoever gets the permission "Edit the game shelf" can change it, and reads everything on it. They see how many people
+  can read a section while they write, and Null9 asks before a password goes where everyone can read it.
+- If two people change the same section, no text is lost. Earlier versions, and what was deleted, can come back
+  for 30 days.
+- Whoever runs the server can read all of it, also the passwords.
 
 ## At the table
 
@@ -280,6 +304,9 @@ without the switch "Try what comes after 0.5.0", which
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
 - Null9 can show your group's game servers, and restart them if you allow that. It is off until you list them on
   the machine, as the guide for self-hosting says. Then pick them under "Game servers" in the server's settings.
+- **How your AI does.** "Health" shows whether the model that you connected answers, how long it
+  takes and where it is allowed, and says what to do if something is wrong. "Ask a test question"
+  tries it. It shows no questions of members.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
   the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
   is removed there is out of Null9 within an hour, with Authelia within a day.
