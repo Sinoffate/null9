@@ -219,6 +219,24 @@ jobs:
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_messages
         run: flutter test
+      # The first test in app/ compiles OpenSSL for the call keys, which uses one processor of four
+      # on Windows. So the parts that come next to the app are built meanwhile. No test that
+      # counts runs until all of it is done, as some would fail on a busy machine.
+      - name: Compile what the tests and the app need on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: |
+          python3 -I share_part/prepare_kit.py
+          (cd share_part && time cargo build --release --locked) > "$RUNNER_TEMP/share.log" 2>&1 &
+          share=$!
+          (cd words_part && time cargo build --release --locked) > "$RUNNER_TEMP/words.log" 2>&1 &
+          words=$!
+          failed=
+          time flutter test test/updates/release_test.dart || failed=1
+          wait "$share" || failed=1
+          wait "$words" || failed=1
+          cat "$RUNNER_TEMP/share.log" "$RUNNER_TEMP/words.log"
+          [ -z "$failed" ]
       # Windows locks and starts files in its own way.
       - name: Test updates on Windows
         if: matrix.name == 'Windows'
@@ -266,18 +284,16 @@ jobs:
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
       # The build puts it next to the app.
       - name: Build the share part
-        if: matrix.name != 'Android'
+        if: matrix.name == 'Linux'
         working-directory: app/share_part
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            ./install_build_tools.sh
-            export CC=clang-21 CXX=clang++-21
-          fi
+          ./install_build_tools.sh
+          export CC=clang-21 CXX=clang++-21
           python3 -I prepare_kit.py
           cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
-        if: matrix.name != 'Android'
+        if: matrix.name == 'Linux'
         working-directory: app/words_part
         run: cargo build --release --locked
       - name: Test reading a picture with it
