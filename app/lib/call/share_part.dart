@@ -232,6 +232,10 @@ class SharePart implements KeyHolder {
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
   final _encoders = Completer<CardFormats>();
+
+  /// Whether [zoom] works on this computer. Known once [encoders] completes.
+  bool get zooms => _zooms;
+  bool _zooms = false;
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -308,6 +312,7 @@ class SharePart implements KeyHolder {
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
           if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
+          if (encoder.mayZoom) 'may_zoom': true,
         },
         if (withSound) 'sound_without': pid,
       },
@@ -406,6 +411,10 @@ class SharePart implements KeyHolder {
     _cover = cover == null ? null : _count;
     return isConfirmed;
   }
+
+  /// Enlarges the part around the mouse for all viewers, or shows everything again. Where it
+  /// can't work, the program passes over it. Not for [receive].
+  Future<void> zoom({required bool isOn}) => _say({'zoom': isOn});
 
   /// The number of the command for the cover that is wanted now.
   int? _cover;
@@ -507,6 +516,7 @@ class SharePart implements KeyHolder {
                 ]),
         };
         if (known.length != work.length) return false;
+        _zooms = report['zooms'] == true;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
         final format = switch (report['format']) {

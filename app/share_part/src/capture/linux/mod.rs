@@ -143,7 +143,7 @@ impl super::Source for super::Desktop {
         // This kind lets the desktop offer both screens and windows.
         let mut options = DesktopCapturerOptions::new(DesktopCaptureSourceType::Generic);
         // Asking for a way that the desktop doesn't offer would give no mouse at all.
-        let mouse = gives_mouse_apart().then(Arc::<Mutex<Mouse>>::default);
+        let mouse = (settings.may_zoom && gives_mouse_apart()).then(Arc::<Mutex<Mouse>>::default);
         options.set_include_cursor(settings.cursor && mouse.is_none());
         let Some(mut capturer) = DesktopCapturer::new(options) else {
             return Why::CannotCapture;

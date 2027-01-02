@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../call/call_service.dart';
 import '../call/card_decoding.dart';
 import '../files/file_picker.dart';
 import '../pause_card/card_settings.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../zoom/zoom_settings.dart';
 
 /// The page of the settings about sharing and watching streams.
 class StreamsPage extends StatelessWidget {
@@ -13,12 +15,16 @@ class StreamsPage extends StatelessWidget {
     required this.settings,
     this.hasCardDecoding = true,
     this.hasPauseCard = false,
+    this.zoomOf,
     this.picker = const SystemFilePicker(),
   });
 
   final Settings settings;
   final bool hasCardDecoding;
   final bool hasPauseCard;
+
+  /// Whose shares can be enlarged. Null on a phone, and before that is released.
+  final CallService? zoomOf;
 
   /// For the picture on the pause card.
   final FilePicker picker;
@@ -37,6 +43,11 @@ class StreamsPage extends StatelessWidget {
             children: [
               if (hasPauseCard) ...[
                 CardSettings(settings: settings, picker: picker),
+                if (zoomOf != null || hasCardDecoding)
+                  const Divider(height: 33),
+              ],
+              if (zoomOf case final calls?) ...[
+                ZoomSettings(calls: calls),
                 if (hasCardDecoding) const Divider(height: 33),
               ],
               if (hasCardDecoding)

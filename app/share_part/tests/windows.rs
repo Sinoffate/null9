@@ -146,7 +146,7 @@ fn start(window: &Window, encoder: &str) -> App {
 
 fn start_with(what: Value, encoder: &str) -> Value {
     json!({ "start": { "name": NAME, "cursor": false, "limits": limits(180),
-        "what": what, "encoder": encoder } })
+        "what": what, "encoder": encoder, "may_zoom": true } })
 }
 
 #[test]

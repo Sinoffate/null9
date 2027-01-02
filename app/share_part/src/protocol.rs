@@ -73,9 +73,9 @@ pub enum Command {
     Preview(Option<PreviewSize>),
     /// Show this instead of the screen from now on, or the screen again. Not for a stream.
     Cover(Option<Covering>),
-    /// Enlarge the part around the mouse from now on, or show everything again. It does nothing where
-    /// the share part can't know the mouse's place, or the processor encodes on Windows. Not for a
-    /// stream.
+    /// Enlarge the part around the mouse from now on, or show everything again. It does nothing
+    /// without [`Settings::may_zoom`], where the share part can't know the mouse's place, and while
+    /// the processor encodes on Windows. Not for a stream.
     Zoom(bool),
     /// The app is still there.
     Alive,
@@ -137,6 +137,10 @@ pub struct Settings {
     /// app, which plays the call.
     #[serde(default)]
     pub sound_without: Option<NonZeroU32>,
+    /// Whether [`Command::Zoom`] may come. A desktop on Linux has to hear of it at the start, and
+    /// then leaves it to us to draw the mouse.
+    #[serde(default)]
+    pub may_zoom: bool,
 }
 
 fn best_preset() -> u8 {
@@ -450,15 +454,17 @@ mod tests {
             preset: 5,
             format: Format::H264,
             sound_without: None,
+            may_zoom: false,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
             preset: 3,
             format: Format::Av1,
             sound_without: NonZeroU32::new(77),
+            may_zoom: true,
             ..settings
         };
         assert_eq!(

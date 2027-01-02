@@ -2007,6 +2007,15 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  @override
+  void zoom({required bool isOn}) {
+    _separateShare?.zoom(isOn: isOn);
+    _refresh();
+  }
+
+  @override
+  Future<bool> canZoom() => _encoders.canZoom();
+
   Covering get _covering => switch ((_cover, _separateShare, _share)) {
     (null, _, _) || (_, null, null) => Covering.off,
     (_, final separate?, _) => separate.covering,
@@ -2149,6 +2158,7 @@ class LiveKitCallService implements CallService {
         _limitSeparateShare();
         _refresh();
       },
+      canZoom: canZoom,
       onProblem: onProblem,
     );
     unawaited(
@@ -3160,6 +3170,7 @@ class LiveKitCallService implements CallService {
       shareEncoder: _shareEncoder,
       shareFormat: _separateShare?.format,
       covering: _covering,
+      zooming: _separateShare?.zooming ?? Zooming.impossible,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),

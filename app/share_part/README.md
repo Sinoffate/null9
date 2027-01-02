@@ -129,9 +129,10 @@ While the person who shares holds a key, viewers see the part around the mouse t
 - **It is cut out of the picture as it was captured.** If that has more dots than what goes out, the enlarged part is
   sharper.
 - **The pause card is never enlarged,** and the zoom never takes it away.
-- **Under Wayland,** the desktop then has to give us the mouse's place beside the picture. Each share asks for that
-  from the start, if the desktop offers it, because it can't change later. So on GNOME and KDE the share part
-  draws the mouse itself, also without a zoom. Desktops built on wlroots don't offer it. There the desktop draws the
+- **Under Wayland,** the desktop then has to give us the mouse's place beside the picture. That can't change
+  later, so the share asks for it from the start, if the app says `"may_zoom": true` in `start` and the desktop offers
+  it. The share part then draws the mouse itself, also before the first zoom. Without `may_zoom` the desktop draws it as
+  before, and `zoom` does nothing. Desktops built on wlroots don't offer it. There the desktop draws the
   mouse as before, and `zoom` does nothing. What each desktop does is in
   [tests/wayland_mouse](../../tests/wayland_mouse/README.md).
 - **On Windows,** the graphics card enlarges it. When the processor encodes, `zoom` does nothing.

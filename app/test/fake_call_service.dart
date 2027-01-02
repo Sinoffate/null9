@@ -170,8 +170,12 @@ class FakeStreaming implements Streaming {
     showCovering(cover == null ? Covering.off : Covering.coming);
   }
 
-  /// Says how far the cover is.
-  void showCovering(Covering covering) {
+  @override
+  void zoom({required bool isOn}) =>
+      showCovering(state.value.covering, zooming: isOn ? .on : .off);
+
+  /// Says how far the cover is, and whether viewers see only a part.
+  void showCovering(Covering covering, {Zooming? zooming}) {
     final old = state.value;
     state.value = StreamState(
       phase: old.phase,
@@ -182,6 +186,7 @@ class FakeStreaming implements Streaming {
       encoder: old.encoder,
       isHeld: old.isHeld,
       covering: covering,
+      zooming: zooming ?? old.zooming,
     );
   }
 
@@ -498,6 +503,7 @@ class FakeCallService implements CallService {
     PhoneBreak? phone,
     Set<String>? overdue,
     Covering? covering,
+    Zooming? zooming,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -523,6 +529,7 @@ class FakeCallService implements CallService {
       lastRecording: end ?? old.lastRecording,
       phone: phone ?? old.phone,
       covering: covering ?? old.covering,
+      zooming: zooming ?? old.zooming,
     );
   }
 
@@ -537,6 +544,17 @@ class FakeCallService implements CallService {
 
   /// Says how far the cover is.
   void showCovering(Covering covering) => _change(covering: covering);
+
+  @override
+  void zoom({required bool isOn}) => showZoom(isOn ? .on : .off);
+
+  void showZoom(Zooming zooming) => _change(zooming: zooming);
+
+  /// What [canZoom] answers.
+  bool zooms = true;
+
+  @override
+  Future<bool> canZoom() async => zooms;
 
   /// What the real one did, in order.
   final phoneLog = <String>[];

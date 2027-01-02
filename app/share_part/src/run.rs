@@ -118,6 +118,7 @@ impl Session {
         let mut source = Some(source);
         // Set while we may still be told where to wait for OBS.
         let mut may_open = false;
+        let mut may_zoom = false;
         loop {
             let message = match lines.next(SILENCE)? {
                 Ok(line) => reader.read(&line),
@@ -145,7 +146,10 @@ impl Session {
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
-                (Command::Start(settings), None) => self.start(settings, source.take()?),
+                (Command::Start(settings), None) => {
+                    may_zoom = settings.may_zoom;
+                    self.start(settings, source.take()?);
+                }
                 (Command::Receive(Stream { name, limits }), None) => {
                     // The password comes next, and no desktop looks at us here.
                     process::hide_memory();
@@ -168,7 +172,7 @@ impl Session {
                     self.previews.turn(size);
                 }
                 (Command::Zoom(is_wanted), Some(share)) if !share.is_stream() => {
-                    share.zoom(is_wanted);
+                    share.zoom(is_wanted && may_zoom);
                 }
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {

@@ -124,6 +124,10 @@ without the switch "Try what comes after 0.5.0", which
   says "Viewers see the pause card" once it is up. Look for that before you open something private. The sound of your computer
   stops meanwhile, unless you choose otherwise. Your microphone stays as it is. In some shares viewers see "Paused" and no
   picture instead of the card, such as from a phone. Not for streams from OBS, which has scenes for this.
+- **Zoom in for your viewers.** While you share a screen or a window, press "Zoom in", or hold a key that you choose
+  under "Hotkeys". Everyone who watches then sees the part around your mouse twice as large. It works on GNOME and KDE under
+  Wayland, and on Windows while your graphics card encodes the share. Null9 settings, under "Streams", say why if it can't.
+  Not for streams from OBS.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's

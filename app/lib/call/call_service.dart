@@ -21,9 +21,11 @@ import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+import 'zoom.dart';
 
 export 'cover.dart' show Covering;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
+export 'zoom.dart' show Zooming;
 
 /// Everything the app needs from a call.
 ///
@@ -275,6 +277,15 @@ abstract interface class CallService {
   /// stream from OBS.
   void cover(Cover? cover);
 
+  /// Shows viewers the part of this person's share around the mouse, twice as large, or all
+  /// of it again. Every new share starts without. Does nothing where [CallState.zooming]
+  /// says that it is impossible.
+  void zoom({required bool isOn});
+
+  /// Whether a share from this computer can be enlarged. It can take a few seconds to find
+  /// out.
+  Future<bool> canZoom();
+
   /// Sets the server's limits, for this share and later ones.
   Future<void> limitShare(ShareLimits limits);
 
@@ -430,6 +441,7 @@ class CallState {
     this.shareEncoder,
     this.shareFormat,
     this.covering = Covering.off,
+    this.zooming = Zooming.impossible,
     this.heardByViewers = const {},
     this.isMoving = false,
     this.wasLost = false,
@@ -536,6 +548,9 @@ class CallState {
 
   /// How far the cover is that [CallService.cover] asked for.
   final Covering covering;
+
+  /// Whether viewers see only a part of this person's share, as [CallService.zoom] asked.
+  final Zooming zooming;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
