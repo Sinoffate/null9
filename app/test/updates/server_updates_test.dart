@@ -325,8 +325,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     reader.touch();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
     expect(asked, 1);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Asking the server to update…'), findsOneWidget);

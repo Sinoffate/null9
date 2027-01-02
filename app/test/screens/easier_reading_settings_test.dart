@@ -51,7 +51,7 @@ void main() {
   testDesktop('comes first, and starts with everything as usual', (
     tester,
   ) async {
-    await open(tester);
+    await open(tester, size: const Size(1280, 1800));
     expect(
       tester.getTopLeft(section).dy,
       lessThan(tester.getTopLeft(find.text('Interface')).dy),
@@ -141,6 +141,8 @@ void main() {
         'Back to normal',
       ]) {
         final text = find.descendant(of: section, matching: find.text(word));
+        // A list only holds what is near the window.
+        await findOnLook(tester, text);
         await tester.ensureVisible(text);
         await tester.pumpAndSettle();
         expect(text.hitTestable(), findsOneWidget, reason: word);

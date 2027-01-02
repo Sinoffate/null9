@@ -11,6 +11,7 @@ import 'package:null9/screens/theme_files.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
@@ -54,6 +55,9 @@ void main() {
   late _FakeFiles files;
   late _FakePicker picker;
   final ember = Look.readyMade[2];
+
+  // Easier reading loads it where it is offered.
+  setUpAll(Reading.loadFont);
 
   setUp(() {
     store = FakeSettingsStore();

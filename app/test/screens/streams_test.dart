@@ -364,6 +364,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('7'), findsOneWidget);
+    // The system of these tests asks for less motion, so they stand still for a while.
+    await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
     expect(find.text('7'), findsNothing);
   });
