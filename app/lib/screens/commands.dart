@@ -546,6 +546,25 @@ List<Command> commandsFor(
     return _did('Your camera is off.');
   }
 
+  final waiting = session.waiting;
+  Future<Said> endRound() async {
+    if (waiting.list == null) {
+      return _cannot(
+        'This call has no waiting list. Type /teams to start one.',
+      );
+    }
+    if (!waiting.isOnList || !waiting.mayTakePart) {
+      return _cannot('You are not on the waiting list. Type /teams to see it.');
+    }
+    try {
+      return await waiting.endRound()
+          ? _did('You ended the round.')
+          : _did(waiting.note?.text ?? 'The list is over.');
+    } on ApiException {
+      return _cannot('The round did not end. Nothing changed.');
+    }
+  }
+
   final signs = session.signs;
   Future<Said> sign(
     Future<void> Function() change,
@@ -878,6 +897,13 @@ List<Command> commandsFor(
                 : roll(typed.trim()),
           ),
         ],
+      ),
+    if (waiting.isOffered)
+      Command(
+        'round',
+        'End the round on the waiting list',
+        endRound,
+        isOffered: waiting.isOnList && waiting.mayTakePart,
       ),
     if (to.teams case (:final whyNot, :final open)?)
       Command(

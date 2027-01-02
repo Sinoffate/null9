@@ -257,6 +257,7 @@ class ServerDetails extends ServerSummary {
     this.knowsSeerr = false,
     this.hasCounters = false,
     this.hasDice = false,
+    this.hasWaitingList = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
@@ -316,6 +317,7 @@ class ServerDetails extends ServerSummary {
       knowsSeerr = json.containsKey('seerr_address'),
       hasCounters = json['has_counters'] as bool? ?? false,
       hasDice = json['has_dice'] as bool? ?? false,
+      hasWaitingList = json['has_waiting_list'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
@@ -481,6 +483,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to roll dice and keep a list of turns.
   final bool hasDice;
 
+  /// Whether a call with more people than can play has a waiting list there.
+  final bool hasWaitingList;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -581,6 +586,7 @@ class ServerDetails extends ServerSummary {
     hasGameNews: hasGameNews,
     limits: limits,
     hasDice: hasDice,
+    hasWaitingList: hasWaitingList,
   );
 }
 

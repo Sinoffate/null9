@@ -36,6 +36,7 @@ import '../teams/team_notes.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/device_picker.dart';
+import '../waiting_list/waiting_parts.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
 import 'call_places.dart';
@@ -241,6 +242,12 @@ class _Join extends StatelessWidget {
                       ),
                     ],
                   ),
+              if (OutsideList.isShown(session))
+                OutsideList(
+                  key: ValueKey(channel.id),
+                  session: session,
+                  channel: channel,
+                ),
               CallLimits(session: session, channel: channel),
             ],
           ),

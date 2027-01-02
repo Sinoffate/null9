@@ -2,7 +2,8 @@
 
 Three more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **Nothing of it is built.** The
+plan and its places the same day. The waiting list is built, and shows for people who try what comes later.
+The rest is not. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -38,6 +39,8 @@ Seven people want to play, and the game takes five.
   taken off.
 - **How it differs:** [who picks next](quiz-nights-and-reading.md#who-picks-next) remembers over many
   evenings who chose a game. The list of turns from [dice and tabletop](game-nights.md#dice-and-tabletop) is for turns within a game.
+- **If the call is split into teams,** the list stays with the channel that was split. Teams have none of their own. Whoever is
+  back within 10 minutes still has their place.
 - **Left out:** noticing by itself that a round ended, scores, and choosing by skill.
 
 ## Goal of the week

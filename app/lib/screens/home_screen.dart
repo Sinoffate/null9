@@ -132,6 +132,7 @@ import '../type_to_talk/type_to_talk.dart';
 import '../type_to_talk/type_to_talk_card.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
+import '../waiting_list/waiting_parts.dart';
 import '../welcome/daily_message.dart';
 import '../welcome/server_menu.dart';
 import '../whispers/whisper_parts.dart';
@@ -2538,6 +2539,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       closing(MovedAwayNote(session: _session)),
       closing(TeamNotes(session: _session)),
+      // Elsewhere the panel of the call asks it.
+      if (_isBig) closing(OwnTurnNote(session: _session)),
       closing(ViewerQuestion(session: _session)),
       closing(
         Column(

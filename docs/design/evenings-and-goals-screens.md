@@ -41,6 +41,8 @@ For [#957](https://github.com/Sinoffate/null9/issues/957).
 - **Two presses at the same moment** count once. The second person reads who was first.
 - **In the call, but not on the list:** the list can be read, and "Put me on it" is there. "Round over" is not.
 - **Taking part needs the permission to write in the channel.** "Not now" and leaving the list never do.
+- **Outside of the call,** who plays and who waits stands below the button that joins it.
+- **In big screen mode** the own turn is a message above the page, because that has no call panel.
 
 | From | What |
 | --- | --- |

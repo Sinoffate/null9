@@ -35,6 +35,7 @@ import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../timer/call_timer.dart';
+import '../waiting_list/waiting_list_api.dart';
 import '../watch_together/shared_video.dart';
 import '../welcome/models.dart';
 import 'models.dart';
@@ -60,6 +61,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Who plays and who waits in a call.
+  WaitingListApi get waitingLists;
 
   /// Private messages.
   DirectApi get direct;
