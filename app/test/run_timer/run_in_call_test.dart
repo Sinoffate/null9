@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
@@ -12,7 +10,6 @@ import 'package:null9/run_timer/run_clock.dart';
 import 'package:null9/run_timer/run_timer.dart';
 import 'package:null9/run_timer/saved_runs.dart';
 import 'package:null9/screens/encryption_sign.dart';
-import 'package:null9/screens/voice_view.dart';
 
 import '../interfaces/fake_edge.dart';
 import '../permissions/open_app.dart';
@@ -44,7 +41,12 @@ void main() {
   setUpAll(
     () => Future.wait([for (final font in SceneFont.values) font.load()]),
   );
-  setUp(() => it = OpenApp());
+  setUp(() {
+    it = OpenApp();
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+  });
   OpenRun open() => it.app.openRun;
 
   Future<void> join(WidgetTester tester, {Size size = desktop}) async {
@@ -55,10 +57,13 @@ void main() {
     await tapOn(tester, find.text('Staff room').first);
   }
 
-  /// As "Activities" does.
   Future<void> start(WidgetTester tester) async {
-    unawaited(showRunTimer(tester.element(find.byType(VoiceView))));
-    await tester.pumpAndSettle();
+    if (find.text('Activities').evaluate().isEmpty) {
+      await tapOn(tester, find.text('More').last);
+    }
+    await tapOn(tester, find.text('Activities').last);
+    expect(find.text('For the evening'), findsOneWidget);
+    await tapOn(tester, find.text('Run timer'));
   }
 
   for (final (name, size, platform) in const [
@@ -185,5 +190,23 @@ void main() {
     expect(find.byType(RunCard), findsNothing);
     await tapOn(tester, find.byType(RunSign));
     expect(find.text('Start').hitTestable(), findsOneWidget);
+  });
+
+  testDesktop('is there only with the switch for what comes later', (
+    tester,
+  ) async {
+    it.settings.triesLater = false;
+    await join(tester);
+    expect(find.text('Activities'), findsNothing);
+  });
+
+  testDesktop('the entry leads back to the timer that is open', (tester) async {
+    await join(tester);
+    open().open(lanternRoad());
+    open().timer!.startOrSplit();
+    it.calls.state.value = _call(isSharing: true);
+    await tester.pumpAndSettle();
+    await start(tester);
+    expect(find.text('Split').hitTestable(), findsOneWidget);
   });
 }

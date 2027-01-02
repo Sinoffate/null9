@@ -41,6 +41,7 @@ import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
 import '../decisions/decisions.dart';
+import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../tasks/channel_tasks.dart';
 import '../two_factor/models.dart' show Proof;
@@ -284,6 +285,13 @@ class Session extends ChangeNotifier {
 
   /// Whether the person sees what comes after that. See `Settings.triesLater`.
   bool get triesLater => _triesLater();
+
+  /// The texts that the person saved for the message box. Null while they don't see what comes
+  /// after the next release.
+  ShortCommands? get shortCommands => switch (_settings) {
+    final settings? when triesLater => ShortCommands(settings),
+    _ => null,
+  };
 
   final DirectMessages? Function(Session session)? _makeDirect;
   DirectMessages? _direct;
@@ -551,6 +559,8 @@ class Session extends ChangeNotifier {
 
   final _arrivals = StreamController<ArrivedMessage>.broadcast();
   final _pokes = StreamController<LivePoke>.broadcast();
+  final _tableNews = StreamController<LiveTable>.broadcast();
+  final _tableMisses = StreamController<void>.broadcast();
   final _reportUpdates = StreamController<LiveUpdate>.broadcast();
   final _liveStarts = StreamController<ArrivedMessage>.broadcast();
   final _readyMatches = StreamController<ReadyMatch>.broadcast();
@@ -656,6 +666,12 @@ class Session extends ChangeNotifier {
 
   /// Others who want this person's attention now.
   Stream<LivePoke> get pokes => _pokes.stream;
+
+  /// The dice and turns of the call that this device is in.
+  Stream<LiveTable> get tableNews => _tableNews.stream;
+
+  /// Tells when something of [tableNews] may have been missed.
+  Stream<void> get tableMisses => _tableMisses.stream;
 
   /// A [LiveReportsChanged] for each new report that this person can read, and a
   /// [LiveReportHandled] when someone looked at one of theirs.
@@ -1352,6 +1368,7 @@ class Session extends ChangeNotifier {
         _activity?.reconnected();
         _idleNews?.reconnected();
         _callConnections.add(null);
+        _tableMisses.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
       case LiveHealth(:final warnings):
@@ -1379,6 +1396,7 @@ class Session extends ChangeNotifier {
         events.miss(serverId);
         predictions.reload();
         channelPeople.changed();
+        if (serverId == _callServerId) _tableMisses.add(null);
         tasks.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
@@ -1435,6 +1453,8 @@ class Session extends ChangeNotifier {
         }
       case LiveTyping():
         typing.onNews(update);
+      case LiveTable():
+        _tableNews.add(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
       case LivePrediction(:final channelId, :final prediction):
@@ -2492,6 +2512,12 @@ class Session extends ChangeNotifier {
   String? nameInCallOf(String channelId) =>
       _channel(_details[_callServerId], channelId)?.name;
 
+  /// Whether `/roll` rolls dice in the channels of the server on screen.
+  bool get rollsInText => triesLater && (server?.hasDice ?? false);
+
+  /// The server of that call.
+  ServerDetails? get callServer => _details[_callServerId];
+
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
   /// Whether the server of the call lets people record it.
@@ -3339,6 +3365,8 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _tableNews,
+      _tableMisses,
       _callDisconnections,
       _watchMessages,
       _watchConnections,

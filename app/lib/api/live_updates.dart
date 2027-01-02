@@ -13,6 +13,8 @@ import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -213,6 +215,15 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'dice_rolled' => LiveDiceRolled(
+      json['channel_id'] as String,
+      DiceRoll.fromJson(json['roll'] as Json),
+    ),
+    'table_changed' => LiveTableChanged(
+      json['channel_id'] as String,
+      gameMaster: json['game_master'] as String?,
+      turns: TurnList.fromJson(json),
+    ),
     'reports_changed' => LiveReportsChanged(
       json['server_id'] as String,
       isNew: json['is_new'] as bool,
@@ -310,6 +321,30 @@ class LiveConnections extends LiveUpdate {
 
   final String serverId;
   final Map<String, Map<String, CallDetails>> channels;
+}
+
+/// About the table of the call that this device is in.
+sealed class LiveTable extends LiveUpdate {
+  const LiveTable(this.channelId);
+  final String channelId;
+}
+
+/// Someone rolled dice. A hidden roll reaches only whoever made it.
+class LiveDiceRolled extends LiveTable {
+  const LiveDiceRolled(super.channelId, this.roll);
+  final DiceRoll roll;
+}
+
+/// The game master or the list of turns changed.
+class LiveTableChanged extends LiveTable {
+  const LiveTableChanged(
+    super.channelId, {
+    required this.gameMaster,
+    required this.turns,
+  });
+
+  final String? gameMaster;
+  final TurnList turns;
 }
 
 enum CallModeration {

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call_activities/call_activities.dart';
 import '../events/stream_plans.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
@@ -35,6 +36,7 @@ import '../start/start_parts.dart';
 import '../start/starter.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../tabletop/table_parts.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -44,10 +46,12 @@ import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import '../call_check/check_window.dart';
+import '../theme/sign_shapes.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
+import 'closed_sign.dart';
 import 'encryption_sign.dart';
 import 'hold_to_talk.dart';
 import 'more_below.dart';
@@ -491,8 +495,8 @@ String? _nextShare(Session session, Channel channel) {
       .firstOrNull;
 }
 
-/// The screens and streams that this person can watch, watches or sends during a call. Only
-/// what is there, because each one takes room.
+/// Whose turn it is if it is this person's, and the screens and streams that they can watch,
+/// watch or send during a call. Only what is there, because each one takes room.
 List<Widget> _shares(
   BuildContext context,
   Session session,
@@ -503,7 +507,9 @@ List<Widget> _shares(
 }) {
   final calls = session.calls;
   final next = _nextShare(session, channel);
+  final table = CallPlaces.of(context).table;
   return [
+    if (table.isOn && table.isMyTurn) MyTurnPanel(table: table),
     if (next != null)
       FilledButton.icon(
         onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -525,7 +531,7 @@ List<Widget> _shares(
   ];
 }
 
-/// The part of a [CallBar] about shared screens and streams, for a screen that has it at
+/// The part of a [CallBar] about the own turn, shared screens and streams, for a screen that has it at
 /// another place. Its bar has [CallBar.hasShares] off. It is empty while there is no call,
 /// because the bar then has them in any case.
 class CallShares extends StatelessWidget {
@@ -555,6 +561,7 @@ class CallShares extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        CallPlaces.of(context).table,
       ]),
       builder: (context, _) {
         final shares = _shares(
@@ -605,6 +612,7 @@ class CallBar extends StatelessWidget {
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.hasActivities = true,
     this.hasShares = true,
   });
 
@@ -649,6 +657,9 @@ class CallBar extends StatelessWidget {
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
 
+  /// Whether "More" leads to the activities. False where the page of the call has a button.
+  final bool hasActivities;
+
   /// False where the screen has [CallShares] at another place.
   final bool hasShares;
 
@@ -672,6 +683,12 @@ class CallBar extends StatelessWidget {
           icon: breakIcon,
           text: breakText(session.signs),
           onTap: toggle,
+        ),
+      if (hasActivities && activitiesOf(session).isNotEmpty)
+        MoreEntry(
+          icon: Icons.sports_esports_outlined,
+          text: 'Activities',
+          onTap: () => unawaited(showActivities(context, session)),
         ),
       if (hasCamera)
         if (actions.camera case final open?)
@@ -762,6 +779,7 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        CallPlaces.of(context).table,
         sleepTimer,
         openRun,
         starter,
@@ -1618,6 +1636,14 @@ class CallButton extends StatelessWidget {
         : isOn
         ? (palette.accent, palette.onAccent)
         : (palette.selection, palette.listText);
+    Widget drawn(double size, [String? label]) => isTaken
+        ? TakenIcon(
+            icon,
+            size: size,
+            colour: palette.listDanger,
+            semanticLabel: label,
+          )
+        : Icon(icon, size: size, semanticLabel: label);
     final button = FilledButton(
       style: FilledButton.styleFrom(
         backgroundColor: back,
@@ -1638,7 +1664,7 @@ class CallButton extends StatelessWidget {
       ),
       onPressed: onTap,
       child: isIconOnly
-          ? Icon(icon, size: 24, semanticLabel: label ?? text)
+          ? drawn(24, label ?? text)
           : Flex(
               direction: isBeside || isLine && !hasLargeText(context)
                   ? Axis.horizontal
@@ -1647,7 +1673,7 @@ class CallButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: isBeside || isLine ? 4 : 0,
               children: [
-                if (!palette.hasLines) Icon(icon, size: 20),
+                if (!palette.hasLines) drawn(20),
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -1657,7 +1683,13 @@ class CallButton extends StatelessWidget {
                       semanticsLabel: label ?? text,
                       maxLines: 1,
                       style: palette.hasLines
-                          ? const TextStyle(fontSize: 15)
+                          ? TextStyle(
+                              fontSize: 15,
+                              decoration:
+                                  isTaken && SignShapes.hasSecondIn(context)
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            )
                           : const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.normal,

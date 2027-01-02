@@ -134,6 +134,20 @@ void main() {
     expect(find.text('Sending…'), findsOneWidget);
   });
 
+  testDesktop('says that dice only work in channels', (tester) async {
+    final (it, _) = await openChat(tester);
+    final hint = find.text('Dice only work in channels.');
+    await tester.enterText(composer('Tess'), '/roll 2d6');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+    it.settings.triesLater = true;
+    await tester.pumpAndSettle();
+    expect(hint, findsOneWidget);
+    await tester.enterText(composer('Tess'), 'roll 2d6');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+  });
+
   testDesktop('what was started stays while another one is open', (
     tester,
   ) async {

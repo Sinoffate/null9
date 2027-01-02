@@ -3,7 +3,9 @@ import 'dart:async';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../forms/channel_form.dart';
+import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
+import '../state/command_names.dart';
 import '../state/line_writer.dart';
 import '../api/null9_api.dart';
 import '../permissions/timeouts.dart' show minutesText;
@@ -21,7 +23,19 @@ Said _cannot(String words) => (words: words, isProblem: true);
 /// One way to finish what someone types.
 class Suggestion {
   const Suggestion(this.line, this.about, this.run, {String? shown})
-    : shown = shown ?? line;
+    : shown = shown ?? line,
+      cursor = null;
+
+  /// Puts the text of [command] into the line, as a message that nobody sent yet.
+  Suggestion.text(ShortCommand command, {bool isHidden = false})
+    : line = command.written.text,
+      cursor = command.written.cursor,
+      shown = '/${command.word}',
+      about = [
+        isHidden ? hiddenText : command.summary,
+        if (command.needsNewWord) needsNewWord,
+      ].join('. '),
+      run = null;
 
   /// The whole line. Ends in a space when more has to follow.
   final String line;
@@ -32,6 +46,9 @@ class Suggestion {
 
   /// Null when more has to follow.
   final FutureOr<Said> Function()? run;
+
+  /// Where in [line] the person goes on typing, if it is a text of their own.
+  final int? cursor;
 }
 
 /// Something to do by typing its name after a slash.
@@ -68,9 +85,16 @@ class Command {
 }
 
 /// What to say when nothing fits [text].
-Said nothingFor(String text, List<Command> commands) {
+Said nothingFor(
+  String text,
+  List<Command> commands, {
+  List<ShortCommand> own = const [],
+}) {
   final [name, ...rest] = text.trimRight().split(' ');
-  final isKnown = commands.any((one) => '/${one.name}' == name.toLowerCase());
+  final isKnown = [
+    for (final one in commands) one.name,
+    for (final one in own) one.word,
+  ].any((one) => '/$one' == name.toLowerCase());
   return _cannot(
     isKnown && rest.isNotEmpty
         ? 'Nothing fits "${rest.join(' ')}". Remove it to see what does.'
@@ -79,8 +103,26 @@ Said nothingFor(String text, List<Command> commands) {
   );
 }
 
-/// The ways to finish [text]. The first one is what Enter does.
-List<Suggestion> suggestionsFor(String text, List<Command> commands) {
+/// The ways to finish [text]. The first one is what Enter does. The person's [own] short
+/// commands come last, and only with their words if [hidesTexts].
+List<Suggestion> suggestionsFor(
+  String text,
+  List<Command> commands, {
+  List<ShortCommand> own = const [],
+  bool hidesTexts = false,
+}) => [
+  ..._suggestionsFor(text, commands),
+  if (shortCommandBefore(text.trimRight(), text.trimRight().length)
+      case final begun?)
+    for (final one in own)
+      if (text.endsWith(' ')
+          ? one.word == begun.name.toLowerCase()
+          : one.word.startsWith(begun.name.toLowerCase()))
+        Suggestion.text(one, isHidden: hidesTexts),
+];
+
+List<Suggestion> _suggestionsFor(String text, List<Command> commands) {
+  assert(commands.every((one) => commandNames.contains(one.name)));
   if (!isCommand(text)) return const [];
   final typed = text.substring(1);
   final space = typed.indexOf(' ');
@@ -380,6 +422,15 @@ List<Command> commandsFor(
     }
   }
 
+  Future<Said> roll(String dice) async {
+    try {
+      await session.timeline!.roll(dice);
+      return _did('Rolled in ${session.channel!.name}.');
+    } on ApiException catch (error) {
+      return _cannot(error.message);
+    }
+  }
+
   final own = session.account.status;
   Command status(String name, Availability one, String about, String words) =>
       Command(
@@ -654,6 +705,23 @@ List<Command> commandsFor(
         'Open or close your soundboard',
         () => isIn ? go(soundboard, '') : _cannot(outside),
         isOffered: isIn,
+      ),
+    if (session.rollsInText &&
+        session.timeline != null &&
+        (session.channel?.may('send_messages') ?? false))
+      Command.about(
+        'roll',
+        'dice',
+        'Roll dice for everyone in the channel, such as 2d6+3',
+        (typed) => [
+          Suggestion(
+            '/roll $typed',
+            typed.isEmpty ? 'Such as /roll 2d6+3' : 'Roll $typed',
+            () => typed.isEmpty
+                ? _cannot('Type the dice after /roll, such as 2d6+3.')
+                : roll(typed.trim()),
+          ),
+        ],
       ),
     if (session.showsStatuses) ...[
       status(

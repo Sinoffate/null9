@@ -1,0 +1,208 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../call/call_service.dart';
+import '../run_timer/own_run.dart';
+import '../run_timer/run_clock.dart' show runIcon;
+import '../screens/call_places.dart';
+import '../state/session.dart';
+import '../tabletop/table_parts.dart' show diceIcon;
+import '../theme/palette.dart';
+
+/// Something that the people in a call can do together.
+typedef CallActivity = ({
+  IconData icon,
+  String text,
+
+  /// Why it can't be started now. Null if it can.
+  String? whyNot,
+  void Function(BuildContext context) start,
+});
+
+/// Some of them under one heading.
+typedef ActivityGroup = ({String title, List<CallActivity> activities});
+
+/// Whether this person's call has activities at all.
+bool _hasActivities(Session session) =>
+    session.triesLater &&
+    session.callChannel != null &&
+    session.calls.state.value.phase == CallPhase.inCall;
+
+/// Opens the dice and the list of turns. Null if the server of the call has none.
+CallActivity? _tableOf(Session session) =>
+    !(session.callServer?.hasDice ?? false)
+    ? null
+    : (
+        icon: diceIcon,
+        text: 'Dice and turns',
+        whyNot: null,
+        start: (context) => CallPlaces.of(context).openTable(),
+      );
+
+/// Opens the run timer, or sets one up.
+final CallActivity _runTimer = (
+  icon: runIcon,
+  text: 'Run timer',
+  whyNot: null,
+  start: (context) => unawaited(showRunTimer(context)),
+);
+
+/// What can be done together in this person's call. A new activity joins one of the groups
+/// here, and then stands in every interface. Empty groups are left out.
+List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
+    ? const []
+    : [
+        for (final ActivityGroup group in [
+          (title: 'For the evening', activities: [_runTimer]),
+          (title: 'Play', activities: [?_tableOf(session)]),
+        ])
+          if (group.activities.isNotEmpty) group,
+      ];
+
+/// Opens the menu of activities, at the bottom of a call's page.
+class ActivitiesButton extends StatelessWidget {
+  const ActivitiesButton({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = activitiesOf(session);
+    if (groups.isEmpty) return const SizedBox.shrink();
+    return MenuAnchor(
+      menuChildren: [
+        for (final group in groups) ..._entries(context, group, (_) {}),
+      ],
+      builder: (context, menu, _) => OutlinedButton.icon(
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.sports_esports_outlined, size: 18),
+        label: const Text('Activities'),
+      ),
+    );
+  }
+}
+
+/// The heading and entries of [group]. [before] runs before one of them starts.
+List<Widget> _entries(
+  BuildContext context,
+  ActivityGroup group,
+  void Function(CallActivity activity) before,
+) {
+  final muted = TextStyle(fontSize: 14, color: context.palette.muted);
+  return [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Semantics(header: true, child: Text(group.title, style: muted)),
+    ),
+    for (final activity in group.activities)
+      MenuItemButton(
+        leadingIcon: Icon(activity.icon),
+        onPressed: activity.whyNot != null
+            ? null
+            : () {
+                before(activity);
+                activity.start(context);
+              },
+        child: switch (activity.whyNot) {
+          final reason? => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(activity.text),
+              Text(reason, style: muted),
+            ],
+          ),
+          null => Text(activity.text),
+        },
+      ),
+  ];
+}
+
+/// The same as a sheet from the bottom, for a phone. The buttons of the call stay below it.
+Future<void> showActivities(BuildContext context, Session session) {
+  final phone = CallPlaces.of(context).sheet;
+  if (phone.hasPlace) {
+    return phone.show(
+      _ActivitiesSheet(session: session, starter: context, close: phone.close),
+    );
+  }
+  // Elsewhere the buttons of the call stand beside it.
+  return showCallWindow(
+    context,
+    _ActivitiesWindow(session: session, starter: context),
+    keepsCall: true,
+  );
+}
+
+class _ActivitiesWindow extends StatelessWidget {
+  const _ActivitiesWindow({required this.session, required this.starter});
+
+  final Session session;
+
+  /// Where activities start from, because the window is gone by then.
+  final BuildContext starter;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session, session.calls.state]),
+    builder: (context, _) {
+      final groups = activitiesOf(session);
+      if (groups.isEmpty) {
+        // The call is over.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && (ModalRoute.isCurrentOf(context) ?? false)) {
+            Navigator.pop(context);
+          }
+        });
+      }
+      return CallWindow(
+        title: 'Activities',
+        children: [
+          for (final group in groups)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _entries(starter, group, (_) => Navigator.pop(context)),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _ActivitiesSheet extends StatelessWidget {
+  const _ActivitiesSheet({
+    required this.session,
+    required this.starter,
+    required this.close,
+  });
+
+  final Session session;
+
+  /// Where activities start from, because the sheet is gone by then.
+  final BuildContext starter;
+  final VoidCallback close;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([session, session.calls.state]),
+      builder: (_, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Semantics(
+              header: true,
+              child: Text('Activities', style: context.palette.heading(22)),
+            ),
+          ),
+          for (final group in activitiesOf(session))
+            ..._entries(starter, group, (_) => close()),
+        ],
+      ),
+    ),
+  );
+}

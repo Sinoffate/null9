@@ -10,6 +10,7 @@ import '../call/cameras.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
+import '../call_activities/call_activities.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
@@ -25,6 +26,8 @@ import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
+import '../tabletop/call_table.dart';
+import '../tabletop/table_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/device_picker.dart';
@@ -50,6 +53,8 @@ class VoiceView extends StatelessWidget {
     required this.priority,
     required this.recordings,
     required this.onShowCameras,
+    this.table,
+    this.onTable,
     this.isPhone = false,
   });
 
@@ -62,6 +67,12 @@ class VoiceView extends StatelessWidget {
   /// Receives cameras that wait on mobile data.
   final VoidCallback onShowCameras;
 
+  /// The dice and turns of the call that this device is in.
+  final CallTable? table;
+
+  /// Opens them. Null while they are open.
+  final VoidCallback? onTable;
+
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
@@ -73,6 +84,7 @@ class VoiceView extends StatelessWidget {
       session.signs,
       recordings,
       CallPlaces.maybeOf(context)?.openRun,
+      table,
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
@@ -83,6 +95,8 @@ class VoiceView extends StatelessWidget {
             priority: priority,
             recordings: recordings,
             onShowCameras: onShowCameras,
+            table: table,
+            onTable: onTable,
             isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
@@ -213,6 +227,8 @@ class _InCall extends StatefulWidget {
     required this.priority,
     required this.recordings,
     required this.onShowCameras,
+    required this.table,
+    required this.onTable,
     required this.isPhone,
   });
 
@@ -223,6 +239,8 @@ class _InCall extends StatefulWidget {
   final PrioritySpeakers priority;
   final Recordings recordings;
   final VoidCallback onShowCameras;
+  final CallTable? table;
+  final VoidCallback? onTable;
   final bool isPhone;
 
   @override
@@ -549,11 +567,19 @@ class _InCallState extends State<_InCall> {
             : double.infinity,
       ),
       child: SingleChildScrollView(
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: about.reversed.toList(),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: about.reversed.toList(),
+              ),
+            ),
+            if (!isPhone) ActivitiesButton(session: session),
+          ],
         ),
       ),
     );
@@ -604,6 +630,9 @@ class _InCallState extends State<_InCall> {
                 isCard: false,
                 child: RunSign(color: palette.text),
               ),
+            if (widget.table case final table?
+                when table.isOn && table.turns.current != null)
+              TurnSign(table: table, onOpen: widget.onTable),
             if (cameras.isNotEmpty) ...[
               Expanded(child: _cameraRoom(context, cameras, above: blocked)),
               below(box),
@@ -630,6 +659,7 @@ class _InCallState extends State<_InCall> {
                         spacing: 12,
                         children: [
                           ...about,
+                          if (!isPhone) ActivitiesButton(session: session),
                           if (hasLargeText(context) && !isTalkBelow)
                             TalkModeSwitch(voice: voice),
                         ],

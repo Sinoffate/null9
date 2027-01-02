@@ -98,6 +98,7 @@ class WatchesHere extends StatelessWidget {
       sleepTimer: places.sleepTimer,
       openRun: places.openRun,
       hotkeys: places.hotkeys,
+      table: places.table,
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
@@ -107,6 +108,7 @@ class WatchesHere extends StatelessWidget {
       openStream: places.openStream,
       openSummary: places.openSummary,
       openEvent: places.openEvent,
+      openTable: places.openTable,
       sheet: places.sheet,
       child: child,
     );

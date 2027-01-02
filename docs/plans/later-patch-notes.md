@@ -103,6 +103,10 @@ without the switch "Try what comes after 0.5.0", which
   only while Null9 runs. Everyone who can see the channel reads what you send, so put no passwords in it.
 - Make a form in the settings of a channel. A bug report and a request are ready to use, and "Only with the
   form" lets nothing else start there. Threads stay free. Whoever runs the server has to update it first.
+- **Your own short commands.** Save a text that you need often under a short word, such as the rules of your
+  server under `/rules`. Type it at the start of a message, and the text stands in the message box. Nothing is sent
+  before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
+  "Keep". You can have 50, and say where the cursor goes. For now they stay on the device where you made them.
 
 ## Game nights
 
@@ -128,6 +132,16 @@ without the switch "Try what comes after 0.5.0", which
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
 
+## At the table
+
+- **Dice in a call.** "Activities" has "Dice and turns". Type dice such as `2d6+3 climbing`, or press them
+  together, and everyone in the call sees what falls. The server rolls, so nobody can cheat with
+  a changed app.
+- **A list of turns.** Put everyone in the call on it, or add any name. The call shows whose turn it is, and
+  tells you when it is yours, also on other pages.
+- **A game master.** One person can keep the turns and roll dice that only they see. Everyone reads who it is.
+- **Dice in text channels.** `/roll 2d6+3` sends what fell as a message.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says
@@ -151,6 +165,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
   steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
   yours alone: no theme changes it, and it is not shared with one.
+- **Tell signs apart without their color.** What a moderator muted or stopped now stands on a filled ground,
+  and your own mute stays a plain microphone. The sign for the encryption has another icon for each state,
+  and the theme and the interface that you chose have a tick.
 - **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
