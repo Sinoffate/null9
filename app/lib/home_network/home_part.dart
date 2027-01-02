@@ -74,8 +74,7 @@ class _HomePartState extends State<HomePart> {
                         'machine goes on at home, and messages would end up on '
                         'two machines.'
                   : 'If the internet is gone, people in the same network still '
-                        'reach this server. So far this works with Null9 on '
-                        'Windows and Linux.',
+                        'reach this server.',
             ),
             value: place != null,
             onChanged: _isBusy || hasSpare && place == null

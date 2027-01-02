@@ -45,6 +45,7 @@ void main() {
   }
 
   Future<void> press(WidgetTester tester, String label) async {
+    await tester.ensureVisible(button(label));
     await tester.tap(button(label));
     await tester.pump();
     await tester.pump();
@@ -207,9 +208,24 @@ void main() {
     expect(button('Type its address'), findsNothing);
   });
 
-  testWidgets('phones have no way yet', (tester) async {
+  testWidgets('a phone goes there too, over its Wi-Fi', (tester) async {
     await it.open(tester, size: phone);
-    expect(it.session.atHome, isNull);
+    await learns(tester, _home);
+    await cut(tester);
+    ways.answer = HomeAnswer.nobody;
+    await press(tester, "I'm at home");
+    expect(
+      find.textContaining('this device is connected to the same Wi-Fi'),
+      findsOneWidget,
+    );
+
+    ways.answer = HomeAnswer.found;
+    reachable();
+    await press(tester, 'Look again');
+    it.live.ready({'s1': 100});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Without internet,'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   group('the host', () {

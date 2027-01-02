@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'home_link.dart';
 import 'home_place.dart';
 
 /// What looking for a server in this network found.
@@ -28,7 +29,11 @@ class HomeWays extends ChangeNotifier {
     this.headStart = const Duration(milliseconds: 300),
     this.patience = const Duration(seconds: 5),
     this.looksEvery = const Duration(seconds: 20),
-  });
+    HomeLink? link,
+  }) : _link =
+           link ?? (Platform.isAndroid ? const PhoneLink() : const HomeLink());
+
+  final HomeLink _link;
 
   /// How long a connection to the name is alone.
   final Duration headStart;
@@ -45,6 +50,9 @@ class HomeWays extends ChangeNotifier {
   /// Those that still wait for an answer at the name, from before the way was open.
   final Set<_Race> _toNames = {};
 
+  /// How many look for a server at home right now.
+  int _looking = 0;
+
   bool get hasOpen => _open.isNotEmpty;
 
   /// Where to find the server of [url] in this network. Null while the way there is closed.
@@ -60,8 +68,22 @@ class HomeWays extends ChangeNotifier {
     HomePlace place, {
     void Function(HomeEnd why)? onEnd,
   }) async {
+    if (_looking++ == 0 && !hasOpen) _link.hold();
     try {
-      final socket = await _secured(url, place.address, place.port);
+      return await _look(url, place, onEnd);
+    } finally {
+      _looking--;
+      _letGo();
+    }
+  }
+
+  Future<HomeAnswer> _look(
+    Uri url,
+    HomePlace place,
+    void Function(HomeEnd why)? onEnd,
+  ) async {
+    try {
+      final socket = await _atHome(url, place);
       _keep(url, socket);
       socket.destroy();
     } on TlsException {
@@ -93,13 +115,18 @@ class HomeWays extends ChangeNotifier {
     if (way == null || only != null && way.place != only) return;
     _open.remove(_keyOf(url));
     way.timer.cancel();
+    _letGo();
     notifyListeners();
     way.onEnd?.call(why);
   }
 
+  void _letGo() {
+    if (_open.isEmpty && _looking == 0) _link.release();
+  }
+
   Future<void> _tryName(Uri url) async {
     try {
-      final socket = await _secured(url, url.host, _portOf(url));
+      final socket = await _atName(url);
       _keep(url, socket);
       socket.destroy();
       _close(url, HomeEnd.nameAnswers);
@@ -133,9 +160,15 @@ class HomeWays extends ChangeNotifier {
     return ConnectionTask.fromSocket(race.winner.future, race.cancel);
   }
 
-  /// A connection to [host] that proved to lead to the server of [url].
-  Future<SecureSocket> _secured(Uri url, Object host, int port) async {
-    final plain = await Socket.connect(host, port, timeout: patience);
+  Future<SecureSocket> _atName(Uri url) =>
+      _secured(url, Socket.connect(url.host, _portOf(url), timeout: patience));
+
+  Future<SecureSocket> _atHome(Uri url, HomePlace place) =>
+      _secured(url, _link.connect(place, patience));
+
+  /// Lets whoever [connecting] leads to prove to be the server of [url].
+  Future<SecureSocket> _secured(Uri url, Future<Socket> connecting) async {
+    final plain = await connecting;
     // Not the address, but the name is what the certificate must be for.
     final handshake = SecureSocket.secure(plain, host: url.host);
     try {
@@ -163,6 +196,7 @@ class HomeWays extends ChangeNotifier {
     for (final way in _open.values) {
       way.timer.cancel();
     }
+    if (hasOpen) _link.release();
     _open.clear();
     super.dispose();
   }
@@ -180,9 +214,7 @@ class _Way {
 /// that proves to be the server wins.
 class _Race {
   _Race(this._ways, this._url, HomePlace place) : _place = place {
-    unawaited(
-      _run(() => _ways._secured(_url, _url.host, HomeWays._portOf(_url))),
-    );
+    unawaited(_run(() => _ways._atName(_url)));
     _later = Timer(_ways.headStart, _startHome);
   }
 
@@ -214,9 +246,7 @@ class _Race {
     if (place == null || _isHomeStarted || winner.isCompleted) return;
     _isHomeStarted = true;
     _later?.cancel();
-    unawaited(
-      _run(() => _ways._secured(_url, place.address, place.port), at: place),
-    );
+    unawaited(_run(() => _ways._atHome(_url, place), at: place));
   }
 
   /// Connects to the name, or [at] home.

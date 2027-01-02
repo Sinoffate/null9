@@ -8,7 +8,8 @@ import '../home_network/home_ways.dart';
 ///
 /// LiveKit asks for the network state before it connects. The usual Linux answer comes from
 /// NetworkManager. Without it that question fails, and so would the call. Windows only
-/// counts networks that lead to the internet, but a server at home needs none.
+/// counts networks that lead to the internet, and Android may choose none at all, but a
+/// server at home needs no internet.
 class TolerantConnectivity extends ConnectivityPlatform {
   TolerantConnectivity(this._system, {HomeWays? ways})
     : _ways = ways ?? homeWays;

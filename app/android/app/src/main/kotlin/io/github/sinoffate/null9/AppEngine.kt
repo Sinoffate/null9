@@ -53,6 +53,7 @@ object AppEngine {
         val phone = PhoneWatch(context, messenger)
         val speech = SpeechChannel(context, messenger)
         val madeWidgets = WidgetChannel(context, messenger)
+        val homeLink = HomeLinkChannel(context, messenger)
         engine = made
         notices = madeNotices
         share = madeShare
@@ -78,6 +79,7 @@ object AppEngine {
                     phone.close()
                     speech.close()
                     madeWidgets.close()
+                    homeLink.close()
                     engine = null
                     notices = null
                     background = null

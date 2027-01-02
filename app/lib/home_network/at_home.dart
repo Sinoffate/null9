@@ -58,11 +58,6 @@ class AtHome extends ChangeNotifier {
   HomePlace? _typed;
   bool _isDisposed = false;
 
-  /// Phones send everything over mobile data then, so they can't go there yet.
-  static bool get isPossible =>
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-
   /// What the server said while it had internet. Null if it doesn't work at home.
   HomePlace? get known => _settings.homePlaceOf(_accountId)?.place;
 

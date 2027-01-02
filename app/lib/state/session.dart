@@ -226,7 +226,7 @@ class Session extends ChangeNotifier {
     voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
-    if (_settings case final settings? when AtHome.isPossible) {
+    if (_settings case final settings?) {
       atHome = AtHome(
         address: address,
         accountId: account.id,

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart';
@@ -135,7 +136,10 @@ class LookAtHome extends StatelessWidget {
       HomeStep.home => null,
       HomeStep.nobody => Note(
         title: '$title is not in this network.',
-        text: 'Check that its machine is on and in the same network.',
+        text: defaultTargetPlatform == TargetPlatform.android
+            ? 'Check that its machine is on, and that this device is connected '
+                  'to the same Wi-Fi.'
+            : 'Check that its machine is on and in the same network.',
         isBelow: true,
         action: _Buttons([again, type]),
       ),
