@@ -524,6 +524,8 @@ sharing, they are on that device only. Signing out keeps them, like themes.
 
 - **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
   messages and mentions count then.
+- **One that was saved before they were shared stays on its device,** because the app said so then. It has a mark,
+  and is shared once the person saves it again.
 - **A dishonest server could change a text.** The person sees it in the message box before sending it. Nothing
   else ever uses it.
 - **Streamer mode covers them,** on their page and in the list that `/` opens.
