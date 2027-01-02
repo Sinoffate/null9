@@ -29,6 +29,7 @@ import '../theme/day_changer.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../theme/sign_shapes.dart';
+import '../ui/tv.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -50,6 +51,7 @@ class Null9 extends StatefulWidget {
     this.streamWindows,
     this.pads,
     this.asksForBigScreen = false,
+    this.isTv = false,
     this.voiceWidgets,
     this.frame,
     this.words,
@@ -71,6 +73,9 @@ class Null9 extends StatefulWidget {
 
   /// Whether to ask if this device should start in big screen mode.
   final bool asksForBigScreen;
+
+  /// Whether people use it with the remote of a TV.
+  final bool isTv;
 
   /// The channels on the home screen of a phone. Null on a computer.
   final VoiceWidgets? voiceWidgets;
@@ -173,7 +178,7 @@ class _Null9State extends State<Null9> {
                     motion: settings.pictureMotion,
                     showsLooks: settings.triesLater && settings.showsLooks,
                     showsBanners: settings.triesLater && settings.showsBanners,
-                    child: child!,
+                    child: widget.isTv ? RemoteKeys(child: child!) : child!,
                   ),
                 ),
               ),

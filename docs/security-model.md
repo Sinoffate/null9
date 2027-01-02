@@ -48,6 +48,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory. A text file for OBS is written only on the device of whoever turns it on, and its name has only letters and numbers of the counter's name | Yes |
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
+| Quotes that someone typed, and questions about them | Encrypted in transit, stored on your server. Until the person quoted says yes, only they get the words | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never logged. Stored only if they also joined in the [stats of a group](#stats-of-a-group) | Yes, while they play |
 | [Stats of a group](#stats-of-a-group), for people who joined in | Encrypted in transit, stored on your server for up to a year after the month. Only those who joined in see them, and the hours of others only rounded | Yes |
 | [Game clubs](server-api.md#game-clubs): their parts, who plays along, which parts each person has finished and which closed talks they opened | Encrypted in transit, stored until the club ends or the person leaves it. Opened talks of a club that ended stay stored until the person closes them or leaves the server. Others get which parts someone finished only if they share it. A bar in ten steps can show how far the people who don't share are together, in a small club exactly. The server takes the content out of messages in a talk that is closed for the reader | Yes |
@@ -297,9 +298,25 @@ run anything or contact anyone.
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
 
+## Backgrounds of channels
+
+Whoever manages a text channel chooses what stands behind its messages, and everyone who opens it
+sees that.
+
+- **A drawing is a word from a fixed list,** and the app has the drawings.
+- **A picture is from someone else,** so it follows the rules for the picture in a
+  [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
+  without decoding it. The app has to check it again before decoding it.
+- Only people who can see the channel can load it, and a browser would save it and not open it.
+- Each change is in the server's log, with who made it.
+- A picture can show anything, also something that looks like a sign of the app. So the app has to
+  keep signs and warnings above it, on solid ground of their own, and text readable.
+- A picture is erased with the account of whoever chose it. The server never learns who turned
+  backgrounds off.
+
 ## Settings on all devices
 
-A person's look, themes, closed channel groups and similar choices go through the server to their other
+A person's look, themes, short commands, closed channel groups and similar choices go through the server to their other
 devices. The server can read them, like a shared theme, but nobody else gets them. A
 dishonest server could also change them. So the app has a fixed list of what it sends and
 takes, and ignores everything else that a server says.
@@ -312,6 +329,8 @@ takes, and ignores everything else that a server says.
   on the device, because the host could learn from them what someone thinks of others.
 - Themes go through the same strict check as [shared themes](#shared-themes). Their pictures stay on
   the device.
+- [Short commands](#short-commands) have to fit the rules of the app too: a word that it allows, a text no longer
+  than a message, and 50 at most. Any others that arrive stay on the server.
 - A server hears only of the closed channel groups on itself. The device remembers which account the
   settings are from as a hash, so its settings file does not name the server.
 - Each device can stay out of this, under "Account" in the settings of the app.
@@ -609,15 +628,20 @@ A person can have Null9 join their usual voice channel when they start it. It is
 
 ## Short commands
 
-The texts that a person saves under a word of their own stay in the settings file of this device. The server
-is not told of them, and learns only what the person sends. The file is not encrypted, so the app
-says to keep no passwords there. Signing out keeps them, like themes.
+The texts that a person saves under a word of their own are among the [settings on all devices](#settings-on-all-devices). So
+whoever runs the server can read them, and the file with the settings on each device is not encrypted. The app
+says who can read them where they are written, and to keep no passwords there. On a device that stays out of
+sharing, they are on that device only. Signing out keeps them, like themes.
 
 - **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
   messages and mentions count then.
+- **One that was saved before they were shared stays on its device,** because the app said so then. It has a mark,
+  and is shared once the person saves it again.
+- **A dishonest server could change a text.** The person sees it in the message box before sending it. Nothing
+  else ever uses it.
 - **Streamer mode covers them,** on their page and in the list that `/` opens.
-- **A private message can't be saved as one** from its menu, because short commands are meant to go
-  through the server to the person's other devices later, and the host could read them there.
+- **A private message can't be saved as one** from its menu, because short commands go
+  through the server to the person's other devices, and the host could read it there.
 
 ## The app's debug log
 

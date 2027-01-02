@@ -139,7 +139,8 @@ without the switch "Try what comes after 0.5.0", which
 - **Your own short commands.** Save a text that you need often under a short word, such as the rules of your
   server under `/rules`. Type it at the start of a message, and the text stands in the message box. Nothing is sent
   before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
-  "Keep". You can have 50, and say where the cursor goes. For now they stay on the device where you made them.
+  "Keep". You can have 50, and say where the cursor goes. They follow your
+  account to your other devices, so whoever runs the server could read them. Keep no passwords in them.
 
 ## Game nights
 

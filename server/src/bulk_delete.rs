@@ -162,6 +162,16 @@ pub async fn written(
     .bind(since)
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "DELETE FROM refused_quotes q USING messages m
+         WHERE m.id = q.message_id AND m.author_id = $1 AND m.channel_id = ANY($2)
+             AND m.created_at >= $3 AND m.deleted_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(&channels)
+    .bind(since)
+    .execute(&mut *tx)
+    .await?;
     let kept = sqlx::query_scalar(
         "SELECT count(*) FROM messages WHERE author_id = $1 AND channel_id = ANY($2)
              AND deleted_at IS NULL AND created_at >= $3",
@@ -228,10 +238,12 @@ pub async fn selection(
     }
     deletion.erase(&mut tx, &access, &ids).await?;
     // Those that a report hid are deleted already. Now nobody can show them again.
-    sqlx::query("DELETE FROM hidden_messages WHERE message_id = ANY($1)")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
+    for query in [
+        "DELETE FROM hidden_messages WHERE message_id = ANY($1)",
+        "DELETE FROM refused_quotes WHERE message_id = ANY($1)",
+    ] {
+        sqlx::query(query).bind(&ids).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     app.wake_file_removal();
     let deleted: HashSet<Uuid> = ids.into_iter().collect();

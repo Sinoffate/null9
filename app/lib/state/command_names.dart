@@ -38,4 +38,5 @@ const commandNames = {
   'undeafen',
   'unmute',
   'volume',
+  'whoknows',
 };

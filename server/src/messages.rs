@@ -29,7 +29,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    picture_words, players, polls,
+    picture_words, players, polls, quotes,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
     wall::Picture,
@@ -109,6 +109,11 @@ pub struct Message {
     /// The same for a vote on a game night.
     #[sqlx(skip)]
     pub game_vote: Option<GameVote>,
+    /// Set while it is in the server's quote book.
+    pub quote_id: Option<Uuid>,
+    /// False once the author has taken it out of there, and for what has no words of its own: in
+    /// a poll and the like, `body` is only for older apps.
+    pub quotable: bool,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -307,6 +312,17 @@ macro_rules! select_messages {
                      AS asks_for_players,
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
                  EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id) AS has_game_vote,
+                 (SELECT q.id FROM quotes q WHERE q.message_id = m.id) AS quote_id,
+                 m.kind = 'message' AND NOT m.saved_copy AND m.roll IS NULL AND m.form IS NULL
+                     AND NOT EXISTS (SELECT FROM refused_quotes q WHERE q.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM polls po WHERE po.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM player_asks pa WHERE pa.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id)
+                     -- Everyone sees a quote, and the talk is closed for some of them.
+                     AND NOT EXISTS (SELECT FROM club_parts cp
+                         WHERE cp.root_id = coalesce(m.thread_root_id, m.id))
+                     AS quotable,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  st.video_from,
@@ -852,6 +868,9 @@ pub async fn update(
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
+    if !quotes::fits(&new) {
+        quotes::forget_message(&mut tx, message_id).await?;
+    }
     link_previews::after_edit(&mut tx, message_id, &new).await?;
     let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
@@ -867,10 +886,10 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, previews, reactions, pin, poll and question about free times at
-/// once, who was in for a game, every vote on a game night, and what tasks and decisions copied
-/// from it. An empty record stays so that threads and timelines hold together and apps that were
-/// offline learn of it.
+/// Erases the text, form, files, previews, reactions, pin, quote, poll and question about free
+/// times at once, who was in for a game, every vote on a game night, and what tasks and decisions
+/// copied from it. An empty record stays so that threads and timelines hold together and apps that
+/// were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -905,6 +924,11 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     let deleted = erase(&mut tx, access.server_id, &message).await?;
+    // `erase` leaves this, because a hidden message can come back.
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = $1")
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
     if deleted && !is_own {
         deletion_entry(&message).add(&mut tx, &access).await?;
     }
@@ -978,6 +1002,7 @@ pub async fn erase_parts(db: &mut PgConnection, messages: &[Uuid]) -> Result<Par
         "DELETE FROM free_times WHERE message_id = ANY($1)",
         "DELETE FROM game_votes WHERE message_id = ANY($1)",
         "DELETE FROM link_previews WHERE message_id = ANY($1)",
+        "DELETE FROM quotes WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(messages).execute(&mut *db).await?;
     }

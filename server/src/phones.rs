@@ -380,6 +380,10 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::WelcomeSeen { .. }
+            | Personal::Quoted { .. }
+            | Personal::QuoteQuestion { .. }
+            | Personal::QuotesChanged { .. }
             | Personal::ShelfChanged { .. }
             | Personal::CatchUpChanged
             | Personal::WallNews

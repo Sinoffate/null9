@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
@@ -790,6 +791,14 @@ class Watch {
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 
+  /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
+  /// and before it first came.
+  Size? shownSize;
+
+  /// Whether nobody has seen the picture for a while, so that it need not come in. The
+  /// sound goes on.
+  bool isResting = false;
+
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
   bool get _mustAsk =>
@@ -820,12 +829,20 @@ class Watch {
   void stop() => _finish(WatchEnd.stopped, tell: true);
 
   /// The pictures came as [format], and could not be played. This asks again without it, and
-  /// the person who shares then sends H.264.
-  void cannotPlay(ShareFormat format) {
-    if (_end != null || !_all._host.playableFormats.contains(format)) return;
-    _all._host.cannotPlay(format);
+  /// the person who shares then sends H.264. If some of it [hasPlayed], this device can play
+  /// it, so the next time it watches a share, it may be [format] again.
+  void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
+    if (_end != null || !_playable.contains(format)) return;
+    _stopped.add(format);
+    if (!hasPlayed) _all._host.cannotPlay(format);
     _askAgain();
   }
+
+  /// The formats that stopped playing in this share.
+  final _stopped = <ShareFormat>{};
+
+  Set<ShareFormat> get _playable =>
+      _all._host.playableFormats.difference(_stopped);
 
   void _ask() {
     _drop();
@@ -840,7 +857,7 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    final formats = _all._host.playableFormats;
+    final formats = _playable;
     _all._tell(_groupId, 'watch_ask', {
       'key_package': base64Encode(package),
       if (formats.isNotEmpty)

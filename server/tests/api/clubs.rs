@@ -892,3 +892,49 @@ async fn no_picture_of_a_talk_gets_on_the_wall(db: PgPool) {
     let wall = s.bob.get(&format!("/servers/{}/wall", s.id)).await.ok(200);
     assert_eq!(wall["messages"], json!([]));
 }
+
+#[sqlx::test]
+async fn files_and_links_of_a_closed_talk_are_in_no_list(db: PgPool) {
+    let s = Scene::new(db).await;
+    let cat = s.more(&["cat"]).await.pop().unwrap();
+    let club = s.start().await;
+    s.ann.say(&s.channel, "https://a.example/hello").await;
+    let file = cat.announce(&s.channel, "dragon.png", 5).await;
+    assert_eq!(cat.upload(&file, b"hello".to_vec()).await, 204);
+    let said = json!({ "club_part_id": club.parts[0], "file_ids": [file] });
+    let root = cat.post_message(&s.channel, said).await.ok(201)["thread_root_id"].clone();
+    s.talk(&cat, &club.parts[0], "https://a.example/dragon").await;
+    let path = format!("/channels/{}/shared", s.channel);
+    let list = async |who: &Client, filter: Value| {
+        let found = who.post(&path, filter).await.ok(200);
+        found["entries"].as_array().unwrap().len()
+    };
+    let sharers = async |who: &Client| {
+        let found = who.get(&format!("{path}/people")).await.ok(200);
+        found["people"].as_array().unwrap().len()
+    };
+    assert_eq!((list(&s.bob, json!({})).await, sharers(&s.bob).await), (1, 1));
+    for filter in [json!({ "kind": "pictures" }), json!({ "name": "dragon" })] {
+        assert_eq!(list(&s.bob, filter).await, 0);
+    }
+    // Nobody is kept from their own.
+    assert_eq!((list(&cat, json!({})).await, sharers(&cat).await), (3, 2));
+    open(&s.bob, &root, true).await.ok(204);
+    assert_eq!((list(&s.bob, json!({})).await, sharers(&s.bob).await), (3, 2));
+}
+
+#[sqlx::test]
+async fn nobody_can_quote_from_a_talk_or_what_is_only_for_older_apps(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let said = s.talk(&s.ann, &club.parts[0], "the dragon wins").await;
+    let voice = s.ann.voice_channel(&s.id).await;
+    let asks = json!({ "body": "chess", "players": { "places": 3, "channel_id": voice } });
+    let asks = s.ann.post_message(&s.channel, asks).await.ok(201);
+    for message in [said, asks] {
+        assert_eq!(message["quotable"], false);
+        s.ann.put(&format!("/messages/{}/quote", text(&message["id"])), json!({})).await.ok(409);
+    }
+    let quotes = s.bob.get(&format!("/servers/{}/quotes", s.id)).await.ok(200);
+    assert!(!quotes.to_string().contains("dragon"), "{quotes}");
+}

@@ -31,6 +31,11 @@ enum ShareFormat {
   static final Set<ShareFormat> playedHere =
       Platform.isWindows || Platform.isLinux ? const {av1} : const {};
 
+  /// The newer format that is called [codec], such as `video/AV1`.
+  static ShareFormat? ofCodec(String? codec) => newer
+      .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+      .firstOrNull;
+
   /// The newer formats among [names], which come from another program or app. It leaves out
   /// those that this version doesn't know.
   static Set<ShareFormat> named(Object? names) => {

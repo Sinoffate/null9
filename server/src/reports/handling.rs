@@ -477,7 +477,7 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
 }
 
 /// Deletes a message, but keeps what it takes to bring it back. Its reactions,
-/// votes, answers, pin and previews of links are gone for good.
+/// votes, answers, pin, quote and previews of links are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,
@@ -637,9 +637,12 @@ pub(super) async fn bring_back(
 
 /// From here on, the message is a deleted one.
 async fn drop_hidden(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM hidden_messages WHERE report_id = $1")
-        .bind(report_id)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "WITH gone AS (DELETE FROM hidden_messages WHERE report_id = $1 RETURNING message_id)
+         DELETE FROM refused_quotes WHERE message_id IN (SELECT message_id FROM gone)",
+    )
+    .bind(report_id)
+    .execute(db)
+    .await?;
     Ok(())
 }

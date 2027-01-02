@@ -112,12 +112,15 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
         None => None,
     };
     let seq = events::emit(db, server_id, Event::MemberJoined(user_id)).await?;
-    sqlx::query("INSERT INTO members (server_id, user_id, joined_seq) VALUES ($1, $2, $3)")
-        .bind(server_id)
-        .bind(user_id)
-        .bind(seq)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO members (server_id, user_id, joined_seq, welcome_due)
+         VALUES ($1, $2, $3, EXISTS (SELECT FROM welcome WHERE server_id = $1 AND is_on))",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(seq)
+    .execute(&mut *db)
+    .await?;
     let entry = Entry::new("member_joined").person(made_by).detail("invite_id", invite_id);
     entry.add_by(db, server_id, Some(user_id)).await?;
     if let Some(role_id) = role_id {
