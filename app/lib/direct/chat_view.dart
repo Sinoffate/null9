@@ -191,6 +191,7 @@ class _ChatViewState extends State<ChatView> {
           onFindTime: null,
           onPlanGameNight: null,
           onAddTask: null,
+          onWriteCost: null,
           onSend: _send,
           // Nobody sees who is typing in a private conversation.
           onTyped: (_) {},

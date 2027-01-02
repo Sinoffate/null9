@@ -7,6 +7,7 @@ import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
+import '../costs/cost_news.dart';
 import '../tasks/task_news.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
@@ -55,6 +56,7 @@ class Notifier {
     this._openHealth,
     this._openCopy,
     this._openTask = _ignore,
+    this._openAsk,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
@@ -108,6 +110,8 @@ class Notifier {
   final void Function(GivenTask task) _openTask;
   static void _ignore(GivenTask _) {}
 
+  final void Function(AskedList ask)? _openAsk;
+
   bool _holds(ArrivedMessage arrival) =>
       arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
 
@@ -118,6 +122,9 @@ class Notifier {
 
   /// The notifications about tasks, by the id of the task.
   final _tasks = <String, ({int id, GivenTask task})>{};
+
+  /// The same for lists of shared costs that the person was asked to join.
+  final _asks = <String, ({int id, AskedList ask})>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -262,7 +269,11 @@ class Notifier {
     _clearWhere(
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
-    if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
+    if (_isHeldBack()) ...[
+      clearDirect(),
+      replaceTasks(const []),
+      replaceAsks(const []),
+    ],
   ]);
 
   /// Says that someone gave this person a task.
@@ -303,6 +314,46 @@ class Notifier {
           if (shown.title != task.title) taskGiven(task, alerts: false),
         ] else if (isNews?.call(task) ?? true)
           taskGiven(task),
+    ]);
+  }
+
+  /// Says that someone asked this person to join a list of shared costs. It never has an
+  /// amount, or what was paid.
+  Future<void> askedForCosts(AskedList ask) {
+    final id = _ids.putIfAbsent('costs ${ask.id}', () => _ids.length + 1);
+    _asks[ask.id] = (id: id, ask: ask);
+    final by = noticeText(ask.byName);
+    final channel = noticeText(ask.channelName);
+    final notice = Notice(
+      id: id,
+      title:
+          '$by asks you to join a list of shared costs · #$channel · '
+          '${noticeText(ask.serverName)}',
+      body: _settings.value.hideText || ask.name.isEmpty
+          ? 'Open Null9 to see it.'
+          : noticeText(ask.name),
+    );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  Future<void> clearAsk(String listId) => switch (_asks.remove(listId)) {
+    final shown? => _inOrder(() => _system.clear(shown.id)),
+    null => Future.value(),
+  };
+
+  /// As [replaceTasks], for the lists that the person was asked to join.
+  Future<void> replaceAsks(
+    List<AskedList> wanted, {
+    bool Function(AskedList ask)? isNews,
+  }) {
+    if (_isHeldBack()) wanted = const [];
+    final ids = {for (final ask in wanted) ask.id};
+    return Future.wait([
+      for (final id in [..._asks.keys])
+        if (!ids.contains(id)) clearAsk(id),
+      for (final ask in wanted.reversed)
+        if (!_asks.containsKey(ask.id) && (isNews?.call(ask) ?? true))
+          askedForCosts(ask),
     ]);
   }
 
@@ -368,6 +419,8 @@ class Notifier {
     _clearWhere((arrival) => arrival.channel.id == channelId),
     for (final shown in [..._tasks.values])
       if (shown.task.channelId == channelId) clearTask(shown.task.id),
+    for (final shown in [..._asks.values])
+      if (shown.ask.channelId == channelId) clearAsk(shown.ask.id),
   ]);
 
   Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
@@ -711,6 +764,7 @@ class Notifier {
     _others.clear();
     _shownDirect.clear();
     _tasks.clear();
+    _asks.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
@@ -757,6 +811,9 @@ class Notifier {
     }
     for (final shown in _tasks.values) {
       if (shown.id == id) return _openTask(shown.task);
+    }
+    for (final shown in _asks.values) {
+      if (shown.id == id) return _openAsk?.call(shown.ask);
     }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);

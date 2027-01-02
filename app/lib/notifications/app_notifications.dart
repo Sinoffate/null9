@@ -24,6 +24,7 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../costs/cost_news.dart';
 import '../tasks/task_news.dart';
 import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
@@ -72,6 +73,7 @@ class AppNotifications {
         },
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
+        openAsk: _openedAsks.add,
         textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
@@ -223,6 +225,13 @@ class AppNotifications {
   /// The tasks that others give this person. Null while nobody is signed in.
   TaskNews? taskNews;
 
+  late final ToldTasks _toldAsks = ToldTasks(_device, 'costs.told');
+  final _openedAsks = _Clicks<AskedList>();
+
+  /// The lists of shared costs that others asked this person to join. Null while nobody is
+  /// signed in.
+  CostNews? costNews;
+
   final _openedChannels = StreamController<String>.broadcast();
 
   /// Voice channels to show, because a notification about a knock was clicked.
@@ -257,6 +266,9 @@ class AppNotifications {
 
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
+
+  /// Lists of shared costs whose notification was clicked.
+  Stream<AskedList> get openedAsks => _openedAsks.stream;
 
   /// Events whose notification was clicked.
   Stream<EventNotice> get openedEvents => _openedEvents.stream;
@@ -316,6 +328,9 @@ class AppNotifications {
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
+    _openedAsks.forget();
+    costNews?.dispose();
+    costNews = null;
     if (_session != null) {
       _events?.clearAll();
       _votes?.clearAll();
@@ -339,6 +354,16 @@ class AppNotifications {
       isInFront: _isInFront,
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
+    );
+    costNews = CostNews(
+      session,
+      told: _toldAsks,
+      settings: _store.settings,
+      isReady: () => _store.current,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      isInFront: _isInFront,
+      notify: _onAsk,
+      clear: (id) => unawaited(_notifier?.clearAsk(id)),
     );
     session.knocks.addListener(_onKnocks);
     final notifier = _notifier;
@@ -458,6 +483,12 @@ class AppNotifications {
     unawaited(_notifier?.taskGiven(task));
   }
 
+  /// The same for a list of shared costs that they were asked to join.
+  void _onAsk(AskedList ask) {
+    if (_isInFront() || phone?.isOn == false) return;
+    unawaited(_notifier?.askedForCosts(ask));
+  }
+
   void _onNotices(Notices notices, Map<String, int> known) {
     unawaited(
       _notifier!.replace(
@@ -477,19 +508,32 @@ class AppNotifications {
         },
       ),
     );
+    unawaited(
+      _notifier!.replaceAsks(
+        notices.costs,
+        isNews: (ask) {
+          final isNews = !_toldAsks.contains(ask.id);
+          if (isNews && !_app.streamerMode.holdsBack) _toldAsks.add(ask.id);
+          return isNews;
+        },
+      ),
+    );
   }
 
   void _onSettings() {
     final isQuiet = _store.settings.value.doNotDisturb;
     if (isQuiet == _wasQuiet) return;
     _wasQuiet = isQuiet;
-    if (!isQuiet) taskNews?.refresh();
+    if (isQuiet) return;
+    taskNews?.refresh();
+    costNews?.refresh();
   }
 
   bool _wasQuiet = false;
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    costNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.knocks != KnockTelling.everything) {
       unawaited(_notifier?.clearKnocks((_) => true));
@@ -901,6 +945,7 @@ class AppNotifications {
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
+    costNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
@@ -920,6 +965,7 @@ class AppNotifications {
     _healthOpened.close();
     _copiesOpened.close();
     _openedTasks.close();
+    _openedAsks.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
     unawaited(_openedChannels.close());

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../costs/costs_view.dart';
 import '../decisions/decisions_view.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
@@ -12,7 +13,10 @@ enum KeptTab {
   pins('Pins'),
   decisions('Decisions'),
   tasks('Tasks'),
-  files('Files');
+  files('Files'),
+
+  /// Only for people on a list of shared costs, and those who were asked to join one.
+  costs('Costs');
 
   const KeptTab(this.label);
   final String label;
@@ -31,6 +35,8 @@ class KeptHere extends StatefulWidget {
     this.decision,
     this.taskId,
     required this.onTask,
+    this.costListId,
+    required this.onCostList,
   });
 
   final Session session;
@@ -51,6 +57,10 @@ class KeptHere extends StatefulWidget {
   final String? taskId;
   final ValueChanged<String?> onTask;
 
+  /// The list of shared costs that was chosen, or null for the first one.
+  final String? costListId;
+  final ValueChanged<String?> onCostList;
+
   @override
   State<KeptHere> createState() => _KeptHereState();
 }
@@ -66,6 +76,7 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
 
   /// Also behind the other tabs, because only the list says whether there is a tab for it.
   late final bool _loadsDecisions = widget.session.showsDecisions;
+  late final bool _loadsCosts = widget.session.hasCosts(widget.channel);
 
   @override
   void initState() {
@@ -73,6 +84,7 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
     if (_loadsDecisions) {
       widget.session.decisions.lists.show(widget.channel.id);
     }
+    if (_loadsCosts) widget.session.costs.titles.show(widget.channel.id);
   }
 
   @override
@@ -92,6 +104,7 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
     if (_loadsDecisions) {
       widget.session.decisions.lists.hide(widget.channel.id);
     }
+    if (_loadsCosts) widget.session.costs.titles.hide(widget.channel.id);
     _controller.dispose();
     super.dispose();
   }
@@ -132,6 +145,12 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             session: widget.session,
             channel: widget.channel,
             onOpen: widget.onOpen,
+          ),
+          KeptTab.costs => CostsView(
+            session: widget.session,
+            channel: widget.channel,
+            listId: widget.costListId,
+            onList: widget.onCostList,
           ),
         },
       ),

@@ -28,6 +28,7 @@ import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
+import '../costs/cost_api.dart';
 import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
 import '../two_factor/models.dart';
@@ -60,6 +61,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Who paid what for whom.
+  CostApi get costs;
 
   /// Private messages.
   DirectApi get direct;

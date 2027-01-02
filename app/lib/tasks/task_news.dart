@@ -46,11 +46,12 @@ class GivenTask {
   final DateTime? due;
 }
 
-/// The tasks that this device told about, so that it tells once, also after a restart.
+/// The tasks that this device told about, so that it tells once, also after a restart. Other
+/// things that are told once have another name here.
 class ToldTasks {
-  ToldTasks(this._device);
+  ToldTasks(this._device, [this._name = 'tasks.told']);
 
-  static const _name = 'tasks.told';
+  final String _name;
   static const _most = 200;
 
   final Settings _device;

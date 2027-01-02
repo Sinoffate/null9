@@ -250,6 +250,13 @@ without the switch "Try what comes after 0.5.0", which
 - People with the new permission "Restart game servers" can restart one that hangs. Null9 first says who is
   playing, and everyone sees who did it. At first only the owner and administrators have it.
 
+- **Shared costs.** "Write down a cost", in the plus beside the message box, starts a list for pizza or a rented
+  server. Say who paid and who shares it, in equal parts or not, and everyone on the list sees who owes whom.
+- Each person is asked before they are on a list, and only the people on it see that it exists. Whoever runs the
+  server can read it. Lists are in the tab "Costs" of "Kept here".
+- Money that was paid back counts once whoever got it says so. A cost that someone says is not right doesn't count
+  until that is settled. Null9 never moves money and never reminds anyone.
+
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
   connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.

@@ -2,7 +2,7 @@
 
 Six more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **Of it, only the server part of [shared costs](../server-api.md#shared-costs) is built.** The
+plan and its places the same day. **Of it, only [shared costs](#who-paid-for-what) are built.** The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |

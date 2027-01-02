@@ -67,6 +67,7 @@ import '../two_factor/models.dart';
 import '../game_shelf/section_draft.dart';
 import '../game_shelf/section_work.dart';
 import '../game_shelf/shelves.dart';
+import '../costs/costs.dart';
 import '../tasks/channel_tasks.dart';
 import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
@@ -575,6 +576,7 @@ class Session extends ChangeNotifier {
   );
   late final tournaments = Tournaments(api.tournaments);
   late final decisions = Decisions(api);
+  late final costs = Costs(api.costs);
 
   /// The timer of the call that this device is in.
   late final CallTimers timer;
@@ -852,6 +854,7 @@ class Session extends ChangeNotifier {
   final _voteNotices = StreamController<VoteNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
+  final _costNews = StreamController<LiveCosts>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -1023,6 +1026,8 @@ class Session extends ChangeNotifier {
 
   /// Each [LiveTaskGiven] and [LiveTaskSeen].
   Stream<LiveUpdate> get taskNews => _taskNews.stream;
+
+  Stream<LiveCosts> get costNews => _costNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1767,6 +1772,7 @@ class Session extends ChangeNotifier {
   /// more than was here.
   void _dropChannels(Set<String> channelIds) {
     tasks.forget(channelIds);
+    channelIds.forEach(costs.titles.changed);
     final closing = [
       for (final timeline in _open)
         if (channelIds.contains(timeline.channelId)) timeline,
@@ -1851,6 +1857,7 @@ class Session extends ChangeNotifier {
         _messageChanges.add(null);
         tournaments.changed(serverId);
         decisions.lists.allChanged();
+        costs.missed();
         final channels = _details[serverId]?.channels ?? const [];
         counters.miss([for (final channel in channels) channel.id]);
         for (final channel in channels) {
@@ -1975,6 +1982,11 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveCosts(:final channelId, :final listId):
+        if (triesLater && _cursors.containsKey(update.serverId)) {
+          costs.changed(channelId, listId);
+          _costNews.add(update);
+        }
       case LiveKnock(:final channelId, :final knock):
         knocks.onKnock(channelId, knock);
       case LiveKnockEnded(:final channelId, :final userId, :final by):
@@ -2507,6 +2519,7 @@ class Session extends ChangeNotifier {
     if (_wasReady) {
       _reconnections.add(null);
       predictions.reconnected();
+      costs.missed();
       unawaited(loadAccount());
       _friends.changed();
       _members.keys.forEach(_loadMembers);
@@ -2761,6 +2774,12 @@ class Session extends ChangeNotifier {
       triesLater &&
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
+
+  /// Whether the person can share costs in [channel].
+  bool hasCosts(Channel channel) =>
+      triesLater &&
+      channel.kind == ChannelKind.text &&
+      (_details[_serverOf(channel.id)]?.hasCosts ?? false);
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
@@ -4363,6 +4382,7 @@ class Session extends ChangeNotifier {
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
+    costs.dispose();
     aiLine.dispose();
     _talking.dispose();
     _connections.dispose();
@@ -4415,6 +4435,7 @@ class Session extends ChangeNotifier {
       _voteNotices,
       _reads,
       _taskNews,
+      _costNews,
       _deletions,
       _messageChanges,
       _lostChannels,
