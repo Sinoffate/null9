@@ -84,7 +84,7 @@ def started(*command, **options):
 
 
 @contextlib.contextmanager
-def voices(names=("stays", "moves")):
+def voices():
     """A speaker for each program, and a microphone that hears someone talk all the time.
 
     The one who moves talks backwards. With the same words on both sides, each app would take
@@ -102,7 +102,7 @@ def voices(names=("stays", "moves")):
     try:
         # The emulator of a phone needs its own before it starts.
         there = run("pactl", "list", "short", "sinks").split()
-        for name, heard in zip(names, (samples, samples[::-1])):
+        for name, heard in (("stays", samples), ("moves", samples[::-1])):
             for sink in {name, f"{name}-voice"}.difference(there):
                 modules.append(run(
                     "pactl", "load-module", "module-null-sink", f"sink_name={sink}").strip())
