@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/screens/sign_row.dart';
 import 'package:null9/sounds/tones.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/timer/server_clock.dart';
 import 'package:null9/timer/start_timer.dart';
 import 'package:null9/timer/timer_sign.dart';
@@ -44,12 +45,14 @@ void main() {
     int pause = 0,
     int rounds = 1,
     String? stoppedBy,
+    String name = '',
   }) => {
     'by': by,
     'started_at': startedAt,
     'round_seconds': minutes * 60,
     'break_seconds': pause * 60,
     'rounds': rounds,
+    'name': name,
     if (stoppedBy != null) ...{'stopped': true, 'stopped_by': stoppedBy},
   };
 
@@ -186,6 +189,79 @@ void main() {
     final before = it.session.timer.moment.value!.seconds;
     await tester.pump(const Duration(seconds: 1));
     expect(it.session.timer.moment.value!.seconds, before - 1);
+  });
+
+  testDesktop('It waits longer each time that the server does not tell its '
+      'time, and not at all without a timer', (tester) async {
+    await join(tester);
+    var asked = 0;
+    var isDown = true;
+    final works = it.api.clock;
+    it.api.clock = () {
+      asked++;
+      return isDown
+          ? throw const ApiException(ApiProblem.offline, 'No answer.')
+          : works();
+    };
+    await tell(tester, timer(minutes: 60));
+    expect(asked, 1);
+    // Whatever else happens in the call is no reason to ask.
+    for (var n = 0; n < 5; n++) {
+      await tell(tester, timer(minutes: 60));
+    }
+    expect(asked, 1);
+    Future<void> wait(int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pump();
+    }
+
+    await wait(6);
+    expect(asked, 2);
+    await wait(6);
+    expect(asked, 2);
+    await wait(5);
+    expect(asked, 3);
+
+    await tell(tester, null);
+    await wait(600);
+    expect(asked, 3);
+
+    isDown = false;
+    await tell(tester, timer(startedAt: works(), minutes: 60));
+    await tester.pump();
+    expect(find.byType(TimerSign), findsOneWidget);
+    expect(it.session.timer.moment.value!.seconds, closeTo(3600, 2));
+    await tell(tester, null);
+  });
+
+  testDesktop('Streamer mode hides an invite in its name', (tester) async {
+    final handle = tester.ensureSemantics();
+    const name = 'null9.example/#abcdef';
+    await join(tester);
+    await tell(tester, timer(name: name, rounds: 3, pause: 1, minutes: 1));
+    expect(find.textContaining('abcdef'), findsWidgets);
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pump();
+    void expectHidden() {
+      expect(find.textContaining('(invite hidden)'), findsWidgets);
+      expect(find.textContaining('abcdef'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('abcdef')), findsNothing);
+    }
+
+    expectHidden();
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    expectHidden();
+    tester.takeAnnouncements();
+    for (var n = 0; n < 125; n++) {
+      await tester.pump(const Duration(seconds: 1));
+      if (n == 65) expectHidden();
+    }
+    final said = [for (final one in tester.takeAnnouncements()) one.message];
+    expect(said, contains('(invite hidden) 2 of 3'));
+    expect(said.join(), isNot(contains('abcdef')));
+    await tell(tester, null);
+    handle.dispose();
   });
 
   testDesktop('It is not there without the switch', (tester) async {

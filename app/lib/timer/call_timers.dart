@@ -32,7 +32,10 @@ class CallTimers extends ChangeNotifier {
   /// Anything older is not worth a sound any more, for example after the device slept.
   static const _fresh = Duration(seconds: 3);
   static const _soonOver = 10;
-  static const _tryAgain = Duration(seconds: 5);
+
+  /// How long to wait after the server didn't tell its time. It doubles each time.
+  static const _firstWait = Duration(seconds: 5);
+  static const _longestWait = Duration(minutes: 2);
 
   final Session _session;
   final ServerClock _clock;
@@ -44,7 +47,15 @@ class CallTimers extends ChangeNotifier {
   /// The one that the person put away after its end, or stopped.
   CallTimer? _closed;
   Timer? _next;
+
+  /// Asks for the server's time again after a failure.
   Timer? _again;
+  Duration _wait = _firstWait;
+  bool _isAsking = false;
+
+  /// Whether what the clock knows can be believed. Not after a sleep or a lost connection.
+  bool _isClockRight = false;
+  late bool _wasConnected = isConnected;
 
   /// The time of this device when the last second was counted, to notice that it slept.
   DateTime? _countedAt;
@@ -126,37 +137,63 @@ class CallTimers extends ChangeNotifier {
     refresh();
   }
 
+  /// The timer that the server told of, if it is one to show.
+  CallTimer? get _told {
+    final told = _session.triesLater ? _session.timerInCall : null;
+    if (told == null || told.isSameAs(_closed)) return null;
+    final isStoppedHere =
+        told.isStopped && told.stoppedBy == _session.account.id;
+    return isStoppedHere ? null : told;
+  }
+
   /// Looks again at what the server said last, and at whether timers are shown at all.
   void refresh() {
     if (_isDisposed) return;
-    final told = _session.triesLater ? _session.timerInCall : null;
-    if (told == null || told.isSameAs(_closed)) return _show(null);
-    if (told == _timer && _moment.value != null) return;
-    if (told.isStopped && told.stoppedBy == _session.account.id) {
+    final told = _told;
+    if (told == null) {
+      _forgetFailures();
       return _show(null);
     }
-    if (_clock.now == null) {
-      _measure();
-      return;
-    }
-    _show(told);
+    if (told == _timer && _moment.value != null) return;
+    if (!_isClockRight) _measure();
+    if (_clock.now != null) _show(told);
   }
 
-  void _measure() {
+  void _forgetFailures() {
     _again?.cancel();
+    _wait = _firstWait;
+  }
+
+  /// Does nothing while it asks already, or waits after a failure.
+  void _measure() {
+    if (_isAsking || (_again?.isActive ?? false)) return;
+    _isAsking = true;
     unawaited(
       _clock.measure().then((worked) {
+        _isAsking = false;
         if (_isDisposed) return;
-        if (worked) return _moment.value == null ? refresh() : _count();
-        _again = Timer(_tryAgain, _measure);
+        if (worked) {
+          _isClockRight = true;
+          _wait = _firstWait;
+          return _moment.value == null ? refresh() : _count();
+        }
+        // Without a timer there is nothing to ask for. The next one asks.
+        if (_told == null) return;
+        _again = Timer(_wait, _measure);
+        final next = _wait * 2;
+        _wait = next > _longestWait ? _longestWait : next;
       }),
     );
   }
 
   /// This device may have slept, and its clock with it.
   void _onLive() {
-    if (_session.liveStatus.value.isConnected && _clock.now != null) {
-      _measure();
+    final isBack = isConnected && !_wasConnected;
+    _wasConnected = isConnected;
+    if (isBack) {
+      _isClockRight = false;
+      _forgetFailures();
+      if (_told != null) _measure();
     }
     notifyListeners();
   }
@@ -243,7 +280,10 @@ class CallTimers extends ChangeNotifier {
     final before = _countedAt;
     _countedAt = now;
     if (before == null || _moment.value == null) return;
-    if (now.difference(before).abs() > const Duration(seconds: 5)) _measure();
+    if (now.difference(before).abs() > const Duration(seconds: 5)) {
+      _isClockRight = false;
+      _measure();
+    }
   }
 
   @override

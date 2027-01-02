@@ -666,6 +666,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onTimer(TimerNews news) {
     final timers = _session.timer;
     final plan = timers.timer!.plan;
+    final mode = widget.app.streamerMode;
+    // Others may hear a screen reader too.
+    String safe(String text) =>
+        mode.hidesDetails ? mode.withoutInvites(text) : text;
     _say(switch (news) {
       TimerNews.started =>
         '${timers.starter} started a timer, ${minutesText(plan.round.inMinutes)}'
@@ -673,7 +677,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       TimerNews.tenSecondsLeft => '10 seconds left',
       TimerNews.roundOver when plan.pause > Duration.zero => 'Break',
       TimerNews.roundOver ||
-      TimerNews.pauseOver => plan.titleOf(timers.moment.value!.number),
+      TimerNews.pauseOver => safe(plan.titleOf(timers.moment.value!.number)),
       TimerNews.timeUp => 'Time is up',
       TimerNews.stopped => '${timers.stopper} stopped the timer',
     });
