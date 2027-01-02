@@ -1,0 +1,352 @@
+//! Apps that cover the screen: while a window of one of them is open on it, nothing of the screen goes
+//! out. These are the rules. capture/windows/guard.rs looks at the windows.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::protocol::Report;
+
+/// How long nothing goes out after the last sign of such an app. Windows fades windows out. In the
+/// trial, tests/never_show, pictures still showed one after 400 milliseconds.
+pub const REST: Duration = Duration::from_secs(1);
+
+/// How many apps there may be.
+pub const MOST: usize = 50;
+
+/// The longest name of a file in Windows.
+const LONGEST_NAME: usize = 255;
+
+/// Programs of Windows that have windows for everything. With one of these, the share would be covered
+/// all the time.
+const NEVER: [&str; 2] = ["explorer.exe", "applicationframehost.exe"];
+
+/// The apps to look for, from the app to the thread that captures.
+#[derive(Default)]
+pub struct List(Mutex<Wishes>);
+
+#[derive(Default)]
+struct Wishes {
+    names: Vec<String>,
+    is_new: bool,
+    try_again: bool,
+}
+
+impl List {
+    /// Looks for these from now on.
+    pub fn set(&self, names: &[String]) {
+        let mut wishes = self.wishes();
+        wishes.names = names.iter().map(|name| name.to_lowercase()).collect();
+        wishes.is_new = true;
+    }
+
+    /// The names in small letters, if they changed since the last call.
+    pub fn changed(&self) -> Option<Vec<String>> {
+        let mut wishes = self.wishes();
+        std::mem::take(&mut wishes.is_new).then(|| wishes.names.clone())
+    }
+
+    /// The person wants to go on after the check failed.
+    pub fn try_again(&self) {
+        self.wishes().try_again = true;
+    }
+
+    /// Whether the person wanted that since the last call.
+    pub fn wants_again(&self) -> bool {
+        std::mem::take(&mut self.wishes().try_again)
+    }
+
+    fn wishes(&self) -> MutexGuard<'_, Wishes> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What a source gets to look for the apps, and to say what it found.
+pub struct Apps<'a> {
+    pub list: &'a List,
+    pub tell: &'a dyn Fn(Report),
+}
+
+/// Whether the app may ask for these. Each one is the name of a program's file, and never a path: many
+/// programs move to another folder with each update, and would go out from then on.
+pub fn make_sense(names: &[String]) -> bool {
+    names.len() <= MOST
+        && names.iter().all(|name| {
+            !name.is_empty()
+                && name.encode_utf16().count() <= LONGEST_NAME
+                && !name.contains(['\\', '/', ':', '\0'])
+                && !NEVER.contains(&name.to_lowercase().as_str())
+        })
+}
+
+/// A reason to let nothing out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sign {
+    /// A window of this app is on the screen, or was since the check before. It counts by its place in
+    /// the list.
+    App(usize),
+    /// A window is there, and Windows does not say whose it is.
+    Unknown,
+}
+
+/// The check did not work.
+#[derive(Debug, PartialEq)]
+pub struct Failed;
+
+/// What Windows told about a window since the check before.
+#[derive(Clone, Copy, Debug)]
+pub struct Told {
+    /// It moved, or came back from somewhere. Otherwise it only showed or hid.
+    pub has_moved: bool,
+    /// At the check before, it was open beside the shared screen.
+    pub was_beside: bool,
+    pub now: Now,
+}
+
+/// Where that window is now, even if it does not show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Now {
+    OnScreen,
+    Beside,
+    Gone,
+}
+
+impl Told {
+    /// Whether the window may have been on the shared screen in between. Someone can work with such
+    /// an app on another screen, and its menus come and go all the time.
+    pub fn counts(self) -> bool {
+        match self.now {
+            Now::OnScreen => true,
+            // A program can show its window first, and then move it to where it was last time.
+            Now::Beside => self.has_moved && !self.was_beside,
+            Now::Gone => self.has_moved || !self.was_beside,
+        }
+    }
+}
+
+/// Lets a picture out only if a check after it finds nothing, and nothing was found for a while.
+#[derive(Debug, Default)]
+pub struct Gate {
+    state: State,
+    told: Option<Hides>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum State {
+    /// The pictures come from a capture that began when all was clean.
+    #[default]
+    Open,
+    Held {
+        sign: Sign,
+        /// When there was a sign last, or may have been.
+        last: Instant,
+        /// Whether the check before found one. It may have been there until the next check.
+        was_there: bool,
+    },
+    /// A check did not work. It takes the person to go on.
+    Stopped,
+}
+
+/// Why nothing goes out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hides {
+    Sign(Sign),
+    Failed,
+}
+
+impl Gate {
+    /// Whether a picture from before this check may go out.
+    pub fn passes(&mut self, found: Result<Option<Sign>, Failed>, now: Instant) -> bool {
+        self.state = match (found, self.state) {
+            (Err(Failed), _) | (_, State::Stopped) => State::Stopped,
+            (Ok(Some(sign)), _) => State::Held { sign, last: now, was_there: true },
+            (Ok(None), State::Held { sign, was_there: true, .. }) => {
+                State::Held { sign, last: now, was_there: false }
+            }
+            (Ok(None), state) => state,
+        };
+        self.state == State::Open
+    }
+
+    /// Goes on after a check that did not work, as if something had been there until now.
+    pub fn try_again(&mut self, now: Instant) {
+        if self.state == State::Stopped {
+            self.state = State::Held { sign: Sign::Unknown, last: now, was_there: true };
+        }
+    }
+
+    /// Whether the last check let pictures out.
+    pub fn is_open(&self) -> bool {
+        self.state == State::Open
+    }
+
+    /// Whether the rest is over, so that a new capture may begin. What the old one still has can be
+    /// from before. Every picture of the new one still needs a check.
+    pub fn is_over(&self, now: Instant) -> bool {
+        matches!(self.state, State::Held { last, was_there: false, .. }
+            if now.saturating_duration_since(last) >= REST)
+    }
+
+    /// The new capture has begun, and nothing is left of the old one.
+    pub fn open(&mut self) {
+        self.state = State::Open;
+    }
+
+    /// What to tell the app, if that changed. `is_out` says whether a picture went out just now.
+    pub fn news(&mut self, is_out: bool) -> Option<Report> {
+        let now = match self.state {
+            State::Open => None,
+            State::Held { sign, .. } => Some(Hides::Sign(sign)),
+            State::Stopped => Some(Hides::Failed),
+        };
+        // The new capture has to show that it works first.
+        if now == self.told || (now.is_none() && !is_out) {
+            return None;
+        }
+        self.told = now;
+        Some(match now {
+            None => Report::AppsGone,
+            Some(Hides::Sign(Sign::App(app))) => Report::AppOpen { app: Some(app) },
+            Some(Hides::Sign(Sign::Unknown)) => Report::AppOpen { app: None },
+            Some(Hides::Failed) => Report::Unchecked,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLEAN: Result<Option<Sign>, Failed> = Ok(None);
+    const MAIL: Result<Option<Sign>, Failed> = Ok(Some(Sign::App(1)));
+
+    fn ms(count: u64) -> Duration {
+        Duration::from_millis(count)
+    }
+
+    #[test]
+    fn holds_every_picture_until_a_new_capture() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        assert!(gate.passes(CLEAN, start));
+        assert!(!gate.passes(MAIL, start + ms(16)));
+        // It may have gone just before this check.
+        assert!(!gate.passes(CLEAN, start + ms(500)));
+        assert!(!gate.is_over(start + ms(1499)));
+        assert!(gate.is_over(start + ms(1500)));
+        // The old capture can still have a picture from before.
+        assert!(!gate.passes(CLEAN, start + ms(1600)));
+        gate.open();
+        assert!(gate.passes(CLEAN, start + ms(1700)));
+    }
+
+    #[test]
+    fn rests_anew_after_each_sign() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        for at in [0, 900, 1800] {
+            assert!(!gate.passes(MAIL, start + ms(at)));
+            assert!(!gate.is_over(start + ms(at + 5000)), "no check says that it is gone");
+            assert!(!gate.passes(CLEAN, start + ms(at + 10)));
+            assert!(!gate.is_over(start + ms(at + 900)));
+        }
+        assert!(gate.is_over(start + ms(2810)));
+        // Another sign can come between the new capture and its first picture.
+        gate.open();
+        assert!(!gate.passes(Ok(Some(Sign::Unknown)), start + ms(2820)));
+        assert!(!gate.passes(CLEAN, start + ms(2830)));
+    }
+
+    #[test]
+    fn a_failed_check_stops_it_until_the_person_goes_on() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        assert!(!gate.passes(Err(Failed), start));
+        for at in [10, 20, 5000] {
+            assert!(!gate.passes(CLEAN, start + ms(at)));
+            assert!(!gate.is_over(start + ms(at)));
+        }
+        gate.try_again(start + ms(6000));
+        assert!(!gate.is_over(start + ms(9000)), "there was no check yet");
+        assert!(!gate.passes(CLEAN, start + ms(6010)));
+        assert!(!gate.is_over(start + ms(7009)));
+        assert!(gate.is_over(start + ms(7010)));
+        assert!(!gate.passes(Err(Failed), start + ms(7020)));
+        assert!(!gate.is_over(start + ms(9000)));
+    }
+
+    #[test]
+    fn trying_again_changes_nothing_without_a_failed_check() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        gate.try_again(start);
+        assert!(gate.passes(CLEAN, start));
+        assert!(!gate.passes(MAIL, start));
+        assert!(!gate.passes(CLEAN, start));
+        gate.try_again(start + ms(900));
+        assert!(gate.is_over(start + ms(1000)));
+    }
+
+    #[test]
+    fn tells_the_app_only_what_changed() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        gate.passes(CLEAN, start);
+        assert_eq!(gate.news(true), None);
+        gate.passes(MAIL, start);
+        assert_eq!(gate.news(false), Some(Report::AppOpen { app: Some(1) }));
+        gate.passes(CLEAN, start);
+        assert_eq!(gate.news(false), None);
+        gate.passes(Ok(Some(Sign::Unknown)), start);
+        assert_eq!(gate.news(false), Some(Report::AppOpen { app: None }));
+        gate.open();
+        assert_eq!(gate.news(false), None, "no picture came yet");
+        gate.passes(CLEAN, start);
+        assert_eq!(gate.news(true), Some(Report::AppsGone));
+        assert_eq!(gate.news(true), None);
+        gate.passes(Err(Failed), start);
+        assert_eq!(gate.news(false), Some(Report::Unchecked));
+    }
+
+    #[test]
+    fn what_happens_beside_the_screen_does_not_count() {
+        let told = |has_moved, was_beside, now| Told { has_moved, was_beside, now }.counts();
+        for (has_moved, was_beside) in [(false, false), (false, true), (true, false), (true, true)]
+        {
+            assert!(told(has_moved, was_beside, Now::OnScreen));
+        }
+        // A menu of a window on another screen.
+        assert!(!told(false, false, Now::Beside));
+        assert!(!told(true, true, Now::Beside));
+        // It showed somewhere, and moved there.
+        assert!(told(true, false, Now::Beside));
+        // Nobody can say any more where it was.
+        assert!(told(false, false, Now::Gone));
+        assert!(told(true, true, Now::Gone));
+        assert!(!told(false, true, Now::Gone));
+    }
+
+    #[test]
+    fn takes_only_names_of_files() {
+        let take =
+            |names: &[&str]| make_sense(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert!(take(&[]));
+        assert!(take(&["Passwords.exe", "Почта.exe"]));
+        for wrong in ["", "C:\\a.exe", "a/b.exe", "a:b", "Explorer.EXE", "ApplicationFrameHost.exe"]
+        {
+            assert!(!take(&["Passwords.exe", wrong]), "{wrong}");
+        }
+        assert!(!take(&[&"a".repeat(256)]));
+        assert!(take(&["a.exe"; MOST]));
+        assert!(!take(&["a.exe"; MOST + 1]));
+    }
+
+    #[test]
+    fn hands_over_each_wish_once() {
+        let list = List::default();
+        assert_eq!(list.changed(), None);
+        list.set(&["Mail.EXE".into()]);
+        assert_eq!(list.changed(), Some(vec!["mail.exe".into()]));
+        assert_eq!(list.changed(), None);
+        list.set(&[]);
+        assert_eq!(list.changed(), Some(vec![]));
+        assert!(!list.wants_again());
+        list.try_again();
+        assert!(list.wants_again());
+        assert!(!list.wants_again());
+    }
+}

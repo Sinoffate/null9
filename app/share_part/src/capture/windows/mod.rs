@@ -1,5 +1,7 @@
 //! Captures with Windows' own means, and encodes on the graphics card. card.cc does the work.
 
+mod guard;
+
 use std::ffi::c_void;
 use std::ptr::{NonNull, null};
 use std::slice;
@@ -7,14 +9,17 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
+use windows_sys::Win32::Foundation::RECT;
 
 use super::{Picture, Ruled, Show, Wanted, number_of};
+use crate::apps::{Apps, Failed, Gate};
 use crate::area::{Area, Scope};
 use crate::cover::Mark;
 use crate::previews::{LONGEST, Previews, Small, fit};
 use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
 use crate::rebuild::Rebuilder;
 use crate::zoom::{Part, Zoom};
+use guard::Guard;
 
 // As in card.h.
 const PROCESSOR: i32 = 0;
@@ -63,6 +68,7 @@ struct RawWanted {
     part_left: f32,
     part_top: f32,
     part_size: f32,
+    may_show: Option<MayShow>,
     wait_us: i64,
 }
 
@@ -89,6 +95,7 @@ struct RawCapture {
     _private: [u8; 0],
 }
 
+type MayShow = extern "C" fn(*mut c_void, *const i32) -> bool;
 type Take = extern "C" fn(*mut c_void, *const RawPicture);
 
 unsafe extern "C" {
@@ -99,6 +106,7 @@ unsafe extern "C" {
         take: Take,
         context: *mut c_void,
     ) -> i32;
+    fn null9_capture_renew(capture: *mut RawCapture);
     fn null9_capture_mouse(capture: *const RawCapture, across: *mut f64, down: *mut f64) -> bool;
     fn null9_capture_close(capture: *mut RawCapture);
     fn null9_encoder_works(encoder: i32, format: i32) -> bool;
@@ -149,6 +157,12 @@ impl Capture {
         is_there.then_some((across, down))
     }
 
+    /// Begins anew, so that the next picture is from after this.
+    fn renew(&mut self) {
+        // SAFETY: the capture is open.
+        unsafe { null9_capture_renew(self.0.as_ptr()) }
+    }
+
     /// Gives what there is to the taker, and waits for it until `due`. Until there is a `cover`, the
     /// pictures are marked as the screen, even if the share wants one.
     fn next(
@@ -191,6 +205,7 @@ impl Capture {
             part_left: part.left as f32,
             part_top: part.top as f32,
             part_size: part.size as f32,
+            may_show: taker.watch.is_needed().then_some(may_show),
             wait_us: wait.as_micros().try_into().unwrap_or(i64::MAX),
         };
         let context = std::ptr::from_mut(taker).cast();
@@ -248,9 +263,78 @@ impl Drawn {
     }
 }
 
+/// Looks for the apps that cover the screen.
+struct Watch<'a> {
+    apps: &'a Apps<'a>,
+    gate: Gate,
+    /// Nothing if it could not start, and then no check works.
+    guard: Option<Guard>,
+    has_names: bool,
+}
+
+impl<'a> Watch<'a> {
+    fn new(apps: &'a Apps<'a>) -> Self {
+        Self { apps, gate: Gate::default(), guard: None, has_names: false }
+    }
+
+    /// Hears what the person wants. True if it is time for a new capture.
+    fn begin_turn(&mut self) -> bool {
+        let now = Instant::now();
+        let wants_again = self.apps.list.wants_again();
+        if let Some(names) = self.apps.list.changed() {
+            self.has_names = !names.is_empty();
+            // The old one first, because both hear of the same windows.
+            self.guard = None;
+            self.guard = if self.has_names { Guard::new(names).ok() } else { None };
+            self.gate.try_again(now);
+        } else if wants_again {
+            self.gate.try_again(now);
+        }
+        let is_over = self.gate.is_over(now);
+        if is_over {
+            self.gate.open();
+        }
+        is_over
+    }
+
+    /// Without any app, nobody pays for the checks.
+    fn is_needed(&self) -> bool {
+        self.has_names || !self.gate.is_open()
+    }
+
+    /// Whether what was captured until now may go out.
+    fn passes(&mut self, screen: Option<RECT>) -> bool {
+        let found = match &mut self.guard {
+            Some(guard) => guard.look(screen),
+            None if self.has_names => Err(Failed),
+            None => Ok(None),
+        };
+        self.gate.passes(found, Instant::now())
+    }
+
+    fn tell(&mut self, is_out: bool) {
+        if let Some(news) = self.gate.news(is_out) {
+            (self.apps.tell)(news);
+        }
+    }
+}
+
+extern "C" fn may_show(taker: *mut c_void, edges: *const i32) -> bool {
+    // SAFETY: `Capture::next` gave the taker and waits for us. There are four edges until we return, or
+    // none.
+    let (taker, edges) =
+        unsafe { (&mut *taker.cast::<Taker>(), edges.cast::<[i32; 4]>().as_ref()) };
+    let screen = edges.map(|&[left, top, right, bottom]| RECT { left, top, right, bottom });
+    let passes = taker.watch.passes(screen);
+    // At once, because the app has to cover the share.
+    taker.watch.tell(false);
+    passes
+}
+
 /// Takes in the pictures.
 struct Taker<'a> {
     show: Show,
+    watch: Watch<'a>,
     previews: &'a Previews,
     /// For the format of the last picture.
     rebuilder: (Format, Rebuilder),
@@ -285,8 +369,9 @@ extern "C" fn take(taker: *mut c_void, picture: *const RawPicture) {
     }
     // SAFETY: as above.
     if let Some(picture) = unsafe { taker.read(picture) } {
-        if !matches!(picture, Picture::Withheld { .. }) {
+        if !matches!(picture, Picture::Withheld { .. } | Picture::Hidden { .. }) {
             taker.is_encoded = matches!(picture, Picture::Encoded { .. });
+            taker.watch.tell(true);
         }
         taker.show(Some(picture));
         taker.has_started = true;
@@ -305,6 +390,16 @@ impl Taker<'_> {
     unsafe fn read(&mut self, raw: &RawPicture) -> Option<Picture> {
         let captured = (raw.width.try_into().ok()?, raw.height.try_into().ok()?);
         let encoder = match raw.encoder {
+            WITHHELD if !self.watch.gate.is_open() => {
+                let size = match self.scope {
+                    Scope::Whole => Some(captured),
+                    Scope::Part(area) => Some(area.size()),
+                    Scope::Nothing => None,
+                };
+                // The cover needs to know it, and it can be so from the start.
+                self.captured = size.or(self.captured);
+                return Some(Picture::Hidden { screen: captured });
+            }
             WITHHELD => return Some(Picture::Withheld { screen: captured }),
             NVENC => Encoder::Nvenc,
             OTHER_CARD => Encoder::Card,
@@ -393,12 +488,13 @@ unsafe fn copy(raw: &RawPicture, (width, height): (u32, u32)) -> I420Buffer {
 }
 
 impl super::Source for super::Desktop {
-    fn run(self, settings: &Settings, show: Show, previews: &Previews) -> Why {
+    fn run(self, settings: &Settings, show: Show, previews: &Previews, apps: &Apps) -> Why {
         let Some(mut capture) = settings.what.and_then(|what| Capture::open(what, settings)) else {
             return Why::CannotCapture;
         };
         let mut taker = Taker {
             show,
+            watch: Watch::new(apps),
             previews,
             rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
             light_rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
@@ -415,6 +511,9 @@ impl super::Source for super::Desktop {
         let mut zoom = Zoom::default();
         let mut next = Instant::now();
         loop {
+            if taker.watch.begin_turn() {
+                capture.renew();
+            }
             let mut wanted = taker.wanted.clone();
             wanted.format = taker.ruled.instead_of(wanted.format);
             taker.wanted.clear_key_frames();

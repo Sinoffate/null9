@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use livekit::webrtc::prelude::I420Buffer;
+use null9_share::apps::Apps;
 use null9_share::area::Scope;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::cover::Mark;
@@ -56,7 +57,7 @@ impl MadeUp {
 }
 
 impl Source for MadeUp {
-    fn run(mut self, _: &Settings, mut show: Show, _: &Previews) -> Why {
+    fn run(mut self, _: &Settings, mut show: Show, _: &Previews, _: &Apps) -> Why {
         let card = if self.encoded_for.is_zero() { vec![] } else { frames(CLIP) };
         let covers = frames(COVER);
         // They always go along with the larger ones, and begin anew together with them.

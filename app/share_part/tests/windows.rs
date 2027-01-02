@@ -7,9 +7,10 @@
 
 mod common;
 
-use std::process::Command;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,10 +24,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW,
-    GetCursorInfo, GetMessageW, GetWindowRect, HWND_TOPMOST, MSG, PostMessageW, RegisterClassW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos, WM_CLOSE,
-    WNDCLASSW, WS_POPUP, WS_VISIBLE,
+    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    FindWindowW, GetCursorInfo, GetMessageW, GetWindowRect, HWND_TOPMOST, MSG, PM_REMOVE,
+    PeekMessageW, PostMessageW, RegisterClassW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetCursorPos, SetWindowPos, WM_CLOSE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
 };
 use windows_sys::w;
 
@@ -38,6 +40,9 @@ static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A window of one color, which the viewers know.
 struct Window(isize);
+
+/// The class of a window that must not go out. Its brush is magenta, which no other window here is.
+const APP: *const u16 = w!("Null9 test app");
 
 impl Window {
     fn open() -> Self {
@@ -553,6 +558,190 @@ fn shares_a_screen() {
         assert!(app.read(Instant::now() + Duration::from_secs(5)));
     }
     assert_eq!(app.reports[0]["is"], "chosen");
+}
+
+/// What a second copy of this program does in `never_shows_an_app_that_comes_and_goes`. Its name is the
+/// one on the list. Its window comes and goes, sometimes for less time than one picture.
+#[test]
+#[ignore = "only for the test below"]
+fn comes_and_goes() {
+    // SAFETY: the texts end with a zero, and the window stays on this thread.
+    unsafe {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(DefWindowProcW),
+            hInstance: GetModuleHandleW(null()),
+            hbrBackground: CreateSolidBrush(0x00ff_00ff),
+            lpszClassName: APP,
+            ..WNDCLASSW::default()
+        };
+        RegisterClassW(&raw const class);
+        let title = class.lpszClassName;
+        let pump = |for_ms: u64| {
+            let end = Instant::now() + Duration::from_millis(for_ms);
+            let mut message = MSG::default();
+            while Instant::now() < end {
+                while PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_REMOVE) > 0 {
+                    DispatchMessageW(&raw const message);
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        for shows_for in [500, 5, 20, 100, 1, 300, 50, 10].into_iter().cycle() {
+            let window = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                class.lpszClassName,
+                title,
+                WS_POPUP | WS_VISIBLE,
+                80,
+                40,
+                600,
+                300,
+                null_mut(),
+                null_mut(),
+                class.hInstance,
+                null(),
+            );
+            assert!(!window.is_null());
+            pump(shows_for);
+            DestroyWindow(window);
+            pump(1700);
+        }
+    }
+}
+
+/// The second copy, until it is dropped.
+struct Comer {
+    child: Option<Child>,
+    program: PathBuf,
+}
+
+impl Comer {
+    fn new() -> Self {
+        let program = std::env::temp_dir().join(format!("null9-comer-{}.exe", room()));
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        Self { child: None, program }
+    }
+
+    fn start(&mut self) {
+        let mut command = Command::new(&self.program);
+        command.args(["--exact", "comes_and_goes", "--ignored"]).stdout(Stdio::null());
+        self.child = Some(command.spawn().unwrap());
+    }
+
+    fn name(&self) -> String {
+        self.program.file_name().unwrap().to_str().unwrap().to_uppercase()
+    }
+}
+
+impl Drop for Comer {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = std::fs::remove_file(&self.program);
+    }
+}
+
+/// By then, it is clear what encodes.
+fn join_once_chosen(app: &mut App, room: &str) {
+    while !app.reports.iter().any(|report| report["is"] == "chosen") {
+        assert!(app.read(Instant::now() + Duration::from_secs(10)));
+    }
+    app.reports.clear();
+    app.join(room);
+    app.say(json!({ "use": { "slot": 0 } }));
+}
+
+/// How many hundredths of the dots are magenta.
+fn magenta(picture: &I420Buffer) -> usize {
+    let (_, u, v) = picture.data();
+    let count = u.iter().zip(v).filter(|(u, v)| **u > 145 && **v > 145).count();
+    count * 100 / u.len()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn never_shows_an_app_that_comes_and_goes() {
+    let _alone = BUSY.lock().await;
+    for encoder in ["card", "processor"] {
+        let room = room();
+        // How much magenta each picture has.
+        let seen = Arc::new(Mutex::new(vec![]));
+        let keeps = seen.clone();
+        let look = move |picture: &I420Buffer| {
+            // The media library sends empty pictures until it gets one.
+            if *picture.data().0.iter().max().unwrap() > 0 {
+                keeps.lock().unwrap().push(magenta(picture));
+            }
+        };
+        let _friend = Viewer::join_and_look(&room, "friend", &[(0, FIRST)], look).await;
+        // Something has to move, or there would be few pictures.
+        let window = Window::open();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flicker = window.flicker(stop.clone());
+        let mut comer = Comer::new();
+        let mut app = run();
+        // Another app is on the list too, and counts by its place.
+        let mut command = start_with(json!({ "screen": 0 }), encoder);
+        command["start"]["apps"] = json!(["Null9-not-there.exe", comer.name()]);
+        app.say(command);
+        join_once_chosen(&mut app, &room);
+        comer.start();
+        app.wait(30).await;
+        let pictures = std::mem::take(&mut *seen.lock().unwrap());
+        let wrong: Vec<_> = pictures.iter().filter(|share| **share > 0).collect();
+        assert!(wrong.is_empty(), "{encoder}: {wrong:?} of {}", pictures.len());
+        assert!(pictures.len() > 30, "{encoder}: {} pictures", pictures.len());
+        let count = |report: &Value| app.reports.iter().filter(|one| *one == report).count();
+        let came = count(&json!({ "is": "app_open", "app": 1 }));
+        let went = count(&json!({ "is": "apps_gone" }));
+        assert!(came >= 10 && went >= 10, "{encoder}: it came {came} times and went {went} times");
+        assert_eq!(count(&json!({ "is": "unchecked" })), 0);
+        app.reports.clear();
+
+        // Without the list, the same window goes out. Otherwise this would prove nothing.
+        app.say(json!({ "apps": [] }));
+        app.wait(8).await;
+        let pictures = std::mem::take(&mut *seen.lock().unwrap());
+        assert!(pictures.iter().any(|share| *share > 5), "{encoder}: {pictures:?}");
+        app.write(json!("stop"));
+        app.end();
+        drop(comer);
+        stop.store(true, Relaxed);
+        flicker.join().unwrap();
+        window.close();
+    }
+}
+
+/// Most of the time, nothing of a chosen app is open.
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_a_screen_as_before_while_no_chosen_app_is_open() {
+    let _alone = BUSY.lock().await;
+    let room = room();
+    let seen = Arc::new(AtomicU32::new(0));
+    let counts = seen.clone();
+    let look = move |_: &I420Buffer| {
+        counts.fetch_add(1, Relaxed);
+    };
+    let _friend = Viewer::join_and_look(&room, "friend", &[(0, FIRST)], look).await;
+    let window = Window::open();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flicker = window.flicker(stop.clone());
+    let mut app = run();
+    let mut command = start_with(json!({ "screen": 0 }), "card");
+    command["start"]["apps"] = json!(["Null9-not-there.exe"]);
+    app.say(command);
+    join_once_chosen(&mut app, &room);
+    app.wait(3).await;
+    let before = seen.load(Relaxed);
+    app.wait(5).await;
+    let count = seen.load(Relaxed) - before;
+    assert!(count > 50, "{count} pictures in 5 seconds, {:?}", app.reports);
+    let open = app.reports.iter().filter(|one| one["is"] == "app_open").count();
+    assert!(open <= 1, "{:?}", app.reports);
+    stop.store(true, Relaxed);
+    flicker.join().unwrap();
+    window.close();
 }
 
 #[test]

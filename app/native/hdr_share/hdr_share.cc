@@ -224,6 +224,9 @@ class HdrShareImpl : public HdrShare {
     return session_ && session_->WaitForNew(patience);
   }
 
+  // `Give` starts the next one.
+  void Renew() override { session_.reset(); }
+
   std::optional<Place> Mouse() const override {
     // All in real pixels, as in the picture. Otherwise Windows makes up other numbers for a
     // program that doesn't say that it knows of enlarged screens.

@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::apps::{Apps, List};
 use crate::area::Scope;
 use crate::capture::{self, Picture, Source};
 use crate::cover::{self, Cover};
@@ -41,6 +42,7 @@ pub fn run(source: impl Source) -> ! {
         to_app: Mutex::new(to_app),
         writes_since: Mutex::new(None),
         previews,
+        apps: List::default(),
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
@@ -62,6 +64,7 @@ struct Session {
     /// When we began to write what the app has not taken in yet.
     writes_since: Mutex<Option<Instant>>,
     previews: Previews,
+    apps: List,
     runtime: Runtime,
     share: OnceLock<Share>,
     /// There is only ever one. Dropping the sender closes it.
@@ -120,6 +123,7 @@ impl Session {
         // Set while we may still be told where to wait for OBS.
         let mut may_open = false;
         let mut may_zoom = false;
+        let mut may_have_apps = false;
         loop {
             let message = match lines.next(SILENCE)? {
                 Ok(line) => reader.read(&line),
@@ -149,6 +153,7 @@ impl Session {
                 }
                 (Command::Start(settings), None) => {
                     may_zoom = settings.may_zoom;
+                    may_have_apps = settings.may_have_apps();
                     self.start(settings, source.take()?);
                 }
                 (Command::Receive(Stream { name, limits }), None) => {
@@ -183,6 +188,8 @@ impl Session {
                 (Command::Look(is_wanted), Some(share)) if share.is_in_part() => {
                     self.previews.look(is_wanted);
                 }
+                (Command::Apps(names), Some(_)) if may_have_apps => self.apps.set(&names),
+                (Command::CheckAgain, Some(_)) if may_have_apps => self.apps.try_again(),
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {
                     let Covering { color, picture, keeps_sound } = covering;
@@ -267,6 +274,7 @@ impl Session {
             self.reporter(),
         );
         let _ = self.share.set(share);
+        self.apps.set(&settings.apps);
         let session = self.clone();
         thread::spawn(move || {
             let share = || session.share.get().expect("it is set before this thread starts");
@@ -301,7 +309,8 @@ impl Session {
                 }
                 share.show(picture)
             });
-            let why = source.run(&settings, show, &session.previews);
+            let apps = Apps { list: &session.apps, tell: &|report| session.tell(&report) };
+            let why = source.run(&settings, show, &session.previews, &apps);
             session.finish(Some(why));
         });
     }
