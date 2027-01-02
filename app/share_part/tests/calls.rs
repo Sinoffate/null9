@@ -19,8 +19,8 @@ use serde_json::json;
 use tokio::time::sleep;
 
 use common::{
-    App, FIRST, NAME, SECOND, TRACK, Viewer, hex, limits, room, server, share_token, to_server,
-    token,
+    App, FIRST, NAME, SECOND, TRACK, Viewer, counts, hex, limits, room, server, share_token,
+    to_server, token,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -233,6 +233,59 @@ async fn stays_encrypted_when_the_format_changes() {
         }
         assert_eq!(watcher.right(), 0, "{format}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_sending_av1_goes() {
+    says_how_sending_goes(Some("av1"), "AV1").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_sending_h265_goes() {
+    says_how_sending_goes(Some("h265"), "H265").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_sending_from_the_processor_goes() {
+    says_how_sending_goes(None, "VP8").await;
+}
+
+/// Only while the app asks, and while pictures go out.
+async fn says_how_sending_goes(format: Option<&str>, codec: &str) {
+    let room = room();
+    let _friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = match format {
+        Some(format) => App::connect_as(&room, format),
+        None => App::connect(&room),
+    };
+    app.say(json!({ "measure": true }));
+    // Nothing goes out without a key.
+    assert!(counts(&mut app, 2).await.is_empty());
+    app.say(json!({ "measure": false }));
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    app.say(json!({ "measure": true }));
+    let all = counts(&mut app, 6).await;
+    assert!((4..=7).contains(&all.len()), "{all:?}");
+    let (first, last) = (&all[1], all.last().unwrap());
+    assert_eq!((&last["codec"], &last["stream"]), (&json!(codec), &first["stream"]), "{all:?}");
+    let more = |name: &str| last[name].as_u64().unwrap() - first[name].as_u64().unwrap();
+    assert!(more("bytes") > 0, "{all:?}");
+    // Nobody here can ask for H.265, so the media server does not either.
+    if format != Some("h265") {
+        let frames = more("frames") / (all.len() as u64 - 2);
+        assert!((24..=36).contains(&frames), "{frames} in a second: {all:?}");
+        assert!(last["lost"].is_number() && last["round_trip"].is_number(), "{all:?}");
+    }
+    assert_eq!(last["goal_kbps"].is_number(), format.is_some(), "{all:?}");
+    assert_eq!(last["most_kbps"], 2000);
+
+    app.say(json!({ "measure": false }));
+    assert!(counts(&mut app, 2).await.is_empty());
+    app.say(json!({ "measure": true }));
+    app.say(json!({ "use": { "slot": null } }));
+    // One can have been on its way.
+    assert!(counts(&mut app, 3).await.len() <= 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

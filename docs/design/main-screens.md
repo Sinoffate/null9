@@ -702,19 +702,25 @@ stream does on its way between this device and the media server, and who watches
 in the window, in full screen, and in the call panel of the person who shares.
 
 - The panel opens while the mouse is on the icon or the keyboard is there. A press keeps it
-  open, which is also the way on a phone. Tab goes on into the panel if something in it can be
+  open, which is also the way on a phone. For one's own share or stream it opens above the icon, and on a phone
+  above the whole call panel, so that it never covers "Encrypted", "Stop" or the buttons of the call. Tab goes on into the panel if something in it can be
   used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
 - The numbers are about the last 4 seconds. The app measures only while the panel is
-  open, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
+  open, for the line in one's own panel while the app is in sight, and for [how a stream went](../streams.md#how-a-stream-went) while someone watches one's own.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The
   app of the viewer tells the first from the codec, so nothing more is sent. VP8 means the
   processor. H.264 means a graphics card or OBS, and the codec can't tell those apart.
-- For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
-  because a program of its own sends that share.
+- The person who shares or streams sees without opening anything how much goes out: "Sending 4.8
+  of up to 28.0 Mbps" stands below the encoder in the panel of their share or stream. The second number is the
+  most that a graphics card may send now. It falls when the connection is slow, and a still picture needs far less. With
+  OBS or the processor as the encoder, only the first number is there. With [two sizes](../watch-keys.md#two-sizes), both numbers are for both together. In a
+  low window and on a phone with large text, the line is left out and the details have it.
+- Under Wayland and with the encoder of a graphics card, a program of its own sends the picture and
+  [tells the app these numbers](../call-keys.md#how-the-app-and-the-share-part-talk).
 - A viewer can't see the losses between the person who shares and the server. So the panel
   sends them to that person when their own end looks fine.
 

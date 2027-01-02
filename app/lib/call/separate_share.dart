@@ -12,6 +12,7 @@ import 'screen_part.dart';
 import 'share_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 
 /// One share by a program of its own, from choosing to its end. See "Sharing from a
 /// separate part" in `docs/call-keys.md`.
@@ -298,6 +299,10 @@ class SeparateShare {
           pictures: _part.previews,
           onSize: _part.resizePreviews,
         );
+
+  /// Measures the picture on its way to the media server while someone listens. Gives null
+  /// while none goes out.
+  Stream<StreamDetails?> measure() => measureCounts(_part.counts);
 
   /// Leaves out all pictures of a stream, or goes on.
   void hold({required bool isHeld}) {

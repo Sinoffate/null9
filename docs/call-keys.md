@@ -355,9 +355,10 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - The share part writes no log of its own and leaves no memory dump. Once the
   person has chosen, it also stops other programs of the same person from reading its
   memory. It takes no key or token before that. What it reports has
-  states and error types only, and small pictures of what it captures while the person
-  [looks at a preview](design/watch-screens.md#seeing-what-you-share). The Rust kit's own messages can hold tokens and addresses, so
-  they are dropped.
+  states and error types only, small pictures of what it captures while the person
+  [looks at a preview](design/watch-screens.md#seeing-what-you-share), and
+  [numbers about the sending](design/main-screens.md#the-details-of-a-stream) while the app shows or counts them. The
+  Rust kit's own messages can hold tokens and addresses, so they are dropped.
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
 - **Every command is numbered, and the share part confirms each one.** If the app gets no
@@ -383,12 +384,14 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | App | Not for OBS: show a preview of at most this size, or stop that |
+| App | Say about every second how the sending goes, or stop that |
 | App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
 | Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
+| Share part | How the sending goes: how much was sent and lost, the size of the picture, the codec, the delay to the server, what slows it down, and for a graphics card the data rate it may use. Only once pictures may go out encrypted, and nothing about addresses or viewers |
 | Share part | The sound does not go along, and why, such as no right to speak |
 | Share part | Connected. Encrypted and sending. The connection broke |
 | Share part | Ended, and why, such as nothing chosen, or not encrypted |

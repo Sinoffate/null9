@@ -9,6 +9,15 @@ const detailHeading = TextStyle(fontSize: 16, fontWeight: FontWeight.bold);
 String dataInWords(int kbps) =>
     kbps < 1000 ? '$kbps kbps' : '${(kbps / 1000).toStringAsFixed(1)} Mbps';
 
+/// The same with the most that it could be now, if that is known.
+String dataOfInWords(int kbps, int? most) {
+  final now = dataInWords(kbps);
+  if (most == null) return now;
+  final goal = dataInWords(most);
+  final [number, unit] = now.split(' ');
+  return '${goal.endsWith(' $unit') ? number : now} of up to $goal';
+}
+
 /// A [part] from 0 to 1.
 String partInWords(double part) {
   final percent = part * 100;

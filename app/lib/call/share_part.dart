@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
+
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
 import 'cover.dart';
@@ -13,6 +15,7 @@ import 'picture_sizes.dart';
 import 'screen_part.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 
 /// The most that the program may send. Null [height] means as many lines as there are.
 class PartLimits {
@@ -296,6 +299,17 @@ class SharePart implements KeyHolder {
     'preview': {'width': _previewSize.width, 'height': _previewSize.height},
   });
 
+  /// What it has counted while sending the picture, about every second. It counts only while
+  /// someone listens, and says nothing while no picture goes out.
+  Stream<List<StatsReport>> get counts => _counts.stream;
+  late final _counts = StreamController<List<StatsReport>>.broadcast(
+    onListen: () => _say({'measure': true}),
+    onCancel: () => _say({'measure': false}),
+  );
+
+  /// Whether it passes on what OBS encodes.
+  bool _isStream = false;
+
   /// The same pictures of the whole screen, one each second, where [place] says what viewers
   /// see of it. Meanwhile [previews] show the whole screen too.
   Stream<PreviewPicture> get looks => _looks.stream;
@@ -372,6 +386,7 @@ class SharePart implements KeyHolder {
     required int port,
     required String password,
   }) {
+    _isStream = true;
     _say({
       'receive': {'name': name, 'limits': limits},
     });
@@ -622,6 +637,57 @@ class SharePart implements KeyHolder {
         );
         _arrived = 0;
       case {
+            'is': 'sent',
+            'stream': final int stream,
+            'bytes': final int bytes,
+            'frames': final int frames,
+            'width': final int width,
+            'height': final int height,
+            'codec': final String? codec,
+            'round_trip': final num? trip,
+            'lost': final num? lost,
+            'limit': final String? limit,
+            'goal_kbps': final int? goal,
+            'most_kbps': final int most,
+          }
+          when [
+                bytes,
+                frames,
+                width,
+                height,
+                goal ?? 0,
+                most,
+              ].every((one) => one >= 0) &&
+              (trip ?? 0) >= 0 &&
+              (lost ?? 0) >= 0 &&
+              const [null, 'bandwidth', 'cpu'].contains(limit):
+        // The names are those that the media library uses in the app.
+        StatsReport report(String type, Map<String, Object?> values) =>
+            StatsReport('$type-$stream', type, 0, values);
+        if (_counts.isClosed) break;
+        _counts.add([
+          report('outbound-rtp', {
+            'bytesSent': bytes,
+            'framesSent': frames,
+            // It does not know the size before the first picture.
+            if (width > 0 && height > 0) ...{
+              'frameWidth': width,
+              'frameHeight': height,
+            },
+            'codecId': 'codec-$stream',
+            if (!_isStream)
+              'powerEfficientEncoder': _encoder != ShareEncoder.processor,
+            'qualityLimitationReason': limit,
+            StreamMeter.goal: goal,
+            StreamMeter.most: most,
+          }),
+          if (codec != null) report('codec', {'mimeType': 'video/$codec'}),
+          report('remote-inbound-rtp', {
+            'roundTripTime': trip,
+            'fractionLost': lost,
+          }),
+        ]);
+      case {
             'is': 'resized',
             'width': final int width,
             'height': final int height,
@@ -700,5 +766,6 @@ class SharePart implements KeyHolder {
     _waiting.clear();
     unawaited(_reports.close());
     unawaited(_previews.close());
+    unawaited(_counts.close());
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
@@ -122,6 +124,62 @@ void main() {
     expect(details.trouble, isNull);
     expect(measured('cpu').trouble, StreamTrouble.slowDevice);
     expect(measured('bandwidth').trouble, StreamTrouble.slowConnection);
+  });
+
+  test('a graphics card that could send more has a slow connection', () {
+    SendLimit? limit({required int kbps, required int? goal}) {
+      List<StatsReport> sent(int second) => [
+        _report('outbound-rtp', {
+          'bytesSent': kbps * 125 * second,
+          StreamMeter.goal: goal,
+          StreamMeter.most: 20000,
+        }),
+      ];
+      final meter = StreamMeter(isMine: true)..read(sent(0), Duration.zero);
+      return meter.read(sent(2), const Duration(seconds: 2))!.limit;
+    }
+
+    expect(limit(kbps: 5800, goal: 6000), SendLimit.connection);
+    expect(limit(kbps: 19000, goal: 20000), isNull);
+    // Little moves, so it does not need more.
+    expect(limit(kbps: 900, goal: 6000), isNull);
+    expect(limit(kbps: 5800, goal: null), isNull);
+  });
+
+  test('what arrives by itself gives null for as long as nothing comes', () {
+    fakeAsync((time) {
+      final counts = StreamController<List<StatsReport>>.broadcast();
+      final seen = <StreamDetails?>[];
+      var isOver = false;
+      void arrive() => counts.add([
+        _report('outbound-rtp', {'bytesSent': 1000}),
+      ]);
+      measureCounts(counts.stream)
+          .listen(seen.add, onDone: () => isOver = true);
+      for (var second = 0; second < 5; second++) {
+        arrive();
+        time.elapse(const Duration(seconds: 1));
+      }
+      expect(seen, hasLength(5));
+      expect(seen, everyElement(isNotNull));
+      seen.clear();
+      time.elapse(const Duration(seconds: 30));
+      expect(seen.length, inInclusiveRange(11, 13));
+      expect(seen, everyElement(isNull));
+      arrive();
+      time.flushMicrotasks();
+      expect(seen.last, isNotNull);
+      unawaited(counts.close());
+      time.flushMicrotasks();
+      expect(isOver, isTrue);
+      expect(time.pendingTimers, isEmpty);
+
+      final others = StreamController<List<StatsReport>>.broadcast();
+      unawaited(measureCounts(others.stream).listen((_) {}).cancel());
+      time.flushMicrotasks();
+      expect(others.hasListener, isFalse);
+      expect(time.pendingTimers, isEmpty);
+    });
   });
 
   test('it asks only while someone listens, and survives an error', () {

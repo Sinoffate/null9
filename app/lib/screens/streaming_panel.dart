@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../call/stream_details.dart';
 import '../call/streaming.dart';
 import '../call_activities/call_activities.dart';
 import '../predictions/prediction_places.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
+import '../stream_details/sending_rate.dart';
+import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encodingInWords;
@@ -51,6 +54,10 @@ class StreamingPanel extends StatelessWidget {
         StreamPhase.reconnecting => 'Reconnecting',
         _ => state.isEncrypted ? 'Encrypted' : 'Checking encryption',
       };
+      // Before that, it can still change what sends the picture.
+      final isMeasured = state.phase != StreamPhase.starting;
+      Stream<StreamDetails?>? measure() =>
+          streaming.measure(every: const Duration(seconds: 1));
       final isSafe = state.phase == StreamPhase.live && state.isEncrypted;
       Widget button(IconData icon, String text, VoidCallback onPressed) =>
           Expanded(
@@ -94,6 +101,21 @@ class StreamingPanel extends StatelessWidget {
                   ),
                 ),
               ),
+              if (isMeasured)
+                StreamDetailsButton(
+                  sharer: null,
+                  colour: palette.listText,
+                  isSmall: Theme.of(context).platform != TargetPlatform.android,
+                  // "Encrypted" and "Stop streaming" are below.
+                  isAbove: true,
+                  measure: measure,
+                  viewers: StreamViewers(
+                    session: session,
+                    viewersNow: () =>
+                        session.calls.watching.state.value.own?.viewers ??
+                        const [],
+                  ),
+                ),
             ],
           ),
           // About the picture only. The chat is not encrypted, so this never stands there.
@@ -158,7 +180,18 @@ class StreamingPanel extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: palette.listText),
               ),
             ),
-          StreamMicrophone(session: session),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isMeasured)
+                SendingRate(
+                  key: ValueKey(state.streamId),
+                  measure: measure,
+                  gap: 10,
+                ),
+              StreamMicrophone(session: session),
+            ],
+          ),
           Row(
             spacing: 8,
             children: [

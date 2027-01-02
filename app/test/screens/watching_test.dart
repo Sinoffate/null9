@@ -1138,6 +1138,48 @@ void main() {
       expect(find.textContaining("can't measure"), findsOneWidget);
     });
 
+    _testDesktop('say in sight how much goes out', (tester) async {
+      await open(tester);
+      await join(tester);
+      await calls.startShare(
+        const ShareSource(id: '0', name: 'Screen', kind: ShareKind.screen),
+        frameRate: 30,
+      );
+      calls.details = const StreamDetails(isMine: true, kbps: 12400);
+      await show(
+        tester,
+        [],
+        own: OwnShareState(channelId: 'workshop', viewers: [_device('tess')]),
+      );
+      expect(find.text('Sending 12.4 Mbps'), findsOneWidget);
+    });
+
+    for (final text in [1.0, 1.5]) {
+      testWidgets('leave a phone its buttons with text of size $text', (
+        tester,
+      ) async {
+        await open(tester, size: _phone, text: text);
+        await join(tester);
+        await calls.startShare(
+          const ShareSource(id: '0', name: 'Screen', kind: ShareKind.screen),
+          frameRate: 30,
+        );
+        calls.details = const StreamDetails(isMine: true, kbps: 12400);
+        await show(
+          tester,
+          [],
+          own: OwnShareState(channelId: 'workshop', viewers: [_device('tess')]),
+        );
+        await tester.tap(detailsIcon);
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Connection').hitTestable(), findsOneWidget);
+        for (final free in ['Encrypted', 'Stop', 'Mute', 'Deafen', 'Leave']) {
+          expect(find.text(free).hitTestable(), findsOneWidget, reason: free);
+        }
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+
     for (final text in [1.0, 2.0]) {
       testWidgets('fit on a phone with text of size $text', (tester) async {
         await open(tester, size: _phone, text: text);

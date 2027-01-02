@@ -65,7 +65,8 @@ abstract interface class Streaming {
   Widget? get preview;
 
   /// Measures the picture on its way to the media server while someone listens. It gives null
-  /// while none goes out. Null if that can't be known, because a program of its own sends it.
+  /// while none goes out. Null without a stream. [every] is for what the app sends itself, and a
+  /// program of its own says it about every second.
   Stream<StreamDetails?>? measure({required Duration every});
 
   /// Sets the server's limits, for this stream and later ones.

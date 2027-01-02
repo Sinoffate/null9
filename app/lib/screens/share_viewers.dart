@@ -4,6 +4,7 @@ import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
+import '../stream_details/sending_rate.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
@@ -88,6 +89,8 @@ class OwnSharePanel extends StatelessWidget {
                   StreamDetailsButton(
                     sharer: null,
                     colour: palette.listText,
+                    // "Stop" and the buttons of the call are below.
+                    isAbove: true,
                     measure: () => session.calls.detailsOf(share),
                     viewers: StreamViewers(
                       session: session,
@@ -105,7 +108,18 @@ class OwnSharePanel extends StatelessWidget {
                 encodingInWords(shareEncoder, shareFormat),
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
-            StreamMicrophone(session: session),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_ownShare case final share?)
+                  SendingRate(
+                    key: ValueKey(share.id),
+                    measure: () => session.calls.detailsOf(share),
+                    gap: 8,
+                  ),
+                StreamMicrophone(session: session),
+              ],
+            ),
             CardControls(
               session: session,
               settings: CallPlaces.of(context).settings,

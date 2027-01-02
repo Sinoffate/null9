@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
@@ -129,6 +132,35 @@ void main() {
     });
   });
 
+  test('so is one of the program that sends for a graphics card', () {
+    timed((time) {
+      final counts = StreamController<List<StatsReport>>.broadcast();
+      calls.streaming.says = () => measureCounts(counts.stream);
+      begin(time);
+      watchedBy(['mako:1']);
+      void send({required int seconds}) {
+        for (var second = 0; second < seconds; second++) {
+          counts.add([
+            StatsReport('out', 'outbound-rtp', 0, {'bytesSent': 1000}),
+          ]);
+          time.elapse(const Duration(seconds: 1));
+        }
+      }
+
+      send(seconds: 60);
+      // It says nothing at all meanwhile.
+      become(StreamPhase.reconnecting);
+      time.elapse(const Duration(seconds: 30));
+      become(StreamPhase.live);
+      send(seconds: 60);
+      end();
+      final one = log.summaries.single.picture!.times.single;
+      expect(one.trouble, PictureTrouble.lostConnection);
+      expect(one.length.inSeconds, inInclusiveRange(27, 32));
+      unawaited(counts.close());
+    });
+  });
+
   test('a long way to the server alone is no trouble', () {
     timed((time) {
       begin(time);
@@ -178,38 +210,19 @@ void main() {
     });
   });
 
-  for (final (about, support, encoder, why) in [
-    (
-      'under Wayland',
-      const ShareSupport(screens: true, windows: true, desktopOffers: true),
-      null,
-      NoPicture.wayland,
-    ),
-    (
-      'from a graphics card',
-      const ShareSupport(screens: true, windows: true, encodesOnCard: true),
-      ShareEncoder.nvenc,
-      NoPicture.graphicsCard,
-    ),
-  ]) {
-    test('leaves the picture out $about', () {
-      timed((time) {
-        log.dispose();
-        calls = FakeCallService(shareSupport: support);
-        calls.streaming.canMeasure = false;
-        log = StreamLog(settings, calls, now: () => _start.add(time.elapsed))
-          ..open('home ann', titleOf: (_) => null);
-        begin(time, encoder: encoder);
-        watchedBy(['mako:1']);
-        time.elapse(const Duration(minutes: 1));
-        end();
-        final summary = log.summaries.single;
-        expect(summary.picture, isNull);
-        expect(summary.noPicture, why);
-        expect(summary.allViewers, 1);
-      });
+  test('leaves the picture out where nothing is known about it', () {
+    timed((time) {
+      calls.streaming.canMeasure = false;
+      begin(time);
+      watchedBy(['mako:1']);
+      time.elapse(const Duration(minutes: 1));
+      end();
+      final summary = log.summaries.single;
+      expect(summary.picture, isNull);
+      expect(summary.noPicture, NoPicture.unknown);
+      expect(summary.allViewers, 1);
     });
-  }
+  });
 
   test('a stream from OBS has its length and its viewers', () {
     timed((time) {

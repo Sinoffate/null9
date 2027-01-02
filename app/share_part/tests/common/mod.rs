@@ -166,6 +166,16 @@ pub fn two_sizes() -> Value {
     json!({ "frame_rate": 30, "height": 360, "kbps": 2000, "light": { "height": 180, "kbps": 500 } })
 }
 
+/// What the share part says about sending in so many seconds.
+pub async fn counts(app: &mut App, seconds: u32) -> Vec<Value> {
+    app.wait(seconds).await;
+    // The next answer comes after everything before it.
+    app.say(json!("alive"));
+    let all: Vec<Value> = app.reports.drain(..).collect();
+    assert!(all.iter().all(|report| report["is"] == "sent"), "{all:?}");
+    all
+}
+
 /// A small picture of what is shared.
 pub struct Preview {
     pub width: u32,

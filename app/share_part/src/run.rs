@@ -177,6 +177,7 @@ impl Session {
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
                 }
+                (Command::Measure(is_on), Some(share)) => share.measure(is_on),
                 (Command::Zoom(is_wanted), Some(share)) if !share.is_stream() => {
                     share.zoom(is_wanted && may_zoom);
                 }

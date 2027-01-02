@@ -139,8 +139,8 @@ without the switch "Try what comes after 0.5.0", which
   settings say what. To be sure, share a single window.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
-  ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
-  encoder have no numbers about the picture yet.
+  ten stay on your device until you delete them or sign out. Streams from OBS have no
+  numbers about the picture.
 - **Hear when someone goes live.** Choose "Tell me when they go live" under "Only for you" in the
   menu of a person. They are not told. A click on the notification opens their stream. Nothing comes during do not
   disturb, for a channel that you muted or set to nothing, or twice within 10 minutes.

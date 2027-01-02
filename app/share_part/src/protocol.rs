@@ -73,6 +73,8 @@ pub enum Command {
     /// Also give the app small pictures of what is captured, of at most this size, or stop
     /// that. Not for a stream, which OBS shows itself.
     Preview(Option<PreviewSize>),
+    /// Also tell the app about every second how sending goes, or stop that.
+    Measure(bool),
     /// Show this instead of the screen from now on, or the screen again. Not for a stream.
     Cover(Option<Covering>),
     /// Enlarge the part around the mouse from now on, or show everything again. It does nothing
@@ -127,6 +129,7 @@ impl Command {
             | Command::Zoom(_)
             | Command::Look(_)
             | Command::Preview(None)
+            | Command::Measure(_)
             | Command::CheckAgain
             | Command::Alive
             | Command::Stop => true,
@@ -407,10 +410,43 @@ pub enum Report {
     /// A small picture of what is captured. Right after this line come its pixels, with four
     /// bytes for each.
     Preview { width: u32, height: u32 },
+    /// How sending the pictures goes. Only while they go out.
+    Sent(Sending),
     /// The connection broke, and nothing is sent. The app may send a new token.
     Lost,
     /// The last thing it says.
     Ended { why: Why },
+}
+
+/// What the media library has counted on this connection. It has numbers only, and nothing
+/// about the other side.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Sending {
+    /// Another one each time that it counts from the start.
+    pub stream: u32,
+    /// With everything that WebRTC puts around the pictures.
+    pub bytes: u64,
+    pub frames: u32,
+    pub width: u32,
+    pub height: u32,
+    pub codec: Option<String>,
+    /// To the media server and back, in seconds.
+    pub round_trip: Option<f64>,
+    /// The part that got lost lately, from 0 to 1.
+    pub lost: Option<f64>,
+    /// What keeps the media library from a better picture, if it encodes.
+    pub limit: Option<SendLimit>,
+    /// What a graphics card may send now, as the connection allows, and the most that it could
+    /// get.
+    pub goal_kbps: Option<u32>,
+    pub most_kbps: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendLimit {
+    Bandwidth,
+    Cpu,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -588,6 +624,7 @@ mod tests {
             Ok(Command::Preview(Some(PreviewSize { width: 1920, height: 1080 })))
         );
         assert_eq!(read(r#"{"n":1,"do":{"preview":null}}"#), Ok(Command::Preview(None)));
+        assert_eq!(read(r#"{"n":1,"do":{"measure":true}}"#), Ok(Command::Measure(true)));
         for (width, height) in [(0, 540), (960, 0), (1921, 1080), (1920, 1081)] {
             let line =
                 format!(r#"{{"n":1,"do":{{"preview":{{"width":{width},"height":{height}}}}}}}"#);
@@ -763,6 +800,16 @@ mod tests {
         assert_eq!(
             text(Report::EncodedBy { encoder: Encoder::Card, format: Some(Format::H265) }),
             r#"{"is":"encoded_by","encoder":"card","format":"h265"}"#
+        );
+        let sent = Sending { stream: 7, bytes: 900, lost: Some(0.5), ..Sending::default() };
+        let sent = Sending { limit: Some(SendLimit::Cpu), most_kbps: 8000, ..sent };
+        assert_eq!(
+            text(Report::Sent(sent)),
+            concat!(
+                r#"{"is":"sent","stream":7,"bytes":900,"frames":0,"width":0,"height":0,"#,
+                r#""codec":null,"round_trip":null,"lost":0.5,"limit":"cpu","#,
+                r#""goal_kbps":null,"most_kbps":8000}"#
+            )
         );
         assert_eq!(
             text(Report::Ended { why: Why::NothingChosen }),

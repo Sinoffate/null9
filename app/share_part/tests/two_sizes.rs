@@ -12,7 +12,7 @@ use livekit::track::VideoQuality::{High, Low};
 use serde_json::json;
 use tokio::time::sleep;
 
-use common::{App, FIRST, SECOND, Viewer, limits, room, share_token, to_server, two_sizes};
+use common::{App, FIRST, SECOND, Viewer, counts, limits, room, share_token, to_server, two_sizes};
 
 /// Shares in two sizes, encrypted with the first key.
 fn share(room: &str, name: &str, value: &str) -> App {
@@ -175,4 +175,24 @@ async fn goes_on_with_one_size_when_the_app_wants_that() {
     sleep(Duration::from_secs(1)).await;
     friend.sees_more().await;
     friend.wants(Low, 180).await;
+}
+
+/// How much goes out is about both, and the rest about the larger one.
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_sending_both_goes() {
+    let room = room();
+    let _friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = share(&room, "LIGHT_FOR", "600");
+    encrypt(&mut app);
+    app.say(json!({ "measure": true }));
+    let both = counts(&mut app, 5).await;
+    let last = both.last().unwrap();
+    assert_eq!((&last["height"], &last["most_kbps"]), (&json!(360), &json!(2500)), "{both:?}");
+    assert!(last["goal_kbps"].as_u64().unwrap() <= 2500, "{both:?}");
+    app.say(json!({ "limit": limits(360) }));
+    let one = counts(&mut app, 4).await;
+    assert_eq!(one.last().unwrap()["most_kbps"], 2000, "{one:?}");
+    let all: Vec<_> = both.iter().chain(&one).collect();
+    assert!(all.iter().all(|report| report["stream"] == last["stream"]), "{all:?}");
+    assert!(all.is_sorted_by_key(|report| report["bytes"].as_u64()), "{all:?}");
 }

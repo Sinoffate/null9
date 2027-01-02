@@ -16,6 +16,8 @@ class StreamDetailsButton extends StatelessWidget {
     required this.measure,
     this.viewers,
     this.showsCount = false,
+    this.isSmall = false,
+    this.isAbove = false,
     this.colour,
     this.onHold,
   });
@@ -31,6 +33,12 @@ class StreamDetailsButton extends StatelessWidget {
 
   /// Whether the number of viewers stands beside the icon.
   final bool showsCount;
+
+  /// As for [HoverPanel].
+  final bool isSmall;
+
+  /// As for [HoverPanel].
+  final bool isAbove;
   final Color? colour;
 
   /// Hears whether the details are open.
@@ -44,6 +52,8 @@ class StreamDetailsButton extends StatelessWidget {
     icon: Icons.info_outline,
     text: showsCount ? viewersInWords(viewers!.viewersNow().length) : null,
     colour: colour,
+    isSmall: isSmall,
+    isAbove: isAbove,
     onOpen: onHold,
     builder: (context) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -186,6 +196,7 @@ class _Numbers extends StatelessWidget {
       :height,
       :frameRate,
       :kbps,
+      :goalKbps,
       :codec,
       :usesHardware,
       :roundTrip,
@@ -209,7 +220,7 @@ class _Numbers extends StatelessWidget {
           ('Pictures per second', frameRate?.round().toString() ?? unknown),
           (
             details.isMine ? 'Data sent' : 'Data received',
-            kbps == null ? unknown : dataInWords(kbps),
+            kbps == null ? unknown : dataOfInWords(kbps, goalKbps),
           ),
           (
             'Delay to the server and back',

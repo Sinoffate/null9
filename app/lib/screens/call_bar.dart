@@ -29,6 +29,7 @@ import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../stream_details/hover_panel.dart';
 import '../stream_details/moving_sign.dart';
 import '../state/settings.dart';
 import '../sleep_timer/sleep_parts.dart';
@@ -1592,7 +1593,9 @@ class _CallPanel extends StatelessWidget {
     label: 'Your call',
     child: Material(
       color: context.palette.bar,
-      child: Padding(padding: padding, child: child),
+      child: NeverCovered(
+        child: Padding(padding: padding, child: child),
+      ),
     ),
   );
 }

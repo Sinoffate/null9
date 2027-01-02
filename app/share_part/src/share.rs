@@ -16,7 +16,7 @@ use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::native::frame_cryptor::{EncryptionState, FrameCryptor};
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::rtp_sender::{RtpSender, VideoEncoderBackend};
-use livekit::webrtc::stats::RtcStats;
+use livekit::webrtc::stats::{OutboundRtpStats, QualityLimitationReason, RtcStats};
 use livekit::webrtc::video_frame::{EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame};
 use livekit::webrtc::video_source::EncodedRateControl;
 use livekit::webrtc::video_source::native::NativeVideoSource;
@@ -33,7 +33,8 @@ use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
 use crate::protocol::{
-    Encoder, Format, KEY_SLOTS, Key, Light, Limits, Report, Token, Why, WhyNoSound,
+    Encoder, Format, KEY_SLOTS, Key, Light, Limits, Report, SendLimit, Sending, Token, Why,
+    WhyNoSound,
 };
 use crate::two_sizes::{self, LightFrames, Sent, Space, floor, light_of};
 
@@ -66,6 +67,9 @@ const APART: Duration = Duration::from_millis(4);
 
 /// How long we wait for a connection to be closed. It may not answer any more.
 const CLOSING: Duration = Duration::from_secs(1);
+
+/// How often to tell the app how sending goes. We look about twice as often.
+const TELLING: Duration = Duration::from_millis(900);
 
 /// As in docs/watch-keys.md, for the sound of every share.
 const SOUND_KBPS: u64 = 160;
@@ -112,6 +116,8 @@ struct State {
     stream: Option<Stream>,
     /// Nothing for a share without sound.
     sound: Option<Sound>,
+    /// Whether the app wants to know how sending goes.
+    is_measured: bool,
     /// Set while nothing of the screen may go out.
     covered: Option<Covered>,
     /// Counts how often it was covered or uncovered.
@@ -430,6 +436,7 @@ impl Share {
             ruled: Ruled::default(),
             stream: None,
             sound: with_sound.then(Sound::default),
+            is_measured: false,
             covered: None,
             turn: 0,
             is_zoomed: false,
@@ -534,6 +541,11 @@ impl Share {
     /// Wants graphics cards to make this from now on.
     pub fn encode_as(&self, format: Format) {
         self.state().format = format;
+    }
+
+    /// Tells the app how sending goes from now on, or stops that.
+    pub fn measure(&self, is_on: bool) {
+        self.state().is_measured = is_on;
     }
 
     /// Whether the person has chosen something. We take no key or token before that.
@@ -937,6 +949,7 @@ impl Share {
         let source = sound.as_ref().map(|sound| sound.source.clone());
         let giving = self.give_sound(source.as_ref());
         tokio::pin!(giving);
+        let mut told: Option<Instant> = None;
         loop {
             tokio::select! {
                 () = &mut giving => {}
@@ -967,11 +980,36 @@ impl Share {
             }
             let stats = track.get_stats().await.unwrap_or_default();
             self.make_space(sent_so_far(&stats));
-            let is_wrong = codecs_in_use(stats).iter().any(|codec| !is_allowed(codec, format));
+            let is_wrong = codecs_in_use(&stats).iter().any(|codec| !is_allowed(codec, format));
             if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
+            if told.is_none_or(|told| told.elapsed() >= TELLING)
+                && let Some(sent) = self.measured(&stats)
+            {
+                told = Some(Instant::now());
+                (self.report)(Report::Sent(sent));
+            }
         }
+    }
+
+    /// What to tell the app about sending, if it wants to know and pictures go out. Of two
+    /// sizes, both count for how much that is.
+    fn measured(&self, stats: &[RtcStats]) -> Option<Sending> {
+        let (goal_kbps, most_kbps) = {
+            let state = self.state();
+            let outlet = state.open().filter(|_| state.is_measured)?;
+            let most = state.limits.kbps.min(MOST_KBPS);
+            let light = outlet.light.map_or(0, |light| light.kbps.min(MOST_KBPS));
+            // OBS does not follow the goal.
+            let encoded = state.encoded.as_ref().filter(|_| state.stream.is_none());
+            let goal = encoded.and_then(|encoded| {
+                let of_light = encoded.light.kbps.unwrap_or(light).min(light);
+                Some(encoded.kbps?.min(most) + of_light)
+            });
+            (goal, most + light)
+        };
+        Some(Sending { goal_kbps, most_kbps, ..sending(stats)? })
     }
 
     /// Stops the smaller size for good if the larger one has too little room next to it.
@@ -1292,19 +1330,25 @@ async fn encoded_so_far(sender: &RtpSender) -> Option<u32> {
 }
 
 /// The codecs that pictures really go out with, or nothing before the first one.
-fn codecs_in_use(stats: Vec<RtcStats>) -> Vec<String> {
-    let used: Vec<_> = stats
-        .iter()
-        .filter_map(|stats| match stats {
-            RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
-            _ => None,
-        })
-        .collect();
-    let codecs = stats.into_iter().filter_map(|stats| match stats {
-        RtcStats::Codec(codec) if used.contains(&codec.rtc.id) => Some(codec.codec.mime_type),
+fn codecs_in_use(stats: &[RtcStats]) -> Vec<&str> {
+    outgoing(stats).filter_map(|ours| codec_of(ours, stats)).collect()
+}
+
+/// One for each size.
+fn outgoing(stats: &[RtcStats]) -> impl Iterator<Item = &OutboundRtpStats> {
+    stats.iter().filter_map(|stats| match stats {
+        RtcStats::OutboundRtp(ours) => Some(ours),
         _ => None,
-    });
-    codecs.collect()
+    })
+}
+
+fn codec_of<'a>(ours: &OutboundRtpStats, stats: &'a [RtcStats]) -> Option<&'a str> {
+    stats.iter().find_map(|stats| match stats {
+        RtcStats::Codec(codec) if codec.rtc.id == ours.stream.codec_id => {
+            Some(codec.codec.mime_type.as_str())
+        }
+        _ => None,
+    })
 }
 
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it is in range")]
@@ -1321,6 +1365,39 @@ fn sent_so_far(stats: &[RtcStats]) -> Sent {
         }
     }
     sent
+}
+
+/// What the media library has counted, without the goals. Of two sizes, it is about the larger
+/// one, but for the bytes.
+fn sending(stats: &[RtcStats]) -> Option<Sending> {
+    let ours = outgoing(stats).find(|ours| ours.outbound.rid != two_sizes::NAME)?;
+    // What the media server answers, once it has.
+    let answer = stats.iter().find_map(|stats| match stats {
+        RtcStats::RemoteInboundRtp(answer) if answer.stream.ssrc == ours.stream.ssrc => {
+            Some(&answer.remote_inbound)
+        }
+        _ => None,
+    });
+    Some(Sending {
+        stream: ours.stream.ssrc,
+        bytes: outgoing(stats)
+            .map(|one| one.sent.bytes_sent + one.outbound.header_bytes_sent)
+            .sum(),
+        frames: ours.outbound.frames_sent,
+        width: ours.outbound.frame_width,
+        height: ours.outbound.frame_height,
+        codec: codec_of(ours, stats).and_then(|codec| codec.split('/').nth(1)).map(str::to_owned),
+        round_trip: answer
+            .filter(|answer| answer.round_trip_time_measurements > 0)
+            .map(|answer| answer.round_trip_time),
+        lost: answer.map(|answer| answer.fraction_lost),
+        limit: match ours.outbound.quality_limitation_reason {
+            QualityLimitationReason::Bandwidth => Some(SendLimit::Bandwidth),
+            QualityLimitationReason::Cpu => Some(SendLimit::Cpu),
+            _ => None,
+        },
+        ..Sending::default()
+    })
 }
 
 #[cfg(test)]
