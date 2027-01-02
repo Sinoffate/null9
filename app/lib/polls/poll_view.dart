@@ -34,6 +34,8 @@ class _Question extends StatelessWidget {
       text: message.words,
       mentionName: session.nameOf,
       emoji: emojiOfMessage(session, message),
+      hasMoments: session.triesLater,
+      hasSpoilers: session.triesLater,
     ),
   );
 }

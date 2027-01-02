@@ -15,6 +15,7 @@ import 'open_app.dart';
 const _serverOnly = {
   'handle_reports',
   'manage_emoji',
+  'edit_welcome',
   'administrator',
   'manage_roles',
   'manage_server',
@@ -32,10 +33,15 @@ const _serverOnly = {
   'view_log',
   'share_themes',
   'remove_themes',
+  'turn_off_banners',
   'use_join_sound',
   'poke',
+  'give_badges',
+  'edit_shelf',
   'make_events',
   'lock_down',
+  'open_incidents',
+  'restart_game_servers',
 };
 const _seeing = 'See channels and read them';
 const _writing = 'Write messages';

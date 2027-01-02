@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../api/models.dart';
+import '../picture_words/outgoing_words.dart';
 import 'image_check.dart';
 import 'photo_details.dart';
 
@@ -14,6 +16,7 @@ class OutgoingFile {
     this.isCleaned = false,
     this.gifId,
     this.pastedText,
+    this.shape,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
 
@@ -38,11 +41,20 @@ class OutgoingFile {
   /// What it was made from, if someone pasted a long text. Null for any other file.
   final String? pastedText;
 
+  /// How large the picture is. Null for anything else.
+  final PictureShape? shape;
+
+  /// Whether the picture stays covered until someone asks to see it.
+  bool isSpoiler = false;
+
   /// What the server calls it, once it was announced.
   String? id;
 
   /// Whether the server has all of it.
   bool isUploaded = false;
+
+  /// The words in it, for the search. Null if nobody reads them.
+  OutgoingWords? words;
 }
 
 /// A file that someone picked, wherever it comes from.
@@ -61,10 +73,14 @@ Future<OutgoingFile?> prepareFile(
   required bool cleansPhotos,
   required Future<bool> Function(String name) askAnyway,
 }) async {
+  final ending = file.name.toLowerCase().split('.').last;
   final asItIs = OutgoingFile(
     name: file.name,
     size: file.size,
     open: () => file.read(null),
+    shape: _shown.contains(ending) && file.size <= maxImageBytes
+        ? readPictureShape(await _all(file.read(null)))
+        : null,
   );
   if (!cleansPhotos) return asItIs;
   final start = await _all(file.read(min(file.size, 16)));
@@ -83,11 +99,15 @@ Future<OutgoingFile?> prepareFile(
         size: clean.length,
         open: () => Stream.value(clean),
         isCleaned: true,
+        shape: readPictureShape(clean),
       );
     }
   }
   return await askAnyway(file.name) ? asItIs : null;
 }
+
+/// The endings of pictures that the app shows.
+const _shown = {'jpg', 'jpeg', 'png', 'gif', 'webp'};
 
 Future<Uint8List> _all(Stream<List<int>> parts) async {
   final bytes = BytesBuilder(copy: false);

@@ -52,7 +52,7 @@ class RiteOfPassage extends StatelessWidget {
                 // In the order of the list of channels.
                 final rooms = [
                   if (session.server case final server?)
-                    for (final section in channelSections(server))
+                    for (final section in channelSections(session, server))
                       for (final channel in section.channels)
                         if (channel.kind == ChannelKind.voice) channel,
                 ];

@@ -11,6 +11,7 @@ import '../message_body/message_copying.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../reports/report_window.dart';
+import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart';
 import '../screens/parts.dart';
@@ -18,6 +19,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../message_body/plain_words.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
@@ -303,9 +305,9 @@ class _ChatMessageState extends State<ChatMessage> {
     ),
   );
 
-  Future<void> _edit() => showDialog<void>(
-    context: context,
-    builder: (_) => EditDialog(
+  Future<void> _edit() => showCallWindow<void>(
+    context,
+    EditDialog(
       session: widget.session,
       channelId: null,
       text: _message.body,
@@ -443,7 +445,11 @@ class _ChatMessageState extends State<ChatMessage> {
               if (message.body.isNotEmpty)
                 ReadableWidth(
                   child: Text(
-                    message.body,
+                    plainWords(
+                      message.body,
+                      null,
+                      triesLater: session.triesLater,
+                    ),
                     style: const TextStyle(fontSize: 16, height: 1.5),
                   ),
                 ),
@@ -458,6 +464,8 @@ class _ChatMessageState extends State<ChatMessage> {
                   child: MessageBody(
                     text: message.body,
                     mentionName: (id) => session.nameInChat(_chat, id),
+                    hasMoments: session.triesLater,
+                    hasSpoilers: session.triesLater,
                   ),
                 ),
               if (message.files.isNotEmpty)
@@ -526,6 +534,8 @@ class ChatOutgoing extends StatelessWidget {
               child: MessageBody(
                 text: message.body,
                 mentionName: (id) => session.nameInChat(chat, id),
+                hasMoments: session.triesLater,
+                hasSpoilers: session.triesLater,
               ),
             ),
           for (final file in message.files)

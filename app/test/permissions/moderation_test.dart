@@ -238,6 +238,53 @@ void main() {
     });
   }
 
+  for (final (what, banner, isOff) in [
+    ('Turn off their banner', 'b1', false),
+    ('Turn their banner on again', null, true),
+  ]) {
+    testDesktop('someone with a banner has "$what"', (tester) async {
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      asModerator({'turn_off_banners', 'kick_members'});
+      it.api.memberList = [
+        for (final member in it.api.memberList)
+          if (member.id != 'tess') member,
+        Member(
+          id: 'tess',
+          username: 'tess',
+          displayName: 'Tess',
+          banner: banner,
+          isBannerOff: isOff,
+        ),
+      ];
+      await it.openSettings(tester, 'People');
+      await tapOn(tester, menuOf('Tess'));
+      await tapOn(tester, find.text(what));
+      expect(it.permissions.bannersOff, [('tess', !isOff)]);
+      expect(
+        find.text(
+          "Tess's banner is ${isOff ? 'on again' : 'off'} on nullHybrid.",
+        ),
+        findsOneWidget,
+      );
+      await tapOn(tester, find.text('Undo'));
+      expect(it.permissions.bannersOff.last, ('tess', isOff));
+    });
+  }
+
+  testDesktop('nobody has an entry for a banner that is not there', (
+    tester,
+  ) async {
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    asModerator({'turn_off_banners', 'kick_members'});
+    await it.openSettings(tester, 'People');
+    await tapOn(tester, menuOf('Tess'));
+    expect(find.textContaining('banner'), findsNothing);
+  });
+
   testDesktop('the person menu can hold more entries', (tester) async {
     asModerator({});
     await it.open(tester);

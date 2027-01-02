@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
 import 'fake_key_holder.dart';
@@ -85,6 +87,13 @@ class _Sharer extends Fake implements SpeakerGroup {
 
   @override
   void stop() => isStopped = true;
+
+  bool refusesToSeal = false;
+  @override
+  Uint8List sealPicture({required List<int> picture}) =>
+      refusesToSeal ? throw CallKeyError.brokenRule : Uint8List.fromList([1]);
+  @override
+  Uint8List sealPause() => Uint8List.fromList([2]);
 }
 
 class _Viewer extends Fake implements ListenerGroup {
@@ -121,6 +130,9 @@ class _Viewer extends Fake implements ListenerGroup {
 
   @override
   void stop() => isStopped = true;
+  @override
+  TerminalNews open({required List<int> message}) =>
+      const TerminalNews(kind: TerminalNewsKind.paused);
 }
 
 class _Host implements WatchHost {
@@ -146,6 +158,12 @@ class _Host implements WatchHost {
   }
 
   @override
+  Set<ShareFormat> playableFormats = const {};
+  @override
+  void cannotPlay(ShareFormat format) =>
+      playableFormats = playableFormats.difference({format});
+
+  @override
   void send(Map<String, Object?> message) => sent.add(message);
 
   List<Object?> get types => [for (final message in sent) message['type']];
@@ -160,16 +178,20 @@ void main() {
   CallKeyError? refusesWelcome;
 
   /// Runs a test on a clock that only moves when told to.
-  void testWatching(String name, Future<void> Function(WidgetTester) body) =>
-      testWidgets(name, (tester) async {
-        host = _Host()
-          ..inCall.addAll({_me: _key(0), _ben: _key(2)})
-          ..groups['ben'] = ['g'];
-        groups = [];
-        joined = [];
-        changes = 0;
-        refusesWelcome = null;
-        watching = WatchAgreement(
+  void testWatching(
+    String name,
+    Future<void> Function(WidgetTester) body, {
+    bool isForTerminals = false,
+  }) => testWidgets(name, (tester) async {
+    host = _Host()
+      ..inCall.addAll({_me: _key(0), _ben: _key(2)})
+      ..groups['ben'] = ['g'];
+    groups = [];
+    joined = [];
+    changes = 0;
+    refusesWelcome = null;
+    watching =
+        (isForTerminals ? WatchAgreement.forTerminals : WatchAgreement.new)(
           host: host,
           onChanged: () => changes++,
           create:
@@ -198,11 +220,11 @@ void main() {
                 return joined.last;
               },
         );
-        await body(tester);
-        watching.close();
-        // Nothing may be left to run.
-        await tester.pump();
-      });
+    await body(tester);
+    watching.close();
+    // Nothing may be left to run.
+    await tester.pump();
+  });
 
   void receive(
     String group,
@@ -214,10 +236,11 @@ void main() {
     late SharedWatch share;
     String id() => share.group!.groupId;
 
-    void offer(String device, int package, int key) =>
+    void offer(String device, int package, int key, [Object? formats]) =>
         receive(id(), 'watch_offer', {
           'device': device,
           'key_package': base64Encode([package, key]),
+          'formats': ?formats,
         });
 
     void list({bool commitNow = true, bool takenOut = false}) =>
@@ -281,6 +304,37 @@ void main() {
       expect(share.viewers.single.trust, WatchTrust.known);
       commit({});
       expect(share.maySend, isFalse);
+    });
+
+    testWatching('knows the formats that everyone who watches can play', (
+      _,
+    ) async {
+      const h265 = ShareFormat.h265;
+      const av1 = ShareFormat.av1;
+      start();
+      expect(share.formats, {h265, av1});
+      // Also before they are in the group, so that the first picture is right.
+      offer(_ben, 1, 2, ['h265', 'av1', 'h266', 7]);
+      expect(share.formats, {h265, av1});
+      host.trusted[('cleo', _key(3))] = WatchTrust.warned;
+      offer(_cleo, 2, 3, ['av1']);
+      // Not while they wait for the person's answer.
+      expect(share.formats, {h265, av1});
+      share.answer(share.questions.single, mayWatch: true);
+      expect(share.formats, {av1});
+      list();
+      commit({_ben: 2, _cleo: 3});
+      expect(share.formats, {av1});
+      // Ben asks again from an app that says nothing, or through an older server.
+      offer(_ben, 3, 2);
+      expect(share.formats, isEmpty);
+      list();
+      commit({_cleo: 3});
+      expect(share.formats, isEmpty);
+      receive(id(), 'watch_offer_ended', {'device': _ben});
+      expect(share.formats, {av1});
+      commit({});
+      expect(share.formats, {h265, av1});
     });
 
     testWatching('shares a stream without a call, under its own server key', (
@@ -821,6 +875,52 @@ void main() {
       expect(watch.phase, WatchPhase.watching);
     });
 
+    testWatching('says which newer formats this device can play', (_) async {
+      host.playableFormats = {ShareFormat.av1};
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      expect(host.sent.single['formats'], ['av1']);
+    });
+
+    testWatching('asks again without a format that it could not play', (
+      _,
+    ) async {
+      host.playableFormats = {ShareFormat.av1};
+      open();
+      // This one was not said to be playable, so asking again would change nothing.
+      watch.cannotPlay(ShareFormat.h265);
+      expect(host.sent, isEmpty);
+      watch.cannotPlay(ShareFormat.av1);
+      expect(watch.mayReceive, isFalse);
+      expect(host.sent.single['type'], 'watch_ask');
+      expect(host.sent.single, isNot(contains('formats')));
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+      host.sent.clear();
+      watch.cannotPlay(ShareFormat.av1);
+      expect(host.sent, isEmpty);
+    });
+
+    testWatching(
+      'tries a format again in the next share, if it played before',
+      (_) async {
+        host.playableFormats = {ShareFormat.av1};
+        open();
+        watch.cannotPlay(ShareFormat.av1, hasPlayed: true);
+        expect(host.sent.single, isNot(contains('formats')));
+        welcome();
+        host.sent.clear();
+        // It counts for as long as the person watches this share.
+        joined.last.result = CommitResult.outOfStep;
+        commit();
+        expect(host.sent.single['type'], 'watch_ask');
+        expect(host.sent.single, isNot(contains('formats')));
+        watch.stop();
+        host.sent.clear();
+        watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+        expect(host.sent.single['formats'], ['av1']);
+      },
+    );
+
     testWatching('gives up after asking 3 times again in a minute', (_) async {
       open();
       for (var i = 0; i < 4; i++) {
@@ -940,6 +1040,150 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('a terminal', () {
+    late SharedWatch share;
+    String id() => share.group!.groupId;
+
+    void offer(String device, int package, int key) =>
+        receive(id(), 'watch_offer', {
+          'device': device,
+          'key_package': base64Encode([package, key]),
+        });
+
+    void commit(Map<String, int> viewers) {
+      groups.last.next = [
+        for (final MapEntry(key: identity, value: key) in viewers.entries)
+          CallMember(identity: identity, deviceKey: Uint8List.fromList([key])),
+      ];
+      receive(id(), 'watch_commit', {
+        'epoch': groups.last.now,
+        'commit': _bytes,
+        'proposals': <Object?>[],
+      });
+    }
+
+    void testTerminal(String name, Future<void> Function(WidgetTester) body) =>
+        testWatching(name, body, isForTerminals: true);
+
+    void start() {
+      share = watching.share('here')!;
+      expect(host.sent.single['type'], 'watch_start_terminal');
+      receive(id(), 'watch_started');
+      host.sent.clear();
+    }
+
+    testTerminal('lets in only who is in the call, with the same key', (
+      _,
+    ) async {
+      host.trusted[('cleo', _key(3))] = WatchTrust.known;
+      start();
+      offer(_cleo, 3, 3);
+      offer(_ben, 1, 7);
+      expect(groups.single.letInNow, isEmpty);
+      expect(share.questions, isEmpty);
+      // Their app was ahead of the group of the call.
+      host.inCall[_cleo] = _key(3);
+      watching.callChanged();
+      expect(groups.single.letInNow, [3]);
+    });
+
+    testTerminal('seals nothing while someone from outside is in the group', (
+      tester,
+    ) async {
+      start();
+      expect(share.sealPicture(Uint8List(1)), isNull);
+      commit({_ben: 2});
+      expect(share.sealPicture(Uint8List(1)), [1]);
+      expect(share.sealPause(), [2]);
+      host.inCall.remove(_ben);
+      watching.callChanged();
+      expect(share.maySend, isFalse);
+      expect(share.sealPicture(Uint8List(1)), isNull);
+      expect(share.sealPause(), isNull);
+      // The server has 10 seconds to take them out.
+      final before = id();
+      await tester.pump(const Duration(seconds: 9));
+      expect(id(), before);
+      await tester.pump(const Duration(seconds: 2));
+      expect(id(), isNot(before));
+    });
+
+    testTerminal('seals nothing while the group is about to change', (_) async {
+      start();
+      commit({_ben: 2});
+      groups.single.refusesToSeal = true;
+      expect(share.sealPicture(Uint8List(1)), isNull);
+    });
+
+    testTerminal('says so when the server has no answer', (tester) async {
+      share = watching.share('here')!;
+      await tester.pump(const Duration(seconds: 11));
+      expect(share.end, OwnShareEnd.noAnswer);
+    });
+
+    testTerminal('goes on for as long as it likes after an answer', (
+      tester,
+    ) async {
+      start();
+      await tester.pump(const Duration(minutes: 1));
+      expect(share.end, isNull);
+      receive(id(), 'watch_ended', {'reason': 'not_in_call'});
+      expect(share.end, OwnShareEnd.notInCall);
+    });
+
+    testTerminal('is tried again when the server is not ready for it', (
+      tester,
+    ) async {
+      share = watching.share('here')!;
+      receive(id(), 'watch_refused', {
+        'about': 'watch_start_terminal',
+        'code': 'not_in_call',
+      });
+      host.sent.clear();
+      await tester.pump(const Duration(seconds: 6));
+      expect(host.sent.single['type'], 'watch_start_terminal');
+    });
+
+    testTerminal('is only opened if who shares is in the call', (_) async {
+      host
+        ..inCall.remove(_ben)
+        ..trusted[('ben', _key(2))] = WatchTrust.known;
+      final watch = watching.watch(
+        channelId: 'here',
+        userId: 'ben',
+        groupId: 'g',
+      )!;
+      final message = Uint8List(1);
+      expect(watch.open(message), isNull);
+      receive('g', 'watch_welcome', {
+        'sharer': _ben,
+        'server_key': base64Encode(_serverKey),
+        'epoch': 4,
+        'confirmation_tag': _bytes,
+        'welcome': _bytes,
+      });
+      expect(watch.phase, WatchPhase.checking);
+      expect(watch.open(message), isNull);
+      host.inCall[_ben] = _key(2);
+      watching.callChanged();
+      expect(watch.open(message)!.kind, TerminalNewsKind.paused);
+      host.inCall[_ben] = _key(8);
+      watching.callChanged();
+      expect(watch.end, WatchEnd.notPrivate);
+      expect(watch.open(message), isNull);
+    });
+
+    testTerminal('says that only the call can watch', (_) async {
+      final watch = watching.watch(
+        channelId: 'here',
+        userId: 'ben',
+        groupId: 'g',
+      )!;
+      receive('g', 'watch_ended', {'reason': 'not_in_call'});
+      expect(watch.end, WatchEnd.notInCall);
     });
   });
 

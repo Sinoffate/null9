@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
-import '../ui/share_dialog.dart' show encoderName;
+import '../ui/share_dialog.dart' show encodingInWords;
+import '../pause_card/card_controls.dart';
 import 'call_places.dart';
 import 'own_preview.dart';
 import 'stream_microphone.dart';
@@ -43,8 +45,12 @@ class OwnSharePanel extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         minimumSize: const Size(48, 44),
       );
-      final CallState(:isStreaming, :isSharingSound, :shareEncoder) =
-          session.calls.state.value;
+      final CallState(
+        :isStreaming,
+        :isSharingSound,
+        :shareEncoder,
+        :shareFormat,
+      ) = session.calls.state.value;
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -96,10 +102,14 @@ class OwnSharePanel extends StatelessWidget {
             OwnReactions(session: session),
             if (shareEncoder != null)
               Text(
-                'Encoder: ${encoderName(shareEncoder)}',
+                encodingInWords(shareEncoder, shareFormat),
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
             StreamMicrophone(session: session),
+            CardControls(
+              session: session,
+              settings: CallPlaces.of(context).settings,
+            ),
             Row(
               spacing: 8,
               children: [
@@ -190,8 +200,13 @@ class OwnViewerRows extends StatelessWidget {
         action: (device, name) => own.takingOut.contains(device.userId)
             ? Text('Taking out', style: TextStyle(color: context.palette.muted))
             : OutlinedButton(
-                onPressed: () =>
-                    showCallWindow(context, _TakeOut(device: device)),
+                onPressed: () => showCallWindow(
+                  context,
+                  TakeOutWindow(
+                    device: device,
+                    onTakeOut: session.calls.watching.takeOut,
+                  ),
+                ),
                 child: Text(
                   'Take out',
                   semanticsLabel: 'Take $name out of this share',
@@ -203,17 +218,28 @@ class OwnViewerRows extends StatelessWidget {
 }
 
 /// The question before someone is taken out, because it can't be undone during the share.
-class _TakeOut extends StatelessWidget {
-  const _TakeOut({required this.device});
+class TakeOutWindow extends StatelessWidget {
+  const TakeOutWindow({
+    super.key,
+    required this.device,
+    required this.onTakeOut,
+    this.from = 'this share',
+    this.sees = 'your screen',
+  });
 
   final ShareDevice device;
+  final ValueChanged<String> onTakeOut;
+
+  /// What is shared, as in "Take Mako out of this share?".
+  final String from;
+  final String sees;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final name = device.name;
     return CallWindow(
-      title: 'Take $name out of this share?',
+      title: 'Take $name out of $from?',
       width: 420,
       before: FilledButton(
         style: FilledButton.styleFrom(
@@ -221,7 +247,7 @@ class _TakeOut extends StatelessWidget {
           foregroundColor: palette.onLeave,
         ),
         onPressed: () {
-          CallPlaces.of(context).session.calls.watching.takeOut(device.userId);
+          onTakeOut(device.userId);
           Navigator.pop(context);
         },
         child: const Text('Take out'),
@@ -249,18 +275,34 @@ class _TakeOut extends StatelessWidget {
 /// Asks about a device with a warning that wants to watch. It stays out until this person
 /// lets it in.
 class ViewerQuestion extends StatelessWidget {
-  const ViewerQuestion({super.key, required this.session});
+  /// About the screen that this person shares.
+  ViewerQuestion({super.key, required this.session})
+    : _changes = session.calls.watching.state,
+      _questions = (() =>
+          session.calls.watching.state.value.own?.questions ?? const []),
+      _answer = session.calls.watching.answer,
+      _what = 'your screen';
+
+  /// About their terminal.
+  ViewerQuestion.terminal({super.key, required this.session})
+    : _changes = session.calls.watching.terminals,
+      _questions = (() => session.calls.watching.terminals.ownQuestions),
+      _answer = session.calls.watching.terminals.answer,
+      _what = 'your terminal';
 
   final Session session;
+  final Listenable _changes;
+  final List<ShareDevice> Function() _questions;
+  final void Function(ShareDevice device, {required bool mayWatch}) _answer;
+  final String _what;
 
   @override
   Widget build(BuildContext context) {
-    final watching = session.calls.watching;
     final checks = session.codeChecks;
     return ListenableBuilder(
-      listenable: Listenable.merge([watching.state, checks]),
+      listenable: Listenable.merge([_changes, checks]),
       builder: (context, _) {
-        final all = watching.state.value.own?.questions ?? const [];
+        final all = _questions();
         if (all.isEmpty) return const SizedBox.shrink();
         final palette = context.palette;
         final device = all.first;
@@ -294,7 +336,7 @@ class ViewerQuestion extends StatelessWidget {
                         spacing: 4,
                         children: [
                           Text(
-                            'Let $name watch your screen?',
+                            'Let $name watch $_what?',
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -316,12 +358,14 @@ class ViewerQuestion extends StatelessWidget {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton(
-                    onPressed: () => watching.answer(device, mayWatch: false),
-                    child: const Text('Keep out'),
+                  Careful(
+                    child: FilledButton(
+                      onPressed: () => _answer(device, mayWatch: false),
+                      child: const Text('Keep out'),
+                    ),
                   ),
                   OutlinedButton(
-                    onPressed: () => watching.answer(device, mayWatch: true),
+                    onPressed: () => _answer(device, mayWatch: true),
                     child: const Text('Let them watch'),
                   ),
                   OutlinedButton(

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
+import '../own_login/models.dart';
 import '../permissions/names.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -255,8 +257,8 @@ Future<void> showStartOver(
           'of yours confirmed this one.',
       action: 'Start over',
       purpose: CardPurpose.startOver,
-      onAction: (password, proof) =>
-          direct.startOver(password: password, proof: proof),
+      aim: LoginAim.startOver,
+      onAction: (who, proof) => direct.startOver(who, proof: proof),
     ),
   );
 }
@@ -535,6 +537,19 @@ class DirectNotes extends StatelessWidget {
   final DirectChat? open;
   final void Function(DirectChat chat) onChat;
 
+  /// Changes when there is something else to say.
+  static Object? newsOf(Session session) => switch (session.direct) {
+    final direct? => [
+      for (final chat in direct.chats)
+        if (chat.hold is HoldOwnDevice) chat.key,
+      for (final OwnDevice(:sessionId, :state) in direct.ownDevices)
+        (sessionId, state),
+      for (final copy in direct.copies) (copy.sessionId, copy.state),
+      direct.backup.state,
+    ].join(),
+    null => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final direct = session.direct;
@@ -638,17 +653,20 @@ String _lastDevice(
         'them back, not even whoever runs the server.',
 };
 
-/// Signs out, after a question if private messages are on this device.
+/// Signs out, after a question if private messages are on this device, or [alwaysAsks].
 Future<void> signOutOf(
   BuildContext context,
   AppModel app,
-  Session session,
-) async {
+  Session session, {
+  bool alwaysAsks = false,
+}) async {
   final direct = session.readyDirect;
-  if (direct == null) return app.signOut();
-  final isLast = !direct.ownDevices.any(
-    (one) => !one.isThis && one.state == OwnDeviceState.approved,
-  );
+  if (direct == null && !alwaysAsks) return app.signOut();
+  final isLast =
+      direct != null &&
+      !direct.ownDevices.any(
+        (one) => !one.isThis && one.state == OwnDeviceState.approved,
+      );
   final isSure = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -659,7 +677,9 @@ Future<void> signOutOf(
       content: SizedBox(
         width: 440,
         child: Text(
-          isLast
+          direct == null
+              ? 'You need your password to come back.'
+              : isLast
               ? _lastDevice(context, direct.backup)
               : 'Your direct messages are deleted here. They stay on your other '
                     'devices.',
@@ -667,9 +687,11 @@ Future<void> signOutOf(
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+        Careful(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
         ),
         FilledButton(
           style: isLast ? harmful(context) : null,

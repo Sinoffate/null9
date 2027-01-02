@@ -78,6 +78,16 @@ void main() {
     expect([width, height], [32, 48]);
   });
 
+  test('knows the shape of a picture once it is upright', () {
+    expect(readPictureShape(_read('plain.jpg')), (width: 48, height: 32));
+    expect(readPictureShape(_read('sideways.jpg')), (width: 32, height: 48));
+    expect(readPictureShape(removePhotoDetails(_read('sideways.jpg'))!), (
+      width: 32,
+      height: 48,
+    ));
+    expect(readPictureShape(Uint8List.fromList([1, 2])), isNull);
+  });
+
   test('refuses a file that ends too early or is no picture', () {
     for (final name in names) {
       final bytes = _read(name);

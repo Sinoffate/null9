@@ -1044,9 +1044,11 @@ async fn the_new_owner_reads_nothing_of_the_old_one(db: PgPool) {
     let asked: Vec<String> = addresses()
         .into_iter()
         .filter(|(path, methods)| {
-            // What someone may do in a channel has to change: one of them is the owner now.
+            // What someone may do in a channel has to change: one of them is the owner now. So does
+            // whose messages they may delete many of at once. It only counts those they can read.
             methods.contains(&Method::GET)
                 && !path.contains("/access/")
+                && !path.contains("/written/")
                 && ["{user}", "{session}", "{conversation}", "{part}"]
                     .iter()
                     .any(|p| path.contains(p))

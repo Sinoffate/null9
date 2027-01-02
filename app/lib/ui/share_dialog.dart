@@ -18,6 +18,28 @@ String encoderName(ShareEncoder encoder) => switch (encoder) {
   ShareEncoder.processor => 'Processor',
 };
 
+/// The name of [format] for people.
+String formatName(ShareFormat format) => switch (format) {
+  ShareFormat.h264 => 'H.264',
+  ShareFormat.h265 => 'H.265',
+  ShareFormat.av1 => 'AV1',
+};
+
+/// What encodes a share, and as what, for the one who shares.
+String encodingInWords(ShareEncoder encoder, FormatInUse? format) => [
+  'Encoder: ${encoderName(encoder)}',
+  if (format != null)
+    if (format.isForViewers)
+      '. It sends H.264 while someone watches who cannot play '
+          '${formatName(format.wish)}.'
+    else if (encoder != ShareEncoder.processor)
+      if (format.now == format.wish)
+        ', ${formatName(format.now)}'
+      else
+        '. ${formatName(format.wish)} did not work, so it sends '
+            '${formatName(format.now)}.',
+].join();
+
 class ShareChoice {
   const ShareChoice(
     this.source,
@@ -90,6 +112,7 @@ class ShareDialog extends StatefulWidget {
     this.maySpeak,
     this.maySendSound = true,
     this.offersStream = false,
+    this.offersFormats = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -100,6 +123,7 @@ class ShareDialog extends StatefulWidget {
     this.makesWay = false,
     this.plannedFor,
     this.startsPlanned = true,
+    this.onTerminal,
   });
 
   final CallService calls;
@@ -132,6 +156,9 @@ class ShareDialog extends StatefulWidget {
   /// Whether to offer [ShareSource.obs] too.
   final bool offersStream;
 
+  /// Whether someone can choose a newer format than H.264.
+  final bool offersFormats;
+
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
   final String title;
@@ -158,6 +185,9 @@ class ShareDialog extends StatefulWidget {
   /// What it means to tell them.
   final String aboutFollowers;
 
+  /// Opens a terminal in place of a screen or a window. Null where there is none.
+  final VoidCallback? onTerminal;
+
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
@@ -181,13 +211,17 @@ class _ShareDialogState extends State<ShareDialog> {
   late bool _tellsFollowers = widget.tellsFollowers ?? false;
   late bool _isPlanned = widget.startsPlanned;
   String? _problem;
+  bool _isTerminal = false;
 
   /// Those of the graphics card that work here.
-  List<ShareEncoder> _encoders = const [];
+  CardFormats _encoders = const {};
   late ShareEncoder _encoder =
       widget.startsWithEncoder?.encoder ?? ShareEncoder.automatic;
   late int _preset =
       widget.startsWithEncoder?.preset ?? EncoderChoice.bestPreset;
+
+  /// Stays picked where it is not possible.
+  late ShareFormat _format = widget.startsWithPicks.format;
 
   /// The check that is running.
   UploadCheck? _check;
@@ -285,15 +319,28 @@ class _ShareDialogState extends State<ShareDialog> {
 
   /// The chosen encoder can be missing, for example without the card that had it.
   ShareEncoder get _chosenEncoder =>
-      _encoder == ShareEncoder.processor || _encoders.contains(_encoder)
+      _encoder == ShareEncoder.processor || _encoders.containsKey(_encoder)
       ? _encoder
       : ShareEncoder.automatic;
 
   /// What will encode the share if all goes well.
   ShareEncoder get _expectedEncoder => switch (_chosenEncoder) {
-    ShareEncoder.automatic => _encoders.firstOrNull ?? ShareEncoder.processor,
+    ShareEncoder.automatic =>
+      _encoders.keys.firstOrNull ?? ShareEncoder.processor,
     final chosen => chosen,
   };
+
+  /// The newer formats to choose from. If the best encoder can't make one, another does.
+  Set<ShareFormat> get _formats => switch (_chosenEncoder) {
+    _ when !widget.offersFormats => const {},
+    ShareEncoder.automatic => {
+      for (final formats in _encoders.values) ...formats,
+    },
+    final chosen => _encoders[chosen] ?? const {},
+  };
+
+  ShareFormat get _chosenFormat =>
+      _formats.contains(_format) ? _format : ShareFormat.h264;
 
   static String _presetName(int preset) => switch (preset) {
     1 => 'P1, the least work',
@@ -398,7 +445,7 @@ class _ShareDialogState extends State<ShareDialog> {
         isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
-            : EncoderChoice(_chosenEncoder, _preset),
+            : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
@@ -416,6 +463,7 @@ class _ShareDialogState extends State<ShareDialog> {
             _Pick.recommended => null,
             _ => frameRate,
           },
+          format: _format,
         ),
       ),
     );
@@ -626,8 +674,59 @@ class _ShareDialogState extends State<ShareDialog> {
     final sources = _sources;
     final source = _source;
     final isStream = source == ShareSource.obs;
+    final tabs = widget.onTerminal == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: SegmentedButton<bool>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.monitor),
+                  label: Text('Screen or window'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.terminal),
+                  label: Text('Terminal'),
+                ),
+              ],
+              selected: {_isTerminal},
+              onSelectionChanged: (chosen) =>
+                  setState(() => _isTerminal = chosen.single),
+            ),
+          );
+    if (_isTerminal) {
+      return AlertDialog(
+        title: const Text('Share'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [?tabs, const _AboutTerminal()],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              widget.onTerminal!();
+            },
+            icon: const Icon(Icons.terminal, size: 18),
+            label: const Text('Open a terminal'),
+          ),
+        ],
+      );
+    }
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(tabs == null ? widget.title : 'Share'),
       scrollable: true,
       content: SizedBox(
         width: 420,
@@ -636,6 +735,7 @@ class _ShareDialogState extends State<ShareDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ?widget.header,
+            ?tabs,
             if (_isPhone)
               ..._forPhone()
             else if (widget.calls.shareSupport.desktopOffers)
@@ -776,14 +876,14 @@ class _ShareDialogState extends State<ShareDialog> {
                   items: [
                     for (final one in [
                       ShareEncoder.automatic,
-                      ..._encoders,
+                      ..._encoders.keys,
                       ShareEncoder.processor,
                     ])
                       DropdownMenuItem(
                         value: one,
                         child: Text(
                           one == ShareEncoder.automatic
-                              ? 'Automatic (${encoderName(_encoders.first)})'
+                              ? 'Automatic (${encoderName(_encoders.keys.first)})'
                               : encoderName(one),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -817,6 +917,36 @@ class _ShareDialogState extends State<ShareDialog> {
                         ),
                     ],
                     onChanged: (preset) => setState(() => _preset = preset!),
+                  ),
+                ],
+                if (_formats.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<ShareFormat>(
+                    // The list depends on the encoder.
+                    key: ValueKey(_chosenEncoder),
+                    isExpanded: true,
+                    initialValue: _chosenFormat,
+                    decoration: const InputDecoration(
+                      labelText: 'Format',
+                      helperText:
+                          'Newer formats look better at the same bitrate. It sends '
+                          'H.264 while someone watches who cannot play the one you '
+                          'chose.',
+                      helperMaxLines: 3,
+                    ),
+                    items: [
+                      for (final one in [ShareFormat.h264, ..._formats])
+                        DropdownMenuItem(
+                          value: one,
+                          child: Text(
+                            one == ShareFormat.h264
+                                ? 'H.264, plays everywhere'
+                                : formatName(one),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (format) => setState(() => _format = format!),
                   ),
                 ],
               ],
@@ -926,5 +1056,38 @@ class _Warning extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class _AboutTerminal extends StatelessWidget {
+  const _AboutTerminal();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final (icon, title, text) in const [
+        (
+          Icons.terminal,
+          'Null9 opens a new terminal for you',
+          "A normal one, with all your files. It can't show one that is open already.",
+        ),
+        (
+          Icons.visibility_off_outlined,
+          'Nobody sees it yet',
+          'Go to your folder and clear up first. You show it when you are ready.',
+        ),
+        (
+          Icons.people_outline,
+          'Others can read, enlarge and copy',
+          'They can never type into it.',
+        ),
+      ])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(text),
+        ),
+    ],
   );
 }

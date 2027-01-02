@@ -13,6 +13,15 @@ enum StreamerModeUse {
   never,
 }
 
+/// What may show about someone who knocks on the call.
+enum KnockTelling {
+  everything,
+
+  /// That someone knocks, but not who or where. Only the page of the call says that.
+  nameless,
+  nothing,
+}
+
 /// Keeps private things off the screen while others may see it. It never hides a warning:
 /// not about encryption, recording or the microphone.
 class StreamerMode extends ChangeNotifier {
@@ -21,7 +30,7 @@ class StreamerMode extends ChangeNotifier {
     _calls.state.addListener(_update);
     _calls.streaming.state.addListener(_update);
     _isOn = _find();
-    _now = (hides: hidesDetails, holds: holdsBack);
+    _now = _whatNow();
   }
 
   final Settings _settings;
@@ -31,7 +40,7 @@ class StreamerMode extends ChangeNotifier {
   final String? Function() _addressOf;
 
   late bool _isOn;
-  late ({bool hides, bool holds}) _now;
+  late ({bool hides, bool holds, KnockTelling knocks}) _now;
 
   static const _use = 'streamer.use';
   static const _details = 'streamer.hides_details';
@@ -54,16 +63,18 @@ class StreamerMode extends ChangeNotifier {
   static void setHolding(Settings settings, {required bool isOn}) =>
       settings.setChoice(_notices, isOn ? null : false);
 
-  static bool tellsLive(Settings settings) =>
+  /// Whether the person still hears of knocks and of people going live. The key is older than
+  /// knocks.
+  static bool tellsNews(Settings settings) =>
       settings.choice<bool>(_live) ?? false;
-  static void setTellingLive(Settings settings, {required bool isOn}) =>
+  static void setTellingNews(Settings settings, {required bool isOn}) =>
       settings.setChoice(_live, isOn ? true : null);
 
   bool get isOn => _isOn;
 
   /// Whether nothing may say now that someone went live. When it may, it names nobody
   /// while this is on.
-  bool get holdsLive => _isOn && !tellsLive(_settings);
+  bool get holdsLive => _isOn && !tellsNews(_settings);
 
   /// Whether addresses, invites and codes stay hidden now.
   bool get hidesDetails => _isOn && wantsHiding(_settings);
@@ -71,13 +82,23 @@ class StreamerMode extends ChangeNotifier {
   /// Whether nothing that another person wrote or did may pop up now.
   bool get holdsBack => _isOn && wantsHolding(_settings);
 
+  /// What may show about knocks now. It names nobody while this is on.
+  KnockTelling get knocks => !_isOn
+      ? KnockTelling.everything
+      : tellsNews(_settings)
+      ? KnockTelling.nameless
+      : KnockTelling.nothing;
+
+  ({bool hides, bool holds, KnockTelling knocks}) _whatNow() =>
+      (hides: hidesDetails, holds: holdsBack, knocks: knocks);
+
   /// Also before anyone watches, because the first one may join at any moment.
-  bool get _isSharing =>
+  bool get isSharing =>
       _calls.streaming.state.value.isOn ||
       _calls.state.value.shares.any((share) => share.isMine);
 
   bool _find() => switch (useIn(_settings)) {
-    StreamerModeUse.whileSharing => _isSharing,
+    StreamerModeUse.whileSharing => isSharing,
     StreamerModeUse.always => true,
     StreamerModeUse.never => false,
   };
@@ -86,11 +107,14 @@ class StreamerMode extends ChangeNotifier {
   void _update() {
     final wasOn = _isOn;
     _isOn = _find();
-    final now = (hides: hidesDetails, holds: holdsBack);
+    final now = _whatNow();
     if (_isOn == wasOn && now == _now) return;
     _now = now;
     notifyListeners();
   }
+
+  /// [text] that someone wrote, as others may see it now.
+  String safeText(String text) => hidesDetails ? withoutInvites(text) : text;
 
   /// [text] from a message, without invites and the address of this server.
   String withoutInvites(String text) {
@@ -106,12 +130,12 @@ class StreamerMode extends ChangeNotifier {
     );
   }
 
-  /// A server's address and a code, as in `Invitation`, or the link of one. An address with
-  /// any other path is an ordinary link.
+  /// A server's address and a code, as in `Invitation`, or the link of one or of a guest pass.
+  /// An address with any other path is an ordinary link.
   static final _invite = RegExp(
     r'(?<![\w./:-])(?:(?:https?|null9)://)?'
     r'(?:\[[0-9a-f:]+\]|localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+)'
-    r'(?::\d+)?(?:/|/invite)?#[^\s<>()\[\]*`"]+',
+    r'(?::\d+)?(?:/|/invite|/guest)?#[^\s<>()\[\]*`"]+',
     caseSensitive: false,
   );
 
@@ -140,8 +164,6 @@ class StreamerScope extends InheritedNotifier<StreamerMode> {
       maybeOf(context)?.hidesDetails ?? false;
 
   /// [text] that someone wrote, as it may be on screen now.
-  static String safeText(BuildContext context, String text) {
-    final mode = maybeOf(context);
-    return mode != null && mode.hidesDetails ? mode.withoutInvites(text) : text;
-  }
+  static String safeText(BuildContext context, String text) =>
+      maybeOf(context)?.safeText(text) ?? text;
 }

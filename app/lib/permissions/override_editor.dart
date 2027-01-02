@@ -131,11 +131,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
                 reason,
                 name: _name,
                 groupId: reasons.groupId,
-                isHeldInGroup: _session.isHeldInGroup(
-                  reason,
-                  _subject.id,
-                  channelId,
-                ),
+                heldIn: _session.whereHeld(reason, _subject.id, channelId),
               ),
             ),
         };
@@ -206,7 +202,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
   @override
   Widget build(BuildContext context) {
     final lock = _lock;
-    final held = _session.heldIn(_place);
+    final held = _session.giveableIn(_place);
     final kind = _place.isGroup ? null : _session.channelOf(_place.id)?.kind;
     final rows = _session.permissionRows.forPlace(kind);
     final canClear =
@@ -392,7 +388,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
     return PermissionRow(
       title: permission.here,
       detail: isMissing
-          ? 'You cannot give this, because you do not have it'
+          ? _session.notGiveable(permission.name, _place)
           : [?permission.detail, _detail(permission.name, result)].join('. '),
       control: isOpen
           ? SettingPicker(

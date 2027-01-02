@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/models.dart';
 import '../../files/file_settings.dart';
 import '../../files/shared_picture.dart';
+import '../../guests/guest_mark.dart';
 import '../../profiles/person_picture.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/call_bar.dart' show callControls;
 import '../../screens/caller_menu.dart';
@@ -19,8 +21,10 @@ import '../../screens/watch_parts.dart';
 import '../../state/timeline.dart';
 import '../../streamer_mode/streamer_mode.dart';
 import '../../theme/palette.dart';
+import '../../times/moment.dart';
 import '../../theme/people_look.dart';
 import '../../theme/reading.dart';
+import '../../type_to_talk/reading_sign.dart';
 import '../interface_host.dart';
 import '../party.dart';
 import '../scene_pages.dart';
@@ -235,6 +239,7 @@ class _Masthead extends StatelessWidget {
           child: Text(text, semanticsLabel: spoken),
         );
     void open(InterfacePage page) => host.openPage(page);
+    final hasEdition = host.settings.followedHalf == null;
     final edition = link(
       '${other.name} edition',
       () => other.choose(host.settings),
@@ -279,7 +284,7 @@ class _Masthead extends StatelessWidget {
                   colour: paper.ink,
                   style: labelText(15, paper.ink),
                 ),
-                edition,
+                if (hasEdition) edition,
               ],
             ),
           )
@@ -295,11 +300,13 @@ class _Masthead extends StatelessWidget {
               link('Streams', () => open(InterfacePage.streams)),
               if (host.session.hasEventsPage)
                 link('Events', () => open(InterfacePage.events)),
+              if (host.session.gamesPage case final title?)
+                link(title, () => open(InterfacePage.games)),
               if (host.session.seerrAddress != null)
                 link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),
               link('Server settings', () => open(InterfacePage.serverSettings)),
-              edition,
+              if (hasEdition) edition,
             ],
           ),
       ],
@@ -491,23 +498,30 @@ class _OnAirState extends State<_OnAir> {
   Widget _face(BuildContext context, PersonInCall facts, double width) {
     final person = facts.person;
     final signs = [
+      if (facts.guest != null)
+        Icon(guestIcon, size: 18, color: guestColour(context.palette)),
       if (facts.isBlocked)
         Icon(Icons.warning_amber_rounded, size: 18, color: paper.red),
       if (facts.isRecording) Icon(recordingIcon, size: 18, color: paper.red),
       ...facts.signs(context),
       if (facts.isPriority) Icon(Icons.star_border, size: 18, color: paper.ink),
       if (person.isPlayingSound && person.volume > 0)
-        Icon(Icons.music_note, size: 18, color: paper.ink),
+        Icon(
+          person.isReadingOut ? readsOutIcon : Icons.music_note,
+          size: 18,
+          color: paper.ink,
+        ),
     ];
     final face = Semantics(
       container: true,
       button: !person.isMe,
       label: [
-        facts.name,
+        facts.nameInWords,
         if (facts.isRecording) 'Recording',
         if (facts.isBlocked) soundBlocked,
         if (facts.about.isNotEmpty) facts.about,
         if (facts.isPriority) 'Priority speaker',
+        if (person.isReadingOut && person.volume > 0) 'Reads out',
       ].join('. '),
       excludeSemantics: true,
       child: SizedBox(
@@ -625,64 +639,68 @@ class _OnAirState extends State<_OnAir> {
     ];
   }
 
-  Widget _controls(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
-    child: LayoutBuilder(
-      builder: (context, box) => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final one in callControls(
-            host.call,
-            host.session,
-            host.session.callChannel!,
-          ))
-            SizedBox(
-              width: (box.maxWidth - 6) / 2 - 0.1,
-              child: Tooltip(
-                message: one.label ?? one.text,
-                excludeFromSemantics: true,
-                child: Semantics(
-                  button: true,
-                  enabled: one.onTap != null,
-                  label: one.label ?? one.text,
-                  excludeSemantics: true,
-                  onTap: one.onTap,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledForegroundColor: one.isTaken
-                          ? paper.red
-                          : paper.faded,
-                      disabledBackgroundColor: Colors.transparent,
-                      iconColor: one.isOn ? paper.sheet : paper.ink,
-                      disabledIconColor: one.isTaken ? paper.red : paper.faded,
-                      backgroundColor: one.isOn ? paper.ink : null,
-                      side: BorderSide(
-                        width: 2,
-                        color: one.isTaken
+  Widget _controls(BuildContext context) => CallSpot(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 14, 4),
+      child: LayoutBuilder(
+        builder: (context, box) => Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final one in callControls(
+              host.call,
+              host.session,
+              host.session.callChannel!,
+            ))
+              SizedBox(
+                width: (box.maxWidth - 6) / 2 - 0.1,
+                child: Tooltip(
+                  message: one.label ?? one.text,
+                  excludeFromSemantics: true,
+                  child: Semantics(
+                    button: true,
+                    enabled: one.onTap != null,
+                    label: one.label ?? one.text,
+                    excludeSemantics: true,
+                    onTap: one.onTap,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: one.isOn ? paper.sheet : paper.ink,
+                        disabledForegroundColor: one.isTaken
                             ? paper.red
-                            : one.onTap == null
-                            ? paper.faded
-                            : paper.ink,
+                            : paper.faded,
+                        disabledBackgroundColor: Colors.transparent,
+                        iconColor: one.isOn ? paper.sheet : paper.ink,
+                        disabledIconColor: one.isTaken
+                            ? paper.red
+                            : paper.faded,
+                        backgroundColor: one.isOn ? paper.ink : null,
+                        side: BorderSide(
+                          width: 2,
+                          color: one.isTaken
+                              ? paper.red
+                              : one.onTap == null
+                              ? paper.faded
+                              : paper.ink,
+                        ),
+                        shape: const RoundedRectangleBorder(),
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        textStyle: labelText(16, paper.ink),
                       ),
-                      shape: const RoundedRectangleBorder(),
-                      minimumSize: const Size(0, 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      textStyle: labelText(16, paper.ink),
-                    ),
-                    onPressed: one.onTap,
-                    icon: Icon(one.icon, size: 18),
-                    label: Text(
-                      one.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      onPressed: one.onTap,
+                      icon: Icon(one.icon, size: 18),
+                      label: Text(
+                        one.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -793,7 +811,7 @@ class _OnAirState extends State<_OnAir> {
   ) {
     final session = host.session;
     final isHere = channel.id == session.callChannel?.id;
-    final names = [for (final id in callers.keys) session.nameOf(id)];
+    final names = [for (final id in callers.keys) session.nameInWords(id)];
     final isRecorded =
         callers.values.any((caller) => caller.isRecording) ||
         isHere && host.recordings.isRecorded;
@@ -868,7 +886,8 @@ class _OnAirState extends State<_OnAir> {
 /// Every channel in the order of the normal list.
 List<Channel> _inOrder(InterfaceHost host) => [
   if (host.session.server case final server?)
-    for (final section in channelSections(server)) ...section.channels,
+    for (final section in channelSections(host.session, server))
+      ...section.channels,
 ];
 
 /// Those of [channels] that may be quoted, with unread messages first.
@@ -886,7 +905,21 @@ String _byline(BuildContext context, Message message) =>
     '${message.authorName}, ${timeOf(context, message.createdAt)}';
 
 String _headline(BuildContext context, InterfaceHost host, Message message) =>
-    StreamerScope.safeText(context, headlineOf(message, host.session.nameOf));
+    StreamerScope.safeText(
+      context,
+      headlineOf(
+        message,
+        host.session.nameOf,
+        hasSpoilers: host.session.triesLater,
+        timeInWords: host.session.triesLater
+            ? (moment) => shortMoment(
+                moment,
+                now: DateTime.now(),
+                has24Hours: MediaQuery.alwaysUse24HourFormatOf(context),
+              )
+            : null,
+      ),
+    );
 
 /// The middle: the newest message in large letters, and below it the channel as it is
 /// everywhere in the app. Only that marks messages as read.
@@ -939,7 +972,7 @@ class _Lead extends StatelessWidget {
     if (newest == null || roomForHeadline < 70) return const SizedBox.shrink();
     final headline = _headline(context, host, newest);
     final picture = FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     // Whole, and with at least three messages below it. One of those can be the picture
     // itself, in colour and as large.
@@ -1029,7 +1062,7 @@ class _PhoneLead extends StatelessWidget {
     final messages = timeline.hasNewer ? const <Message>[] : timeline.messages;
     final newest = newestIn(messages);
     final picture = newest != null && FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

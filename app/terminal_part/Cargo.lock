@@ -177,11 +177,18 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "libc",
+ "null9-terminal-picture",
  "polling",
  "serde",
  "serde_json",
- "unicode-width",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "null9-terminal-picture"
+version = "0.1.0"
+dependencies = [
+ "unicode-width",
 ]
 
 [[package]]

@@ -28,6 +28,7 @@ void main() {
     VoiceSettings initial = const VoiceSettings(),
     Stream<double>? callLevel,
     bool usesButton = false,
+    bool countsByKey = false,
   }) async {
     test = FakeTest();
     settings = initial;
@@ -44,9 +45,11 @@ void main() {
                 onChanged: (changed) => setState(() => settings = changed),
                 microphones: () async => microphones,
                 speakers: () async => speakers,
+                canSplitSpeakers: !usesButton,
                 test: test,
                 callLevel: callLevel,
                 usesButton: usesButton,
+                countsByKey: countsByKey,
                 sounds: usesButton ? null : TonePlayer.forThisSystem(),
               ),
             ),
@@ -179,6 +182,33 @@ void main() {
       }
       expect(settings.microphoneId, 'desk');
       expect(settings.speakerId, 'phones');
+      expect(settings.soundsSpeakerId, isNull);
+    });
+
+    testWidgets('each kind of sound can have its own speaker', (tester) async {
+      tester.view.physicalSize = const Size(2400, 4800);
+      addTearDown(tester.view.reset);
+      await show(tester);
+      speakers = const [headphones];
+      await look(tester);
+      for (final label in [
+        'Streams and the soundboard',
+        "Null9's own sounds",
+      ]) {
+        await tester.tap(menu(label));
+        await tester.pumpAndSettle();
+        expect(find.text('The same as the call'), findsWidgets);
+        await tester.tap(find.text('Headphones').last);
+        await tester.pumpAndSettle();
+      }
+      expect(settings.streamsSpeakerId, 'phones');
+      expect(settings.soundsSpeakerId, 'phones');
+      expect(settings.speakerId, isNull);
+    });
+
+    testWidgets('a phone has no other speaker to offer', (tester) async {
+      await show(tester, usesButton: true);
+      expect(find.text("Null9's own sounds"), findsNothing);
     });
 
     testWidgets('what the system uses on Linux is listed once', (tester) async {
@@ -280,6 +310,21 @@ void main() {
     expect(find.byType(ToneSettings), findsOneWidget);
     expect(find.text('Someone joins'), findsOneWidget);
     expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
+  });
+
+  testWidgets('has no words about timers where there are none', (tester) async {
+    await show(tester);
+    expect(find.textContaining('timer'), findsNothing);
+  });
+
+  testWidgets('the sounds of counting by hotkey are there with the hotkeys', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(find.text('Sounds for counters'), findsNothing);
+    await show(tester, countsByKey: true);
+    expect(find.text('Sounds for counters'), findsOneWidget);
+    expect(find.text('A hotkey did not count'), findsOneWidget);
   });
 
   testWidgets('a phone offers a button to hold, not a key', (tester) async {

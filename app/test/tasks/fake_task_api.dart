@@ -19,6 +19,9 @@ class FakeTaskApi implements TaskApi {
   /// Thrown by every request about tasks while it is set.
   ApiException? failure;
 
+  /// Makes the next task, and then loses the answer.
+  bool losesNextAnswer = false;
+
   /// Holds back every answer to a change until it completes.
   Completer<void>? holdChanges;
   int pageSize = 50;
@@ -172,13 +175,18 @@ class FakeTaskApi implements TaskApi {
     DateTime? due,
   }) async {
     _note('make task $title');
-    return add(
+    final made = add(
       title,
       channelId: channelId,
       messageId: messageId,
       assignedTo: assignedTo,
       due: due,
     );
+    if (losesNextAnswer) {
+      losesNextAnswer = false;
+      throw ApiException.offline;
+    }
+    return made;
   }
 
   @override

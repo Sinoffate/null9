@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../message_body/message_controller.dart';
 import 'session.dart';
 import 'timeline.dart';
 
@@ -17,7 +18,7 @@ class LineWriter {
   }
 
   final Session _session;
-  final text = TextEditingController();
+  late final text = MessageController(triesLater: () => _session.triesLater);
   final focus = FocusNode();
   Timeline? _timeline;
   bool _wasCommand = false;
@@ -31,6 +32,9 @@ class LineWriter {
     _isChannelShown = value;
     _follow();
   }
+
+  /// What was begun in the channel on screen before a command stood in place of it.
+  String get begun => isCommand(text.text) ? _timeline?.draft ?? '' : '';
 
   void _follow() {
     final next = _isChannelShown ? _session.timeline : null;

@@ -3,12 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../message_body/spoilers.dart';
+import '../ai/models.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
+import '../incidents/incident.dart';
 import '../screens/mentions.dart';
+import '../game_news/game_news.dart';
 import '../state/session.dart';
 import '../tasks/task_news.dart';
 import 'direct_notice.dart';
@@ -19,6 +23,7 @@ typedef Notices = ({
   List<ArrivedMessage> messages,
   List<DirectNotice> direct,
   List<GivenTask> tasks,
+  List<ToldIncident> incidents,
 });
 
 /// The connection that a phone keeps while the app is in the background. The server
@@ -54,7 +59,9 @@ class QuietConnection {
 
   /// What to know about the machine, for the people who run the server.
   final void Function(List<HealthWarning> warnings) _onWarnings;
-  final void Function() _onSignedOut;
+
+  /// Answers whether the session is over. Else it only rests, and may go on later.
+  final Future<bool> Function() _onSignedOut;
   final void Function() _onAccountDeleted;
   final void Function()? _onConnected;
 
@@ -143,14 +150,17 @@ class QuietConnection {
         onHeard();
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == LiveUpdates.sessionEnded) return _end();
+      if (socket.closeCode
+          case LiveUpdates.sessionEnded || LiveUpdates.sessionRests) {
+        if (await _isOver(attempt)) return;
+      }
       if (socket.closeCode == LiveUpdates.accountDeleted) {
         stop();
         return _onAccountDeleted();
       }
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
-      if (error.problem == ApiProblem.signedOut) return _end();
+      if (error.isSignedOut && await _isOver(attempt)) return;
     } on IOException {
       if (attempt != _attempt) return;
     }
@@ -160,9 +170,13 @@ class QuietConnection {
     if (isPromising) await _phone.stayAwake(_patience);
   }
 
-  void _end() {
-    stop();
-    _onSignedOut();
+  /// Whether there is nothing left to do for this [attempt].
+  Future<bool> _isOver(int attempt) async {
+    _socket = null;
+    final isOver = await _onSignedOut();
+    if (attempt != _attempt) return true;
+    if (isOver) stop();
+    return isOver;
   }
 
   void _waitThenRetry() {
@@ -188,6 +202,7 @@ Notices? readNotices(Json json) => switch (json['notices']) {
       for (final task in (json['tasks'] as List<Object?>? ?? []).cast<Json>())
         GivenTask.fromJson(task),
     ],
+    incidents: listOf(json['incidents'] ?? const [], ToldIncident.fromJson),
   ),
   _ => null,
 };
@@ -226,12 +241,31 @@ ArrivedMessage _notice(Json json) {
       seq: json['seq'] as int,
       authorId: '',
       authorName: json['author_name'] as String,
-      body: isStream ? body : readMentions(body, (id) => names[id] as String?),
+      body: isStream
+          ? body
+          : readMentions(_hideIn(body), (id) => names[id] as String?),
       nonce: '',
       createdAt: DateTime.now(),
       isStream: isStream,
+      kind: json['is_ai_answer'] == true
+          ? MessageKind.aiAnswer
+          : json['game_news'] != null
+          ? MessageKind.gameNews
+          : MessageKind.person,
+      news: GamePost.read(json['game_news']),
     ),
     isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
   );
+}
+
+/// [body] without what it hides. An older server leaves that in, and
+/// cuts off what comes after 500 characters, which can be the end of a spoiler.
+String _hideIn(String body) {
+  if (body.runes.length >= 500) {
+    // On a line of their own, as the cut can be between two bars.
+    final closed = withoutSpoilers('$body\n||');
+    if (closed.endsWith(hiddenSpoiler)) return closed;
+  }
+  return withoutSpoilers(body);
 }

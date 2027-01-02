@@ -18,11 +18,23 @@ enum InterfacePage {
   threads,
   streams,
   events,
+  games,
   requests,
   settings,
   serverSettings,
   people,
 }
+
+/// A message or warning of the app. It has no height while it has nothing to say.
+typedef HostNotice = ({
+  Widget child,
+
+  /// Whether it has a button that closes it.
+  bool canClose,
+
+  /// Changes when it has something else to say. Only for one that can't be closed.
+  Object? news,
+});
 
 /// What the app gives to an interface.
 ///
@@ -44,8 +56,11 @@ class InterfaceHost {
     required this.openCall,
     required this.openPage,
     required this.showDecisions,
+    required this.showCounters,
+    required this.signOut,
     required this.closePage,
     required this.toggleSoundboard,
+    required this.closeBoard,
     required this.pick,
     required this.watch,
     required this.isChannelOpen,
@@ -58,6 +73,7 @@ class InterfaceHost {
     required this.notifications,
     required this.bar,
     required this.notices,
+    required this.noticeList,
     required this.board,
     required this.giveUp,
   });
@@ -92,10 +108,19 @@ class InterfaceHost {
 
   /// Shows what was decided in a channel. Null where nothing of it is shown.
   final void Function(Channel channel)? showDecisions;
+
+  /// Shows what is counted in a channel.
+  final void Function(Channel channel) showCounters;
+
+  /// Ends the sign-in on this device, after a question.
+  final VoidCallback signOut;
   final VoidCallback closePage;
 
   /// Null where there is no soundboard.
   final VoidCallback? toggleSoundboard;
+
+  /// Closes whatever [board] is.
+  final VoidCallback closeBoard;
 
   /// Runs [CallActions.share], unless its window is open already.
   final Future<void> Function(Future<void> Function() share) pick;
@@ -172,6 +197,10 @@ class InterfaceHost {
   /// Every warning, such as about a recording or the encryption. It has no height while there
   /// is none.
   final Widget notices;
+
+  /// The same one by one, the most serious first, for an interface that shows them itself. A
+  /// lost connection is not among them.
+  final List<HostNotice> Function() noticeList;
 
   /// The soundboard while it is open. Only an edge bar has to find a place for it.
   final Widget? board;

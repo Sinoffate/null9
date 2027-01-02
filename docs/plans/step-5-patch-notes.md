@@ -21,11 +21,20 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Servers can have emoji of their own, still or moving. Use them in messages and as reactions:
   press the new emoji button beside Send, or type a colon and the first two letters of a
   name.
-- Add, rename and remove a server's emoji in Server settings, under Emoji. The owner decides
+- Add, rename and remove a server's emoji in Server settings, under Emoji and GIFs. The owner decides
   with a permission who else may do that. The person who runs the server has to update it
   first.
-- Servers can keep GIFs that everyone there can send: press GIFs in the window of the emoji button. Whoever may manage emoji adds, renames and removes them in Server
-  settings, under GIFs. Moderators can now do that too. The person who runs the server has to
+- Find a game that all of you have: "Games in common" above the channels compares your games with those
+  of the people in your call, or of anyone you pick. It also shows games that only one of you lacks.
+- Choose which games you share in "My games". Null9 finds what Steam and Epic Games installed on your
+  computer, and you can add others by name. Nothing is shared until you say so, and only people who
+  share theirs can compare. The person who runs the server has to update it first.
+- Connect Steam with a key of your own to find every game on your account. The key stays on your
+  device, and is sent only to Steam. Games that several people can play then say so, and come first.
+- The settings page "Activity" is now called "Games".
+- Servers can keep GIFs that everyone there can send: press GIFs in the
+  window of the emoji button. Private messages can have GIFs of every server you are on. Whoever
+  may manage emoji adds, renames and removes them in Server settings, under Emoji and GIFs. Moderators can now do that too. The person who runs the server has to
   update it first.
 - Moving pictures in messages have a button that holds them still. They also wait while you are in
   another app, and stay still if you turned off moving pictures or your system asks for less motion.
@@ -34,6 +43,11 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
 - Make a poll with the plus in the message box. It has 2 to 10 answers and runs for an hour to
   14 days. Everyone who can read the channel can vote, and see who chose what. You can end
   your own poll early.
+- Links show the title, a few words and a picture of their page. The device of whoever sends the link
+  looks at the page, so people who only read it contact nobody. Take a preview away with its cross, or turn them all off
+  in the settings under Look.
+- If you run a server, you can turn previews of links off for everyone in the server's settings. The person who runs the
+  server has to update it first.
 - Private messages with one person or a group of up to 10. Start one from someone's profile,
   their menu, or the plus beside "Direct messages".
 - You choose who may write to you, under "Direct messages" in the settings. At first, messages
@@ -73,6 +87,8 @@ request adds its lines here. They move to `app/CHANGELOG.md` once 0.4.0 is tagge
   asks you first, because the other person can then see your internet address. You can change it
   under "Direct messages" in the settings. If someone is away, the server keeps the message, sealed,
   until they are back.
+- Files in private messages stay on your device. The server deletes them once everyone has them, or after 30 days. Files
+  over 25 MB come only when you save them, and Null9 says until when you can.
 - Report a message, a file or a person: right-click it, or hold it on a phone. You choose what is
   wrong, and the window says who will read it. Moderators don't see who sent a report. Reports
   about harm to a child, about intimate images or about the server's owner go only to whoever runs

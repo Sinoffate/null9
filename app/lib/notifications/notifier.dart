@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
+import '../incidents/incident.dart';
 import '../tasks/task_news.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
@@ -25,6 +27,22 @@ class _Shown {
   final ArrivedMessage arrival;
 }
 
+/// What a notification about a knock is about. [userId] is null for this person's own.
+typedef KnockNotice = ({String channelId, String? userId});
+
+typedef KnockWords = ({
+  String title,
+  String body,
+
+  /// As in [Notice.isPrivate].
+  bool isPrivate,
+
+  /// Whether it can be answered right there.
+  bool hasAnswers,
+});
+
+enum KnockAnswer { open, notNow, letIn }
+
 /// Decides which messages become notifications, and clears them once they are read.
 class Notifier {
   Notifier({
@@ -32,14 +50,18 @@ class Notifier {
     required this._settings,
     required this._isOnScreen,
     required this._open,
+    this._openBadge = _nothing,
     this._openDirect,
     required this._textOf,
     this._openHealth,
+    this._openCopy,
     this._openTask = _ignore,
+    this._openIncident = _ignoreIncident,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
     this._onSleepAnswer,
+    this._onKnock,
     this._now = DateTime.now,
   });
 
@@ -51,9 +73,15 @@ class Notifier {
   final ValueListenable<NotificationSettings> _settings;
   final bool Function(ArrivedMessage arrival) _isOnScreen;
   final void Function(ArrivedMessage arrival) _open;
+  final void Function() _openBadge;
+
+  static void _nothing() {}
 
   /// For a warning about the machine.
   final void Function()? _openHealth;
+
+  /// For a copy of a channel that ended.
+  final void Function()? _openCopy;
 
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
@@ -74,10 +102,16 @@ class Notifier {
   /// Gets whether the person stays in the call that the sleep timer is about to leave.
   final void Function({required bool stays})? _onSleepAnswer;
 
+  /// The person clicked something about a knock.
+  final void Function(KnockNotice notice, KnockAnswer answer)? _onKnock;
+
   static bool _never() => false;
 
   final void Function(GivenTask task) _openTask;
   static void _ignore(GivenTask _) {}
+
+  final void Function(ToldIncident incident) _openIncident;
+  static void _ignoreIncident(ToldIncident _) {}
 
   bool _holds(ArrivedMessage arrival) =>
       arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
@@ -89,6 +123,9 @@ class Notifier {
 
   /// The notifications about tasks, by the id of the task.
   final _tasks = <String, ({int id, GivenTask task})>{};
+
+  /// The notifications about what broke, by its id.
+  final _incidents = <String, ({int id, ToldIncident incident})>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -233,8 +270,60 @@ class Notifier {
     _clearWhere(
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
-    if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
+    if (_isHeldBack()) ...[
+      clearDirect(),
+      replaceTasks(const []),
+      replaceIncidents(const []),
+    ] else if (_namesNobody())
+      for (final shown in [..._incidents.values])
+        broke(shown.incident, alerts: false),
   ]);
+
+  /// Says that something broke. On a locked phone, and where others may see the screen, it
+  /// names only the server.
+  Future<void> broke(ToldIncident incident, {bool alerts = true}) {
+    final id = _ids.putIfAbsent(
+      'incident ${incident.id}',
+      () => _ids.length + 1,
+    );
+    _incidents[incident.id] = (id: id, incident: incident);
+    final inShort = noticeText(brokeOn(incident));
+    const noText = 'Open Null9 to see it.';
+    final isShort = _namesNobody() || _settings.value.hideText;
+    final notice = Notice(
+      id: id,
+      title: isShort
+          ? inShort
+          : '${noticeText(incident.line)} · ${noticeText(incident.serverName)}',
+      body: isShort ? noText : noticeText(askedBy(incident)),
+      alerts: alerts,
+      lockedTitle: inShort,
+      lockedBody: noText,
+    );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  Future<void> clearIncident(String id) => switch (_incidents.remove(id)) {
+    final shown? => _inOrder(() => _system.clear(shown.id)),
+    null => Future.value(),
+  };
+
+  /// Shows the notifications about [wanted], and about nothing else that broke. [isNews] says
+  /// whether the person has not heard of one yet.
+  Future<void> replaceIncidents(
+    List<ToldIncident> wanted, {
+    bool Function(ToldIncident incident)? isNews,
+  }) {
+    if (_isHeldBack()) wanted = const [];
+    final ids = {for (final one in wanted) one.id};
+    return Future.wait([
+      for (final id in [..._incidents.keys])
+        if (!ids.contains(id)) clearIncident(id),
+      for (final one in wanted.reversed)
+        if (!_incidents.containsKey(one.id) && (isNews?.call(one) ?? true))
+          broke(one),
+    ]);
+  }
 
   /// Says that someone gave this person a task.
   Future<void> taskGiven(GivenTask task, {bool alerts = true}) {
@@ -290,6 +379,9 @@ class Notifier {
             title: noticeTitle(arrival),
             body: switch (arrival.message.body) {
               _ when _settings.value.hideText => 'Sent a message',
+              _ when arrival.message.kind == MessageKind.aiAnswer => noticeText(
+                arrival.message.aiAnswer?.text ?? 'Open Null9 to read it.',
+              ),
               '' => 'Sent a file',
               _ => noticeText(_textOf(arrival)),
             },
@@ -336,6 +428,9 @@ class Notifier {
     _clearWhere((arrival) => arrival.channel.id == channelId),
     for (final shown in [..._tasks.values])
       if (shown.task.channelId == channelId) clearTask(shown.task.id),
+    for (final shown in [..._incidents.values])
+      if (shown.incident.channelId == channelId)
+        clearIncident(shown.incident.id),
   ]);
 
   Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
@@ -484,8 +579,49 @@ class Notifier {
     if (id == _sleepId && const [_stay, _leave].contains(action)) {
       _onSleepAnswer?.call(stays: action == _stay);
     }
+    final answer = switch (action) {
+      _notNow => KnockAnswer.notNow,
+      _letIn => KnockAnswer.letIn,
+      _ => null,
+    };
+    if (answer != null) {
+      if (_takeKnock(id) case final notice?) _onKnock?.call(notice, answer);
+    }
     _others[id]?.call(action);
   }
+
+  static const _timerId = -5;
+
+  /// Says that the timer of the call has ended.
+  Future<void> timeIsUp() async {
+    if (_settings.value.doNotDisturb) return;
+    await _inOrder(
+      () => _system.show(
+        const Notice(
+          id: _timerId,
+          title: 'Time is up',
+          body: 'The timer in your call has ended.',
+        ),
+      ),
+    );
+  }
+
+  static const _turnId = -9;
+
+  /// Says that it is this person's turn at the table of their call.
+  Future<void> yourTurn() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _turnId,
+        title: 'It is your turn',
+        body: 'Open Null9 to see the table.',
+        // There is nothing about anyone in it.
+        isPrivate: false,
+      ),
+    ),
+  );
+
+  Future<void> clearYourTurn() => _inOrder(() => _system.clear(_turnId));
 
   static const _pokeId = -3;
 
@@ -503,6 +639,22 @@ class Notifier {
   );
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
+
+  static const _badgeId = -12;
+
+  /// Says that this person was given a badge, with who gave it and where in [title]. Which
+  /// one is for their eyes only.
+  Future<void> badgeOffered(String title) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _badgeId,
+        title: noticeText(title),
+        body: 'Open Null9 to answer.',
+      ),
+    ),
+  );
+
+  Future<void> clearBadge() => _inOrder(() => _system.clear(_badgeId));
 
   // -9 is for turns.
   static const _reportId = -10;
@@ -549,8 +701,71 @@ class Notifier {
     );
   }
 
+  /// Each knock has a number of its own, so that a press can't let in someone else who
+  /// knocked just then. They count down from here.
+  int _nextKnockId = -1000;
+  final _knocks = <int, KnockNotice>{};
+
+  /// Says that someone knocks on this person's call, or that someone let this person in.
+  Future<void> knocked(KnockNotice about, KnockWords words) {
+    final id = _nextKnockId--;
+    _knocks[id] = about;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: noticeText(words.title),
+          body: noticeText(words.body),
+          isPrivate: words.isPrivate,
+          actions: words.hasAnswers
+              ? const [
+                  NoticeAction(_notNow, 'Not now'),
+                  NoticeAction(_letIn, 'Let in'),
+                ]
+              : const [],
+        ),
+      ),
+    );
+  }
+
+  static const _copyId = -20;
+
+  /// Says how saving a copy of a channel ended, while its window was closed.
+  Future<void> copyEnded(String title, String channel) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _copyId,
+        title: title,
+        body: _settings.value.hideText
+            ? 'Open Null9 to see it.'
+            : noticeText(channel),
+      ),
+    ),
+  );
+
   Future<void> clearWarning(HealthPart about) =>
       _inOrder(() => _system.clear(_healthId(about)));
+
+  static const _notNow = 'not-now';
+  static const _letIn = 'let-in';
+
+  Future<void> clearKnocks(bool Function(KnockNotice notice) test) {
+    final gone = [
+      for (final MapEntry(:key, :value) in _knocks.entries)
+        if (test(value)) key,
+    ];
+    gone.forEach(_knocks.remove);
+    return Future.wait([
+      for (final id in gone) _inOrder(() => _system.clear(id)),
+    ]);
+  }
+
+  /// Not every system takes a notice away once it was clicked.
+  KnockNotice? _takeKnock(int id) {
+    final notice = _knocks.remove(id);
+    if (notice != null) unawaited(_inOrder(() => _system.clear(id)));
+    return notice;
+  }
 
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
@@ -559,9 +774,11 @@ class Notifier {
     _others.clear();
     _shownDirect.clear();
     _tasks.clear();
+    _incidents.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
+    _knocks.clear();
     return _inOrder(_system.clearAll);
   }
 
@@ -593,12 +810,20 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (_takeKnock(id) case final notice?) {
+      return _onKnock?.call(notice, KnockAnswer.open);
+    }
+    if (id == _badgeId) return _openBadge();
+    if (id == _copyId) return _openCopy?.call();
     if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();
     }
     for (final shown in _tasks.values) {
       if (shown.id == id) return _openTask(shown.task);
+    }
+    for (final shown in _incidents.values) {
+      if (shown.id == id) return _openIncident(shown.incident);
     }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);

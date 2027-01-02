@@ -15,6 +15,8 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
+import 'package:null9/times/moment.dart';
+import 'package:null9/game_news/game_news.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -82,8 +84,19 @@ void main() {
     'message': messageJson(message, createdAt: DateTime.now()),
   });
 
-  Future<Message> arrive(String body, {String? root, NewPoll? poll}) async {
-    final message = api.post('releases', body, root: root, poll: poll);
+  Future<Message> arrive(
+    String body, {
+    String? root,
+    NewPoll? poll,
+    GamePost? news,
+  }) async {
+    final message = api.post(
+      'releases',
+      body,
+      root: root,
+      poll: poll,
+      news: news,
+    );
     push(message);
     await pumpEventQueue();
     return message;
@@ -286,6 +299,52 @@ void main() {
     },
   );
 
+  test(
+    'an own turn is told without names, to someone who looks away',
+    () async {
+      await connect();
+      await notifications.myTurn(isIt: true);
+      // It stands in the panel of the call.
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.myTurn(isIt: true);
+      expect(system.visible.values.single.title, 'It is your turn');
+      await notifications.myTurn(isIt: false);
+      expect(system.visible, isEmpty);
+      await notifications.store.setDoNotDisturb(true);
+      await notifications.myTurn(isIt: true);
+      expect(system.visible, isEmpty);
+    },
+  );
+
+  test('an own turn that ends at once is not told afterwards', () async {
+    await connect();
+    isInFront = false;
+    await Future.wait([
+      notifications.myTurn(isIt: true),
+      notifications.myTurn(isIt: false),
+    ]);
+    expect(system.visible, isEmpty);
+  });
+
+  test('a time shows as it is here, with the switch', () async {
+    await connect();
+    final sent = writeMoment(DateTime(2019, 3, 3, 20));
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was ${momentWords(DateTime(2019, 3, 3, 20))}.',
+    );
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was 3 March 2019, 8:00 PM.',
+    );
+  });
+
   test('a poll that mentions someone is shown by its question', () async {
     await connect();
     await arrive(
@@ -293,6 +352,32 @@ void main() {
       poll: (answers: ['Now', 'Later'], several: false, minutes: 60),
     );
     expect(system.visible.values.single.body, 'When, @Ann?');
+  });
+
+  test('a notification tells no spoiler', () async {
+    await connect();
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> The end: ||he burns <@$benId> it||!');
+    expect(system.visible.values.single.body, '@Ann The end: [Spoiler]!');
+  });
+
+  test('news of a game comes to those who want every message', () async {
+    await connect();
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: 'For <@ann> **now**',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    await arrive('News about a game: x', news: news);
+    expect(system.visible, isEmpty);
+    await notifications.store.setChannel('releases', NotifyLevel.all);
+    await arrive('News about a game: x', news: news);
+    final notice = system.visible.values.single;
+    expect(notice.title, 'Game news · #releases · nullHybrid');
+    expect(notice.body, 'Rust: For <@ann> **now**');
   });
 
   test('a mention is shown with names, and cleared once it is read', () async {
@@ -343,6 +428,7 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
@@ -393,6 +479,126 @@ void main() {
     });
   });
 
+  group('a knock', () {
+    setUp(() {
+      device
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.serverList = [
+        for (final server in api.serverList)
+          server.withChannels([
+            for (final channel in server.channels)
+              if (channel.id != 'workshop') channel,
+            const Channel(
+              id: 'workshop',
+              name: 'Workshop',
+              kind: ChannelKind.voice,
+              allowsVisitors: true,
+              permissions: {'view_channel', 'connect', 'speak'},
+            ),
+          ]),
+      ];
+    });
+
+    Future<void> join() async {
+      app.session!.start();
+      await pumpEventQueue();
+      await connect();
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((one) => one.id == 'workshop'),
+      );
+      isInFront = false;
+      await pumpEventQueue();
+    }
+
+    Future<void> hear(String name, {String words = ''}) async {
+      live.push({
+        'type': 'knock',
+        'channel_id': 'workshop',
+        'user_id': name.toLowerCase(),
+        'user_name': name,
+        'username': name.toLowerCase(),
+        'message': words,
+        'seconds_left': 120,
+      });
+      await pumpEventQueue();
+    }
+
+    test('can be answered without opening the app', () async {
+      await join();
+      await hear('Dax', words: 'About the raid');
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Dax knocks on Workshop');
+      expect(notice.body, isNot(contains('raid')));
+      await hear('Eve');
+      expect(system.visible.length, 2);
+      system.press(notice.id, 'let-in');
+      await pumpEventQueue();
+      expect(api.log.last, 'let in workshop dax');
+      expect(system.visible.values.single.title, 'Eve knocks on Workshop');
+      system.press(system.visible.keys.single, 'not-now');
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      expect(api.log.last, 'let in workshop dax');
+      expect(app.session!.knocks.heard, isEmpty);
+    });
+
+    test('says so there when letting someone in failed', () async {
+      await join();
+      await hear('Dax');
+      api.knockFailure = ApiException.offline;
+      system.press(system.visible.keys.single, 'let-in');
+      await pumpEventQueue();
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Dax still knocks');
+      api.knockFailure = null;
+      system.press(notice.id, 'let-in');
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('opens the call, and goes once it is over', () async {
+      await join();
+      final opened = <String>[];
+      notifications.openedChannels.listen(opened.add);
+      await hear('Dax');
+      system.click(system.visible.keys.single);
+      await hear('Eve');
+      live.push({
+        'type': 'knock_ended',
+        'channel_id': 'workshop',
+        'user_id': 'eve',
+        'by': null,
+      });
+      await pumpEventQueue();
+      expect(opened, ['workshop']);
+      expect(system.visible, isEmpty);
+    });
+
+    test('names nobody in streamer mode, if it comes at all', () async {
+      await join();
+      await hear('Dax');
+      StreamerMode.setUse(device, StreamerModeUse.always);
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      await hear('Eve');
+      expect(system.visible, isEmpty);
+      StreamerMode.setTellingNews(device, isOn: true);
+      await hear('Fay', words: 'Hi');
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Someone knocks');
+      expect(notice.body, 'Open Null9 to see who.');
+      expect(notice.actions, isEmpty);
+    });
+
+    test('does not come during do not disturb, or in front', () async {
+      await join();
+      isInFront = true;
+      await hear('Dax');
+      expect(system.visible, isEmpty);
+    });
+  });
+
   group('a poke', () {
     late List<String> window;
     setUp(() {
@@ -430,6 +636,32 @@ void main() {
       expect(system.visible.values.single.title, 'Bob poked you');
       expect(system.visible.values.single.body, 'Raid time');
       notifications.pokesSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of a badge while the app is not in front', () async {
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      await pumpEventQueue();
+      expect(
+        system.visible.values.single.title,
+        'Bob gave you a badge on crew',
+      );
+      expect(system.visible.values.single.body, 'Open Null9 to answer.');
+      notifications.badgeSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of no badge during do not disturb', () async {
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });

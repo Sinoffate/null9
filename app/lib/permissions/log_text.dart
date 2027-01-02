@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
+
 import '../api/models.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -23,26 +26,60 @@ const logActions = {
   'member_let_in': 'People let back into calls',
   'join_sound_turned_off': 'Join sounds turned off',
   'join_sound_allowed': 'Join sounds allowed again',
+  'banner_turned_off': 'Banners turned off',
+  'banner_allowed': 'Banners allowed again',
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'channel_copied': 'Channels copied',
+  'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
+  'incident_opened': 'Channels opened for what broke',
+  'incident_taken_over': 'People who took over what broke',
+  'incident_ended': 'What works again',
+  'incident_reopened': 'What broke again',
+  'timeline_entry_removed': 'Entries taken out of timelines',
   'reaction_removed': 'Reactions removed',
   'report_hidden': 'Reported messages hidden',
   'report_shown': 'Reported messages shown again',
   'report_closed': 'Reports closed',
   'report_reopened': 'Reports opened again',
   'theme_removed': 'Themes taken out',
+  'board_cleared': 'Whiteboards cleared',
+  'board_deleted': 'Whiteboards deleted',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
+  'game_news_added': 'Games chosen for news',
+  'game_news_changed': 'Game news changed',
+  'game_news_removed': 'Games taken off the news',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'counter_changed': 'Counters changed',
+  'counter_removed': 'Counters removed',
+  'video_ended': 'Videos ended',
+  'badge_given': 'Badges given',
+  'badge_taken': 'Badges taken away',
+  'badge_created': 'Badges made',
+  'badge_updated': 'Badges changed',
+  'badge_deleted': 'Badges deleted',
+  'shelf_game_added': 'Games put on the shelf',
+  'shelf_game_updated': 'Games on the shelf changed',
+  'shelf_game_deleted': 'Games taken off the shelf',
+  'shelf_game_restored': 'Games brought back to the shelf',
+  'shelf_section_added': 'Sections of games added',
+  'shelf_section_updated': 'Sections of games changed',
+  'shelf_section_deleted': 'Sections of games deleted',
+  'shelf_section_restored': 'Sections of games brought back',
+  'shelf_section_reverted': 'Sections of games back to an older text',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
+  'daily_message_set': 'Messages of the day',
+  'daily_message_removed': 'Messages of the day taken down',
+  'welcome_updated': 'Welcome page',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -65,17 +102,21 @@ const logActions = {
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
   'event_post_removed': 'Events taken out of a text channel',
+  'game_servers_chosen': 'Game servers shown',
+  'game_server_restarted': 'Game servers restarted',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
   'server_created': 'Server made',
-  'moved_in': 'Moved in from an old server',
+  'moved_in': 'Moved in, or ready-made',
   'server_updated': 'Server settings',
   'lockdown_started': 'Lockdowns started',
   'lockdown_changed': 'Lockdowns changed',
   'lockdown_ended': 'Lockdowns ended',
   'away_channel_set': 'Away channel set',
   'away_channel_unset': 'Away channel turned off',
+  'celebrations_channel_set': 'Channel for celebrations chosen',
+  'celebrations_channel_unset': 'Celebrations turned off in a channel',
 };
 
 /// What [entry] says happened, to go after the name of who did it. Roles, channels and groups
@@ -95,6 +136,9 @@ String logText(Session session, LogEntry entry) {
   final role =
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
+  final badge = [?text('emoji'), ?text('name')].join(' ');
+  final game = text('game') ?? 'a game';
+  final section = text('title') ?? 'a section';
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -113,6 +157,7 @@ String logText(Session session, LogEntry entry) {
     'moved_in' => switch (details['from']) {
       'discord' => 'moved channels and roles in from Discord',
       'teamspeak' => 'moved channels and roles in from TeamSpeak',
+      'ready_made' => 'started with ready-made channels and roles',
       _ => 'moved channels and roles in from an old server',
     },
     'timeout_given' => switch (details['minutes']) {
@@ -132,14 +177,34 @@ String logText(Session session, LogEntry entry) {
     'member_camera_allowed' => 'allowed the camera of $whom again in $place',
     'member_taken_out' => 'took $whom out of the call in $place',
     'member_let_in' => 'let $whom back into the call in $place',
+    'visitor_let_in' =>
+      'let $whom into the call in $place for one visit, after a knock',
     'member_moved_out' => 'moved $whom out of the call in $place',
     'member_moved_in' => 'moved $whom into the call in $place',
     'join_sound_turned_off' => 'turned off the join sound of $whom',
     'join_sound_allowed' => 'allowed the join sound of $whom again',
+    'banner_turned_off' => 'turned off the banner of $whom',
+    'banner_allowed' => 'allowed the banner of $whom again',
+    'message_deleted' when details['is_celebration'] == true =>
+      "deleted the message about people's days in $place",
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'channel_copied' => 'saved a copy of $place',
+    'link_preview_removed' =>
+      'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
+    'incident_opened' =>
+      'opened channels for something that broke, in $place, told $role and '
+          'put $whom in charge',
+    // Nobody was in charge, or their account is gone.
+    'incident_taken_over' when entry.userId == null => 'took over in $place',
+    'incident_taken_over' => 'took over from $whom in $place',
+    'incident_ended' => 'said that it works again in $place',
+    'incident_reopened' =>
+      'opened it again in $place, because it is still broken',
+    'timeline_entry_removed' =>
+      'took an entry by $whom out of the timeline in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'gif_added' => 'added a GIF',
@@ -158,9 +223,60 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
     },
+    'counter_changed' => 'changed the name or number of a counter in $place',
+    'counter_removed' => 'removed a counter in $place',
+    'video_ended' => 'ended a video that $whom had started in $place',
+    'badge_created' => 'made the badge $badge',
+    'badge_deleted' => 'deleted the badge $badge',
+    'badge_given' => 'gave $whom the badge $badge',
+    'badge_taken' => 'took the badge $badge from $whom',
+    'badge_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the badge $from to $to',
+      null => 'changed the emoji of a badge',
+    },
+    'shelf_game_added' => 'put ${text('name') ?? 'a game'} on the game shelf',
+    'shelf_game_deleted' =>
+      'took ${text('name') ?? 'a game'} off the game shelf',
+    'shelf_game_restored' =>
+      'brought ${text('name') ?? 'a game'} back to the game shelf',
+    'shelf_game_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed $from on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can see $game on the game shelf',
+      null => 'changed the picture of $game on the game shelf',
+    },
+    'shelf_section_added' => 'added $section to $game on the game shelf',
+    'shelf_section_deleted' => 'deleted $section from $game on the game shelf',
+    'shelf_section_restored' =>
+      'brought $section back to $game on the game shelf',
+    'shelf_section_reverted' =>
+      'left $section on the game shelf with an older text, because whoever '
+          'wrote the newest one deleted their account',
+    'shelf_section_updated' => switch (_change(details, 'title')) {
+      (final from, final to) =>
+        'renamed $from of $game on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can read $section of $game on the game shelf',
+      null when details.containsKey('reordered') =>
+        'moved $section of $game on the game shelf',
+      null => 'changed $section of $game on the game shelf',
+    },
+    'board_cleared' => 'cleared the whiteboard of $whom in $place',
+    'board_deleted' => 'deleted the whiteboard of $whom in $place',
+    'daily_message_set' => 'wrote the message of the day',
+    'daily_message_removed' => 'took the message of the day down',
+    'welcome_updated' => 'changed the welcome page',
     'theme_removed' => 'took out a theme that $whom shared',
     'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
+    'game_news_added' =>
+      'chose ${text('name') ?? 'a game'} for game news in $place',
+    'game_news_changed' => switch (_change(details, 'name')) {
+      (_, final name) => 'changed the game news of $name in $place',
+      null => 'changed the news of a game in $place',
+    },
+    'game_news_removed' =>
+      'took ${text('name') ?? 'a game'} off the game news in $place',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role$onlyIn',
@@ -190,6 +306,12 @@ String logText(Session session, LogEntry entry) {
     },
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'game_servers_chosen' => 'chose which game servers the server shows',
+    'game_server_restarted' =>
+      'restarted ${switch (text('game_server')) {
+        final id? => session.gameServers.find(session.serverId, id)?.name ?? 'the game server $id',
+        null => 'a game server',
+      }}',
     'event_post_removed' =>
       'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',
@@ -231,6 +353,9 @@ String logText(Session session, LogEntry entry) {
           : 'started a lockdown, in which everyone can write',
     'lockdown_changed' => _lockdownChange(details),
     'lockdown_ended' => 'ended the lockdown',
+    'celebrations_channel_set' => "chose $place for people's days",
+    'celebrations_channel_unset' =>
+      "no longer celebrates people's days in $place",
     'away_channel_set' => switch (details['minutes']) {
       final int minutes =>
         'made $place the away channel, after ${minutesText(minutes)}',
@@ -329,6 +454,11 @@ String _roleChange(Session session, LogEntry entry) {
     ('permissions', 'now allows', 'no longer allows'),
     ('always', 'now always allows', 'no longer always allows'),
     ('never', 'now never lets them', 'no longer says never about'),
+    (
+      'own_only',
+      'no longer lets them give to others',
+      'now lets them give to others',
+    ),
   ]) {
     if (_change(details, list) case (final from, final to)) {
       final old = _names(from), names = _names(to);
@@ -352,6 +482,30 @@ String _roleChange(Session session, LogEntry entry) {
       for (final key in from.keys)
         if (!to.containsKey(key))
           'took away the limit: ${RoleLimit.named(key)?.title ?? key}',
+    ]);
+  }
+  // Names, because those roles may be gone by now.
+  if (_change(details, 'givers') case (final from, final to)) {
+    final old = _names(from), names = _names(to);
+    for (final (what, changed) in [
+      ('now lets these roles give it', names.difference(old)),
+      ('no longer lets these roles give it', old.difference(names)),
+    ]) {
+      if (changed.isNotEmpty) parts.add('$what: ${listed(changed)}');
+    }
+  }
+  if (_change(details, 'protection') case (final Json from, final Json to)) {
+    final changed = {
+      for (final MapEntry(:key, :value) in to.entries)
+        if (!setEquals(_names(from[key]), _names(value)) ||
+            !from.containsKey(key))
+          key: value,
+    };
+    parts.addAll([
+      for (final text in protectionTexts(changed)) 'set who can act: $text',
+      for (final key in from.keys)
+        if (!to.containsKey(key))
+          'lets anyone act again: ${Act.named(key)?.title ?? key}',
     ]);
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'
@@ -404,6 +558,7 @@ String _serverChange(Json details) {
     if (details['camera_limits'] != null) 'changed the limits for cameras',
     if (details['recording_allowed'] != null)
       'changed whether people may record calls',
+    if (details['link_previews'] != null) 'changed whether links have previews',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
     if (details['temporary_role_id'] != null)

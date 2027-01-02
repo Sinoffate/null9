@@ -15,15 +15,22 @@ import 'slow_wait.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
-  PendingMessage(this.body, {this.files = const [], this.comesBack = false})
-    : nonce = randomId(),
-      createdAt = DateTime.now();
+  PendingMessage(
+    this.body, {
+    this.files = const [],
+    this.comesBack = false,
+    this.asksAi = false,
+  }) : nonce = randomId(),
+       createdAt = DateTime.now();
 
   final String body;
   final List<OutgoingFile> files;
 
   /// Whether it goes back to where it was written if slow mode does not let it through.
   final bool comesBack;
+
+  /// Whether the AI of the host should answer it.
+  final bool asksAi;
 
   /// Lets the server recognise a message that is sent again.
   final String nonce;
@@ -60,6 +67,9 @@ class Timeline extends ChangeNotifier {
       wait = wait ?? SlowWait(() => 0);
 
   final Null9Api _api;
+
+  /// Hears of each message that this device sent here.
+  void Function(Message sent)? onSent;
   final String channelId;
 
   /// The slow mode of the channel. Whoever made it puts it away.
@@ -88,6 +98,9 @@ class Timeline extends ChangeNotifier {
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
+  /// Why the server did not roll the dice in [draft].
+  final rollProblem = ValueNotifier<String?>(null);
+
   /// The poll that someone started to make here.
   PollDraft draftPoll = PollDraft();
 
@@ -112,6 +125,18 @@ class Timeline extends ChangeNotifier {
 
   /// The message that someone asked to see, among those around it.
   Message? target;
+
+  /// A question that the AI could not take, and why. Whoever shows this puts it back into the
+  /// field, where the person can wait with it.
+  ({PendingMessage message, ApiException error})? refused;
+
+  /// The messages that an answer of the AI was given, while someone looks at those.
+  Set<String> get marked => _marked;
+  Set<String> _marked = const {};
+  set marked(Set<String> ids) {
+    _marked = ids;
+    notifyListeners();
+  }
 
   /// Whether there are newer messages than these. Only after [loadAround].
   bool hasNewer = false;
@@ -305,11 +330,40 @@ class Timeline extends ChangeNotifier {
     String body, {
     List<OutgoingFile> files = const [],
     bool comesBack = false,
+    bool asksAi = false,
   }) {
-    _pending.add(PendingMessage(body, files: files, comesBack: comesBack));
+    _pending.add(
+      PendingMessage(body, files: files, comesBack: comesBack, asksAi: asksAi),
+    );
     wait.start();
     notifyListeners();
     return sendWaiting();
+  }
+
+  /// The dice that this person asked for last, until the server has rolled them.
+  ({String dice, String nonce})? _asked;
+
+  /// Has the server roll [dice] in a message. Throws an [ApiException] if it did not. The same
+  /// dice again then ask for the same roll, because only the answer may have been lost.
+  Future<void> roll(String dice) async {
+    final asked = _asked = _asked?.dice == dice
+        ? _asked!
+        : (dice: dice, nonce: randomId());
+    try {
+      final sent = await _api.sendRoll(
+        channelId,
+        dice: dice,
+        nonce: asked.nonce,
+        threadRootId: root?.id,
+      );
+      if (_asked == asked) _asked = null;
+      if (_isDisposed) return;
+      apply(sent);
+      if (root != null) noteReply(sent);
+    } on ApiException catch (error) {
+      if (!error.isPassing && _asked == asked) _asked = null;
+      rethrow;
+    }
   }
 
   /// Sends [draftPoll] with this [question] and starts a new one. Throws an [ApiException]
@@ -426,6 +480,7 @@ class Timeline extends ChangeNotifier {
           channelId,
           name: file.name,
           size: file.size,
+          spoiler: file.isSpoiler ? file.shape : null,
         );
         var sent = 0;
         await _api.uploadFile(
@@ -439,9 +494,40 @@ class Timeline extends ChangeNotifier {
           }),
         );
         file.isUploaded = true;
+        if (file.words case final words?) {
+          await _waitForWords(message);
+          if (words.toSend.isNotEmpty) await _giveWords(id, words.toSend);
+        }
       }
       if (message._isDiscarded) throw const _Discarded();
       _progress(message, (done += file.size) / all);
+    }
+  }
+
+  static const _wordsPatience = Duration(seconds: 3);
+
+  /// Waits until the device read the pictures of a message. It gives up on all of them
+  /// together, so that many pictures don't take longer than one.
+  Future<void> _waitForWords(PendingMessage message) async {
+    final all = [for (final file in message.files) ?file.words];
+    final patience = Timer(_wordsPatience, () {
+      for (final words in all) {
+        words.giveUp();
+      }
+    });
+    await Future.wait([for (final words in all) words.settled]);
+    patience.cancel();
+  }
+
+  /// Gives the server the words in a picture, so that a search finds it. If that fails, the
+  /// picture goes without them. A server from before this knows no words.
+  Future<void> _giveWords(String fileId, String words) async {
+    try {
+      await _api.setPictureWords(fileId, words).timeout(_wordsPatience);
+    } on ApiException {
+      return;
+    } on TimeoutException {
+      return;
     }
   }
 
@@ -473,11 +559,13 @@ class Timeline extends ChangeNotifier {
           nonce: message.nonce,
           threadRootId: root?.id,
           fileIds: [for (final file in message.files) file.id!],
+          asksAi: message.asksAi,
         );
         _pending.remove(message);
         wait.start(seq: sent.seq);
         apply(sent);
         if (root != null) noteReply(sent);
+        if (!_isDisposed) onSent?.call(sent);
       } on ApiException catch (error) {
         if (error.isPassing) {
           message.progress = null;
@@ -502,6 +590,13 @@ class Timeline extends ChangeNotifier {
           }
         } else {
           wait.stop();
+        }
+        if (error.code?.startsWith('ai_') ?? false) {
+          await _forget(message);
+          _pending.remove(message);
+          refused = (message: message, error: error);
+          notifyListeners();
+          continue;
         }
         await _refuse(message, error.message);
       } on _Discarded {

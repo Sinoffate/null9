@@ -9,6 +9,7 @@ import '../scene_theme.dart';
 import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
+import '../../game_shelf/shelf_words.dart' show gamesIcon;
 import '../../events/event_words.dart';
 import '../../screens/menu_parts.dart';
 import '../../theme/palette.dart';
@@ -172,7 +173,7 @@ class GrimEngineState extends State<GrimEngine> {
   Set<Object> _alarms = const {};
   Set<Object> _alarmsNow() {
     final host = widget.host;
-    final call = host.session.calls.state.value;
+    final call = host.session.callState.value;
     return {
       ...host.recordings.names,
       ...call.overdue,
@@ -190,7 +191,7 @@ class GrimEngineState extends State<GrimEngine> {
     for (final one in <Listenable>[
       host.recordings,
       host.session,
-      host.session.calls.state,
+      host.session.callState,
       host.session.codeChecks,
     ]) {
       isOn ? one.addListener(_onAlarm) : one.removeListener(_onAlarm);
@@ -947,6 +948,8 @@ class _Pages extends StatelessWidget {
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
         if (host.session.hasEventsPage)
           (InterfacePage.events, eventsIcon, 'Events'),
+        if (host.session.gamesPage case final title?)
+          (InterfacePage.games, gamesIcon, title),
         if (host.session.seerrAddress != null)
           (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),
         (InterfacePage.people, Icons.people_outline, 'People'),

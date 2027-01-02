@@ -5,11 +5,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/ai_messages.dart';
+import '../ai/ai_signs.dart';
+import '../ai/models.dart';
+import '../permissions/ranks.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/event_post.dart';
 import '../events/planned_event.dart';
 import '../files/outgoing_file.dart';
+import '../message_body/message_controller.dart';
 import '../message_body/message_copying.dart';
 import '../gifs/gif_chooser.dart';
 import '../gifs/gif_picture.dart';
@@ -20,11 +25,13 @@ import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/lockdown.dart';
 import '../permissions/timeouts.dart';
+import '../short_commands/short_command_window.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
+import '../tabletop/dice.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -32,6 +39,7 @@ import '../voice_messages/record_voice.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
+import 'call_places.dart';
 import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
@@ -41,12 +49,17 @@ import '../free_times/free_view.dart';
 import '../free_times/free_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../incidents/incidents_scope.dart';
+import '../incidents/open_window.dart';
+import '../incidents/over_line.dart';
 import '../tasks/tasks_view.dart';
+import '../counters/counter_windows.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
 import '../decisions/decision_words.dart';
 import '../decisions/decisions_scope.dart';
 import 'resting_cursor.dart';
+import 'steady_list.dart';
 import 'slow_mode.dart';
 import 'typing_sign.dart';
 
@@ -104,7 +117,11 @@ class _TimelineViewState extends State<TimelineView>
     with WidgetsBindingObserver {
   final _scroll = ScrollController();
   late final _text =
-      widget.writer?.text ?? TextEditingController(text: widget.timeline.draft);
+      widget.writer?.text ??
+      MessageController(
+        text: widget.timeline.draft,
+        triesLater: () => _session.triesLater,
+      );
   late final _writing = widget.writer?.focus ?? FocusNode();
 
   /// How many messages were on their way at the last change.
@@ -136,18 +153,29 @@ class _TimelineViewState extends State<TimelineView>
       server?.name,
       server?.ownerId,
       server?.permissions,
+      server?.ai,
+      _session.triesLater,
       server?.roles,
       _session.emojiIn(widget.channel.id),
+      _session.triesLater,
       widget.channel.permissions,
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      _session.triesLater,
       DecisionsScope.of(context) == null,
       _session.showsPolls,
+      _session.showsLinkPreviews,
+      server?.hasLinkPreviews,
       _session.showsFreeTimes,
       _session.showsForms,
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
+      _session.shortCommands == null,
+      _session.incidentOf(widget.channel),
+      IncidentsScope.of(context) == null,
+      _session.showsGameNews,
+      _session.mayOpen(const GameNewsPlace()),
     );
   }
 
@@ -183,6 +211,9 @@ class _TimelineViewState extends State<TimelineView>
     _posts.lastOrNull?.post?.seq ?? 0,
   );
 
+  /// Why the AI did not take the question that is in the field again.
+  ApiException? _refusal;
+
   /// Plays the voice messages here.
   VoicePlayer? _player;
 
@@ -199,10 +230,13 @@ class _TimelineViewState extends State<TimelineView>
     _onChange();
   }
 
+  /// How far from the newest message somebody can be and still be looking at it.
+  static const _low = 80.0;
+
   /// Whether the end of the list is on screen.
   bool get _isLow =>
       !_scroll.hasClients ||
-      _scroll.position.pixels - _scroll.position.minScrollExtent <= 80;
+      _scroll.position.pixels - _scroll.position.minScrollExtent <= _low;
 
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
@@ -262,6 +296,15 @@ class _TimelineViewState extends State<TimelineView>
     // Written somewhere else, so nothing here has gone to the newest message.
     final isSent = widget.writer != null && pending > _pendingBefore;
     _pendingBefore = pending;
+    if (_timeline.refused case final refused?) {
+      _timeline.refused = null;
+      // Building may be under way, and the field belongs to another part of the app.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _takeBack(refused.message);
+        setState(() => _refusal = refused.error);
+      });
+    }
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -283,6 +326,7 @@ class _TimelineViewState extends State<TimelineView>
     if (_isAtNewest) {
       _session.inView.add(_timeline);
       _session.markRead(_timeline);
+      if (!_isThread) unawaited(_session.seeIncident(widget.channel));
     } else {
       _session.inView.remove(_timeline);
     }
@@ -296,7 +340,7 @@ class _TimelineViewState extends State<TimelineView>
       setState(() {});
       return _markRead();
     }
-    final isReadingBack = position.pixels > 80;
+    final isReadingBack = position.pixels > _low;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
       _heldAt = isReadingBack ? _newestSeq : null;
@@ -313,7 +357,16 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _send() {
+    if (takeTimeCommand(context, _text)) return _writing.requestFocus();
+    unawaited(_sendWritten());
+  }
+
+  Future<void> _sendWritten() async {
+    if (!await mayAskAi(context, _session, _timeline, _text) || !mounted) {
+      return;
+    }
     if (!sendWritten(_session, _timeline, _text)) return;
+    setState(() => _refusal = null);
     _toNewest();
     _writing.requestFocus();
   }
@@ -365,15 +418,18 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   Future<void> _edit(Message message) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => EditDialog(
+    await showCallWindow<void>(
+      context,
+      EditDialog(
         session: _session,
         channelId: widget.channel.id,
         text: readMentions(message.body, _session.usernameOf),
         mayBeEmpty: message.files.isNotEmpty,
         onSave: (text) async {
-          final body = writeMentions(text, _session.members);
+          final body = writeMentions(
+            text,
+            mentionable(_session, widget.channel),
+          );
           if (body == message.body) return;
           _timeline.apply(await _session.api.edit(message.id, body));
         },
@@ -381,12 +437,36 @@ class _TimelineViewState extends State<TimelineView>
     );
   }
 
+  /// How many answers of the AI go along with [message]. Null if the server did not say.
+  Future<int?> _answersOf(Message message) async {
+    try {
+      return await _session.api.ai.answersOf(message.channelId, [message.id]);
+    } on ApiException catch (error) {
+      // A server that is too old to say has no answers. Without a model, there may be old ones.
+      return error.problem == ApiProblem.notFound ? 0 : null;
+    }
+  }
+
   Future<void> _delete(Message message) async {
+    final answers = await _answersOf(message);
+    if (!mounted) return;
+    final isAnswer = message.kind == MessageKind.aiAnswer;
     final isSure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete this message?'),
-        content: const Text('It is erased for everyone at once.'),
+        title: Text(isAnswer ? 'Delete this answer?' : 'Delete this message?'),
+        content: Text(switch (answers) {
+          0 => 'It is erased for everyone at once.',
+          null =>
+            'It is erased for everyone at once. If the AI was given it, the '
+                'answers that may repeat it are deleted too.',
+          1 =>
+            'The AI was given it, so 1 answer that may repeat it is deleted too. '
+                'They are erased for everyone at once.',
+          _ =>
+            'The AI was given it, so $answers answers that may repeat it are '
+                'deleted too. They are erased for everyone at once.',
+        }),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -398,7 +478,11 @@ class _TimelineViewState extends State<TimelineView>
               foregroundColor: context.palette.onLeave,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(switch (answers) {
+              0 || null => 'Delete',
+              1 => 'Delete both',
+              _ => 'Delete all ${answers + 1}',
+            }),
           ),
         ],
       ),
@@ -418,14 +502,17 @@ class _TimelineViewState extends State<TimelineView>
       return tile;
     }
     final isMine = message.authorId == _session.account.id;
+    final isPerson = message.kind == MessageKind.person;
+    final askedIt = message.aiAnswer?.askedBy == _session.account.id;
     final tile = MessageTile(
       key: ValueKey(message.id),
       session: _session,
       message: message,
       isInThread: isInThread,
       follows: follows,
-      mayReact: widget.channel.may('add_reactions'),
+      mayReact: message.kind.isPost && widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('remove_reactions'),
+      mayStopAi: widget.channel.may('manage_messages'),
       onReact: (emoji, {required reacted, customId}) => unawaited(
         _attempt(
           () async => _timeline.apply(
@@ -441,9 +528,12 @@ class _TimelineViewState extends State<TimelineView>
       // The votes would stand for something else then, and nothing would check a form.
       onEdit:
           isMine &&
+              !message.isSavedCopy &&
               message.poll == null &&
               message.freeTimes == null &&
-              message.form == null
+              message.form == null &&
+              message.roll == null &&
+              message.writeUp == null
           ? () => _edit(message)
           : null,
       onShowFreeList:
@@ -460,21 +550,54 @@ class _TimelineViewState extends State<TimelineView>
       onEndPoll: isMine && _session.showsPolls && message.poll?.isOver == false
           ? () => unawaited(endPoll(context, _session, message.id))
           : null,
-      onPin: PinsScope.of(context) != null && mayPin(widget.channel)
+      onTakeMineOut:
+          _session.triesLater &&
+              (message.celebration?.isAbout(_session.account.id) ?? false)
+          ? () => unawaited(
+              _attempt(() => _session.api.celebrations.takeOut(message.id)),
+            )
+          : null,
+      onPin: isPerson && PinsScope.of(context) != null && mayPin(widget.channel)
           ? () => unawaited(
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
           : null,
+      onChangeNews: message.news == null
+          ? null
+          : switch (ServerNavigation.maybeOf(context)) {
+              final open? when _session.mayOpen(const GameNewsPlace()) =>
+                () => open(const GameNewsPlace()),
+              _ => null,
+            },
       onDecide:
-          DecisionsScope.of(context) != null &&
+          isPerson &&
+              DecisionsScope.of(context) != null &&
               mayDecide(widget.channel) &&
-              !message.isStream
+              !message.isStream &&
+              !message.isSavedCopy
           ? () => unawaited(
               askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
+      onAddToTimeline:
+          !message.isInTimeline &&
+              !message.isSavedCopy &&
+              _session.incidentOf(widget.channel)?.isOver == false &&
+              widget.channel.may('send_messages')
+          ? () => unawaited(
+              _attempt(
+                () => _session.incidents.addMessage(
+                  widget.channel.incident!.id,
+                  message.id,
+                ),
+              ),
+            )
+          : null,
       onMakeTask:
-          _session.hasTasks(widget.channel) && mayChangeTasks(widget.channel)
+          !message.isSavedCopy &&
+              isPerson &&
+              _session.hasTasks(widget.channel) &&
+              mayChangeTasks(widget.channel)
           ? () => unawaited(
               makeTaskIn(context, _session, widget.channel, message: message),
             )
@@ -486,7 +609,30 @@ class _TimelineViewState extends State<TimelineView>
           () => TasksScope.of(context)?.call(widget.channel, taskId: task.id),
         _ => null,
       },
-      onDelete: isMine || widget.channel.may('manage_messages')
+      onSaveCommand: switch (_session.shortCommands) {
+        final commands?
+            when isMine &&
+                !message.isSavedCopy &&
+                message.body.trim().isNotEmpty &&
+                message.poll == null &&
+                message.freeTimes == null &&
+                message.form == null =>
+          () => unawaited(
+            editShortCommand(
+              context,
+              commands,
+              text: readMentions(message.body, _session.usernameOf),
+            ),
+          ),
+        _ => null,
+      },
+      onDelete:
+          !message.isSavedCopy &&
+              (isMine ||
+                  askedIt ||
+                  (message.kind.isPost ||
+                          message.kind == MessageKind.aiAnswer) &&
+                      widget.channel.may('manage_messages'))
           ? () => _delete(message)
           : null,
     );
@@ -595,7 +741,9 @@ class _TimelineViewState extends State<TimelineView>
         if (root.isStream) return const _AboutChat();
         return _ThreadTop(
           count: _timeline.messages.length,
-          child: _tile(root, isInThread: true),
+          child: _timeline.marked.contains(root.id)
+              ? FoundMessage(child: _tile(root, isInThread: true))
+              : _tile(root, isInThread: true),
         );
       }
       if (index < pending.length) {
@@ -624,8 +772,15 @@ class _TimelineViewState extends State<TimelineView>
         child: Column(
           children: [
             if (startsDay) DayLine(message.createdAt),
-            if (message.id == target?.id)
+            if (message.id == target?.id ||
+                _timeline.marked.contains(message.id))
               FoundMessage(child: _tile(message, isInThread: _isThread))
+            else if (_session.triesLater &&
+                message.isSavedCopy &&
+                !message.isDeleted &&
+                message.replyCount == 0 &&
+                message.reactions.isEmpty)
+              SavedCopyLine(message)
             else
               _tile(
                 message,
@@ -671,7 +826,9 @@ class _TimelineViewState extends State<TimelineView>
             inset,
             target == null ? 16 : 0,
           ),
-          sliver: SliverList.builder(
+          sliver: SteadyList.builder(
+            // Below the padding, which [_isLow] counts.
+            from: _low - 16,
             itemCount: count - newer + (hasTop ? 1 : 0),
             findChildIndexCallback: (key) => switch (placeOf(key)) {
               final at? when at >= newer => at - newer,
@@ -787,6 +944,21 @@ class _TimelineViewState extends State<TimelineView>
               onSent: _toNewest,
             ),
           ),
+        if (_timeline.marked.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: AiMarkedNote(_timeline),
+          ),
+        if (_session.aiIn(widget.channel) case final ai? when _isThread)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: AiThreadSign(ai: ai, channel: widget.channel),
+          ),
+        if (_refusal case final refusal?)
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+            child: AiRefusal(refusal),
+          ),
         if (widget.writer == null)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),
@@ -811,6 +983,7 @@ class _TimelineViewState extends State<TimelineView>
                               : Composer(
                                   session: _session,
                                   channelId: widget.channel.id,
+                                  channel: widget.channel,
                                   controller: _text,
                                   focusNode: _writing,
                                   hint: _timeline.root?.isStream ?? false
@@ -821,6 +994,7 @@ class _TimelineViewState extends State<TimelineView>
                                   files: _timeline.draftFiles,
                                   voiceDraft: _timeline.voiceDraft,
                                   wait: _timeline.wait,
+                                  rollProblem: _timeline.rollProblem,
                                   maxFileBytes:
                                       widget.channel.may('attach_files')
                                       ? _session.server?.maxFileBytes
@@ -840,20 +1014,42 @@ class _TimelineViewState extends State<TimelineView>
                                           ),
                                         )
                                       : null,
+                                  onAddCounter:
+                                      _session.hasCountersIn(widget.channel.id)
+                                      ? () => unawaited(
+                                          addCounterIn(
+                                            context,
+                                            _session,
+                                            widget.channel,
+                                          ),
+                                        )
+                                      : null,
+                                  onSomethingBroke: _session.mayOpenIncidents
+                                      ? () => unawaited(
+                                          saySomethingBroke(context, _session),
+                                        )
+                                      : null,
                                   onSendGif: _sendGif,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
                                   takesFocus:
                                       _isThread || !context.palette.hasLines,
-                                  onTyped: (text) => _session.typing.typed(
-                                    _timeline,
-                                    isEmpty: text.trim().isEmpty,
-                                  ),
+                                  onTyped: (text) {
+                                    if (_refusal != null) {
+                                      setState(() => _refusal = null);
+                                    }
+                                    _session.typing.typed(
+                                      _timeline,
+                                      isEmpty: text.trim().isEmpty,
+                                    );
+                                  },
                                 ),
                         ),
                       ],
                     ),
                   )
+                : _session.incidentOf(channel)?.isOver ?? false
+                ? OverLine(session: _session, channel: channel)
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
                 : _session.server?.lockdown?.isReadOnly ?? false
@@ -906,9 +1102,13 @@ Set<Object> _followers(
   }
 
   for (final message in sent) {
-    // Every deleted account has the same id, and a marked message stands alone.
+    // Every deleted account has the same id. A marked message stands alone, and so does one
+    // that nobody wrote.
     final isAlone =
-        message.authorId == deletedAccountId || message.id == target?.id;
+        message.kind != MessageKind.person ||
+        message.authorId == deletedAccountId ||
+        message.isSavedCopy ||
+        message.id == target?.id;
     if (isAlone) head = null;
     add(message, message.authorId, message.createdAt);
     if (isAlone || message.replyCount > 0) head = null;
@@ -917,6 +1117,36 @@ Set<Object> _followers(
     add(message, ownId, message.createdAt);
   }
   return followers;
+}
+
+/// Tells that someone saved a copy of the channel.
+class SavedCopyLine extends StatelessWidget {
+  const SavedCopyLine(this.message, {super.key});
+
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.muted;
+    return MergeSemantics(
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(Icons.download_outlined, size: 20, color: color),
+          Flexible(
+            child: Text(
+              '${message.authorName} saved a copy of this channel',
+              style: TextStyle(fontSize: 15, color: color),
+            ),
+          ),
+          Text(
+            timeOf(context, message.createdAt),
+            style: TextStyle(fontSize: 13, color: color),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Marks the message that someone asked to see.
@@ -1027,29 +1257,92 @@ bool sendWritten(
       timeline.wait.isOn) {
     return false;
   }
+  if (rollIn(text) case final dice? when session.rollsInText) {
+    unawaited(_rollWritten(session, timeline, field, dice));
+    return true;
+  }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
-  final body = writeMentions(text, session.members);
-  unawaited(timeline.send(body, files: files, comesBack: true));
+  final channel = session.channelOf(timeline.channelId);
+  final body = writeMentions(text, mentionable(session, channel));
+  unawaited(
+    timeline.send(
+      body,
+      files: files,
+      comesBack: true,
+      asksAi: session.aiIn(channel) != null && asksAi(body),
+    ),
+  );
   return true;
+}
+
+/// Whom a message in [channel] can mention. Where people ask the AI, `@ai` means only that,
+/// whatever someone calls themselves.
+Iterable<Member> mentionable(Session session, Channel? channel) {
+  if (session.aiIn(channel) == null) return session.members;
+  bool isAi(String name) => name.trim().toLowerCase() == 'ai';
+  return session.members.where(
+    (person) => !isAi(person.username) && !isAi(person.displayName),
+  );
+}
+
+/// Whether what is written in [field] can be sent. Before someone's first question to the
+/// AI, it asks them.
+Future<bool> mayAskAi(
+  BuildContext context,
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+) async {
+  final channel = session.channelOf(timeline.channelId);
+  final body = writeMentions(field.text, mentionable(session, channel));
+  return !asksAi(body) || await knowsWhereItGoes(context, session, channel);
+}
+
+/// What is written stays until the dice have fallen, so that a mistake can be put right.
+Future<void> _rollWritten(
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+  String dice,
+) async {
+  if (timeline.draftFiles.value.isNotEmpty) {
+    timeline.rollProblem.value = 'A roll has no files. Take them off first.';
+    return;
+  }
+  final written = field.text;
+  timeline.rollProblem.value = null;
+  try {
+    await timeline.roll(dice);
+  } on ApiException catch (error) {
+    timeline.rollProblem.value = error.message;
+    return;
+  }
+  // The channel may be closed by now.
+  if (timeline.draft != written) return;
+  field.clear();
+  session.typing.stopped(timeline);
 }
 
 /// How many characters [text] is over the server's limit.
 int tooLong(String text) => text.runes.length - _longest;
 
-/// Offers names in [child] where there are people to mention.
+/// Offers names in [child] where there are people to mention, and short commands in a message
+/// box.
 Widget _mentioning({
   required Session session,
   required String? channelId,
   required TextEditingController controller,
+  bool isMessageBox = false,
   required Widget child,
-}) => channelId == null
+}) => channelId == null && !isMessageBox
     ? child
     : MentionPicker(
         session: session,
         channelId: channelId,
         controller: controller,
+        hasShortCommands: isMessageBox,
         child: child,
       );
 
@@ -1064,15 +1357,19 @@ class Composer extends StatelessWidget {
     required this.hint,
     required this.files,
     required this.voiceDraft,
+    this.channel,
     required this.maxFileBytes,
     required this.onMakePoll,
     required this.onSendGif,
     required this.onFindTime,
     required this.onAddTask,
+    required this.onAddCounter,
+    required this.onSomethingBroke,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
     this.wait,
+    this.rollProblem,
   });
 
   final Session session;
@@ -1080,15 +1377,21 @@ class Composer extends StatelessWidget {
   /// How long slow mode still lasts. Null where there is none.
   final SlowWait? wait;
 
+  /// Why the last dice were not rolled. Null where there are none.
+  final ValueNotifier<String?>? rollProblem;
+
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
-  final TextEditingController controller;
+  final MessageController controller;
   final FocusNode focusNode;
   final String hint;
   final ValueNotifier<List<OutgoingFile>> files;
 
   /// Where a voice message is recorded. A [VoiceBar] has to show it.
   final ValueNotifier<VoiceDraft?> voiceDraft;
+
+  /// Null in a private conversation, where `@ai` means nothing.
+  final Channel? channel;
 
   /// Null when no files can be shared here.
   final int? maxFileBytes;
@@ -1105,6 +1408,12 @@ class Composer extends StatelessWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null when nothing can be counted here.
+  final VoidCallback? onAddCounter;
+
+  /// Null for people who can't open channels for that.
+  final VoidCallback? onSomethingBroke;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -1113,7 +1422,7 @@ class Composer extends StatelessWidget {
   /// Whether someone can write here as soon as it opens.
   final bool takesFocus;
 
-  Future<void> _addEmoji(BuildContext context, EmojiList own) async {
+  Future<void> _addEmoji(BuildContext context, EmojiList? own) async {
     final chosen = await chooseEmoji(
       context,
       title: 'Add an emoji',
@@ -1127,16 +1436,7 @@ class Composer extends StatelessWidget {
       },
     );
     if (chosen == null || !context.mounted) return;
-    final TextEditingValue(:text, :selection) = controller.value;
-    // Without a cursor, at the end.
-    final (from, to) = selection.isValid
-        ? (selection.start, selection.end)
-        : (text.length, text.length);
-    final before = '${text.substring(0, from)}${chosen.emoji} ';
-    controller.value = TextEditingValue(
-      text: before + text.substring(to),
-      selection: TextSelection.collapsed(offset: before.length),
-    );
+    controller.write(chosen.emoji);
     focusNode.requestFocus();
   }
 
@@ -1145,7 +1445,11 @@ class Composer extends StatelessWidget {
     BuildContext context,
     ValueChanged<ServerGif> send,
   ) async {
-    final gif = await chooseGif(context, session);
+    final gif = await chooseGif(
+      context,
+      session,
+      fromAnyServer: channelId == null,
+    );
     if (gif == null) return;
     send(gif);
     if (context.mounted) focusNode.requestFocus();
@@ -1164,8 +1468,10 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files, wait]),
+      listenable: Listenable.merge([controller, files, wait, rollProblem]),
       builder: (context, _) {
+        final channel = channelId;
+        final own = channel == null ? null : session.emojiIn(channel);
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
         final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
@@ -1173,6 +1479,14 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
+            if (rollProblem?.value case final problem?) Problem(problem),
+            if (channelId == null &&
+                session.triesLater &&
+                rollIn(controller.text) != null)
+              Text(
+                'Dice only work in channels.',
+                style: TextStyle(fontSize: 14, color: palette.muted),
+              ),
             if (over > 0)
               Problem(
                 '$over characters too long to send.'
@@ -1182,8 +1496,32 @@ class Composer extends StatelessWidget {
             ?pastes.note(),
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
+            if (this.channel case final channel?
+                when session.triesLater &&
+                    (session.server?.ai?.isOn ?? false) &&
+                    session.aiIn(channel) == null &&
+                    asksAi(controller.text))
+              Text(
+                "The AI isn't allowed here, so nobody will answer.",
+                style: TextStyle(fontSize: 14, color: palette.muted),
+              ),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: pastes.asText),
+              AttachedFiles(
+                files: files,
+                maxFileBytes: maxFileBytes,
+                asText: pastes.asText,
+                canHide:
+                    channelId != null && (session.server?.hasSpoilers ?? false),
+                wordsFor: switch (channelId) {
+                  final id? =>
+                    session.server?.channels
+                            .where((channel) => channel.id == id)
+                            .firstOrNull
+                            ?.name ??
+                        'this channel',
+                  null => null,
+                },
+              ),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1194,6 +1532,7 @@ class Composer extends StatelessWidget {
                 session: session,
                 channelId: channelId,
                 controller: controller,
+                isMessageBox: true,
                 child: RestingCursor(
                   controller: controller,
                   focusNode: focusNode,
@@ -1201,21 +1540,32 @@ class Composer extends StatelessWidget {
                     controller: controller,
                     style: ReadingScope.messageStyle(context),
                     focusNode: focusNode,
-                    onChanged: onTyped,
+                    onChanged: (text) {
+                      rollProblem?.value = null;
+                      onTyped(text);
+                    },
                     autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
-                    inputFormatters: pastes.formatters,
+                    inputFormatters: [
+                      ...controller.formatters,
+                      ...pastes.formatters,
+                    ],
                     decoration: InputDecoration(
                       hintText: hint,
+                      // Beside the buttons, large words would take the room of the messages.
+                      hintMaxLines: hasLargeText(context) ? 1 : null,
                       contentPadding: EdgeInsets.all(palette.composerPadding),
                       prefixIcon:
                           maxFileBytes == null &&
                               onMakePoll == null &&
                               onFindTime == null &&
-                              onAddTask == null
+                              onAddTask == null &&
+                              onAddCounter == null &&
+                              onSomethingBroke == null &&
+                              !session.triesLater
                           ? null
                           : AttachButton(
                               files: files,
@@ -1223,18 +1573,32 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
                               onAddTask: onAddTask,
+                              onAddCounter: onAddCounter,
+                              onSomethingBroke: onSomethingBroke,
+                              takesScreenshots: channelId != null,
+                              onAddTime: session.triesLater
+                                  ? () => unawaited(
+                                      addMoment(context, controller, focusNode),
+                                    )
+                                  : null,
+                              onHide: session.triesLater
+                                  ? () {
+                                      controller.hide();
+                                      focusNode.requestFocus();
+                                    }
+                                  : null,
                             ),
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (channelId case final channelId?)
-                            if (session.emojiIn(channelId) case final own?)
-                              IconButton(
-                                tooltip: 'Add an emoji',
-                                color: palette.text,
-                                icon: const Icon(Icons.emoji_emotions_outlined),
-                                onPressed: () => _addEmoji(context, own),
-                              ),
+                          // The emoji of a server mean nothing in private messages.
+                          if (channelId == null || own != null)
+                            IconButton(
+                              tooltip: 'Add an emoji',
+                              color: palette.text,
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              onPressed: () => _addEmoji(context, own),
+                            ),
                           if (maxFileBytes case final max?)
                             RecordVoiceButton(
                               draft: voiceDraft,
@@ -1293,7 +1657,10 @@ class EditDialog extends StatefulWidget {
 }
 
 class _EditDialogState extends State<EditDialog> {
-  late final _text = TextEditingController(text: widget.text);
+  late final _text = MessageController(
+    text: widget.text,
+    triesLater: () => widget.session.triesLater,
+  );
   bool _isSaving = false;
   String? _problem;
 
@@ -1337,6 +1704,7 @@ class _EditDialogState extends State<EditDialog> {
               controller: _text,
               child: TextField(
                 controller: _text,
+                inputFormatters: _text.formatters,
                 style: ReadingScope.messageStyle(context),
                 autofocus: true,
                 minLines: 2,

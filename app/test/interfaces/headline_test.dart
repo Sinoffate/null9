@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/interfaces/front_page/headline.dart';
+import 'package:null9/times/moment.dart';
 
 Message _message(
   String body, {
@@ -38,6 +39,18 @@ void main() {
     expect(_quote('two\n  lines'), 'two lines');
   });
 
+  test('a headline says a time in the words it is given', () {
+    final message = _message(
+      'at ${writeMoment(DateTime.utc(2027, 1, 2, 17))}!',
+    );
+    String name(String id) => id;
+    expect(headlineOf(message, name), 'at 2 January 2027, 17:00 UTC!');
+    expect(
+      headlineOf(message, name, timeInWords: (moment) => 'day ${moment.day}'),
+      'at day 2!',
+    );
+  });
+
   test('a poll is quoted by its question', () {
     final message = Message(
       id: 'm1',
@@ -60,6 +73,23 @@ void main() {
       ),
     );
     expect(headlineOf(message, (id) => id), 'When?');
+  });
+
+  test('a headline tells no spoiler', () {
+    String name(String id) => id;
+    final message = _message('**so** ||the ghost|| did');
+    expect(headlineOf(message, name), 'so ||the ghost|| did');
+    expect(headlineOf(message, name, hasSpoilers: true), 'so [Spoiler] did');
+    const file = SharedFile(
+      id: 'f',
+      name: 'ghost.png',
+      size: 10,
+      spoiler: (width: 4, height: 3),
+    );
+    final picture = _message('', files: [file]);
+    expect(headlineOf(picture, name, hasSpoilers: true), '[Spoiler]');
+    expect(pictureIn([picture]), isNotNull);
+    expect(pictureIn([picture], hasSpoilers: true), isNull);
   });
 
   test('the signs that format a message are not part of its words', () {

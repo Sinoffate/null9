@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'lettering.dart';
 import 'look.dart';
 import 'people_look.dart';
+import 'person_looks.dart';
 import 'raised_border.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
@@ -213,6 +214,35 @@ class Palette extends ThemeExtension<Palette> {
   /// The same, on the channel list and the bars.
   Color onList(Color colour) => _readable(colour, [list, selection, bar]);
 
+  /// The colours of a name with [effect], from its first letter to its last. There are one
+  /// or two, corrected like the colour of a role. Between two that can be read on something,
+  /// every other can be read too.
+  List<Color> effectOnMain(NameEffect effect) =>
+      _effect(effect, [main, panel, art, artAccent]);
+
+  /// The same, on the channel list.
+  List<Color> effectOnList(NameEffect effect) =>
+      _effect(effect, [list, selection]);
+
+  static List<Color> _effect(NameEffect effect, List<Color> backs) => [
+    for (final colour in _isDark(backs.first) ? effect.onDark : effect.onLight)
+      _readable(colour, backs),
+  ];
+
+  /// The colour of [frame] around a picture.
+  Color frameColour(PictureFrame frame) =>
+      _readable(_isDark(main) ? frame.onDark : frame.onLight, [main, panel]);
+
+  /// Whether [frame] could be mistaken for a line of [colour].
+  bool isFrameLike(PictureFrame frame, Color colour) {
+    final own = frameColour(frame);
+    final (r, g, b) = (own.r - colour.r, own.g - colour.g, own.b - colour.b);
+    // Of 3, which is from black to white.
+    return r * r + g * g + b * b < 0.08;
+  }
+
+  static bool _isDark(Color back) => _ink(back) == _white;
+
   Color? _role(Color? colour, List<Color> backs) =>
       colour == null || !showsRoleColours ? null : _readable(colour, backs);
 
@@ -226,6 +256,10 @@ class Palette extends ThemeExtension<Palette> {
 
   /// A sign in [colour] that can be seen on [back].
   static Color signOn(Color back, Color colour) => _readable(colour, [back]);
+
+  /// What lies over a spoiler, and what stands behind one that is open.
+  Color get spoiler => _shade(main, text, 0.25);
+  Color get openSpoiler => _shade(main, text, 0.15);
 
   Color get leave => leaveColour;
   Color get onLeave => const Color(0xFF2B0B04);

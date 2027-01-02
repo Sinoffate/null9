@@ -243,7 +243,7 @@ class UpdateDownload {
     UpdateFile wanted,
     void Function(double part)? onProgress,
   ) async {
-    final response = await _get(client, wanted.version, system.fileName);
+    final response = await _get(client, wanted.version, wanted.system.fileName);
     if (response == null) throw _noConnection;
     // On Linux and Android, only this user can open a folder made this way. On
     // Windows, it lies in the user's own profile.
@@ -253,7 +253,7 @@ class UpdateDownload {
     RandomAccessFile? open;
     WindowsHold? hold;
     try {
-      final file = File('${private.path}/${system.fileName}');
+      final file = File('${private.path}/${wanted.system.fileName}');
       await _save(response, file, wanted.size, onProgress);
       // Before the check, because the installer is started by its name.
       if (Platform.isWindows) hold = WindowsHold(file.path);

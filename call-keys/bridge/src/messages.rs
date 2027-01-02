@@ -387,6 +387,16 @@ impl From<library::File> for SealedFile {
     }
 }
 
+/// A file of a message that is here, or that waits to be sent.
+pub struct KnownFile {
+    pub conversation_id: String,
+    /// `<user id>:<session id>`, or nothing while the message waits on this device.
+    pub from: Option<String>,
+    /// By the server's clock, or 0 while the message waits.
+    pub sent_at: i64,
+    pub file: SealedFile,
+}
+
 /// What someone wrote.
 pub struct WrittenText {
     pub body: Option<String>,
@@ -950,6 +960,19 @@ impl MessageStore {
     pub fn message(&self, conversation: String, message: String) -> Answer<Option<StoredMessage>> {
         let found = self.library()?.message(id(&conversation)?, id(&message)?)?;
         Ok(found.map(StoredMessage::from))
+    }
+
+    /// The files of every message that is here and was not deleted, and of those that wait.
+    pub fn files(&self) -> Answer<Vec<KnownFile>> {
+        let all = self.library()?.files()?.into_iter();
+        Ok(all
+            .map(|one| KnownFile {
+                conversation_id: one.conversation.to_string(),
+                from: one.from.map(|from| from.to_string()),
+                sent_at: one.sent_at,
+                file: one.file.into(),
+            })
+            .collect())
     }
 
     pub fn search(&self, words: String, most: u32) -> Answer<Vec<FoundMessage>> {

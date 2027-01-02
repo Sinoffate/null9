@@ -62,7 +62,8 @@ limit on a home connection. These are estimates, not measurements yet:
   room with two talking at once need about 2 Mbit/s.
 - **Screen sharing:** about 5 Mbit/s for each viewer of a sharp, moving picture.
   One share to nine viewers needs about 45 Mbit/s, which is beyond many home
-  connections.
+  connections. One person can watch up to 15 at once, so the same goes for each of them. Apps
+  ask only for those on their screen.
 - **Cameras:** measured, about 0.1 Mbit/s for each camera in a small tile and each person who sees
   it. Ten people who all have a camera on need about 11 Mbit/s. A camera that someone makes large
   is up to 2.5 Mbit/s more for them. [More numbers](cameras.md).
@@ -87,6 +88,8 @@ The first start gets a free certificate from Let's Encrypt, which can take a
 minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
+To see whether all is well, [check your setup](#check-your-setup).
+
 Now make the first account, which can create servers and invite people. Open the
 [Null9 app](installing.md), enter your server's address with the username and password you
 want, and press "Join server". The app sees that the server is new and asks for the setup
@@ -105,6 +108,33 @@ characters, which shows on the screen, press Enter, then Ctrl+D:
 ```sh
 docker compose exec -T server /null9-server create-admin yourname
 ```
+
+## Check your setup
+
+Run this in `deploy/`, before the first start, a minute after it, or whenever something doesn't work:
+
+```sh
+./check.sh
+```
+
+It looks at Docker, the disks and memory, the parts of Null9, the ports, where the name leads and the certificate.
+Each line is **fine**, **worth a look** or **broken**, and the last two say what to do and where this guide has more.
+
+- **It changes nothing,** and asks no outside company. It only looks up your server's name and opens its address.
+- **It can't see your router or a firewall.** Try a call with a phone that has Wi-Fi turned off, to be sure of the
+  [ports](#what-you-need).
+- **To ask for help,** run `./check.sh --for-help` and post what it says. It leaves out names and addresses. It never
+  shows a key, code or token.
+- **With a web proxy in front,** it also tries whether the proxy passes on live connections.
+- **It needs `curl`** to look at the certificate. The rest works without.
+
+These are common, and it names them:
+
+| What it says | Why |
+| --- | --- |
+| Internet providers share such addresses between customers | You have no public address of your own, so nobody outside can reach you. Ask your provider for one, or use [Tailscale](#reach-it-over-tailscale) |
+| The proxy doesn't pass on live connections | WebSockets are off in your [web proxy](#if-the-machine-already-has-a-web-proxy) |
+| This machine can't reach itself by its name | Many home routers can't send you back to your own network. Then apps in your home can't connect by the name either. Look for "NAT loopback" or "hairpin NAT" in the router |
 
 ## If the machine already has a web proxy
 
@@ -420,6 +450,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 
 | To | Run in `deploy/` |
 | --- | --- |
+| Find out what is wrong | `./check.sh`. See [Check your setup](#check-your-setup) |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |
@@ -515,9 +546,150 @@ address in the server's settings, under "Server". What it needs:
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
 
+### Let people ask your own AI
+
+If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
+`@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
+model here, and then until someone who may manage the server allows it in a channel.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app only shows
+it to people who chose "Try what comes after 0.5.0".
+
+1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
+   `ollama pull <model>`.
+2. **Keep the text on your machine.** Ollama can also use models that run at a company. Turn that off
+   with `sudo systemctl edit ollama.service`. This also closes the network to it, so that a trick in a
+   message can't make it reach anything else:
+
+   ```ini
+   [Service]
+   Environment="OLLAMA_NO_CLOUD=1"
+   IPAddressDeny=any
+   IPAddressAllow=localhost
+   ```
+
+   Then run `sudo systemctl restart ollama`. Its log then says `Ollama cloud disabled: true`. To load another model later,
+   take out the last two lines for that time. With another program, check in its own guide that it
+   passes nothing on. **Null9 can't check any of this,** and tells members so.
+3. Add this to `deploy/settings.env`, then run `docker compose up -d`:
+
+   ```sh
+   NULL9_AI_URL=http://127.0.0.1:11434
+   NULL9_AI_MODEL="the name from ollama list"
+   NULL9_AI_NAME="A small model on the server at my home"
+   ```
+
+- **Members read the last line** before they ask, marked as your words. Say what it is and where it runs.
+- `NULL9_AI=off` turns it off everywhere. After any change here, each channel that allows the AI
+  counts anew if it was off in between: it never gets what people wrote before.
+- **Any program works that speaks the same way as OpenAI's chats,** as Ollama, llama.cpp and vLLM do. If
+  it wants a key, put that alone in `deploy/secrets/ai-key`, then run
+  `docker compose up -d --force-recreate server`.
+- **Only private addresses work:** the same machine, your home network and Tailscale. Null9 refuses all others.
+- On another machine in your home network, others in that network could read along, unless the
+  address starts with `https://` and has a certificate that browsers accept. Tailscale is the easier way: it encrypts
+  everything. Never open the port of the model to the internet, because Ollama asks nobody for a password.
+- Ollama uses much memory and processor time while it answers. If calls suffer, use another machine.
+
+### Post news of games
+
+The server can post in a channel when a game on Steam gets an update. For this, **your server contacts
+Steam,** at `api.steampowered.com`. It is off until you turn it on. Add this to `deploy/settings.env`, then run
+`docker compose up -d`:
+
+```sh
+NULL9_GAME_NEWS=on
+```
+
+- Someone who may manage the server then chooses the games and a channel for each, under "Game news" in the
+  server's settings. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+- **Steam sees** the internet address of your server and which games it asks about, at most every 30
+  minutes for each. It sees nothing about people. Without a chosen game, it is never asked.
+- It needs no account and no key. The log says at each start that it is on.
+- `NULL9_GAME_NEWS=off` stops it. What was posted stays.
+
+### Show your game servers
+
+If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
+play and which map it is on. People you trust can also restart them from the app.
+It is off until you turn it on. So far, only test versions of the app show it.
+
+1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
+   example.
+2. Write your game servers into that file, as below.
+3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
+   anything yet.
+4. In the app, open "Server settings" and then "Game servers", and choose which of them that server shows. That takes an account
+   that can create servers and may manage that server. People then see "Game servers" above the channels.
+
+```ini
+[friends-world]
+name = Friends' world
+game = Minecraft
+ask = minecraft this-machine:25565
+join = play.example.org:25565
+container = minecraft
+
+[island]
+name = The island
+ask = valve this-machine:28017
+show-names = yes
+
+[factory]
+name = Factory
+game = Factorio
+container = factorio
+```
+
+| Line | Meaning |
+| --- | --- |
+| `[friends-world]` | A short name of your choice: small letters, digits and hyphens. Keep it, because Null9 remembers what you chose by this name |
+| `name` | What people see |
+| `game` | Which game it is, for people to see. Can be left out |
+| `ask` | `minecraft` for Minecraft Java, or `valve` for most games on Steam. Then the address and port to ask. `this-machine` stands for the machine that Null9 runs on. `127.0.0.1` does not work. Can be left out if there is a `container` |
+| `container` | The name of its Docker container, as `docker ps` shows it. It lets people [restart it from the app](#restart-them-from-the-app). Leave it out if they should not |
+| `join` | Where people join. Every member of that Null9 server sees it, so leave it out if they should not |
+| `show-names` | `yes` shows the names of who plays. `no` unless you change it, because some of them may not use Null9 |
+| `show-count` | `no` hides how many play, for a game that always says 0 |
+
+| Game | `ask` | Good to know |
+| --- | --- | --- |
+| Minecraft Java | `minecraft`, port 25565 | Needs `enable-status=true` in `server.properties`, which is normal |
+| Rust | `valve`, the port of `server.queryport` | |
+| Killing Floor 2 | `valve`, the query port, normally 27015 | |
+| Valheim | `valve`, the game's port and 1 more, normally 2457 | Only with `-public 1`, which also puts it in the public list. With crossplay it always says 0 |
+| Factorio, Terraria | | Can't be asked this way. With a `container`, Null9 shows whether it runs |
+
+- **Tried so far,** on 30 December 2026: a real Minecraft Java server, version 1.7.9, with nobody, with two
+  people and stopped. Null9 said the same as the server each time. The games with `valve` were only
+  tried against a stand-in that follows Valve's description.
+- **If one does not answer,** check that its container publishes that port. For `valve` that is UDP.
+- `./game-servers.sh check` asks them once and changes nothing.
+- Run `on` again after a change to the file, and after an update of Null9. `off` stops it.
+- A program of its own asks them twice a minute. It has no control over Docker, and nothing about
+  who played is kept. The [security model](security-model.md#game-servers) has more.
+
+#### Restart them from the app
+
+Each game server with a `container` line can be restarted from the app. Without such a line, this part
+does not run at all.
+
+- **Who can:** the owner and administrators of a Null9 server that shows it. They can give others the
+  permission to restart game servers. The server's log says who did it.
+- **The game gets two minutes to save** when Docker tells it to stop. If yours needs longer, set
+  `stop_grace_period` in its compose file, or `--stop-timeout` with `docker run`. Up to ten minutes count.
+  Try once whether your game really saves then: some don't.
+- Each one can be restarted once in 10 minutes, and only while it runs. One that you stopped stays stopped.
+- **Only the containers in your list.** The name has to be exactly the same. A new container with that name counts
+  too, so that it still works after you update the game. The list changes only when you run
+  `./game-servers.sh on`; nobody can change it from the app.
+- **The program that does this has full control of the machine,** because Docker gives nothing less. It has no
+  network, and the Null9 server can only ask it to restart something in your list. To see what it did, run
+  `docker logs null9-game-servers-restart-1`.
+
 ### Set the clock
 
-The points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is 6:00 UTC, which can be in the
+Two things on a server follow a clock. It [celebrates days](server-api.md#celebrations) that its members picked, at 9 in the
+morning, and the points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is in UTC, which can be in the
 middle of your evening, until you say in `deploy/settings.env` whose clock counts. Then run `docker compose up -d`:
 
 ```sh
@@ -526,7 +698,8 @@ NULL9_TIME_ZONE=Europe/Berlin
 
 - The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
   one that doesn't exist, the server uses UTC and says so in its log.
-- The app does not have the screens for predictions yet.
+- Celebrations and predictions are not in a release yet. In a test version, turn on "Try what comes after 0.5.0" on
+  the page "Updates".
 
 ### Delete an account
 
@@ -602,9 +775,9 @@ deleting everything can break them.
 4. Ask a lawyer where you live, before you need the answer.
 
 [Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
-them. Keep them as private as the server itself. The
-[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
-yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+them. Keep them as private as the server itself. That goes for the
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) too. They also hold the files
+that only a report still keeps, for example once their message is hidden.
 
 ### Guests
 
@@ -619,8 +792,8 @@ NULL9_GUESTS=off
 ### Sign in with your own login service
 
 If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
-[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **The app doesn't have this yet,** so until
-[it does](https://github.com/Sinoffate/null9/issues/760), setting it up changes nothing for anyone. [The design](own-login.md) says how it works.
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+Everyone else doesn't see it yet. [The design](own-login.md) says how it works.
 
 **Before you start:**
 
@@ -851,10 +1024,10 @@ The keys in `deploy/secrets/` are not in the backup. Keep a copy of `secrets/two
 apart from the backup: without it, people with two-factor sign-in need a recovery code to get
 in. To move to another machine, put it in `deploy/secrets/` there before you start the server.
 Losing the others is harmless, because `setup.sh` makes new ones. Only the secret of your [login service](#sign-in-with-your-own-login-service),
-if you use one, has to be put in again. Anyone who has them can join any call as anyone,
+if you use one, and the key of your [own AI](#let-people-ask-your-own-ai), if it has one, have to be put in again. Anyone who has them can join any call as anyone,
 though call encryption is designed to keep the sound from them.
 
-To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret` and `login-ca.pem`, then run `setup.sh` and
+To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret`, `login-ca.pem` and `ai-key`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
 ### Keep a copy on a second machine
@@ -962,6 +1135,11 @@ minutes. Don't send it to anyone.
   the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
   nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
   Until then, someone who is removed there is out within an hour and not at once.
+- **[Game servers](#show-your-game-servers) are off after a takeover.** To show them again, copy `deploy/game-servers.conf` to the same place on the
+  spare, correct the addresses if they differ from there, and run `./game-servers.sh on`. Containers on the old machine can't be restarted from there.
+- **If you turned on [news of games](#post-news-of-games),** copy the line `NULL9_GAME_NEWS=on` to `deploy/settings.env` on
+  the spare yourself too. Until a takeover, the spare asks Steam nothing. The same goes for the line `NULL9_TIME_ZONE` if you
+  [set the clock](#set-the-clock).
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
 - **If the private address of your server changes,** remove the spare and add it again. If only that of the
   spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones
@@ -1041,7 +1219,7 @@ Good to know first:
 - **With [a spare](#keep-a-copy-on-a-second-machine), you don't need this.** Add the new machine as a spare, let it take over,
   and remove the old one.
 - **What moves:** accounts, messages, shared files, `settings.env` and the keys that sign-ins need, also those for your own [login service](#sign-in-with-your-own-login-service). **What doesn't:** nightly
-  backups, a `compose.override.yaml` of your own, the web proxy, and the [update helper](#update-from-the-app).
+  backups, a `compose.override.yaml` or `game-servers.conf` of your own, the web proxy, and the [update helper](#update-from-the-app).
 - The new machine can have another kind of processor.
 - Both machines need an internet connection once, to get [age](https://github.com/FiloSottile/age), which locks the file.
 - Run everything as root, or with `sudo`. On Unraid, the folder is `/mnt/user/appdata/null9/deploy`.
@@ -1153,7 +1331,8 @@ licence, lets in only your other machines, and the database lets them do nothing
 through it, to ask who is in charge.
 [Moving](#move-to-another-machine) uses [age](https://github.com/FiloSottile/age) under the BSD 3-Clause licence, which `move.sh`
 gets in a fixed version. It only runs while a file is locked or opened.
-The [update helper](#update-from-the-app) runs only if you turn it on.
+The [update helper](#update-from-the-app) and
+the program for [game servers](#show-your-game-servers) run only if you turn them on.
 So do the two parts for [nightly backups](#back-up-every-night): PostgreSQL's own tools, and a second
 Null9 server that sees only the database of a test. Neither has a network.
 LiveKit's admin API is reachable only from the machine
@@ -1169,6 +1348,8 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 `deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
+`deploy/test_check.py` tries `check.sh` on made-up machines, each with something else wrong. It needs no Docker.
+
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
@@ -1178,3 +1359,8 @@ The test also needs Python 3, which a server does not.
 `deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
 Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
 as root, and uses ports 80 and 443 at addresses that it makes for itself.
+
+`deploy/test_updates.py` updates a throwaway server the way the app asks for it. Most of the time of these
+last three goes into building the server. To build it once for all of them, run
+`python3 -I deploy/test_updates.py --pack package.tar.gz` and name that file in `NULL9_TEST_PACKAGE`. Build it
+again after every change, as the tests refuse a package only if its files from `deploy` are not the same.

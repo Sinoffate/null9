@@ -27,13 +27,13 @@ stay in reach. Drawings without that panel show someone who is not in a call.
 
 ## Whiteboard
 
-For [#585](https://github.com/Sinoffate/null9/issues/585). `security-engineer` has not yet agreed that
-the server stores boards, so that part can change.
+For [#585](https://github.com/Sinoffate/null9/issues/585). `security-engineer` agreed that
+the server stores boards, as the [security model](../security-model.md#whiteboards) says.
 
 ![Opening a whiteboard](desktop-board-start.png)
 
-- **Only the name is asked,** and it is filled in: "Board", or the name of the picture. "Open" is one
-  press away with an empty board.
+- **Only the name is asked,** and it is filled in: "Board", or the name of the picture. A name with four digits or
+  more stays out, because cameras name pictures after their time. "Open" is one press away with an empty board.
 - **A picture** can be a PNG, JPEG or WebP of up to 10 MB. It goes through the same check as other
   pictures, and loses where it was taken.
 - **One board for each voice channel is open at a time.** While one is open, "Whiteboard" in

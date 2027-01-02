@@ -11,6 +11,7 @@ import '../sounds/join_sounds.dart' show louder;
 import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
+import '../times/read_moments.dart';
 import 'read_aloud_choices.dart';
 import 'spoken_text.dart';
 
@@ -176,10 +177,12 @@ class ReadAloud extends ChangeNotifier {
         number: message.seq,
         authorId: message.authorId,
         author: spokenName(message.authorName),
-        body: spokenText(
-          message.words,
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        body: message.news != null
+            ? spokenPlain(message.words)
+            : spokenText(
+                readMoments(message.words, isLocal: _session!.triesLater),
+                (id) => _session?.nameOf(id, serverId: arrival.serverId),
+              ),
         files: message.files.length,
         at: message.createdAt,
       ),
@@ -210,7 +213,10 @@ class ReadAloud extends ChangeNotifier {
         number: message.number,
         authorId: message.authorId,
         author: spokenName(nameOf(message.authorId) ?? 'Someone'),
-        body: spokenText(message.body, nameOf),
+        body: spokenText(
+          readMoments(message.body, isLocal: session.triesLater),
+          nameOf,
+        ),
         files: message.files.length,
         at: message.at,
       ),
@@ -404,7 +410,7 @@ class ReadAloud extends ChangeNotifier {
       final playback = reading.playback = _player.start(
         louder(Int16List.sublistView(sound, at), choices.volume),
         name: 'Messages',
-        speakerId: _app.voice.settings.speakerId,
+        speakerId: _app.voice.speakerForSounds,
       );
       await playback.done;
       reading.playback = null;

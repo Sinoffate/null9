@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+import '../ai/models.dart';
 import '../state/session.dart';
 
 const _longest = 200;
@@ -20,7 +21,9 @@ String noticeText(String text) {
 }
 
 String noticeTitle(ArrivedMessage arrival) {
-  final author = noticeText(arrival.message.authorName);
+  final author = arrival.message.kind == MessageKind.aiAnswer
+      ? 'The AI answered'
+      : noticeText(arrival.message.authorName);
   final channel = noticeText(arrival.channel.name);
   final server = noticeText(arrival.serverName);
   final place = arrival.message.threadRootId == null

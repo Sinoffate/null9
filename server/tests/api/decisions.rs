@@ -224,20 +224,24 @@ async fn others_see_it_live_and_nothing_becomes_unread(db: PgPool) {
     let bob = server.join(&ann, &id, "bob").await;
     let old = say(&ann, &channel, "old").await;
     let new = ann.say(&channel, "new").await;
-    let read = json!({ "seq": new["seq"] });
-    bob.put(&format!("/channels/{channel}/read"), read).await.ok(204);
-    let new = text(&new["id"]);
     let older = decide(&ann, &old, "").await;
     let mut live = bob.live(json!({})).await;
     live.next_of("ready").await;
+    let read = json!({ "seq": new["seq"] });
+    bob.put(&format!("/channels/{channel}/read"), read).await.ok(204);
+    live.next_of("channel_read").await;
+    let new = text(&new["id"]);
 
     let body = json!({ "line": "it is <@everyone>", "replaces": older });
     let decision = text(&mark(&ann, &new, body.clone()).await.ok(200)["id"]);
     // Again changes nothing, so nobody hears of it.
     mark(&ann, &new, body).await.ok(200);
-    take_off(&ann, &decision).await.ok(204);
     // Who has what sign after each of the two.
     for (is_marked, replaced_by) in [(true, json!(decision)), (false, Value::Null)] {
+        if !is_marked {
+            // Not before the news of the first was there: it shows a message as it is by then.
+            take_off(&ann, &decision).await.ok(204);
+        }
         let event = live.next_of("event").await;
         assert_eq!(
             (&event["kind"], &event["message"]["id"]),
