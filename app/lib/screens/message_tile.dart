@@ -15,6 +15,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../photo_wall/wall_actions.dart';
 import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
@@ -202,7 +203,10 @@ class _MessageTileState extends State<MessageTile> {
     final message = widget.message;
     final about = personActions(context, session, message.authorId);
     final showDecision = _showDecision();
+    // A timeline keeps its messages as long as nothing changes that it knows about. So list what
+    // these rows read from the session in `_aroundTiles` there.
     final keep = [
+      ...wallRows(context, session, message),
       if (showDecision != null)
         MenuRow(
           icon: decisionIcon,
@@ -496,6 +500,8 @@ class MessageContent extends StatelessWidget {
           api: session.api,
           files: files,
           author: session.nameOf(message.authorId),
+          besidePicture: (file) =>
+              WallButton(session: session, message: message, file: file),
           linkTo: (file, line) => LineLink(
             server: session.address.authority,
             messageId: message.id,

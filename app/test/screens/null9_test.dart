@@ -4568,6 +4568,7 @@ void main() {
     });
 
     testWidgets('fit with very large text', (tester) async {
+      await _useRealFont(tester);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await open(tester, size: _phone);

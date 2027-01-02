@@ -135,6 +135,15 @@ without the switch "Try what comes after 0.5.0", which
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
 
+## Memories
+
+- A server has a photo wall. In the menu of a message with a picture or a clip, choose "Keep", then
+  "Put on the wall". The new line "Memories" above the channels leads to them all,
+  month by month, and to what was put up on this day a year ago.
+- You only see pictures from channels that you can see.
+- The app tells you when someone puts your picture on the wall, and you can take it off there and
+  then. If you are in someone else's picture, you can take that off too, and nobody can put it back.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says

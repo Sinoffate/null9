@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../memories/memories.dart';
 import '../api/models.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
@@ -98,6 +99,7 @@ class ChannelList extends StatefulWidget {
     required this.onThreads,
     required this.onEvents,
     required this.onStreams,
+    required this.onMemories,
     this.onRequests,
     required this.onSettings,
     required this.onTool,
@@ -109,6 +111,7 @@ class ChannelList extends StatefulWidget {
     this.isInThreads = false,
     this.isInEvents = false,
     this.isInStreams = false,
+    this.isInMemories = false,
     this.isInRequests = false,
     this.showSelection = true,
   });
@@ -137,6 +140,9 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the photo wall and what else the server remembers.
+  final VoidCallback onMemories;
+
   /// Opens the page to ask for films and series. Null where the server has none.
   final VoidCallback? onRequests;
 
@@ -163,6 +169,7 @@ class ChannelList extends StatefulWidget {
   final bool isInThreads;
   final bool isInEvents;
   final bool isInStreams;
+  final bool isInMemories;
   final bool isInRequests;
   final bool showSelection;
 
@@ -733,6 +740,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        !widget.isInMemories &&
         widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
@@ -1157,6 +1165,15 @@ class _ChannelListState extends State<ChannelList> {
               null => null,
             },
             onTap: onPeople,
+          ),
+        if (memoryTabs(session).isNotEmpty)
+          ListButton(
+            icon: Icons.photo_album_outlined,
+            text: memoriesName,
+            isBold: widget.isInMemories,
+            isSelected: widget.isInMemories,
+            colour: widget.isInMemories ? palette.listText : palette.listMuted,
+            onTap: widget.onMemories,
           ),
         ?widget.above,
         if (session.hasModeration)

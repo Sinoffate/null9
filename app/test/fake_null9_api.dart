@@ -19,6 +19,7 @@ import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
 import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/photo_wall/models.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -239,6 +240,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Message post(
     String channelId,
     String body, {
+    DateTime? at,
+    List<WallMark> wall = const [],
     String by = benId,
     String? nonce,
     String? root,
@@ -266,9 +269,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       authorName: memberList.firstWhere((m) => m.id == by).displayName,
       body: body,
       nonce: nonce ?? 'n$seq',
-      createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
+      createdAt: at ?? DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      wall: wall,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
@@ -284,6 +288,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     }
     return message;
   }
+
+  /// Changes what is on the wall, as someone else would.
+  Message markWall(String messageId, List<WallMark> wall) =>
+      _change(messageId, null, wall: wall);
 
   void check(String what) => _check(what);
 
@@ -1926,7 +1934,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   /// Without a [body], only the reactions, the pin and the decision are different.
-  Message _change(String messageId, String? body, {bool isDeleted = false}) {
+  Message _change(
+    String messageId,
+    String? body, {
+    bool isDeleted = false,
+    List<WallMark>? wall,
+  }) {
     if (isDeleted) {
       pinned.removeWhere((pin) => pin.messageId == messageId);
       for (final one in decided) {
@@ -1949,6 +1962,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       isDeleted: isDeleted,
       files: isDeleted ? const [] : old.files,
       emoji: isDeleted ? const {} : old.emoji,
+      wall: isDeleted ? const [] : wall ?? old.wall,
       reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
@@ -2124,6 +2138,103 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     Stream<List<int>> content, {
     required Future<void> stopped,
   }) async {}
+
+  /// How many messages a page of the wall holds at most.
+  int wallPage = 50;
+
+  /// Holds back every page of the wall until it completes.
+  Completer<void>? holdWall;
+
+  @override
+  Future<MessagePage> wall(String serverId, {int? before}) async {
+    _check('wall $serverId ${before ?? ''}'.trim());
+    final all = [
+      for (final message in posted.reversed)
+        if (picturesOnWall(message).isNotEmpty &&
+            message.seq < (before ?? 1 << 40))
+          message,
+    ];
+    await holdWall?.future;
+    return MessagePage(
+      all.take(wallPage).toList(),
+      hasMore: all.length > wallPage,
+    );
+  }
+
+  @override
+  Future<Message?> firstOnWall(
+    String serverId, {
+    required DateTime from,
+    required DateTime until,
+  }) async => posted
+      .where(
+        (one) =>
+            picturesOnWall(one).isNotEmpty &&
+            !one.createdAt.isBefore(from) &&
+            one.createdAt.isBefore(until),
+      )
+      .firstOrNull;
+
+  /// Does what the server does, without its checks.
+  @override
+  Future<Message> setOnWall(
+    String messageId, {
+    required bool isUp,
+    List<String>? fileIds,
+    bool showsMe = false,
+  }) async {
+    _check(
+      [
+        isUp ? 'put up' : 'take off',
+        messageId,
+        ...?fileIds,
+        if (showsMe) 'shows me',
+      ].join(' '),
+    );
+    final old = posted.firstWhere((one) => one.id == messageId);
+    final chosen =
+        fileIds ??
+        [
+          for (final file in old.files)
+            if (fitsOnWall(file)) file.id,
+        ];
+    final staysOff = showsMe || old.authorId == account.id;
+    return _change(
+      messageId,
+      null,
+      wall: [
+        for (final mark in old.wall)
+          if (!chosen.contains(mark.fileId)) mark,
+        for (final id in chosen)
+          if (isUp)
+            WallMark(
+              fileId: id,
+              putBy: account.id,
+              putByName: account.displayName,
+            )
+          else if (staysOff)
+            WallMark(fileId: id, isUp: false, isForGood: showsMe),
+      ],
+    );
+  }
+
+  List<PutUpPicture> wallNewsList = [];
+
+  @override
+  Future<List<PutUpPicture>> wallNews() async {
+    // The app asks at every start, so the log leaves it out.
+    if (failure case final failure?) throw failure;
+    return wallNewsList;
+  }
+
+  @override
+  Future<void> sawWallNews(List<String> fileIds) async {
+    _check('saw ${fileIds.join(' ')}');
+    wallNewsList = [
+      for (final one in wallNewsList)
+        if (!fileIds.contains(one.file.id)) one,
+    ];
+  }
 
   @override
   Future<Uint8List> readStart(String fileId, {required int bytes}) async {

@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../photo_wall/models.dart';
+import '../photo_wall/wall_news_note.dart';
 import '../direct/direct_messages.dart';
 import '../events/event_notices.dart';
 import '../events/planned_event.dart';
@@ -233,12 +235,14 @@ class AppNotifications {
     }
     _listening = const [];
     _session?.removeListener(_onCall);
+    _session?.photoWall.removeListener(_onWall);
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
+    _toldOfWall = false;
     _sleep = null;
     _waiting.clear();
     _liveNews.value = const [];
@@ -260,6 +264,7 @@ class AppNotifications {
     _useDirect();
     if (session == null) return;
     session.addListener(_onCall);
+    session.photoWall.addListener(_onWall);
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
@@ -277,6 +282,7 @@ class AppNotifications {
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
       session.pokes.listen(_onPoke),
+      session.photoWall.arrivals.listen(_onWallNews),
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
@@ -417,6 +423,7 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      unawaited(_notifier?.clearWall());
     } else {
       _events?.showHeld();
     }
@@ -525,6 +532,42 @@ class AppNotifications {
     unawaited(flashWindow());
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  bool _toldOfWall = false;
+
+  /// Tells someone who is looking at another app that others put up their picture.
+  Future<void> _onWallNews(List<PutUpPicture> news) async {
+    final session = _session;
+    await _store.current;
+    // It may be off the wall again.
+    final latest = session?.photoWall.news.lastOrNull;
+    if (session == null ||
+        session != _session ||
+        latest == null ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    _toldOfWall = true;
+    unawaited(
+      _notifier?.onWall(
+        title: wallNewsTitle(
+          latest,
+          on: session.nameOfServer(latest.first.serverId),
+        ),
+        body: wallNewsText(session, latest),
+      ),
+    );
+  }
+
+  /// Once the person has answered, nothing is left to tell.
+  void _onWall() {
+    if (!_toldOfWall || _session!.photoWall.news.isNotEmpty) return;
+    _toldOfWall = false;
+    unawaited(_notifier?.clearWall());
   }
 
   /// The app itself shows it to someone who is looking at it.
@@ -646,6 +689,7 @@ class AppNotifications {
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
     _session?.removeListener(_onCall);
+    _session?.photoWall.removeListener(_onWall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {

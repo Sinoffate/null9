@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../memories/memories.dart';
 import '../../api/models.dart';
 import '../../call/call_service.dart';
 import '../../screens/caller_menu.dart';
@@ -841,6 +842,8 @@ class _GameViewState extends State<GameView> {
         if (_host.session.hasEventsPage) ('Events', '', InterfacePage.events),
         if (_host.session.seerrAddress != null)
           ('Requests on Plex', '', InterfacePage.requests),
+        if (memoryTabs(_host.session).isNotEmpty)
+          (memoriesName, '', InterfacePage.memories),
         ('Server settings', '', InterfacePage.serverSettings),
         ('Settings', '', InterfacePage.settings),
       ])

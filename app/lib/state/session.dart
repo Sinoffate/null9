@@ -35,6 +35,7 @@ import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
+import '../photo_wall/photo_wall.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
@@ -375,6 +376,67 @@ class Session extends ChangeNotifier {
     onNotice: _sayOfCall,
   );
 
+  /// The photo walls. The page listens to it by itself.
+  late final photoWall = PhotoWall(api, isOn: () => triesLater)
+    ..addListener(_onPhotoWall);
+
+  /// Whether the server on screen has a photo wall to show.
+  bool get showsWall => triesLater && (server?.hasWall ?? false);
+
+  /// Whether this person may put a picture of some channel on the wall.
+  bool get _canFillWall =>
+      server?.timedOutUntil == null &&
+      (server?.channels.any(
+            (channel) =>
+                channel.kind == ChannelKind.text &&
+                channel.may('send_messages'),
+          ) ??
+          false);
+
+  /// Whether the wall has anything for this person: pictures, or room for theirs.
+  bool get hasUseForWall =>
+      showsWall &&
+      (_canFillWall || (photoWall.of(_serverId!)?.isNotEmpty ?? false));
+
+  bool _hadUseForWall = false;
+
+  void _onPhotoWall() {
+    if (hasUseForWall != _hadUseForWall) notifyListeners();
+  }
+
+  /// For someone who can't fill the wall, only its pictures say whether to show it.
+  void _lookAtWall() {
+    _hadUseForWall = hasUseForWall;
+    final serverId = _serverId;
+    if (showsWall &&
+        !_canFillWall &&
+        photoWall.isStale(serverId!) &&
+        photoWall.problemOf(serverId) == null) {
+      unawaited(photoWall.load(serverId));
+    }
+  }
+
+  /// Puts pictures of a message on the wall, or takes them off. Throws an [ApiException].
+  Future<Message> setOnWall(
+    String messageId, {
+    required bool isUp,
+    List<String>? fileIds,
+    bool showsMe = false,
+  }) async {
+    final after = await api.setOnWall(
+      messageId,
+      isUp: isUp,
+      fileIds: fileIds,
+      showsMe: showsMe,
+    );
+    if (_isDisposed) return after;
+    _onMessage(after);
+    if (_serverOf(after.channelId) case final serverId?) {
+      photoWall.apply(serverId, after);
+    }
+    return after;
+  }
+
   /// How this device's last streams went. Null in an app that doesn't count that.
   final StreamLog? streamLog;
 
@@ -511,6 +573,9 @@ class Session extends ChangeNotifier {
     ?thread,
     ..._closedThreads.values,
   ];
+
+  String? nameOfServer(String serverId) =>
+      servers.where((server) => server.id == serverId).firstOrNull?.name;
 
   ValueListenable<LiveStatus> get liveStatus => _live.status;
 
@@ -1406,6 +1471,8 @@ class Session extends ChangeNotifier {
         _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+      case LiveWallNews():
+        unawaited(photoWall.loadNews());
       case LiveSettingsChanged():
         _settingsChanges.add(null);
       case LiveWhispersChanged():
@@ -1419,6 +1486,7 @@ class Session extends ChangeNotifier {
         _members.remove(serverId);
         _missEmoji(serverId);
         streams.miss(serverId);
+        photoWall.miss(serverId);
         events.miss(serverId);
         predictions.reload();
         channelPeople.changed();
@@ -1987,6 +2055,7 @@ class Session extends ChangeNotifier {
     for (final server in servers) {
       if (_wasReady) {
         streams.miss(server.id);
+        photoWall.miss(server.id);
         events.miss(server.id);
         _missEmoji(server.id);
       }
@@ -1995,6 +2064,7 @@ class Session extends ChangeNotifier {
       }
     }
     _wasReady = true;
+    unawaited(photoWall.loadNews());
     for (final timeline in _open) {
       // A closed thread loads when it is opened again.
       final isClosed =
@@ -2020,6 +2090,7 @@ class Session extends ChangeNotifier {
           message,
           isNew: event.kind == 'message_created' && isNew,
         );
+        photoWall.apply(serverId, message);
         if (message.isDeleted) _deletions.add(message.id);
         _messageChanges.add(message);
         decisions.onMessage(message);
@@ -2071,6 +2142,7 @@ class Session extends ChangeNotifier {
           channelPeople.changed();
         }
         streams.miss(serverId);
+        photoWall.miss(serverId);
         // Other channels may be there now.
         tournaments.changed(serverId);
         decisions.lists.allChanged();
@@ -2295,6 +2367,7 @@ class Session extends ChangeNotifier {
     _activities.remove(serverId);
     _idle.remove(serverId);
     streams.forget(serverId);
+    photoWall.forget(serverId);
     events.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
@@ -3497,7 +3570,9 @@ class Session extends ChangeNotifier {
 
   @override
   void notifyListeners() {
-    if (!_isDisposed) super.notifyListeners();
+    if (_isDisposed) return;
+    _lookAtWall();
+    super.notifyListeners();
   }
 
   @override
@@ -3513,6 +3588,7 @@ class Session extends ChangeNotifier {
     streams
       ..removeListener(notifyListeners)
       ..dispose();
+    photoWall.dispose();
     tasks
       ..removeListener(notifyListeners)
       ..dispose();

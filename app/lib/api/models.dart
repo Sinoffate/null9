@@ -9,6 +9,7 @@ import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
+import '../photo_wall/models.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
 import '../theme/theme_file.dart';
@@ -207,6 +208,7 @@ class ServerDetails extends ServerSummary {
     this.cameraLimits,
     this.hasTasks = false,
     this.hasPermissionParts = false,
+    this.hasWall = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasEvents = false,
@@ -254,6 +256,7 @@ class ServerDetails extends ServerSummary {
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
+      hasWall = json['has_wall'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
@@ -353,6 +356,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to have a photo wall.
+  final bool hasWall;
 
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
@@ -465,6 +471,7 @@ class ServerDetails extends ServerSummary {
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
+    hasWall: hasWall,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
@@ -1209,6 +1216,7 @@ class Message {
     this.freeTimes,
     this.form,
     this.emoji = const {},
+    this.wall = const [],
   });
 
   Message.fromJson(Json json)
@@ -1231,6 +1239,7 @@ class Message {
       },
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
+      wall = listOf(json['wall'] ?? const [], WallMark.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
@@ -1313,6 +1322,9 @@ class Message {
   /// when this was sent.
   final Map<String, String> emoji;
 
+  /// Those of [files] that are on the photo wall, or may not go there.
+  final List<WallMark> wall;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1344,6 +1356,7 @@ class Message {
       freeTimes: freeTimes,
       form: form,
       emoji: emoji,
+      wall: wall,
     );
   }
 }

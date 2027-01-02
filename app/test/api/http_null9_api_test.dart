@@ -17,6 +17,7 @@ import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/photo_wall/models.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
@@ -191,6 +192,91 @@ void main() {
     answer = (request, _) => reply(request, 204);
     await api.endStream('m1');
     expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
+  test('reads and changes the photo wall', () async {
+    final message = {
+      ..._message,
+      'wall': [
+        {
+          'file_id': 'f1',
+          'stays_off': false,
+          'for_good': false,
+          'put_by': 'u2',
+          'put_by_name': 'Ben',
+          'put_at': '2026-12-26T11:00:00Z',
+        },
+        {
+          'file_id': 'f2',
+          'stays_off': true,
+          'for_good': true,
+          'put_by': null,
+          'put_by_name': null,
+          'put_at': null,
+        },
+      ],
+    };
+    const marks = [
+      WallMark(fileId: 'f1', putBy: 'u2', putByName: 'Ben'),
+      WallMark(fileId: 'f2', isUp: false, isForGood: true),
+    ];
+    answer = (request, _) => reply(request, 200, {
+      'messages': [message],
+      'has_more': true,
+    });
+    final page = await api.wall('s1', before: 7);
+    expect(requests.last.$2, endsWith('/servers/s1/wall?before=7'));
+    expect(page.messages.single.wall, marks);
+    expect(page.hasMore, isTrue);
+
+    answer = (request, _) => reply(request, 200, {'message': message});
+    final first = await api.firstOnWall(
+      's1',
+      from: DateTime.utc(2025, 12, 30),
+      until: DateTime.utc(2025, 12, 31),
+    );
+    expect(first!.wall, marks);
+    expect(Uri.parse(requests.last.$2).queryParameters, {
+      'from': '2025-12-30T00:00:00.000Z',
+      'until': '2025-12-31T00:00:00.000Z',
+    });
+    answer = (request, _) => reply(request, 200, {'message': null});
+    expect(
+      await api.firstOnWall('s1', from: DateTime(2025), until: DateTime(2026)),
+      isNull,
+    );
+
+    answer = (request, _) => reply(request, 200, message);
+    expect((await api.setOnWall('m1', isUp: true)).wall, marks);
+    expect(requests.last.$2, endsWith('/messages/m1/wall'));
+    expect(requests.last.$3, {'up': true});
+    await api.setOnWall('m1', isUp: false, fileIds: ['f1'], showsMe: true);
+    expect(requests.last.$3, {
+      'up': false,
+      'file_ids': ['f1'],
+      'shows_me': true,
+    });
+
+    answer = (request, _) => reply(request, 200, {
+      'pictures': [
+        {
+          'server_id': 's1',
+          'channel_id': 'c1',
+          'message_id': 'm1',
+          'file': {'id': 'f1', 'name': 'a.png', 'size': 5},
+          'put_by': 'u2',
+          'put_by_name': 'Ben',
+          'put_at': '2026-12-26T11:00:00Z',
+        },
+      ],
+    });
+    expect((await api.wallNews()).single.file.name, 'a.png');
+    answer = (request, _) => reply(request, 204);
+    await api.sawWallNews(['f1']);
+    expect(requests.last.$2, endsWith('/me/wall/seen'));
+    expect(requests.last.$3, {
+      'file_ids': ['f1'],
+    });
   });
 
   test('follows the streams of a person', () async {

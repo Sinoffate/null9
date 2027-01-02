@@ -153,6 +153,18 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
     'is_stream': true,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
+  if (message.wall.isNotEmpty)
+    'wall': [
+      for (final mark in message.wall)
+        {
+          'file_id': mark.fileId,
+          'stays_off': !mark.isUp,
+          'for_good': mark.isForGood,
+          'put_by': mark.putBy,
+          'put_by_name': mark.putByName,
+          'put_at': mark.isUp ? '2026-12-30T12:00:00Z' : null,
+        },
+    ],
   'pinned': message.isPinned,
   'files': [
     for (final file in message.files)

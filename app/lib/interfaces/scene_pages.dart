@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../memories/memories.dart';
 import '../events/event_words.dart';
 import '../permissions/server_settings.dart';
 import '../screens/menu_parts.dart';
@@ -30,6 +31,8 @@ class ScenePages extends StatelessWidget {
         if (host.session.seerrAddress != null)
           (Icons.movie_outlined, 'Requests on Plex', InterfacePage.requests),
         (Icons.people_outline, 'People', InterfacePage.people),
+        if (memoryTabs(host.session).isNotEmpty)
+          (Icons.photo_album_outlined, memoriesName, InterfacePage.memories),
         if (host.session.serverPlaces.isNotEmpty)
           (
             Icons.settings_outlined,
