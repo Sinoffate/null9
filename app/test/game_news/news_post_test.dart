@@ -146,6 +146,23 @@ void main() {
     expect(find.text('Read it on Steam'), findsNWidgets(2));
   });
 
+  testDesktop('looks and reads the same when the search finds it', (
+    tester,
+  ) async {
+    it.api.post('roadmap', fallback, news: post());
+    await it.open(tester);
+    await tapOn(tester, find.byTooltip('Search'));
+    await tester.enterText(find.byType(TextField).last, 'News');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('Read it on Steam'), findsOneWidget);
+    expect(find.byIcon(Icons.newspaper_outlined), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'Game news, Rust, January update, 2:01')),
+      findsOneWidget,
+    );
+  });
+
   testDesktop('is in the interfaces too', (tester) async {
     it.api.post('netcode', fallback, news: post(title: 'An **odd** one'));
     it.settings.interface = frontPageInterface.id;

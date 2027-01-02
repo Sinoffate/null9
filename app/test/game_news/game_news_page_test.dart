@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' show EditableText, Size;
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/game_news/news_window.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../activity/fake_games.dart';
 import '../permissions/open_app.dart';
@@ -88,6 +89,26 @@ void main() {
       ];
       expect(await entry(tester), findsNothing);
     });
+  });
+
+  testDesktop('streamer mode hides an invite in the name of a game', (
+    tester,
+  ) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    it.api.gameNews.games = [
+      const NewsGame(
+        id: 'g1',
+        appId: 1,
+        name: 'Join voice.example.org#c0de',
+        channelId: 'netcode',
+      ),
+    ];
+    await openPage(tester);
+    expect(find.text('Join (invite hidden)'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('What to do with Join (invite hidden)'));
+    await tapOn(tester, find.text('Take it off'));
+    expect(find.text('News of Join (invite hidden) is off.'), findsOneWidget);
+    expect(find.textContaining('c0de'), findsNothing);
   });
 
   testDesktop('lists the games, where they go, and what Steam said', (

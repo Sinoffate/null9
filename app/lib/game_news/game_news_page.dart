@@ -8,6 +8,7 @@ import '../permissions/parts.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'game_news.dart';
 import 'news_post.dart';
@@ -58,9 +59,12 @@ class _GameNewsPageState extends State<GameNewsPage> {
     }
   }
 
+  String _nameOf(NewsGame game) => StreamerScope.safeText(context, game.name);
+
   Future<void> _takeOff(NewsGame game, {required bool isOn}) async {
     if (_isBusy) return;
     final messenger = ScaffoldMessenger.of(context);
+    final name = _nameOf(game);
     final session = _session;
     final serverId = session.serverId!;
     Future<bool> attempt(Future<void> Function() change) async {
@@ -82,7 +86,7 @@ class _GameNewsPageState extends State<GameNewsPage> {
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
-          content: Text('News of ${game.name} is off.'),
+          content: Text('News of $name is off.'),
           duration: const Duration(seconds: 10),
           persist: false,
           // While the host has it off, the server adds nothing.
@@ -136,7 +140,7 @@ class _GameNewsPageState extends State<GameNewsPage> {
       ],
     ]),
     builder: (context, menu, _) => IconButton(
-      tooltip: 'What to do with ${game.name}',
+      tooltip: 'What to do with ${_nameOf(game)}',
       color: context.palette.muted,
       icon: const Icon(Icons.more_horiz),
       onPressed: () => menu.isOpen ? menu.close() : menu.open(),
@@ -166,7 +170,7 @@ class _GameNewsPageState extends State<GameNewsPage> {
                 spacing: 4,
                 children: [
                   Text(
-                    game.name,
+                    _nameOf(game),
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
