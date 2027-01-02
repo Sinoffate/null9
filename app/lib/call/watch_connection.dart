@@ -48,7 +48,19 @@ class WatchConnection implements ShareConnection {
   VideoTrack? trackOf(Watch watch) => _shares?.trackOf(watch);
 
   @override
+  bool isPaused(Watch watch) => _shares?.isPaused(watch) ?? false;
+
+  @override
   bool hasSound(Watch watch) => _shares?.hasSound(watch) ?? false;
+
+  @override
+  bool hasTwoSizes(Watch watch) => _shares?.hasTwoSizes(watch) ?? false;
+
+  @override
+  bool canGoLight(Watch watch) => _shares?.canGoLight(watch) ?? false;
+
+  @override
+  void applySizes() => _shares?.applySizes();
 
   @override
   void applyVolumes() => _shares?.applyVolumes();
@@ -125,6 +137,8 @@ class WatchConnection implements ShareConnection {
           look();
         })
         ..on<TrackUnsubscribedEvent>((_) => look())
+        ..on<TrackMutedEvent>((_) => look())
+        ..on<TrackUnmutedEvent>((_) => look())
         ..on<RoomReconnectingEvent>((_) {
           encryption.checkEverythingAgain();
           look();
@@ -156,6 +170,7 @@ class WatchConnection implements ShareConnection {
       return false;
     } finally {
       checks?.cancel();
+      _shares?.stop();
       _room = _shares = null;
       encryption.stopAttaching();
       if (!_isClosed) _onChanged();

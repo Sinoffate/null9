@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Gets the foreign parts of the share part into kit/, and checks their hashes.
 
-- LiveKit's Rust kit, its connection to WebRTC, and the encryption for the connection from
-  OBS, each with our small patch from patches/.
+- LiveKit's Rust kit, its two connections to WebRTC, and the encryption for the connection
+  from OBS, each with our small patch from patches/.
 - NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 - For Linux, the headers of VA-API, which come with that library.
+- For Linux, one file of that library's source with our small patch, and the headers it needs.
 
 Run it before the first build, and after a change here or in patches/.
 """
@@ -30,6 +31,7 @@ KIT = HERE / "kit"
 # The version and hash of each patched crate. The hash is from the crates.io index, and
 # Cargo.lock would hold it if we did not patch the crate.
 CRATES = {
+    "libwebrtc": ("0.5.2", "d5b5ed20500bf16a6b0574153de34bc487f5c50a54a0d8ac84d44c7e8a8f4cea"),
     "livekit": ("0.15.0", "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"),
     "str0m-rust-crypto": ("0.7.0", "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340"),
     "webrtc-sys": ("0.4.2", "1b84005da1a0089470a5f3ff18b99ac1166f8feee5bd5d6e802059697befba09"),
@@ -57,6 +59,14 @@ WEBRTC = {
     ),
 }
 
+# What reads a share from PipeWire, from the branch m150_release that the library was built from.
+# It has to change together with WEBRTC_TAG.
+SCREENCAST_URL = (
+    "https://raw.githubusercontent.com/webrtc-sdk/webrtc/"
+    "02b23792db1a0b33902ef2a9fa6707c9b01e5966/"
+    "modules/desktop_capture/linux/wayland/shared_screencast_stream.cc"
+)
+SCREENCAST_SHA256 = "ac52752731847d9e66ff45b2e80ac56e77746b5b9cb63b5835d4552eadc1092e"
 
 # NVIDIA's header, under the MIT licence, as FFmpeg keeps it. The same as in
 # ../native/hw_share/CMakeLists.txt, where a comment says more.
@@ -103,6 +113,15 @@ def replace(name: str, stamp: str, fill) -> None:
     mark.write_text(stamp)
 
 
+def apply(patch: Path, folder: Path) -> None:
+    # No fuzz: a patch that does not fit exactly must stop the build.
+    subprocess.run(
+        ["patch", "--strip=1", "--fuzz=0", "--batch", "--input", str(patch)],
+        cwd=folder,
+        check=True,
+    )
+
+
 def get_crate(name: str, version: str, sha256: str) -> None:
     patch = HERE / "patches" / f"{name}-{version}.patch"
 
@@ -111,12 +130,7 @@ def get_crate(name: str, version: str, sha256: str) -> None:
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             archive.extractall(folder, filter="data")
         source = folder / f"{name}-{version}"
-        # No fuzz: a patch that does not fit exactly must stop the build.
-        subprocess.run(
-            ["patch", "--strip=1", "--fuzz=0", "--batch", "--input", str(patch)],
-            cwd=source,
-            check=True,
-        )
+        apply(patch, source)
         for file in added:
             target = source / "include" / file.parent.name
             target.mkdir(exist_ok=True)
@@ -151,14 +165,30 @@ def main() -> None:
 
     replace("nvenc", NVENC_SHA256, fill_nvenc)
 
+    # Only parts of it, because the rest of that folder is an older system's.
+    system = KIT / "webrtc/include/build/linux/debian_bullseye_amd64-sysroot/usr/include"
+    screencast = HERE / "patches/screencast.patch"
+
     def fill_va(folder: Path) -> Path:
-        # Only these, because the rest of that folder is an older system's.
-        system = KIT / "webrtc/include/build/linux/debian_bullseye_amd64-sysroot/usr/include"
         shutil.copytree(system / "va", folder / "va/va")
         return folder / "va"
 
+    def fill_screencast(folder: Path) -> Path:
+        target = folder / "screencast"
+        target.mkdir()
+        name = SCREENCAST_URL.rpartition("/")[2]
+        (target / name).write_bytes(download(SCREENCAST_URL, SCREENCAST_SHA256))
+        apply(screencast, target)
+        pipewire = ("pipewire-0.3/pipewire", "spa-0.2/spa")
+        for headers in (*pipewire, "libdrm", "EGL", "GL", "KHR", "X11"):
+            shutil.copytree(system / headers, target / Path(headers).name)
+        shutil.copy(system / "gbm.h", target)
+        return target
+
     if platform.system() == "Linux":
         replace("va", webrtc_sha256, fill_va)
+        ours = hashlib.sha256(screencast.read_bytes()).hexdigest()
+        replace("screencast", f"{webrtc_sha256} {SCREENCAST_SHA256} {ours}", fill_screencast)
 
 
 if __name__ == "__main__":

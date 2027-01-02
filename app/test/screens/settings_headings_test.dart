@@ -55,6 +55,7 @@ Future<void> _pump(
           hasStart: hasStart,
           hasDirect: has,
           hasStatuses: has,
+          hasLooks: has,
           hasControl: has,
           hasShortCommands: has,
         ),
@@ -71,6 +72,7 @@ void main() {
     expect(_pages(tester, SettingsList), {
       'You': [
         'Account',
+        'Profile',
         'Status',
         'Direct messages',
         'Verified people',
@@ -78,7 +80,7 @@ void main() {
       ],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
       'Playing and streaming': [
-        'Activity',
+        'Games',
         'Streams',
         'Streamer mode',
         'Control pad',
@@ -157,9 +159,10 @@ void main() {
         ..triesNext = true
         ..triesLater = true;
       expect(await open(tester), {
-        'Server': ['Server', 'Emoji and GIFs'],
+        'Server': ['Server', 'Welcome', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
+        'Connections': ['Game servers'],
         'This machine': ['Accounts', 'Health', 'Updates'],
       });
     });

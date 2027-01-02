@@ -18,6 +18,7 @@ void main() {
     int delay = 30,
     double loss = 0,
     int pictures = 1,
+    int sharp = 0,
   }) {
     for (var i = 0; i < looks; i++) {
       now += const Duration(seconds: 2);
@@ -29,6 +30,7 @@ void main() {
         received: received,
         lost: lost,
         pictures: pictures,
+        sharp: sharp,
       );
     }
   }
@@ -50,6 +52,21 @@ void main() {
       hear(delay: delay, loss: loss);
       expect(allowance.paused, 1);
     }
+  });
+
+  test('a light picture comes first, and goes last', () {
+    hear(looks: 5);
+    hear(looks: 2, loss: 0.3, sharp: 1);
+    expect((allowance.isLighter, allowance.paused), (true, 0));
+    hear(looks: 2, loss: 0.3);
+    expect((allowance.isLighter, allowance.paused), (true, 1));
+    hear(looks: 8);
+    expect((allowance.isLighter, allowance.paused), (true, 0));
+    hear(looks: 8);
+    expect((allowance.isLighter, allowance.paused), (false, 0));
+    // None of them has a light size.
+    hear(looks: 2, loss: 0.3);
+    expect((allowance.isLighter, allowance.paused), (false, 1));
   });
 
   test('it comes back later, and later still if that was too early', () {

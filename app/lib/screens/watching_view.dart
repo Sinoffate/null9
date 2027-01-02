@@ -63,7 +63,7 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
         "You can't watch it again until $name starts a new one."
             '${isInCall ? '' : ' You can still join voice.'}',
       ),
-      WatchEnd.removed => note(
+      WatchEnd.removed || WatchEnd.notInCall => note(
         "You can't watch this any more",
         'You no longer have access to this channel, or a moderator took you '
             'out.',
@@ -87,9 +87,15 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
       ),
     };
   }
+  if (share.isPausedBySharer) {
+    return note(
+      'Paused',
+      '$name shows nothing right now. The picture comes back by itself.',
+    );
+  }
   if (share.isPaused) {
     return note(
-      'Paused, so that your call stays clear',
+      'Paused, so that the rest stays clear',
       'Your connection is too slow for all of it. The picture comes back by '
           'itself.',
     );
@@ -100,9 +106,9 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
 /// The words for how far a share is with its encryption.
 String watchStatus(WatchedShare share) => switch (share.phase) {
   WatchPhase.reconnecting => 'Reconnecting',
-  _ when share.isPaused => 'Paused',
+  _ when share.isOnlySound && !share.isComplete => onlySoundStatus(share),
+  _ when share.isResting => 'Paused',
   _ when share.isComplete => 'Encrypted',
-  _ when share.isOnlySound => onlySoundStatus(share),
   _ when share.hasSound => 'Opening the picture',
   _ => 'Checking encryption',
 };
@@ -675,7 +681,7 @@ class WatchPanel extends StatelessWidget {
                           if (isElsewhere && now.length == 1 && place != null)
                             'In ${place.name}.',
                           if (isElsewhere) 'You hear ${call.name}.',
-                          if (!isElsewhere || first.isPaused)
+                          if (!isElsewhere || first.isResting)
                             now.map(watchStatus).toSet().join(', '),
                         ].join(' '),
                         style: TextStyle(

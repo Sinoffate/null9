@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'call_bar.dart' show attemptCall;
 import 'encryption_sign.dart';
 import 'parts.dart';
 
@@ -43,13 +45,7 @@ class CallMessage extends StatelessWidget {
       style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
     );
     final body = Text(text, style: const TextStyle(fontSize: 16, height: 1.5));
-    final close = onClose == null
-        ? null
-        : IconButton(
-            tooltip: 'Close this message',
-            onPressed: onClose,
-            icon: const Icon(Icons.close),
-          );
+    final close = onClose == null ? null : CloseButtonOf(onPressed: onClose);
     Widget words(Widget child) =>
         Semantics(container: true, liveRegion: true, child: child);
     return Container(
@@ -66,7 +62,7 @@ class CallMessage extends StatelessWidget {
         borderRadius: palette.corners,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth < 600
+        builder: (context, box) => box.maxWidth < 600 || LargeForm.of(context)
             // The text gets the whole width, or this would fill much of a phone.
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -152,6 +148,24 @@ class CallEnded extends StatelessWidget {
     final action = buttons.isEmpty
         ? null
         : Wrap(spacing: 8, runSpacing: 8, children: buttons);
+    if (session.homeCall case final home?) {
+      final isAway = home == HomeCall.away;
+      final server = session.servers
+          .where((one) => one.id == failed?.serverId)
+          .firstOrNull;
+      final channel = session.callToRetry;
+      return CallMessage(
+        icon: Icons.home_outlined,
+        title: isAway || server == null
+            ? 'This server is only reachable at home'
+            : 'You can reach ${server.name} again',
+        text: isAway || channel == null
+            ? 'You left its network, so your call could not come along.'
+            : 'You were in ${channel.name}.',
+        action: action,
+        onClose: session.dismissCallNotice,
+      );
+    }
     return switch (failed) {
       FailedCall(trouble: CallTrouble.encryption, wasIn: false) => CallMessage(
         title: 'You did not join the call',
@@ -186,15 +200,45 @@ class CallEnded extends StatelessWidget {
           runSpacing: 8,
           children: [
             ...buttons,
-            OutlinedButton(
-              onPressed: session.dismissCallNotice,
-              child: const Text('OK'),
+            if (session.isArrival) _Unmute(session: session),
+            Careful(
+              child: OutlinedButton(
+                onPressed: session.dismissCallNotice,
+                child: const Text('OK'),
+              ),
             ),
           ],
         ),
       ),
     };
   }
+}
+
+/// For someone who arrived in a call muted. Goes away with the message once they unmute.
+class _Unmute extends StatelessWidget {
+  const _Unmute({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: session.calls.state,
+    builder: (context, state, _) =>
+        state.phase != CallPhase.inCall ||
+            !state.isMuted ||
+            state.isDeafened ||
+            !state.maySpeak ||
+            (session.callChannel?.isMutedHere ?? false)
+        ? const SizedBox.shrink()
+        : FilledButton.icon(
+            onPressed: () => attemptCall(context, () async {
+              await session.calls.setMuted(false);
+              session.dismissCallNotice();
+            }),
+            icon: const Icon(Icons.mic_none, size: 18),
+            label: const Text('Unmute'),
+          ),
+  );
 }
 
 /// Says whose sound or shared screen stays closed. Each goes away when it passes the check.
@@ -258,7 +302,7 @@ class _BlockedNotesState extends State<BlockedNotes> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<CallState>(
-    valueListenable: widget.session.calls.state,
+    valueListenable: widget.session.callState,
     builder: (context, state, _) {
       final blocked = EncryptionStatus.of(state).blocked;
       _closed.retainAll([for (final one in blocked) one.id]);

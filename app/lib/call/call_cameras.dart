@@ -51,7 +51,7 @@ class CallCameras extends ChangeNotifier
     this.hasBackgrounds = false,
     this._stopsOffScreen = false,
   }) {
-    if (_stopsOffScreen) WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   final Future<GatedCamera> Function(
@@ -65,6 +65,9 @@ class CallCameras extends ChangeNotifier
 
   /// Whether the camera goes off when the app leaves the screen, as on a phone.
   final bool _stopsOffScreen;
+
+  /// Whether nothing of the app can be seen. The cameras of the others then rest.
+  bool _isOffScreen = false;
 
   final _clock = Stopwatch()..start();
   CameraCall? _call;
@@ -106,6 +109,7 @@ class CallCameras extends ChangeNotifier
             isConnected: call.isConnected,
             mayLoad: () => _mayLoad,
             areHidden: () => _areHidden,
+            isOffScreen: () => _isOffScreen,
           );
     _change();
     return own?.stop() ?? Future.value();
@@ -302,11 +306,10 @@ class CallCameras extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The system's own questions only make it inactive.
-    if (state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused) {
-      return;
-    }
+    final wasOffScreen = _isOffScreen;
+    _isOffScreen = isOffScreen(state);
+    if (_isOffScreen != wasOffScreen) _change();
+    if (!_isOffScreen || !_stopsOffScreen) return;
     _end(CameraEnd.leftScreen);
     for (final preview in _previews.toList()) {
       unawaited(preview.close());
@@ -612,7 +615,7 @@ class CallCameras extends ChangeNotifier
 
   @override
   void dispose() {
-    if (_stopsOffScreen) WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 }
@@ -831,6 +834,12 @@ class _PictureState extends State<_Picture> {
     },
   );
 }
+
+/// Whether nobody can see the app in [state]. The system's own questions, and a small
+/// picture over other apps, only make it inactive. So does minimizing the app's own window
+/// on a computer while a stream has another one.
+bool isOffScreen(AppLifecycleState? state) =>
+    state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
 
 /// The cameras of this computer or phone.
 CallCameras camerasHere() => CallCameras(

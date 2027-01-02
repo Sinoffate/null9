@@ -1,0 +1,49 @@
+--- a/shared_screencast_stream.cc
++++ b/shared_screencast_stream.cc
+@@ -134,6 +134,8 @@
+   std::unique_ptr<MouseCursor> mouse_cursor_ RTC_GUARDED_BY(&latest_frame_lock_);
+   DesktopVector mouse_cursor_position_ RTC_GUARDED_BY(&latest_frame_lock_) =
+       DesktopVector(-1, -1);
++  // Null9: only used on the thread of PipeWire.
++  bool mouse_is_hidden_ = false;
+ 
+   int64_t modifier_;
+   std::unique_ptr<EglDmaBuf> egl_dmabuf_;
+@@ -775,6 +777,12 @@
+           bitmap =
+               SPA_MEMBER(cursor, cursor->bitmap_offset, struct spa_meta_bitmap);
+ 
++        // Null9: some desktops hide the mouse with a picture that has no size.
++        if (bitmap) {
++          mouse_is_hidden_ =
++              bitmap->size.width == 0 || bitmap->size.height == 0;
++        }
++
+         if (bitmap && bitmap->size.width > 0 &&
+             bitmap->size.width <= kMaxCursorSize && bitmap->size.height > 0 &&
+             bitmap->size.height <= kMaxCursorSize &&
+@@ -793,6 +801,11 @@
+           mouse_frame->CopyPixelsFrom(
+               bitmap_data, bitmap->stride,
+               DesktopRect::MakeWH(bitmap->size.width, bitmap->size.height));
++          // Null9: WebRTC wants blue first.
++          if (bitmap->format == SPA_VIDEO_FORMAT_RGBA) {
++            ConvertRGBxToBGRx(mouse_frame->data(),
++                              mouse_frame->stride() * bitmap->size.height);
++          }
+           {
+             MutexLock latest_frame_lock(&latest_frame_lock_);
+             mouse_cursor_ = std::make_unique<MouseCursor>(
+@@ -806,7 +819,11 @@
+         }
+         {
+           MutexLock latest_frame_lock(&latest_frame_lock_);
+-          mouse_cursor_position_.set(cursor->position.x, cursor->position.y);
++          if (mouse_is_hidden_) {
++            mouse_cursor_position_.set(-1, -1);
++          } else {
++            mouse_cursor_position_.set(cursor->position.x, cursor->position.y);
++          }
+         }
+ 
+         if (observer_) {

@@ -10,6 +10,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/rtc_rtp_sender_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 
+import '../debug_log/call_entries.dart';
+import '../debug_log/debug_log.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
@@ -76,6 +78,12 @@ class CallEncryption extends E2EEManager {
 
   /// Whether we are in the group of the call. Without it, nothing is sent or played.
   bool hasKeys = true;
+
+  /// Whether nothing may be sent for now, although there are keys. What comes in still plays.
+  bool isHeld = false;
+
+  /// Whether anything may be sent.
+  bool get maySend => hasKeys && !isHeld;
 
   // Some tracks have keys of their own, which never mix with those of the call. Such a
   // track is published under the name of its keys.
@@ -330,10 +338,19 @@ class CallEncryption extends E2EEManager {
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
 
-  /// Runs when the pictures of a track can't be read, or not any more, although they arrive.
-  /// It gets their codec if it is known. For pictures that never started, that is only the
-  /// media server's word.
-  void Function(TrackPublication publication, String? codec)? onUnreadable;
+  /// Runs when the pictures of a track can't be read, or not any more for [_longStall],
+  /// although they arrive. It gets their codec if it is known. For pictures that never
+  /// started, that is only the media server's word.
+  void Function(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  })?
+  onUnreadable;
+
+  /// Checks in a row. They are 2 seconds apart, and a lost picture or a busy computer can
+  /// take one of them.
+  static const _longStall = 4;
 
   /// Finds the codec of a track, or null when it stays unknown.
   @visibleForTesting
@@ -355,6 +372,7 @@ class CallEncryption extends E2EEManager {
   bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
     final track? =>
       hasKeys &&
+          (track is! LocalTrack || maySend) &&
           _gate.isOpen(track) &&
           _readable.isReadable(track) &&
           _hasRightKeys(track),
@@ -387,19 +405,44 @@ class CallEncryption extends E2EEManager {
       if (!_gate.isOpen(track)) {
         if (_neverStarted.update(track, reports)) {
           final codec = codecFromReports(reports) ?? publication.mimeType;
-          onUnreadable?.call(publication, codec);
+          _noteStall(reports, codec, hasPlayed: false, isGivenUp: true);
+          onUnreadable?.call(publication, codec, hasPlayed: false);
         }
         continue;
       }
       final before = isWorkingOn(publication);
-      final wasReadable = _readable.isReadable(track);
+      final stalls = _readable.timesStalled(track);
       _readable.update(track, reports, isMuted: publication.muted);
-      if (wasReadable && !_readable.isReadable(track)) {
-        onUnreadable?.call(publication, codecFromReports(reports));
+      final now = _readable.timesStalled(track);
+      if (now > stalls && track.kind == TrackType.VIDEO) {
+        final codec = codecFromReports(reports);
+        final isGivenUp = now == _longStall;
+        if (now == 1 || isGivenUp) {
+          _noteStall(reports, codec, hasPlayed: true, isGivenUp: isGivenUp);
+        }
+        if (isGivenUp) onUnreadable?.call(publication, codec, hasPlayed: true);
       }
       if (isWorkingOn(publication) != before) onChanged?.call();
     }
   }
+
+  static void _noteStall(
+    List<rtc.StatsReport> reports,
+    String? codec, {
+    required bool hasPlayed,
+    required bool isGivenUp,
+  }) => debugLog.add(
+    PictureStalled(
+      reports
+              .where((report) => report.type == 'inbound-rtp')
+              .firstOrNull
+              ?.values ??
+          const {},
+      format: ShareFormat.ofCodec(codec),
+      hasPlayed: hasPlayed,
+      isGivenUp: isGivenUp,
+    ),
+  );
 
   /// Takes over encryption for a room. Call this before connecting.
   Future<void> takeOver(Room room) async {

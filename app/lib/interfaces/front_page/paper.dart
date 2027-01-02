@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/settings.dart';
 import '../../theme/lettering.dart';
+import '../../theme/half_of_day.dart';
 import '../../theme/look.dart';
 import '../../theme/palette.dart';
 import '../../theme/people_look.dart';
@@ -36,9 +37,12 @@ class Paper {
     red: Color(0xFFFF7A68),
   );
 
-  /// The edition that the person chose.
-  static Paper of(Settings settings) =>
-      (settings.choice<bool>(_dayEdition) ?? false) ? day : night;
+  /// The edition of now, or else the one that the person chose.
+  static Paper of(Settings settings) => switch (settings.followedHalf) {
+    HalfOfDay.day => day,
+    HalfOfDay.night => night,
+    null => (settings.choice<bool>(_dayEdition) ?? false) ? day : night,
+  };
 
   /// Chooses this edition.
   void choose(Settings settings) =>

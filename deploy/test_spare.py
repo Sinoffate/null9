@@ -32,7 +32,7 @@ INTERFACE = "null9-private"
 # What setup.sh gets on the other machines.
 PUBLIC = "203.0.113.5"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "spare", "move", ".env")
+LEFT = ("secrets", "files", "nightly", "update", "spare", "move", "games", "game-servers.conf", ".env")
 GHOSTUNNEL = re.search(r"image: (ghostunnel/\S+)", (DEPLOY / "compose.spare.yaml").read_text())[1]
 POSTGRES = re.search(r"image: (postgres:\S+)", (DEPLOY / "compose.yaml").read_text())[1]
 OUTSIDE = "null9-outside-test"
@@ -120,6 +120,9 @@ class Machine:
 
     def files(self):
         return {path.name for path in (self.folder / "files").glob("??/*")}
+
+    def of_reports(self):
+        return {path.name for path in (self.folder / "files/kept").glob("*")}
 
 
 def code_of(waiting):
@@ -462,10 +465,12 @@ def main_test(work):
     del own["two-factor-key"]
     channel_for_calls = ann.ask("POST", f"/servers/{server}/channels", {"name": "calls", "kind": "voice"})["id"]
     (DEPLOY / "secrets/login-client-secret").write_text("made up: $1 'x'\n")
+    (DEPLOY / "secrets/ai-key").write_text("made up too\n")
     join(main, spare)
     given = spare.folder / "secrets/login-client-secret"
     check("it gets the secret for the login service", given.read_text() == "made up: $1 'x'" and
           given.stat().st_mode & 0o777 == 0o600)
+    check("it gets the key of the host's own AI", (spare.folder / "secrets/ai-key").read_text() == "made up too")
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
     take_over(main, spare, ann, server, channel, channel_for_calls)
@@ -511,6 +516,23 @@ def follow(main, spare, ann, server, channel, early, own):
     bob = Person(main)
     bob.token = bob.ask("POST", "/register", {"invite": invite, "username": "bob", "password": PASSWORD})["token"]
     wait_for("messages and accounts are copied", lambda: spare.sql(here) == "1 2", 10)
+    reported, _ = ann.share(channel, b"reported\n")
+    bob.ask("POST", f"/servers/{server}/reports", {"file_id": reported, "reason": "harm_to_child", "words": ""})
+    code = main.sql("SELECT code FROM reports")
+    wait_for("a reported file arrives like any other", lambda: reported in spare.files() and not spare.of_reports())
+    main.compose("exec", "-T", "server", "/null9-server", "report", code, "hide")
+    wait_for("once its message is hidden, the spare has it where only the report finds it",
+             lambda: spare.of_reports() == {reported} and reported not in spare.files())
+    found = spare.folder / "files/kept" / reported
+    check("it is the same, and private", found.read_bytes() == b"reported\n" and
+          (found.stat().st_mode & 0o777, found.stat().st_uid) == (0o600, 65532), found.stat())
+    check("the spare is not waiting for it", "not here yet: 0" in spare("./spare.sh", "status").stdout)
+    main.compose("exec", "-T", "server", "/null9-server", "report", code, "show-again")
+    wait_for("and back in its place with the message", lambda: reported in spare.files() and not spare.of_reports())
+    main.compose("exec", "-T", "server", "/null9-server", "report", code, "hide")
+    wait_for("and again", lambda: spare.of_reports() == {reported})
+    main.sql("DELETE FROM reports")
+    wait_for("it is gone with the report", lambda: not spare.of_reports())
     ann.ask("DELETE", f"/messages/{message}")
     main.compose("exec", "-T", "server", "/null9-server", "delete-account", "bob", input="bob\n")
     wait_for("[8] a deleted message, file and account are gone from the spare within a minute",

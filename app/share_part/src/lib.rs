@@ -8,6 +8,7 @@
 pub mod av1;
 pub mod capture;
 pub mod checks;
+pub mod cover;
 pub mod h265;
 pub mod obs;
 pub mod previews;
@@ -17,3 +18,5 @@ pub mod rebuild;
 mod recorder;
 pub mod run;
 pub mod share;
+mod two_sizes;
+pub mod zoom;

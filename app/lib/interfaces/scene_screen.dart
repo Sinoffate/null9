@@ -97,16 +97,21 @@ class WatchesHere extends StatelessWidget {
       recordings: places.recordings,
       whispers: places.whispers,
       sleepTimer: places.sleepTimer,
+      table: places.table,
       settings: places.settings,
+      people: places.people,
       openCall: places.openCall,
       openVerified: places.openVerified,
       openSound: places.openSound,
       watch: host.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,
+      watchTerminal: places.watchTerminal,
       openSummary: places.openSummary,
       openEvent: places.openEvent,
+      openTable: places.openTable,
       sheet: places.sheet,
+      guestCall: places.guestCall,
       child: child,
     );
   }
@@ -217,7 +222,7 @@ class _SceneScreenState extends State<SceneScreen> {
     final isChecked =
         share.hasPicture &&
         share.phase == WatchPhase.watching &&
-        !share.isPaused;
+        !share.isResting;
     return Semantics(
       button: true,
       label: '${screenOf(share)}. $status. Open',

@@ -8,18 +8,20 @@ import '../stream_reactions/reactions_button.dart';
 import '../stream_windows/stream_source.dart';
 import 'only_sound.dart';
 import 'share_volume.dart';
+import 'picture_size_button.dart';
 import 'stream_view.dart';
 import 'watching_view.dart';
 
 /// A share that this person watches.
 class WatchedShareSource implements StreamSource {
-  WatchedShareSource(this._session, this._opened, {this.isSmall = false});
+  WatchedShareSource(this._session, this._opened, {this.canReact = true});
 
   final Session _session;
   final WatchedShare _opened;
 
-  /// Whether there is no room for the buttons for reactions and for only the sound.
-  final bool isSmall;
+  /// Whether the controls have buttons for reactions, for only the sound and for the size. A
+  /// small picture has no room for them.
+  final bool canReact;
 
   Watching get _watching => _session.calls.watching;
   WatchedShare? get _share => _watching.state.value.watched
@@ -42,7 +44,7 @@ class WatchedShareSource implements StreamSource {
   @override
   String? get waiting {
     final share = _share;
-    if (share == null || share.hasPicture) return null;
+    if (share == null || share.hasPicture && !share.isResting) return null;
     if (share.isOnlySound) return onlySoundStatus(share);
     return noteOf(share, isInCall: false)?.title ?? watchStatus(share);
   }
@@ -73,7 +75,7 @@ class WatchedShareSource implements StreamSource {
     if (_share case final share? when share.hasSound)
       ShareVolumeButton(session: _session, share: share, onHold: onHold),
     if (_share case final share?
-        when !isSmall &&
+        when canReact &&
             share.hasPicture &&
             share.hasSound &&
             _session.triesLater)
@@ -84,7 +86,7 @@ class WatchedShareSource implements StreamSource {
           :final channelId,
           streamId: final streamId?,
         )
-        when !isSmall && _session.hasStreamReactions(channelId))
+        when canReact && _session.hasStreamReactions(channelId))
       ReactionsButton(
         session: _session,
         channelId: channelId,
@@ -92,6 +94,9 @@ class WatchedShareSource implements StreamSource {
         name: name,
         onHold: onHold,
       ),
+    if (_share case final share?
+        when canReact && share.hasPicture && share.hasTwoSizes)
+      PictureSizeButton(watching: _watching, share: share, onHold: onHold),
     StreamDetailsButton(
       sharer: name,
       measure: () => _watching.detailsOf(_opened),

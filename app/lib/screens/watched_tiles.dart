@@ -258,7 +258,7 @@ class _Tile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         StreamButtons(
-          source: WatchedShareSource(session, share, isSmall: true),
+          source: WatchedShareSource(session, share, canReact: false),
         ),
         IconButton(
           tooltip: 'Make $name large',

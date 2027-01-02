@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../guests/models.dart';
 import '../theme/theme_file.dart';
 import 'models.dart';
 import 'permission_api.dart';
@@ -37,11 +38,13 @@ class HttpPermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
+    (String?,)? celebrationsChannelId,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -49,11 +52,14 @@ class HttpPermissionApi implements PermissionApi {
       'name': ?name,
       'screen_limits': ?screenLimits?.toJson(),
       'recording_allowed': ?isRecordingAllowed,
+      'link_previews': ?hasLinkPreviews,
       if (away case (final setting,)?) 'away': setting?.toJson(),
       'max_viewers': ?maxViewers,
       'camera_limits': ?cameraLimits?.toJson(),
       if (seerrAddress case (final address,)?) 'seerr_address': address,
       if (temporaryRoleId case (final role,)?) 'temporary_role_id': role,
+      if (celebrationsChannelId case (final channel,)?)
+        'celebrations_channel_id': channel,
     },
   );
 
@@ -444,6 +450,16 @@ class HttpPermissionApi implements PermissionApi {
   );
 
   @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) => _ask(
+    isOff ? 'PUT' : 'DELETE',
+    '/servers/$serverId/members/$userId/banner/off',
+  );
+
+  @override
   Future<void> removeMember(String serverId, String userId) =>
       _ask('DELETE', '/servers/$serverId/members/$userId');
 
@@ -551,4 +567,33 @@ class HttpPermissionApi implements PermissionApi {
     '${_inCall(channelId, userId)}/move',
     body: {'channel_id': toChannelId},
   );
+
+  @override
+  Future<List<GuestPass>> guestPasses(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/guest-passes'),
+    GuestPass.fromJson,
+  );
+
+  @override
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/guest-passes',
+      body: {
+        'expires_in_minutes': minutes,
+        'max_uses': maxUses,
+        'may_speak': maySpeak,
+      },
+    ),
+    NewGuestPass.fromJson,
+  );
+
+  @override
+  Future<void> endGuestPass(String channelId, String passId) =>
+      _ask('DELETE', '/channels/$channelId/guest-passes/$passId');
 }

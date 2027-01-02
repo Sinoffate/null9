@@ -136,7 +136,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
   void _endMessage() => setState(() => _message = null);
 
   void _closePanel() {
-    if (_host.board != null) _host.toggleSoundboard?.call();
+    if (_host.board != null) _host.closeBoard();
     _message?.cancel();
     setState(() {
       _panel = null;
@@ -412,7 +412,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
       session.talking,
       session.codeChecks,
       session.voice,
-      session.calls.state,
+      session.callState,
       session.calls.streaming.state,
       session.calls.viewerVoice.state,
       session.calls.watching.state,
@@ -610,7 +610,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     final palette = context.palette;
     final session = _host.session;
     final InterfaceHost(:recordings) = _host;
-    final state = session.calls.state.value;
+    final state = session.callState.value;
     final isIn = session.callChannel != null;
     void openCall() => _toggle(const _Call());
     final hasIcons = _isFolded || isLow;
@@ -755,7 +755,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
     }
     final now = MicrophoneSign(
       voice: session.voice,
-      state: session.calls.state.value,
+      state: session.callState.value,
       isCallOpen: false,
     );
     return Tooltip(

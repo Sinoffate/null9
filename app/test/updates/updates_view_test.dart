@@ -63,7 +63,8 @@ void main() {
   testWidgets('opens the licences of what the app is made of', (tester) async {
     await open(tester);
     final button = find.text('Licences of the parts in Null9');
-    await tester.scrollUntilVisible(button, 300);
+    // It is below all patch notes, which grow with every version.
+    await tester.scrollUntilVisible(button, 300, maxScrolls: 1000);
     // Only its first line may be there yet.
     await tester.ensureVisible(button);
     await tester.pump();
@@ -267,6 +268,36 @@ void main() {
     expect(find.text('Install update'), findsOneWidget);
     expect(find.textContaining('Open it again'), findsOneWidget);
     expect(find.textContaining('estart'), findsNothing);
+  });
+
+  testWidgets('leaves updates to what installed it, and says so', (
+    tester,
+  ) async {
+    source.releases = [_release('9999.0.0', 'A change')];
+    final checks = UpdateChecks(
+      Settings(FakeSettingsStore()),
+      packageManager: 'F-Droid',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UpdateScope(
+          checks: checks,
+          child: Scaffold(body: UpdatesView(source: source)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('F-Droid installed Null9 and also updates it'),
+      findsOneWidget,
+    );
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.textContaining('You get'), findsNothing);
+    await check(tester);
+    expect(find.text('A change'), findsOneWidget);
+    expect(find.textContaining('F-Droid gets it for you'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Copy address'), findsNothing);
   });
 
   group('choosing between stable and test versions', () {

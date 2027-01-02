@@ -53,6 +53,7 @@ void main() {
     bool maySendSound = true,
     bool offersStream = false,
     bool offersFormats = true,
+    bool mayHaveLight = false,
     bool makesWay = false,
     ShareLimits limits = const ShareLimits(),
   }) async {
@@ -78,6 +79,7 @@ void main() {
                 maySendSound: maySendSound,
                 offersStream: offersStream,
                 offersFormats: offersFormats,
+                mayHaveLight: mayHaveLight,
                 makesWay: makesWay,
                 sendTest: sendTest,
               ),
@@ -361,6 +363,91 @@ void main() {
     expect(find.text('Recommended (30)'), findsOneWidget);
     await share(tester);
     expect(choice?.maxKbps, 1400);
+  });
+
+  group('a light picture goes along', () {
+    Future<void> shareWith(
+      WidgetTester tester, {
+      int? steps,
+      Set<ShareEncoder> encoders = const {ShareEncoder.nvenc},
+      bool mayHaveLight = true,
+      Set<ShareFormat> formats = const {},
+      SharePicks picks = const SharePicks(),
+    }) async {
+      var tests = 0;
+      calls.encoders = {for (final one in encoders) one: formats};
+      await open(
+        tester,
+        startsWithPicks: picks,
+        mayHaveLight: mayHaveLight,
+        startsWithEncoder: const EncoderChoice(),
+        limits: const ShareLimits(maxKbps: 5000),
+        // Three to learn the distance, and then one for each step.
+        sendTest: steps == null
+            ? null
+            : (size, content, {required stopped}) async {
+                if (++tests > 3 + steps) {
+                  throw const ApiException(ApiProblem.tooFast, 'Slow down.');
+                }
+              },
+      );
+    }
+
+    testWidgets('if the upload has room for both', (tester) async {
+      await shareWith(tester, steps: 5);
+      expect(find.textContaining('at least 10 Mbps'), findsOneWidget);
+      expect(find.textContaining('sends up to 6.2 Mbps'), findsOneWidget);
+      expect(find.textContaining('a smaller picture'), findsOneWidget);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isTrue);
+      // It comes on top.
+      expect(choice?.maxKbps, 5000);
+    });
+
+    testWidgets('but never at the cost of the sharp one', (tester) async {
+      await shareWith(tester, steps: 4);
+      expect(find.textContaining('at least 6.8 Mbps'), findsOneWidget);
+      expect(find.textContaining('a smaller picture'), findsNothing);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+    });
+
+    testWidgets('if nobody knows the upload', (tester) async {
+      await shareWith(tester);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isTrue);
+    });
+
+    testWidgets('with AV1, and not with H.265', (tester) async {
+      for (final (format, isTwo) in [
+        (ShareFormat.av1, true),
+        (ShareFormat.h265, false),
+      ]) {
+        await shareWith(
+          tester,
+          formats: {format},
+          picks: SharePicks(format: format),
+        );
+        await share(tester);
+        expect(choice?.encoder?.format, format);
+        expect(choice?.encoder?.inTwoSizes, isTwo);
+      }
+    });
+
+    testWidgets('only with the switch and a graphics card', (tester) async {
+      await shareWith(tester, steps: 5, mayHaveLight: false);
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+      calls.encoders = {ShareEncoder.nvenc: {}};
+      await shareWith(tester, steps: 5);
+      await pick(
+        tester,
+        find.byType(DropdownButtonFormField<ShareEncoder>),
+        'Processor',
+      );
+      await share(tester);
+      expect(choice?.encoder?.inTwoSizes, isFalse);
+    });
   });
 
   group('sound', () {

@@ -84,8 +84,8 @@ prepare() {
 }
 is_name() { printf %s "$1" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+'; }
 is_key() { printf %s "$1" | grep -Eqx '[0-9a-f]{64}'; }
-# The login service chose this one, so it can look like anything on one line.
-is_client_secret() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
+# Another program chose these, so they can look like anything on one line.
+is_foreign_key() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
 
 # Whether the machine in charge is one that move.sh took this server to.
 has_moved() { [ -n "$number" ] && [ -z "$(setting NULL9_MACHINE_ADDRESS)" ] && [ "$(in_charge)" != "$number" ]; }
@@ -320,7 +320,7 @@ renew() {
 # already.
 finish_new_key() {
     if [ ! -s secrets/new-two-factor-key ] && [ ! -s secrets/new-spare-key ]; then return 0; fi
-    dc stop server > /dev/null 2>&1
+    stop server || fail "the server did not stop"
     for key in two-factor-key:reseal-two-factor spare-key:sign-record-again; do
         new=secrets/new-${key%:*}
         [ -s "$new" ] || continue
@@ -360,6 +360,10 @@ remove() {
         echo "- The spare can still ask your login service as Null9. Once this is done, make a new"
         echo "  client secret there, end all sign-ins of Null9, and take out the spare's address."
         echo "  docs/self-hosting.md says how."
+    fi
+    if [ -s secrets/ai-key ]; then
+        echo "- The spare also has the key of your own AI. Make a new one there, and put it in"
+        echo "  secrets/ai-key."
     fi
     is_yes || fail "nothing was changed"
     echo "$1" > spare/removing
@@ -484,7 +488,7 @@ same. Update this machine, or run setup.sh with the main's address. The code sti
         value=$(given "$key")
         [ -n "$value" ] || continue
         check=is_key
-        [ "$key" != login-client-secret ] || check=is_client_secret
+        case $key in login-client-secret | ai-key) check=is_foreign_key ;; esac
         "$check" "$value" || fail "the main machine gave a $key that is not one"
         printf %s "$value" > secrets/new-key
         give secrets/new-key
@@ -683,12 +687,14 @@ status() {
         exit 1
     fi
     # As in spare-parts.sh.
-    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL
-        THEN 'SELECT id FROM files WHERE uploaded'
-        ELSE 'SELECT id FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id FROM gifs'
-        END" < /dev/null)
-    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r id; do
-        [ -e "files/${id#"${id%??}"}/$id" ] || echo "$id"
+    stored=$(postgres -d null9 -c "SELECT CASE WHEN to_regclass('public.gifs') IS NULL OR to_regclass('public.report_files') IS NULL
+        THEN 'SELECT right(id::text, 2) || ''/'' || id FROM files WHERE uploaded'
+        ELSE 'SELECT right(id::text, 2) || ''/'' || id FROM files WHERE uploaded AND gif_id IS NULL
+            UNION ALL SELECT right(id::text, 2) || ''/'' || id FROM gifs
+            UNION ALL SELECT DISTINCT ''kept/'' || file_id FROM report_files k WHERE kept
+                AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gif_id IS NULL)' END" < /dev/null)
+    waiting=$(postgres -d null9 -c "$stored" < /dev/null | while read -r path; do
+        [ -e "files/$path" ] || echo "$path"
     done | wc -l)
     echo "Shared files that are not here yet: $waiting"
     if follows && [ "$age" -le 60 ]; then

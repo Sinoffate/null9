@@ -26,12 +26,14 @@ void main() {
     List<CallPerson> people, {
     List<CallShare> shares = const [],
     Set<String> overdue = const {},
+    bool isMoving = false,
   }) => EncryptionStatus.of(
     CallState(
       phase: CallPhase.inCall,
       people: people,
       shares: shares,
       overdue: overdue,
+      isMoving: isMoving,
       notPrivate: null,
     ),
   );
@@ -40,6 +42,17 @@ void main() {
       EncryptionStatus.of(
         CallState(phase: phase, people: [person('me')], notPrivate: notPrivate),
       ).step;
+
+  test('waits for nobody while our own sound is held back for a move', () {
+    final people = [person('me', isEncrypted: false), person('tess')];
+    final shares = [share(isMine: true, isEncrypted: false)];
+    EncryptionStep step({required bool isMoving}) =>
+        inCall(people, shares: shares, isMoving: isMoving).step;
+    expect(step(isMoving: true), EncryptionStep.encrypted);
+    expect(step(isMoving: false), EncryptionStep.checking);
+    people.add(person('mako', isEncrypted: false));
+    expect(step(isMoving: true), EncryptionStep.checking);
+  });
 
   test('is never encrypted without a connection or keys', () {
     expect(during(CallPhase.joining), EncryptionStep.joining);

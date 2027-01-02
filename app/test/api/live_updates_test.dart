@@ -35,6 +35,7 @@ void main() {
       {
         'type': 'resume',
         'cursors': {'s1': 5},
+        'knows_guests': true,
       },
     ]);
     expect(live.status.value.isConnected, isFalse);
@@ -46,6 +47,31 @@ void main() {
     expect(live.status.value.isConnected, isTrue);
     expect(updates, [isA<LiveReady>(), isA<LiveEvent>(), isA<LiveRemoved>()]);
     live.stop();
+  });
+
+  testWidgets('connects again at once in another network', (tester) async {
+    live.networkChanged();
+    expect(server.attempts, 0);
+    live.start();
+    await tester.pump();
+    server.ready({'s1': 6});
+    await tester.pump();
+    final old = server.socket;
+    live.networkChanged();
+    // Whatever is sent before the next connection is lost.
+    expect(live.status.value.isConnected, isFalse);
+    expect(live.status.value.retryAt, isNull);
+    await tester.pump();
+    expect(server.attempts, 2);
+    expect(server.socket, isNot(old));
+    server.ready({'s1': 6});
+    await tester.pump();
+    expect(live.status.value.isConnected, isTrue);
+    live
+      ..stop()
+      ..networkChanged();
+    await tester.pump();
+    expect(server.attempts, 2);
   });
 
   testWidgets('connects again with new cursors, waiting longer each time', (
@@ -83,6 +109,33 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(server.sockets.first.isClosed, isTrue);
     expect(server.sockets, hasLength(2));
+    live.stop();
+  });
+
+  testWidgets('hears all counters of a channel at once', (tester) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({
+      'type': 'counters',
+      'server_id': 's1',
+      'channel_id': 'c',
+      'counters': [
+        {
+          'id': 'd',
+          'name': 'Deaths',
+          'number': 5,
+          'changed_by': null,
+          'changed_by_name': null,
+          'can_undo': false,
+        },
+      ],
+    });
+    await tester.pump();
+    final news = updates.last as LiveCounters;
+    expect(news.serverId, 's1');
+    expect(news.channelId, 'c');
+    expect(news.counters, const [Counter(id: 'd', name: 'Deaths', number: 5)]);
     live.stop();
   });
 
@@ -130,6 +183,7 @@ void main() {
           'ann': {
             'sharing_screen': true,
             'watch_groups': ['g', 'h'],
+            'terminals': ['t'],
           },
           'ben': <String, Object?>{},
         },
@@ -139,14 +193,34 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'lines': {
+        'c': {'text': 'Last round', 'user_id': 'ben'},
+      },
+      'timers': {
+        'c': {
+          'by': 'ben',
+          'started_at': 1767000000000,
+          'round_seconds': 900,
+          'break_seconds': 0,
+          'rounds': 1,
+        },
+      },
     });
     await tester.pump();
+    final timer = (updates.last as LivePresence).timers['c']!;
+    expect((timer.by, timer.plan.round), ('ben', const Duration(minutes: 15)));
+    expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
     });
+    expect((updates.last as LivePresence).lines, {
+      'c': (text: 'Last round', userId: 'ben'),
+    });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ann']!.terminals, ['t']);
     expect(calls['ben']!.watchGroups, isEmpty);
+    expect(calls['ben']!.terminals, isEmpty);
     // So that the app notices another share by the same person.
     expect(calls['ann'], isNot(const Caller(isSharing: true)));
     live.stop();

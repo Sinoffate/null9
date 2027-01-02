@@ -60,6 +60,8 @@ it on beyond what GitHub's terms allow.
 | How guest passes look, for members and guests | [Screens for guests](docs/design/guest-screens.md) |
 | How a spare server and taking over look | [Screens for a spare server](docs/design/spare-server-screens.md) |
 | How a stand-in for an absent owner looks | [Screens for a stand-in](docs/design/stand-in-screens.md) |
+| How checking a setup, ready-made servers, looking as a role and working without internet look | [Screens for easier starts](docs/design/easier-start-screens.md) |
+| How short commands, tables, messages for later, versions of a file, a suggestion box and earlier texts look | [Screens for better chats](docs/design/better-chat-screens.md) |
 | How sharing a terminal looks | [Screens for a shared terminal](docs/design/terminal-screens.md) |
 | How big screen mode and the phone as a control pad look | [Screens for the big screen and the control pad](docs/design/big-screen-and-control-pad.md) |
 | How small games and secret roles look | [Screens for small games and secret roles](docs/design/small-games-screens.md) |
@@ -85,6 +87,7 @@ it on beyond what GitHub's terms allow.
 | How finding out why a call sounds bad, car mode and planned streams look | [Screens for bad sound, car mode and planned streams](docs/design/third-calls-and-streams-screens.md) |
 | How night voice, a director, a part of the screen and programs that control Null9 look | [Screens for night voice, a director and a part of the screen](docs/design/fourth-calls-and-streams-screens.md) |
 | How a call with one hand, a phone call during a call and the page after a stream look | [Screens for one hand, a phone call and the end of a stream](docs/design/fifth-calls-and-streams-screens.md) |
+| How pointing on a shared screen, only the sound of a stream and lighter devices look | [Screens for pointing, listening to a stream and lighter devices](docs/design/sixth-calls-and-streams-screens.md) |
 | How long pastes, decisions, finding a time, forms, saving a channel and the check before an update look | [Screens for everyday tools](docs/design/everyday-tool-screens.md) |
 | How typing a line that is read out in a call looks | [Screens for type to talk](docs/design/type-to-talk-screens.md) |
 | How the whiteboard, dice and tournaments look | [Screens for the whiteboard, dice and tournaments](docs/design/table-screens.md) |
