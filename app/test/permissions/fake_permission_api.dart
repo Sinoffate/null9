@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/guests/models.dart';
+import 'package:null9/permissions/history.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
 import 'package:null9/permissions/protection.dart';
@@ -429,6 +430,41 @@ class FakePermissionApi implements PermissionApi {
     final start = entries.indexWhere((entry) => entry.id == before) + 1;
     final rest = entries.skip(start);
     return LogPage([...rest.take(2)], hasMore: rest.length > 2);
+  }
+
+  /// The history of everyone. Without [HistoryPage.hasMore], which follows from [historySize].
+  HistoryPage past = const HistoryPage();
+  int historySize = 50;
+
+  /// Thrown instead of a history.
+  ApiException? noHistory;
+
+  @override
+  Future<HistoryPage> history(
+    String serverId,
+    String userId, {
+    HistoryKind kind = HistoryKind.everything,
+    String? before,
+  }) async {
+    _note('history $userId ${kind.name} $before');
+    if (noHistory case final problem?) throw problem;
+    final wanted = [
+      for (final event in past.events)
+        if (kind == HistoryKind.everything ||
+            (kind == HistoryKind.reports) == (event.report != null))
+          event,
+    ];
+    final start = wanted.indexWhere((event) => event.id == before) + 1;
+    // As the server does when that event is gone.
+    final rest = before != null && start == 0
+        ? const <HistoryEvent>[]
+        : wanted.skip(start);
+    return HistoryPage(
+      member: past.member,
+      events: [...rest.take(historySize)],
+      hasMore: rest.length > historySize,
+      people: past.people,
+    );
   }
 
   List<CallLimit> limits = [];

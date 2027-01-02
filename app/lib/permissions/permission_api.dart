@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../api/models.dart';
 import '../guests/models.dart';
+import 'history.dart';
 import 'models.dart';
 import 'protection.dart';
 
@@ -208,6 +209,15 @@ abstract interface class PermissionApi {
     String? userId,
     String? placeId,
     DateTime? since,
+  });
+
+  /// What moderators did about someone and the reports about them, as far as the person may
+  /// see it. Also for someone who left.
+  Future<HistoryPage> history(
+    String serverId,
+    String userId, {
+    HistoryKind kind = HistoryKind.everything,
+    String? before,
   });
 
   /// Everyone who is muted in a voice channel, has their camera stopped or was taken out of

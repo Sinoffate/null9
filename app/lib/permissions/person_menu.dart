@@ -33,6 +33,8 @@ import 'timeouts.dart';
 /// What can be done about one person, as entries for a menu. Leaves out what the
 /// viewer cannot do, so it can be empty.
 ///
+/// [hasHistory] is false on the page of the history itself.
+///
 /// Give [call] for someone who is in the call in that channel. If that is not on the server on
 /// screen, there is nothing, because all of this would be done on the wrong server.
 List<Widget> personActions(
@@ -40,6 +42,7 @@ List<Widget> personActions(
   Session session,
   String userId, {
   Channel? call,
+  bool hasHistory = true,
 }) {
   // A guest can do nothing about anyone but turn them down and compare codes.
   if (session.isGuest) return const [];
@@ -119,6 +122,14 @@ List<Widget> personActions(
         ),
     ],
     [
+      if (hasHistory && canOpen && session.mayOpen(HistoryPlace(userId)))
+        MenuRow(
+          icon: Icons.history,
+          text: 'History',
+          onPressed: () => ServerNavigation.of(context)(
+            HistoryPlace(userId, name: member.displayName),
+          ),
+        ),
       if (isBelow &&
           may('turn_off_join_sounds') &&
           (member.joinSound != null || member.isJoinSoundOff))
@@ -271,6 +282,7 @@ class PersonMenu extends StatelessWidget {
     this.call,
     this.before = const [],
     this.controller,
+    this.hasHistory = true,
     this.child,
   });
 
@@ -283,6 +295,9 @@ class PersonMenu extends StatelessWidget {
   /// More entries, above the others.
   final List<Widget> before;
 
+  /// Whether it leads to the history of the person, for those who may see that.
+  final bool hasHistory;
+
   /// Opens the menu in other ways too.
   final MenuController? controller;
 
@@ -293,7 +308,13 @@ class PersonMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = menuGroups([
       before,
-      personActions(context, session, userId, call: call),
+      personActions(
+        context,
+        session,
+        userId,
+        call: call,
+        hasHistory: hasHistory,
+      ),
     ]);
     if (items.isEmpty) return child ?? const SizedBox.shrink();
     final name = switch (call) {

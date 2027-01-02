@@ -127,6 +127,7 @@ ServerDetails serverWith({
   bool hasForms = false,
   bool hasClearing = false,
   bool hasCelebrations = false,
+  bool hasHistory = false,
   bool hasShelf = false,
   bool hasPredictions = false,
 }) => ServerDetails(
@@ -135,6 +136,7 @@ ServerDetails serverWith({
   hasPredictions: hasPredictions,
   hasForms: hasForms,
   hasCelebrations: hasCelebrations,
+  hasHistory: hasHistory,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,

@@ -8,6 +8,11 @@ seen these screens yet. How long things are kept, and what is listed under
 The rules from [moderation screens](moderation-screens.md) hold here too. Names in the pictures are
 examples: Ann looks at the page of Dax.
 
+**Built so far:** the page with timeouts, removals, bans and reports, behind the switch for 0.5.0. Until warnings and
+notes are there, the entry in the menu is called "History", and the tab "Warnings" and the button "Warn…" are missing. Two
+things differ from the pictures: on Android the buttons stand below the name, and the kinds are
+always in sight. A press on someone without a page does nothing, as before.
+
 ## Rules for these screens
 
 - **No score.** Nothing is added up, and no number of warnings stands beside a name. The page doesn't say what

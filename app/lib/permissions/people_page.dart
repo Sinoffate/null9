@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -7,6 +9,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'models.dart';
 import 'names.dart';
+import 'navigation.dart';
 import 'parts.dart';
 import 'person_menu.dart';
 import 'place_roles.dart';
@@ -15,9 +18,12 @@ import 'timeouts.dart';
 
 /// Everyone on the server, with what can be done about each of them.
 class PeoplePage extends StatefulWidget {
-  const PeoplePage({super.key, required this.session});
+  const PeoplePage({super.key, required this.session, this.userId});
 
   final Session session;
+
+  /// Whom the keyboard starts at.
+  final String? userId;
 
   @override
   State<PeoplePage> createState() => _PeoplePageState();
@@ -32,8 +38,32 @@ class _PeoplePageState extends State<PeoplePage> {
 
   Session get _session => widget.session;
 
+  /// The row of the person that the keyboard starts at.
+  final _start = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.userId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _start.context;
+      if (row == null) return;
+      _start.requestFocus();
+      unawaited(Scrollable.ensureVisible(row, alignment: 0.5));
+    });
+  }
+
+  /// Opens someone's history. Null for those who may not see it.
+  VoidCallback? _opening(String userId, String? name) {
+    final place = HistoryPlace(userId, name: name);
+    return _session.mayOpen(place)
+        ? () => ServerNavigation.of(context)(place)
+        : null;
+  }
+
   @override
   void dispose() {
+    _start.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -68,6 +98,8 @@ class _PeoplePageState extends State<PeoplePage> {
           // Someone who left stays timed out, in case they come back.
           if (_session.memberOf(timeout.userId) == null)
             _Line(
+              focus: widget.userId == timeout.userId ? _start : null,
+              onTap: _opening(timeout.userId, null),
               leading: const Icon(Icons.schedule),
               title: 'Someone who left',
               detail: [
@@ -97,6 +129,8 @@ class _PeoplePageState extends State<PeoplePage> {
     final roles = [for (final role in _session.rolesOf(member.id)) role.name];
     final isOwner = member.id == _session.server!.ownerId;
     return _Line(
+      focus: widget.userId == member.id ? _start : null,
+      onTap: _opening(member.id, member.displayName),
       leading: PersonPicture(id: member.id, name: member.displayName, size: 32),
       title: member.id == _session.account.id
           ? '${member.displayName} (you)'
@@ -131,6 +165,8 @@ class _PeoplePageState extends State<PeoplePage> {
             ),
           for (final ban in bans)
             _Line(
+              focus: widget.userId == ban.userId ? _start : null,
+              onTap: _opening(ban.userId, ban.username),
               leading: const Icon(Icons.block),
               title: ban.username,
               detail: [
@@ -206,6 +242,8 @@ class _Line extends StatelessWidget {
     required this.title,
     required this.detail,
     required this.trailing,
+    this.onTap,
+    this.focus,
   });
 
   final Widget leading;
@@ -213,8 +251,21 @@ class _Line extends StatelessWidget {
   final String detail;
   final Widget trailing;
 
+  /// Opens the history of the person, if the viewer may see it.
+  final VoidCallback? onTap;
+  final FocusNode? focus;
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => switch (onTap) {
+    null => _row(context),
+    final onTap => InkWell(
+      focusNode: focus,
+      onTap: onTap,
+      child: _row(context),
+    ),
+  };
+
+  Widget _row(BuildContext context) => Container(
     constraints: const BoxConstraints(minHeight: 60),
     padding: const EdgeInsets.symmetric(vertical: 6),
     decoration: BoxDecoration(

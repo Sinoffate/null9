@@ -125,7 +125,9 @@ class ModerationPart extends StatelessWidget {
                       : session.titleOf(place),
                   count: place is ReportsPlace ? count : 0,
                   counted: counted,
-                  isSelected: open.runtimeType == place.runtimeType,
+                  isSelected:
+                      open.runtimeType == place.runtimeType ||
+                      open is HistoryPlace && place is PeoplePlace,
                   onTap: () => onOpen(place),
                 ),
             ],

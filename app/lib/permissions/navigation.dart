@@ -58,7 +58,19 @@ class PreviewPlace extends ServerPlace {
 }
 
 class PeoplePlace extends ServerPlace {
-  const PeoplePlace();
+  const PeoplePlace([this.userId]);
+
+  /// Whom the keyboard starts at.
+  final String? userId;
+}
+
+/// What moderators did about one person, and the reports about them.
+class HistoryPlace extends ServerPlace {
+  const HistoryPlace(this.userId, {this.name});
+  final String userId;
+
+  /// For someone who is not on the server.
+  final String? name;
 }
 
 class EmojiPlace extends ServerPlace {
@@ -83,7 +95,12 @@ class LogPlace extends ServerPlace {
 
 /// What people reported.
 class ReportsPlace extends ServerPlace {
-  const ReportsPlace();
+  const ReportsPlace([this.code]) : isClosed = false;
+  const ReportsPlace.closed(String this.code) : isClosed = true;
+
+  /// The one to open.
+  final String? code;
+  final bool isClosed;
 }
 
 /// The games whose news the server posts.
@@ -215,6 +232,13 @@ extension Openable on Session {
             'view_bans',
           }) ||
           (server?.roles.any(mayGive) ?? false),
+    HistoryPlace(:final userId) =>
+      triesNext &&
+          (server?.hasHistory ?? false) &&
+          _mayAny(const {'time_out_members'}) &&
+          // The server knows how high someone ranked who left.
+          userId != account.id &&
+          (memberOf(userId) == null || outranks(Subject.person(userId))),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
@@ -244,6 +268,8 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
+    HistoryPlace(:final userId, :final name) =>
+      memberOf(userId)?.displayName ?? name ?? 'Someone who left',
     EmojiPlace() => 'Emoji and GIFs',
     WelcomePlace() => 'Welcome',
     InvitesPlace() => 'Invites',
@@ -268,6 +294,7 @@ extension Openable on Session {
           "can't see are not listed.",
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
+    HistoryPlace() => 'Only moderators see this page',
     EmojiPlace() =>
       'Pictures for messages and reactions, and GIFs for everyone here to send. '
           'The limits are about space on the disk of the server, and whoever '

@@ -3,9 +3,11 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/permissions/history.dart';
 import 'package:null9/permissions/http_permission_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/protection.dart';
+import 'package:null9/reports/models.dart';
 
 void main() {
   late List<(String, String, Json?, Map<String, String>?)> requests;
@@ -506,5 +508,85 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('asks for the history of someone', () async {
+    answer = {
+      'member': {
+        'joined_at': '2026-06-12T10:00:00Z',
+        'role_ids': ['builder'],
+        'invited_by': null,
+      },
+      'events': [
+        {
+          'id': 'e1',
+          'kind': 'member_banned',
+          'created_at': '2026-12-30T10:00:00Z',
+          'actor_id': 'u2',
+          'reason': 'Spam',
+          'minutes': null,
+          'until': '2027-12-30T10:00:00Z',
+          'report': null,
+        },
+        {
+          'id': 'r1',
+          'kind': 'report',
+          'created_at': '2026-12-29T10:00:00Z',
+          'actor_id': null,
+          'reason': null,
+          'minutes': null,
+          'until': null,
+          'report': {
+            'code': 'K7QM',
+            'kind': 'person',
+            'reasons': ['threats', 'from_a_newer_server'],
+            'channel_id': null,
+            'taken_by': 'u2',
+            'outcome': 'acted',
+          },
+        },
+      ],
+      'has_more': true,
+      'people': [
+        {'id': 'u2', 'username': 'mako', 'display_name': 'Mako'},
+      ],
+    };
+    final page = await api.history('s1', 'u1');
+    expect(page.member!.joinedAt.toUtc(), DateTime.utc(2026, 6, 12, 10));
+    expect(page.member!.roleIds, {'builder'});
+    expect(page.member!.invitedBy, isNull);
+    final [ban, report] = page.events;
+    expect(
+      (ban.kind, ban.actorId, ban.reason),
+      ('member_banned', 'u2', 'Spam'),
+    );
+    expect(ban.until!.toUtc(), DateTime.utc(2027, 12, 30, 10));
+    expect(ban.report, isNull);
+    expect(report.reason, '');
+    expect(report.report!.code, 'K7QM');
+    expect(report.report!.kind, ReportKind.person);
+    expect(report.report!.reasons, [ReportReason.threats, ReportReason.other]);
+    expect(report.report!.takenBy, 'u2');
+    expect(report.report!.outcome, ReportOutcome.acted);
+    expect(page.hasMore, isTrue);
+    expect(page.people['u2']!.displayName, 'Mako');
+
+    answer = {
+      'member': null,
+      'events': <Json>[],
+      'has_more': false,
+      'people': <Json>[],
+    };
+    final rest = await api.history(
+      's1',
+      'u1',
+      kind: HistoryKind.reports,
+      before: 'r1',
+    );
+    expect(rest.member, isNull);
+    const path = '/servers/s1/history/u1';
+    expect([for (final request in requests) request.$2], [path, path]);
+    expect(requests.first.$4, isEmpty);
+    expect(requests.last.$4, {'kind': 'reports', 'before': 'r1'});
   });
 }
