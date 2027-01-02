@@ -104,6 +104,34 @@ class SealedFiles {
     void Function(double part)? onProgress,
   }) async => _upload(id, await _place(id), onProgress);
 
+  /// How large a file that is kept here is, sealed. Null if it is not here.
+  Future<int?> sizeOf(String id) async {
+    try {
+      return await (await _place(id)).length();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Hands a file that is kept here to the server once more, as it is, for
+  /// [conversationId]. Answers its id there.
+  Future<String> sendAgain(
+    String conversationId,
+    String id, {
+    void Function(double part)? onProgress,
+  }) async => _send(conversationId, await _place(id), onProgress);
+
+  /// Waits until a file is not on its way here any more, whether it came or not.
+  Future<void> _settled(String id) async {
+    while (_bringing.containsKey(id)) {
+      try {
+        await _bringing[id]!.done;
+      } on Exception {
+        // Whoever asked for it hears of that.
+      }
+    }
+  }
+
   /// Deletes files from this device, if they are here.
   Future<void> remove(Iterable<String> ids) async {
     for (final id in ids) {
@@ -159,17 +187,24 @@ class SealedFiles {
   final _bringing = <String, _Bringing>{};
 
   /// Makes sure that a file is on this device, whole. It comes [directly] if possible, and
-  /// otherwise from the server. Answers false if it was here already.
+  /// otherwise from the server, which may have it under another id, [sentAs]. Answers false
+  /// if it was here already.
   Future<bool> bring(
     SealedFile file, {
     FetchDirectly? directly,
+    String? sentAs,
     void Function(int received)? onProgress,
   }) async {
     if (await has(file.id)) return false;
+    // Someone may be looking for it where it was at first, and not find it.
+    while (sentAs != null && _bringing.containsKey(file.id)) {
+      await _settled(file.id);
+      if (await has(file.id)) return false;
+    }
     // Whoever asks while it is on its way gets the same one.
     final running = _bringing[file.id] ??= _Bringing((tell) async {
       try {
-        await _bring(file, directly, tell);
+        await _bring(file, directly, sentAs ?? file.id, tell);
       } finally {
         _bringing.remove(file.id);
       }
@@ -182,6 +217,7 @@ class SealedFiles {
   Future<void> _bring(
     SealedFile file,
     FetchDirectly? directly,
+    String idThere,
     void Function(int received) onProgress,
   ) async {
     final kept = await _place(file.id);
@@ -194,7 +230,7 @@ class SealedFiles {
       }
       await _delete(part);
     }
-    await _api.downloadFile(file.id, part, size: size, onProgress: onProgress);
+    await _api.downloadFile(idThere, part, size: size, onProgress: onProgress);
     if (!await _isWhole(file, part)) {
       await _delete(part);
       throw _damaged;

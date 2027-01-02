@@ -89,6 +89,12 @@ class DeviceApi extends FakeNull9Api {
   }
 
   @override
+  Future<bool> hasFile(String fileId) async {
+    if (!_device.isOnline) throw ApiException.offline;
+    return super.hasFile(fileId);
+  }
+
+  @override
   Future<void> cancelFile(String fileId) async {
     if (!_device.isOnline) throw ApiException.offline;
     await super.cancelFile(fileId);

@@ -433,7 +433,7 @@ class _EditWhisperState extends State<_EditWhisper> {
                 hotkeys: widget.whispers.hotkeys,
                 system: KeySystem.current,
                 whispers: widget.whispers.keys,
-                only: _use,
+                only: [_use],
               ),
               if (MediaQuery.sizeOf(context).width < phoneWidth)
                 Column(

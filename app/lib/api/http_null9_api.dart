@@ -1712,6 +1712,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<bool> hasFile(String fileId) => _guard((request) async {
+    final response = await request('HEAD', '/files/$fileId').timeout(timeout);
+    await response.drain<void>().timeout(timeout);
+    // Such an answer never has more than its status.
+    return switch (response.statusCode) {
+      HttpStatus.ok => true,
+      HttpStatus.notFound || HttpStatus.gone => false,
+      _ => throw ApiException.offline,
+    };
+  });
+
+  @override
   Future<void> setPictureWords(String fileId, String words) =>
       _ask('PUT', '/files/$fileId/words', body: {'words': words});
 

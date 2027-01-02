@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../run_timer/own_run.dart';
+import '../run_timer/run_clock.dart' show runIcon;
 import '../permissions/parts.dart' show attempt;
 import '../predictions/prediction_card.dart' show predictionIcon;
 import '../predictions/prediction_places.dart';
@@ -27,8 +29,9 @@ typedef CallActivity = ({
 /// Some of them under one heading.
 typedef ActivityGroup = ({String title, List<CallActivity> activities});
 
-/// Whether this person's call has activities at all.
+/// Whether this person's call has activities at all. A guest only talks and listens.
 bool _hasActivities(Session session) =>
+    !session.isGuest &&
     session.triesLater &&
     session.callChannel != null &&
     session.calls.state.value.phase == CallPhase.inCall;
@@ -43,6 +46,14 @@ CallActivity? _tableOf(Session session) =>
         whyNot: null,
         start: (context) => CallPlaces.of(context).openTable(),
       );
+
+/// Opens the run timer, or sets one up.
+final CallActivity _runTimer = (
+  icon: runIcon,
+  text: 'Run timer',
+  whyNot: null,
+  start: (context) => unawaited(showRunTimer(context)),
+);
 
 /// Asks who wins, or what else will happen.
 CallActivity? _predictionIn(
@@ -172,6 +183,7 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
               ?splittingOf(session),
               ?_endingOf(session),
               ?_timingOf(session),
+              _runTimer,
             ],
           ),
           (title: 'Together', activities: [?_videoOf(session)]),

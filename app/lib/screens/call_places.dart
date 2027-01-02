@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../hotkeys/hotkeys.dart';
 import '../big_screen/pick.dart';
 import '../guests/other_call.dart';
 import '../places/people_places.dart';
 import '../recording/recordings.dart';
+import '../run_timer/open_run.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -28,6 +30,8 @@ class CallPlaces extends InheritedWidget {
     required this.settings,
     this.people,
     required this.sleepTimer,
+    required this.openRun,
+    required this.hotkeys,
     required this.openCall,
     required this.openVerified,
     required this.openSound,
@@ -49,6 +53,12 @@ class CallPlaces extends InheritedWidget {
   final Recordings recordings;
   final Settings settings;
   final SleepTimer sleepTimer;
+
+  /// The run timer of this person. Null for a guest, who has none.
+  final OpenRun? openRun;
+
+  /// Null where the system has none, as on a phone.
+  final Hotkeys? hotkeys;
 
   /// Where this person hears the others from. Null where they can't choose it, such as for
   /// a guest.
@@ -116,6 +126,8 @@ class CallPlaces extends InheritedWidget {
     settings: settings,
     people: people,
     sleepTimer: sleepTimer,
+    openRun: openRun,
+    hotkeys: hotkeys,
     table: table,
     guestCall: guestCall,
     openCall: () => leave(openCall),

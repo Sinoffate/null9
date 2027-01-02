@@ -105,9 +105,9 @@ CREATE TABLE message (
     session BLOB,
     key BLOB,
     id BLOB,
-    -- 'text', 'edit', 'delete', 'react', 'name', 'history' and 'backup' are in the interface.
-    -- 'history' keeps its content only on the device that it is for. 'broken' and 'newer'
-    -- can't be read, 'erased' was taken away by the server, and 'other' shows nowhere.
+    -- 'text', 'edit', 'delete', 'react', 'name', 'history', 'history_files' and 'backup' are
+    -- in the interface. 'history' and 'history_files' keep their content only on the device
+    -- that they are for. 'broken' and 'newer' can't be read, 'erased' was taken away by the server, and 'other' shows nowhere.
     kind TEXT NOT NULL,
     -- The id of the message that this one corrects, deletes or reacts to. That one may still
     -- come.

@@ -669,6 +669,22 @@ pub struct HistoryCopy {
     pub file: SealedFile,
 }
 
+/// A file of an older message that the server has again, under another id.
+pub struct CopiedFile {
+    /// As the older message names it. That one has the key.
+    pub id: String,
+    pub sent_as: String,
+}
+
+/// Files of older messages that wait for this device.
+pub struct CopiedFiles {
+    /// Their entry in the own conversation.
+    pub number: i64,
+    /// `<user id>:<session id>`.
+    pub from: String,
+    pub files: Vec<CopiedFile>,
+}
+
 /// How this app sees a device. Never show one of them as another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceStanding {
@@ -1156,6 +1172,37 @@ impl MessageStore {
             file: one.file.into(),
         };
         Ok(self.library()?.copies(id(&own)?)?.into_iter().map(copy).collect())
+    }
+
+    /// Tells another device of this person which files of older messages the server has again,
+    /// 10 at most. Upload them as they are, and call this after `send_history`.
+    pub fn send_copied_files(
+        &mut self,
+        own: String,
+        other: String,
+        files: Vec<CopiedFile>,
+        now: i64,
+    ) -> Answer<()> {
+        let one = |one: CopiedFile| {
+            Ok(library::CopiedFile { id: id(&one.id)?, sent_as: id(&one.sent_as)? })
+        };
+        let files = files.into_iter().map(one).collect::<Answer<Vec<_>>>()?;
+        Ok(self.library()?.send_copied_files(id(&own)?, device(&other)?, &files, now)?)
+    }
+
+    /// Oldest first. Keep a file only if a message here names it and its key opens all of it.
+    /// Then call `drop_copy`.
+    pub fn copied_files(&self, own: String) -> Answer<Vec<CopiedFiles>> {
+        let file = |one: library::CopiedFile| CopiedFile {
+            id: one.id.to_string(),
+            sent_as: one.sent_as.to_string(),
+        };
+        let some = |some: library::CopiedFiles| CopiedFiles {
+            number: signed(some.number),
+            from: some.from.to_string(),
+            files: some.files.into_iter().map(file).collect(),
+        };
+        Ok(self.library()?.copied_files(id(&own)?)?.into_iter().map(some).collect())
     }
 
     /// Takes everything from the sealed file at `path`, or nothing after an error. Answers how
