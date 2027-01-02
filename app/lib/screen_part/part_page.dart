@@ -10,6 +10,7 @@ import '../call/part_in_screen.dart';
 import '../call/screen_part.dart';
 import '../call/share_preview.dart';
 import '../call/share_support.dart';
+import '../ui/in_reach.dart';
 import 'screen_part_words.dart';
 
 /// Opens the page on which the person draws a frame around what viewers may see. It starts
@@ -19,12 +20,18 @@ Future<ScreenPart?> choosePart(
   ScreenLook look, {
   ScreenPart? start,
   bool isSharing = false,
-}) => showDialog<ScreenPart>(
-  context: context,
-  // A press beside the window would throw the frame away.
-  barrierDismissible: false,
-  builder: (_) => PartPage(look: look, start: start, isSharing: isSharing),
-);
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  return navigator.push(
+    // The call goes on meanwhile. A press beside the window doesn't throw the frame away.
+    InReachRoute<ScreenPart>(
+      context: navigator.context,
+      builder: (_) => OffInReach(
+        child: PartPage(look: look, start: start, isSharing: isSharing),
+      ),
+    ),
+  );
+}
 
 class PartPage extends StatefulWidget {
   const PartPage({
@@ -277,7 +284,13 @@ class _PartPageState extends State<PartPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final height = MediaQuery.sizeOf(context).height;
+    // The buttons of the call can take some of the window.
+    return LayoutBuilder(
+      builder: (context, room) => _window(theme, room.maxHeight),
+    );
+  }
+
+  Widget _window(ThemeData theme, double height) {
     // An [AlertDialog] asks its content for its width, which a picture can't tell.
     return Dialog(
       // Escape does nothing by itself where a press beside the window doesn't.

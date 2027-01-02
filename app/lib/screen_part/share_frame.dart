@@ -45,6 +45,7 @@ class ShareFrame extends ChangeNotifier {
   /// Whether the person is choosing another part now.
   bool get isMoving => _isMoving;
   var _isMoving = false;
+  var _isOver = false;
 
   /// Whether the card is there only because of the frame, and goes with the question.
   bool get isCardOurs => _isCardOurs;
@@ -89,12 +90,14 @@ class ShareFrame extends ChangeNotifier {
           _card.uncover();
         }
       }
-      notifyListeners();
+      // The person can have signed out meanwhile.
+      if (!_isOver) notifyListeners();
     }
   }
 
   @override
   void dispose() {
+    _isOver = true;
     _changes.removeListener(_look);
     super.dispose();
   }
