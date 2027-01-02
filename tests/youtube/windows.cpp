@@ -205,8 +205,8 @@ static void OnEnvironment(ICoreWebView2Environment* made) {
   Check(newer->CreateCoreWebView2ControllerWithOptions(
             window, options,
             new Calls<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
-                [](HRESULT result, ICoreWebView2Controller* view) {
-                  if (Check(result, L"could not make the view")) OnView(view);
+                [](HRESULT result, ICoreWebView2Controller* made) {
+                  if (Check(result, L"could not make the view")) OnView(made);
                 })),
         L"could not ask for the view");
   options->Release();
