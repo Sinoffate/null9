@@ -17,6 +17,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
@@ -37,6 +38,7 @@ import 'badges/fake_badge_api.dart';
 import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
+import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
 
@@ -136,6 +138,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeGameNewsApi gameNews = FakeGameNewsApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -261,6 +266,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    GamePost? news,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -277,8 +283,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       id: 'm${++seq}',
       channelId: channelId,
       seq: seq,
-      authorId: by,
-      authorName: memberList.firstWhere((m) => m.id == by).displayName,
+      authorId: news == null ? by : deletedAccountId,
+      authorName: news == null
+          ? memberList.firstWhere((m) => m.id == by).displayName
+          : 'Game news',
       body: body,
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
@@ -289,6 +297,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      news: news,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,

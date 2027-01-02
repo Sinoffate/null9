@@ -21,6 +21,7 @@ const OTHER_CARD: i32 = 2;
 const AUTOMATIC: i32 = 3;
 const SMALL: i32 = 4;
 const GOES_ON: i32 = 0;
+const SAME_AS_BEFORE: i32 = 2;
 
 #[repr(C)]
 struct RawSource {
@@ -48,6 +49,7 @@ struct RawWanted {
     light_height: i32,
     light_kbps: i32,
     light_key_frame: bool,
+    wait_us: i64,
 }
 
 #[repr(C)]
@@ -123,15 +125,17 @@ impl Capture {
         NonNull::new(unsafe { null9_capture_open(&raw const source) }).map(Self)
     }
 
-    /// Gives what there is to the taker. False if there will never be anything again. Until there
-    /// is a `cover`, the pictures are marked as the screen, even if the share wants one.
+    /// Gives what there is to the taker, and waits for it until `due`. Until there is a `cover`, the
+    /// pictures are marked as the screen, even if the share wants one.
     fn next(
         &mut self,
         wanted: &Wanted,
         small: Option<PreviewSize>,
         cover: Option<&Drawn>,
+        due: Instant,
         taker: &mut Taker,
-    ) -> bool {
+    ) -> Went {
+        let wait = due.saturating_duration_since(Instant::now());
         let number = |value: u32| value.try_into().unwrap_or(i32::MAX);
         let wanted = RawWanted {
             frame_rate: number(wanted.frame_rate),
@@ -148,12 +152,27 @@ impl Capture {
             light_height: wanted.light.map_or(0, |light| number(light.height)),
             light_kbps: wanted.light.map_or(0, |light| number(light.kbps)),
             light_key_frame: wanted.light.is_some_and(|light| light.key_frame),
+            wait_us: wait.as_micros().try_into().unwrap_or(i64::MAX),
         };
         let context = std::ptr::from_mut(taker).cast();
         // SAFETY: the capture is open, `take` gets the taker only while this runs, and the cover has
         // four bytes for each pixel.
-        unsafe { null9_capture_next(self.0.as_ptr(), &raw const wanted, take, context) == GOES_ON }
+        match unsafe { null9_capture_next(self.0.as_ptr(), &raw const wanted, take, context) } {
+            GOES_ON => Went::On,
+            SAME_AS_BEFORE => Went::OnWithoutChange,
+            _ => Went::Ended,
+        }
     }
+}
+
+/// How one turn of the capture went.
+#[derive(PartialEq)]
+enum Went {
+    On,
+    /// Nothing changed, so nothing was encoded.
+    OnWithoutChange,
+    /// There will never be anything again.
+    Ended,
 }
 
 impl Drop for Capture {
@@ -334,17 +353,27 @@ impl super::Source for super::Desktop {
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
             drawn = Drawn::next(drawn, &wanted, taker.captured);
-            if !capture.next(&wanted, small, drawn.as_ref(), &mut taker) {
+            let interval = Duration::from_secs(1) / wanted.frame_rate;
+            next += interval;
+            let went = capture.next(&wanted, small, drawn.as_ref(), next, &mut taker);
+            if went == Went::Ended {
                 return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
             }
-            if !std::mem::take(&mut taker.has_new) {
+            let has_new = std::mem::take(&mut taker.has_new);
+            if went == Went::OnWithoutChange {
+                taker.show(Some(Picture::SameAsBefore));
+            } else if !has_new {
                 // There is none while the card can't draw the cover. We still have to hear that the
                 // cover is gone.
                 taker.show(None);
             }
-            // After a slow picture, carry on from now instead of catching up.
-            next = (next + Duration::from_secs(1) / wanted.frame_rate).max(Instant::now());
-            thread::sleep(next.saturating_duration_since(Instant::now()));
+            // After a slow picture, carry on from now instead of catching up. A little late is no
+            // reason to move all that follow.
+            let now = Instant::now();
+            if now > next + interval {
+                next = now;
+            }
+            thread::sleep(next.saturating_duration_since(now));
         }
     }
 }

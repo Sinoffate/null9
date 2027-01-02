@@ -748,8 +748,8 @@ this already. The app gets its part later. [Asking your own AI](own-ai.md) has t
 ## News of games
 
 A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
-at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
-server has this already. The app gets its part later.
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. In the
+app this is still behind a switch, "Try what comes after 0.5.0", which only test versions have.
 
 - **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
   Never anything about people, the server's name or its version. It asks about each game at most
@@ -789,9 +789,8 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
 
 ## Game servers
 
-A host can let a server show the group's own game servers. It is off by default.
-[Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works. Restarting them is
-not built.
+A host can let a server show the group's own game servers, and let people restart them. Both are off by
+default. [Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works.
 
 - **The Null9 server contacts no game server.** A program of its own asks those that the host listed in a
   file on the machine. Nobody can add an address in the app, so a stolen account can't use this to
@@ -799,12 +798,19 @@ not built.
 - That program reads what strangers may send. So it has no secret, no database and no control over
   Docker, and can't reach what listens only for the machine itself. It can reach the host's network
   and the internet, as any program in Docker can.
-- Both programs cut and clean the words that a game server sends. A game server can still lie about
+- That program and the Null9 server both cut and clean the words that a game server sends. A game server can still lie about
   itself.
 - **Names of players** stay out unless the host turns them on for that game server. What was asked
   is replaced twice a minute, and is not logged or stored in the database.
 - The address to join is visible to all members of a server that shows it. The address where the
   program asks is not.
+- **Restarting is a second program, with Docker's socket,** so it is as powerful as root. It has no
+  network. The Null9 server can only leave it an empty file with the id of a game server.
+- It goes through the host's own list, restarts only a container that runs and is listed, and never one
+  of Null9's own. **Someone who took over the Null9 server can restart the listed game servers, each
+  once in 10 minutes, and nothing else.** That program keeps those times where the Null9 server can't write.
+- It takes the permission `restart_game_servers`, which only the owner and administrators have at first.
+  The server's log says who did it, and members who see the game server see who was last.
 
 ## Cameras
 
@@ -1067,6 +1073,9 @@ A game that they add by hand counts as picked.
 - Games say this over the local connection that they use for Discord's app. The app answers
   there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
+- Someone who chooses a game for the news in a channel gets a list of the Steam games on their computer, whether
+  they share what they play or not. The app reads Steam's own files for it when that window opens. The
+  server learns only the game that they choose.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the
   secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns

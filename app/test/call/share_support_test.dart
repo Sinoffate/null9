@@ -164,6 +164,27 @@ void main() {
     expect(at(4320, frameRate: 144), 40000000);
   });
 
+  test('a share in AV1 gets less data, but no less than the least', () {
+    int at(int height, int frameRate, {int? own, int? server}) =>
+        ShareLimits(maxKbps: server)
+            .apply(
+              frameRate: frameRate,
+              sourceHeight: height,
+              mostKbps: own,
+              format: ShareFormat.av1,
+            )
+            .bitrate;
+    expect(at(1080, 60), 12800000);
+    expect(at(1440, 60), closeTo(22755556, 1));
+    expect(at(2160, 60), 24000000);
+    expect(at(1080, 5), 4000000);
+    expect(at(1080, 60, own: 3000), 3000000);
+    expect(at(1080, 60, own: 3000, server: 2000), 2000000);
+    for (final format in [ShareFormat.h264, ShareFormat.h265]) {
+      expect(shareBitrate(60, format: format), 16000000);
+    }
+  });
+
   test('any whole height from 1 up is accepted, and nothing means full', () {
     expect(parseHeight('1080'), (1080, true));
     expect(parseHeight(' 333 '), (333, true));
