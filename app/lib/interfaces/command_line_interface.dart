@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../forms/channel_form.dart';
 import '../forms/form_window.dart';
 import '../screens/call_places.dart';
+import '../call_activities/call_activities.dart';
 import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
@@ -127,7 +128,10 @@ class _CommandLineViewState extends State<CommandLineView> {
           null => null,
         },
         stopSharing: call.stopSharing,
+        cover: call.cover,
+        uncover: call.uncover,
         check: () => unawaited(showSoundCheck(context, _host.session)),
+        terminal: call.terminal,
         leave: call.leave,
         inviteGuest: (channel) => unawaited(
           showInviteDialog(context, _host.session, guestIn: channel),
@@ -148,6 +152,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
+        games: opens(InterfacePage.games),
         people: opens(InterfacePage.people),
         decisions: switch ((_host.showDecisions, _host.textChannel)) {
           (final show?, final channel?) => () => show(channel),
@@ -157,6 +162,13 @@ class _CommandLineViewState extends State<CommandLineView> {
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
             : null,
+        teams: switch (splittingOf(_host.session)) {
+          final activity? => (
+            whyNot: activity.whyNot,
+            open: () => activity.start(context),
+          ),
+          null => null,
+        },
         settings: opens(InterfacePage.settings),
         normal: () => _host.settings.interface = null,
         fillIn: switch (_host.session.channel) {

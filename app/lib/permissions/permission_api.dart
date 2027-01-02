@@ -22,6 +22,7 @@ abstract interface class PermissionApi {
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
+    (String?,)? celebrationsChannelId,
   });
 
   Future<void> createRole(
@@ -172,6 +173,13 @@ abstract interface class PermissionApi {
 
   /// Turns the sound off that others hear when someone joins a call, or allows it again.
   Future<void> setJoinSoundOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  });
+
+  /// The same for the banner in someone's profile.
+  Future<void> setBannerOff(
     String serverId,
     String userId, {
     required bool isOff,

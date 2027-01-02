@@ -286,7 +286,7 @@ the bottom of the screen are not touched.
 
 - **An empty line** takes it away. Someone who may manage channels has a cross for that, also from
   outside the call.
-- **It is plain text,** without links or formatting, on one line.
+- **It is plain text,** without links or formatting, on one line. Streamer mode hides an invite in it.
 - **It is not a message.** Nothing becomes unread, and no notification or sound comes.
 - A screen reader reads it with the channel, "Workshop, 3 people, last round, then food", and doesn't
   announce changes.

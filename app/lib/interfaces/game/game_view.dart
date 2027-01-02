@@ -842,6 +842,8 @@ class _GameViewState extends State<GameView> {
         ),
         ('Streams', '', InterfacePage.streams),
         if (_host.session.hasEventsPage) ('Events', '', InterfacePage.events),
+        if (_host.session.gamesPage case final title?)
+          (title, '', InterfacePage.games),
         if (_host.session.seerrAddress != null)
           ('Requests on Plex', '', InterfacePage.requests),
         ('Server settings', '', InterfacePage.serverSettings),

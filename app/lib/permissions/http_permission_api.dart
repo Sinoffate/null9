@@ -44,6 +44,7 @@ class HttpPermissionApi implements PermissionApi {
     CameraLimits? cameraLimits,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
+    (String?,)? celebrationsChannelId,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
@@ -57,6 +58,8 @@ class HttpPermissionApi implements PermissionApi {
       'camera_limits': ?cameraLimits?.toJson(),
       if (seerrAddress case (final address,)?) 'seerr_address': address,
       if (temporaryRoleId case (final role,)?) 'temporary_role_id': role,
+      if (celebrationsChannelId case (final channel,)?)
+        'celebrations_channel_id': channel,
     },
   );
 
@@ -444,6 +447,16 @@ class HttpPermissionApi implements PermissionApi {
   }) => _ask(
     isOff ? 'PUT' : 'DELETE',
     '/servers/$serverId/members/$userId/join-sound/off',
+  );
+
+  @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) => _ask(
+    isOff ? 'PUT' : 'DELETE',
+    '/servers/$serverId/members/$userId/banner/off',
   );
 
   @override

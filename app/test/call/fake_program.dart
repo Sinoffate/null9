@@ -15,14 +15,44 @@ class FakeProgram implements Process {
   bool answers = true;
 
   FakeProgram() {
-    _input.stream
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-          final message = jsonDecode(line) as Map<String, dynamic>;
-          heard.add(message);
-          if (answers) say({'is': 'done', 'n': message['n']});
-        });
+    _input.stream.expand((bytes) => bytes).listen(_hear);
+  }
+
+  final _line = <int>[];
+
+  /// The message whose picture arrives now, and how many bytes are still missing.
+  Map<String, dynamic>? _drawn;
+  int _missing = 0;
+
+  /// The pixels of the newest picture.
+  final pixels = <int>[];
+
+  void _hear(int byte) {
+    if (_drawn case final message?) {
+      pixels.add(byte);
+      if (--_missing > 0) return;
+      _drawn = null;
+      return _take(message);
+    }
+    if (byte != 0x0a) return _line.add(byte);
+    final message = jsonDecode(utf8.decode(_line)) as Map<String, dynamic>;
+    _line.clear();
+    if (message['do'] case {
+      'cover': {
+        'picture': {'width': final int width, 'height': final int height},
+      },
+    }) {
+      _drawn = message;
+      _missing = width * height * 4;
+      pixels.clear();
+      return;
+    }
+    _take(message);
+  }
+
+  void _take(Map<String, dynamic> message) {
+    heard.add(message);
+    if (answers) say({'is': 'done', 'n': message['n']});
   }
 
   /// What it was told, without the signs of life.

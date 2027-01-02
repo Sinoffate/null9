@@ -2,7 +2,9 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/streaming.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/voice_input/voice_input.dart';
@@ -37,6 +39,7 @@ void main() {
     void Function(FakeAsync time) body, {
     HotkeyChoices? choices,
     VoiceSettings settings = const VoiceSettings(),
+    bool asksForAllAtOnce = true,
   }) => fakeAsync((time) {
     calls = FakeCallService();
     watcher = FakeHotkeyWatcher();
@@ -51,8 +54,10 @@ void main() {
         talk: talk,
         held: held = FakeHeldKeysWatcher(),
         hotkeys: watcher,
-        onChosen: ({required talkKey, required held, required hotkeys}) =>
-            told.add((talkKey, [...held.keys, ...hotkeys.keys].join(' '))),
+        onChosen: asksForAllAtOnce
+            ? ({required talkKey, required held, required hotkeys}) =>
+                  told.add((talkKey, [...held.keys, ...hotkeys.keys].join(' ')))
+            : null,
       ),
       save: saved.add,
       choices: choices ?? muteOnly,
@@ -87,6 +92,39 @@ void main() {
       expect(watcher.watching, isNull);
     });
   });
+
+  // A desktop on Wayland has to be asked for all keys at once.
+  for (final asksForAll in [false, true]) {
+    test('during a stream without a call, only the pause card works'
+        '${asksForAll ? ', where all are asked for' : ''}', () {
+      run((time) {
+        final withCover = muteOnly.having(HotkeyAction.cover, f10);
+        const all = {'mute': ctrlM, 'cover': f10};
+        final outside = asksForAll ? all : {'cover': f10};
+        hotkeys.change(withCover);
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+        calls.streaming.state.value = const StreamState(
+          phase: StreamPhase.live,
+          channelId: 'here',
+        );
+        time.flushMicrotasks();
+        expect(watcher.watching, outside);
+        watcher
+          ..press('cover')
+          ..press('mute');
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.cover]);
+        join(time);
+        expect(watcher.watching, all);
+        leave(time);
+        expect(watcher.watching, outside);
+        calls.streaming.state.value = const StreamState();
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+      }, asksForAllAtOnce: asksForAll);
+    });
+  }
 
   test('a changed hotkey counts at once during a call', () {
     run((time) {
@@ -127,6 +165,100 @@ void main() {
       hotkeys.change(muteOnly.having(HotkeyAction.leave, ctrlM));
       expect(hotkeys.refused, isNull);
       time.flushMicrotasks();
+    });
+  });
+
+  group('a hotkey of a counter', () {
+    const more = CounterHotkey('d', CounterStep.more);
+    final choices = muteOnly.having(more, f10);
+    final id = more.id;
+
+    test('is watched outside a call too, while someone is signed in', () {
+      run(
+        (time) {
+          time.flushMicrotasks();
+          expect(watcher.watching, isNull);
+          hotkeys.isSignedIn = true;
+          time.flushMicrotasks();
+          expect(watcher.watching, {id: f10}, reason: 'the others need a call');
+          watcher.press(id);
+          time.flushMicrotasks();
+          expect(pressed, [more]);
+          join(time);
+          expect(watcher.watching, {'mute': ctrlM, id: f10});
+          leave(time);
+          expect(watcher.watching, {id: f10});
+          hotkeys.isSignedIn = false;
+          time.flushMicrotasks();
+          expect(watcher.watching, isNull);
+        },
+        choices: choices,
+        asksForAllAtOnce: false,
+      );
+    });
+
+    test('is watched again after the system lost it', () {
+      run(
+        (time) {
+          hotkeys.isSignedIn = true;
+          time.flushMicrotasks();
+          watcher.lose();
+          time.flushMicrotasks();
+          expect(watcher.watching, {id: f10});
+        },
+        choices: choices,
+        asksForAllAtOnce: false,
+      );
+    });
+
+    test('is tried with all others when it is set, and then stays', () {
+      run((time) {
+        hotkeys.isSignedIn = true;
+        time.flushMicrotasks();
+        expect(watcher.starts, isEmpty);
+        hotkeys.change(choices);
+        time.flushMicrotasks();
+        expect(watcher.starts.first, {'mute': ctrlM, id: f10});
+        expect(watcher.watching, {id: f10});
+        expect(hotkeys.resultOf(more), isA<Watching>());
+      }, asksForAllAtOnce: false);
+    });
+
+    test('needs a call where the desktop gives all keys or none', () {
+      run((time) {
+        hotkeys.isSignedIn = true;
+        time.flushMicrotasks();
+        expect(watcher.watching, isNull);
+        join(time);
+        expect(watcher.watching, {'mute': ctrlM, id: f10});
+        leave(time);
+        expect(watcher.watching, isNull);
+      }, choices: choices);
+    });
+
+    test('works by the window where the system does not watch it', () {
+      const press = KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.f10,
+        logicalKey: LogicalKeyboardKey.f10,
+        timeStamp: Duration.zero,
+      );
+      run((time) {
+        expect(hotkeys.pressInWindow(press, {}), isFalse);
+        hotkeys.isSignedIn = true;
+        time.flushMicrotasks();
+        expect(hotkeys.pressInWindow(press, {}), isTrue);
+        time.flushMicrotasks();
+        expect(pressed, [more]);
+        join(time);
+        expect(
+          hotkeys.pressInWindow(press, {}),
+          isFalse,
+          reason: 'the system reports it as well',
+        );
+        leave(time);
+        expect(hotkeys.pressInWindow(press, {}), isTrue);
+        time.flushMicrotasks();
+      }, choices: choices);
     });
   });
 
@@ -182,6 +314,43 @@ void main() {
         time.flushMicrotasks();
         expect(pressed, [HotkeyAction.screenshot]);
       }, choices: choices);
+    });
+
+    test('leaves the other keys to other apps where the system allows it', () {
+      const more = CounterHotkey('d', CounterStep.more);
+      run(
+        (time) {
+          hotkeys.takesScreenshots = true;
+          time.flushMicrotasks();
+          expect(watcher.watching, {'screenshot': f10});
+          hotkeys.isSignedIn = true;
+          time.flushMicrotasks();
+          expect(watcher.watching, {
+            'screenshot': f10,
+            more.id: const Hotkey(HoldKey.f11),
+          });
+          hotkeys.takesScreenshots = false;
+          time.flushMicrotasks();
+          expect(watcher.watching, {more.id: const Hotkey(HoldKey.f11)});
+        },
+        choices: choices.having(more, const Hotkey(HoldKey.f11)),
+        asksForAllAtOnce: false,
+      );
+    });
+
+    test('lets a counter work too where the desktop keeps its key anyway', () {
+      const more = CounterHotkey('d', CounterStep.more);
+      run((time) {
+        hotkeys
+          ..takesScreenshots = true
+          ..isSignedIn = true;
+        time.flushMicrotasks();
+        watcher
+          ..press(more.id)
+          ..press('mute');
+        time.flushMicrotasks();
+        expect(pressed, [more]);
+      }, choices: choices.having(more, const Hotkey(HoldKey.f11)));
     });
 
     test('goes on through a call and after it', () {
@@ -349,6 +518,24 @@ void main() {
         expect(press(PhysicalKeyboardKey.keyM, held), isFalse);
         join(time);
         expect(press(PhysicalKeyboardKey.keyM, held), isTrue);
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.mute]);
+      });
+    });
+
+    test('leaves the other keys to a terminal, but not those of the call', () {
+      run((time) {
+        watcher.results[ctrlM.id] = const CannotWatch(
+          CannotWatchReason.noShortcutService,
+        );
+        join(time);
+        bool pressInTerminal(PhysicalKeyboardKey key) => hotkeys.pressInWindow(
+          down(key),
+          {PhysicalKeyboardKey.controlLeft, key},
+          onlyInCall: true,
+        );
+        expect(pressInTerminal(PhysicalKeyboardKey.keyK), isFalse);
+        expect(pressInTerminal(PhysicalKeyboardKey.keyM), isTrue);
         time.flushMicrotasks();
         expect(pressed, [HotkeyAction.mute]);
       });

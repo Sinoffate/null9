@@ -19,36 +19,48 @@ import 'broken_now.dart';
 import 'incident.dart';
 import 'incident_parts.dart';
 import 'incident_words.dart';
+import 'incidents_scope.dart';
 
-/// Has the person say what is broken, and opens the channels for it.
-Future<void> saySomethingBroke(BuildContext context, Session session) =>
-    showCallWindow<void>(
-      context,
-      _OpenWindow(
-        session: session,
-        settings: CallPlaces.of(context).settings,
-        serverId: session.serverId!,
-      ),
-      closesBeside: false,
-    );
+/// Has the person say what is broken, and opens the channels for it. [line] is filled in.
+Future<void> saySomethingBroke(
+  BuildContext context,
+  Session session, {
+  String line = '',
+}) => showCallWindow<void>(
+  context,
+  _OpenWindow(
+    session: session,
+    settings: CallPlaces.of(context).settings,
+    serverId: session.serverId!,
+    line: String.fromCharCodes(line.runes.take(longestLine)),
+    onOpened: IncidentsScope.opener(context),
+  ),
+  closesBeside: false,
+);
 
 class _OpenWindow extends StatefulWidget {
   const _OpenWindow({
     required this.session,
     required this.settings,
     required this.serverId,
+    required this.line,
+    required this.onOpened,
   });
 
   final Session session;
   final Settings settings;
   final String serverId;
+  final String line;
+
+  /// Shows the channel, also in place of a page without one.
+  final void Function(Channel channel)? onOpened;
 
   @override
   State<_OpenWindow> createState() => _OpenWindowState();
 }
 
 class _OpenWindowState extends State<_OpenWindow> {
-  final _line = TextEditingController();
+  late final _line = TextEditingController(text: widget.line);
 
   /// So that no second try opens anything twice.
   final _nonce = randomId();
@@ -107,7 +119,9 @@ class _OpenWindowState extends State<_OpenWindow> {
         nonce: _nonce,
       );
       widget.settings.setChoice(_lastRole, role.id);
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      Navigator.pop(context);
+      if (_session.channel case final channel?) widget.onOpened?.call(channel);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -119,7 +133,7 @@ class _OpenWindowState extends State<_OpenWindow> {
 
   void _goTo(Channel channel) {
     Navigator.pop(context);
-    _session.goToChannel(channel.id);
+    if (_session.goToChannel(channel.id)) widget.onOpened?.call(channel);
   }
 
   @override

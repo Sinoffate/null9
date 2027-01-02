@@ -477,7 +477,7 @@ async fn find_message(db: &mut PgConnection, id: Option<Uuid>) -> Result<Option<
 }
 
 /// Deletes a message, but keeps what it takes to bring it back. Its reactions,
-/// votes, answers, pin and previews of links are gone for good.
+/// votes, answers, pin, quote and previews of links are gone for good.
 async fn put_away(
     db: &mut PgConnection,
     server_id: Uuid,
@@ -629,5 +629,9 @@ async fn drop_hidden(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
             .bind(report_id)
             .fetch_all(&mut *db)
             .await?;
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *db)
+        .await?;
     incidents::forget_write_ups(db, &messages).await
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/plain_words.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/call_places.dart';
@@ -85,7 +86,13 @@ class TaskSource extends StatelessWidget {
             message.isDeleted
                 ? 'This message was deleted.'
                 : text.isEmpty
-                ? message.files.firstOrNull?.name ?? ''
+                ? switch (message.files) {
+                    [final file, ...] => plainName(
+                      file,
+                      triesLater: session.triesLater,
+                    ),
+                    _ => '',
+                  }
                 : StreamerScope.safeText(context, text),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,

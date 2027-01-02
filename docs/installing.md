@@ -15,6 +15,10 @@ only [test versions](#test-versions), marked as pre-releases. The newest is at t
 Windows may warn about an unknown publisher, because we have no paid certificate. Check
 the download first, as described below, then choose **More info** and **Run anyway**.
 
+On Android, `null9-android-arm64.apk` is the same app in a third of the size. It fits nearly every
+phone, and the app takes it by itself when it updates. If Android says that it can't be installed,
+use `null9-android.apk`, which fits all of them.
+
 ## Test versions
 
 Test versions have the newest changes, and their faults. To get them, turn on **Get test
@@ -90,8 +94,10 @@ lists them for each brand.
 
 ## On an Android TV
 
-The Android file also works on a TV, or a box for one, with Android 7 or newer. For now it shows
-the normal view, moved through with the remote. A view made for the couch comes later.
+The Android file also works on a TV, or a box for one, with Android 7 or newer. It shows
+the normal view, moved through with the remote. Test versions also have a view made for the couch. Turn on
+"Try what comes after 0.5.0" under **Settings > Updates**, and start Null9 again. There you only listen, and Null9 never
+asks for a microphone.
 
 1. Install **Downloader** by AFTVnews from the TV's Play Store, and open it.
 2. Go to `github.com/Sinoffate/null9/releases`, and choose `null9-android.apk` under the newest

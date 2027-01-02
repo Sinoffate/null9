@@ -10,6 +10,7 @@ import 'package:null9/incidents/incident.dart';
 import 'package:null9/incidents/timeline_tab.dart';
 import 'package:null9/incidents/write_up.dart';
 import 'package:null9/incidents/write_up_window.dart';
+import 'package:null9/message_body/spoiler_covers.dart';
 import 'package:null9/screens/call_places.dart';
 import 'package:null9/tasks/task_fields.dart';
 import 'package:null9/ui/in_reach.dart';
@@ -515,6 +516,20 @@ void main() {
         incidentId: incidentId,
       ),
     );
+
+    testDesktop('keeps its spoilers covered', (tester) async {
+      final now = DateTime.now();
+      post(
+        body: writeUpBody(
+          line: 'Minecraft is down',
+          beganAt: now,
+          endedAt: now,
+          text: 'So: ||he burns it|| wow',
+        ),
+      );
+      await opened.open(tester);
+      expect(find.byType(SpoilerCover), findsOneWidget);
+    });
 
     testDesktop('says what was wrong, and how long', (tester) async {
       final message = post(incidentId: 'i1');

@@ -287,12 +287,15 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM daily_messages WHERE author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM boards b JOIN channels c ON c.id = b.channel_id
          WHERE b.opened_by = $1 OR b.named_by = $1
              OR b.id IN (SELECT board_id FROM files WHERE uploader_id = $1)
              OR b.id IN (SELECT board_id FROM board_shapes WHERE author_id = $1) LIMIT 1",
         "SELECT server_id FROM gifs WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM channel_backgrounds b JOIN channels c ON c.id = b.channel_id
+         WHERE b.set_by = $1 LIMIT 1",
         "SELECT i.server_id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
          WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
@@ -340,6 +343,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .execute(&mut *tx)
         .await?;
     incidents::forget_write_ups(&mut tx, &messages).await?;
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
     messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
@@ -355,6 +362,9 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            "DELETE FROM channel_backgrounds b USING channels c
+             WHERE b.set_by = $1 AND c.id = b.channel_id AND c.server_id = $2",
+            "DELETE FROM daily_messages WHERE author_id = $1 AND server_id = $2",
             // Other people's messages with one still list a file, which has its name.
             "UPDATE files SET name = 'GIF.gif' WHERE gif_id IN (
                  SELECT id FROM gifs WHERE added_by = $1 AND server_id = $2)",

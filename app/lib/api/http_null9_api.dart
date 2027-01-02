@@ -5,18 +5,24 @@ import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
 import '../badges/http_badge_api.dart';
+import '../ai/ai_api.dart';
 import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../guests/http_guest_api.dart';
 import '../guests/models.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../celebrations/celebration_api.dart';
+import '../celebrations/http_celebration_api.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
+import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -39,6 +45,10 @@ import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
+import '../watch_together/shared_video.dart';
+import '../welcome/models.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -77,6 +87,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
 
   @override
+  late final GameNewsApi gameNews = HttpGameNewsApi(_ask);
+
+  @override
   late final TaskApi tasks = HttpTaskApi(_ask);
 
   @override
@@ -86,10 +99,19 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final BadgeApi badges = HttpBadgeApi(_ask);
 
   @override
+  late final CelebrationApi celebrations = HttpCelebrationApi(_ask);
+
+  @override
+  late final ShelfApi shelf = HttpShelfApi(_ask, _send, _readAll);
+
+  @override
   late final GuestApi guests = HttpGuestApi(
     _ask,
     (path) => _readAll(path, maxPictureBytes),
   );
+
+  @override
+  late final AiApi ai = HttpAiApi(_ask);
 
   @override
   void Function(ApiProblem why)? onSignedOut;
@@ -296,6 +318,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        code: code,
         waitSeconds: switch (error['wait_seconds']) {
           final int seconds => seconds,
           _ => null,
@@ -918,6 +941,46 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('DELETE', '/servers/$serverId/sound-packs/$packId');
 
   @override
+  Future<Welcome?> welcome(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/welcome'),
+        Welcome.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setDailyMessage(
+    String serverId, {
+    required String heading,
+    required String text,
+    DateTime? endsAt,
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/daily-message',
+    body: {
+      'heading': heading,
+      'text': text,
+      'ends_at': endsAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  @override
+  Future<void> removeDailyMessage(String serverId) =>
+      _ask('DELETE', '/servers/$serverId/daily-message');
+
+  @override
+  Future<void> dailyMessageSeen(String serverId, String messageId) => _ask(
+    'PUT',
+    '/servers/$serverId/daily-message/seen',
+    body: {'id': messageId},
+  );
+
+  @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
     (json) => {for (final id in json['ids'] as List) id as String},
@@ -1154,6 +1217,119 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('POST', '/streams/$streamId/end');
 
   @override
+  Future<Message> startVideo(
+    String channelId, {
+    required String title,
+    required String nonce,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/videos',
+      body: {
+        'title': title,
+        'nonce': nonce,
+        'youtube_id': youtubeId,
+        'position_ms': position.inMilliseconds,
+        'viewers_control': viewersControl,
+      },
+    ),
+    Message.fromJson,
+  );
+
+  static SharedVideo _readVideo(Json json) =>
+      SharedVideo.read(json) ?? (throw const FormatException('No such video'));
+
+  @override
+  Future<SharedVideo> video(String videoId) =>
+      readAnswer(_ask('GET', '/videos/$videoId'), _readVideo);
+
+  @override
+  Future<SharedVideo> setPlayback(
+    String videoId, {
+    required int revision,
+    required bool isPlaying,
+    required Duration position,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/videos/$videoId/playback',
+      body: {
+        'revision': revision,
+        'playing': isPlaying,
+        'position_ms': position.inMilliseconds,
+      },
+    ),
+    _readVideo,
+  );
+
+  @override
+  Future<void> letViewersControl(String videoId, {required bool mayThey}) =>
+      _ask(
+        'PUT',
+        '/videos/$videoId/control',
+        body: {'viewers_control': mayThey},
+      );
+
+  @override
+  Future<List<Counter>> counters(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/counters'),
+    (json) => listOf(json['counters'], Counter.fromJson),
+  );
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/counters',
+      body: {'name': name, 'number': number},
+    ),
+    Counter.fromJson,
+  );
+
+  @override
+  Future<void> count(String counterId, CounterStep step) =>
+      _ask('POST', '/counters/$counterId/count', body: {'step': step.name});
+
+  @override
+  Future<void> changeCounter(String counterId, {String? name, int? number}) =>
+      _ask(
+        'PATCH',
+        '/counters/$counterId',
+        body: {'name': ?name, 'number': ?number},
+      );
+
+  @override
+  Future<void> removeCounter(String counterId) =>
+      _ask('DELETE', '/counters/$counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) => readAnswer(
+    _ask(
+      'PUT',
+      '/streams/$streamId/counter',
+      body: {'counter_id': counterId, 'corner': corner.id},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> hideCounter(String streamId) => readAnswer(
+    _ask('DELETE', '/streams/$streamId/counter'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> follow(String rootId, {required bool isFollowing}) =>
       _ask('PUT', '/messages/$rootId/follow', body: {'following': isFollowing});
 
@@ -1167,6 +1343,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -1191,6 +1368,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
                 {'field_id': key, 'value': value},
             ],
           },
+        if (asksAi) 'ask_ai': true,
       },
     ),
     Message.fromJson,
@@ -1320,6 +1498,33 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/shared',
+      body: {
+        'kind': ?kind?.id,
+        'author_id': ?authorId,
+        if (name.isNotEmpty) 'name': name,
+        'before': ?before,
+      },
+    ),
+    SharedPage.fromJson,
+  );
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/shared/people'),
+    (json) => listOf(json['people'], SharedBy.fromJson),
+  );
+
+  @override
   Future<Message> pin(String messageId, {required bool pinned}) => readAnswer(
     _ask(pinned ? 'PUT' : 'DELETE', '/messages/$messageId/pin'),
     Message.fromJson,
@@ -1392,11 +1597,17 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/files',
-      body: {'name': name, 'size': size},
+      body: {
+        'name': name,
+        'size': size,
+        if (spoiler case (:final width, :final height))
+          'spoiler': {'width': width, 'height': height},
+      },
     ),
     (json) => json['id'] as String,
   );
@@ -1498,6 +1709,27 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     _ask('PUT', '/me/status', body: status.toJson()),
     Account.fromJson,
   );
+
+  @override
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  }) => readAnswer(
+    _ask('PUT', '/me/look', body: {'name_effect': nameEffect, 'frame': frame}),
+    Account.fromJson,
+  );
+
+  @override
+  Future<Account> setBanner(Uint8List banner) =>
+      readAnswer(_send('PUT', '/me/banner', banner), Account.fromJson);
+
+  @override
+  Future<Account> removeBanner() =>
+      readAnswer(_ask('DELETE', '/me/banner'), Account.fromJson);
+
+  @override
+  Future<Uint8List> readBanner(String bannerId) =>
+      _readAll('/banners/$bannerId', maxBannerBytes);
 
   @override
   Future<List<SharedGame>> myGames() => readAnswer(
@@ -1633,6 +1865,47 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams',
+      body: {
+        'teams': [for (final team in teams) team.target],
+      },
+    ),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams/end',
+    ).then((people) => {'people': people}),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) =>
+      _ask('POST', '/channels/$channelId/teams/answer', body: {'go': go});
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) => _ask(
+    'PUT',
+    '/channels/$channelId/teams/shown',
+    body: {
+      'teams': [for (final team in teams) team.shown],
+    },
+  );
+
+  @override
+  Future<void> hideTeams(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/teams/shown');
+
+  @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
@@ -1688,6 +1961,63 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
+  Future<void> setCallLine(String channelId, String text) =>
+      _ask('PUT', '/channels/$channelId/call/line', body: {'text': text});
+
+  @override
+  Future<void> removeCallLine(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/line');
+
+  @override
+  Future<int> serverTime() =>
+      readAnswer(_ask('GET', '/clock'), (json) => json['now'] as int);
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) =>
+      _ask('PUT', '/channels/$channelId/timer', body: plan.toJson());
+
+  @override
+  Future<void> stopTimer(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/timer');
+
+  @override
+  Future<void> knock(String channelId, {String message = ''}) => _ask(
+    'PUT',
+    '/channels/$channelId/call/knock',
+    body: {'message': message},
+  );
+
+  @override
+  Future<void> takeKnockBack(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/knock');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/channels/$channelId/call/knock'),
+        (json) => (
+          letInBy: json['let_in_by'] as String?,
+          secondsLeft: json['seconds_left'] as int,
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/call/knocks'),
+    Knock.fromJson,
+  );
+
+  @override
+  Future<void> letIn(String channelId, String userId) =>
+      _ask('POST', '/channels/$channelId/call/knocks/$userId/let-in');
+
+  @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>
       _ask(
         'POST',
@@ -1698,6 +2028,32 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setAcceptsPokes(bool on) =>
       _ask('PUT', '/me/pokes', body: {'on': on});
+
+  @override
+  Future<GameServerPanel> gameServers(String serverId) => readAnswer(
+    _ask('GET', '/servers/$serverId/game-servers'),
+    GameServerPanel.fromJson,
+  );
+
+  @override
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId) =>
+      readAnswer(
+        _ask('GET', '/servers/$serverId/game-servers/choices'),
+        readGameServerChoices,
+      );
+
+  @override
+  Future<void> chooseGameServers(String serverId, List<String> ids) => _ask(
+    'PUT',
+    '/servers/$serverId/game-servers/choices',
+    body: {'ids': ids},
+  );
+
+  @override
+  Future<void> restartGameServer(String serverId, String id) => _ask(
+    'POST',
+    '/servers/$serverId/game-servers/${Uri.encodeComponent(id)}/restart',
+  );
 
   @override
   Future<List<PlannedEvent>> plannedEvents(String serverId) => readAnswers(

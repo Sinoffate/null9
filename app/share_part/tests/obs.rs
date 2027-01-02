@@ -860,6 +860,9 @@ fn takes_commands_only_in_order() {
         vec![open.clone()],
         vec![receive.clone(), receive.clone()],
         vec![receive.clone(), open.clone(), open.clone()],
+        // OBS has scenes for this.
+        vec![receive.clone(), json!({ "cover": { "color": [0, 0, 0] } })],
+        vec![receive.clone(), json!({ "cover": null })],
         // No key or token before there is a stream.
         vec![receive.clone(), json!({ "key": { "slot": 0, "key": hex(FIRST) } })],
         vec![

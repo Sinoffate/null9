@@ -100,6 +100,11 @@ void main() {
         said(entry(EntryKind.message, message: message('<@u1>, look\nat it'))),
         ('@Ben, look at it', 'From a message of Orrin'),
       );
+      // Nobody can press a spoiler there, and a file has none.
+      final (spoiler, _) = said(
+        entry(EntryKind.message, message: message('So: ||he burns it|| wow')),
+      );
+      expect(spoiler, isNot(contains('burns')));
       expect(said(entry(EntryKind.words, words: 'Backups moved')), (
         'Backups moved',
         'Mako typed it',

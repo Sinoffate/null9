@@ -20,7 +20,7 @@ use crate::{
     messages::page_size,
     overrides::Place,
     permissions::Permissions,
-    text,
+    spoilers, text,
 };
 
 type State = axum::extract::State<App>;
@@ -251,7 +251,9 @@ pub async fn create(
     let is_copied = match body.message_id {
         Some(message_id) => {
             let Some(words) = words_of(&mut tx, message_id, channel_id).await? else {
-                return Err(Error::Conflict("That message is not in this channel any more."));
+                return Err(Error::Conflict(
+                    "That message is not in this channel any more, or no person wrote it.",
+                ));
             };
             words.iter().any(|words| shares_text(&title, words))
         }
@@ -645,7 +647,8 @@ async fn require_can_see(
 }
 
 /// The text of a message, the names of its files and the answers of its poll. `None` if it is
-/// deleted or elsewhere.
+/// deleted or elsewhere, or if no person wrote it: what an AI said is never copied, as it has to
+/// go with what it was given.
 pub async fn words_of(
     db: &mut PgConnection,
     message_id: Uuid,
@@ -654,7 +657,8 @@ pub async fn words_of(
     Ok(sqlx::query_scalar(
         "SELECT ARRAY[m.body] || ARRAY(SELECT name FROM files WHERE message_id = m.id)
              || ARRAY(SELECT text FROM poll_answers WHERE message_id = m.id)
-         FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL",
+         FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL
+             AND m.kind = 'message'",
     )
     .bind(message_id)
     .bind(channel_id)
@@ -665,6 +669,12 @@ pub async fn words_of(
 /// Whether a title repeats part of a message, no matter how that is spaced or written. The
 /// app only suggests a title, so nobody has to say what they left of it.
 pub fn shares_text(title: &str, message: &str) -> bool {
+    // The app suggests it with "[Spoiler]" in place of what the message hides.
+    shares_letters(title, message)
+        || title.contains(spoilers::HIDDEN) && shares_letters(title, &spoilers::hide(message))
+}
+
+fn shares_letters(title: &str, message: &str) -> bool {
     let bare = |text: &str| -> Vec<char> {
         let kept = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation());
         kept.flat_map(char::to_lowercase).collect()
@@ -710,6 +720,10 @@ mod tests {
         assert!(shares_text("Buy the milk", "milk?"));
         assert!(shares_text("ドアを直す", "ドアを直す必要がある"));
         assert!(!shares_text("anything", ""));
+        // Without what the message hides.
+        let hides = "It ||was|| the ||old|| butler";
+        assert!(shares_text("It [Spoiler] the [Spoiler] butler", hides));
+        assert!(!shares_text("Tell nobody a spoiler", hides));
         assert!(!shares_text("anything", " ... "));
     }
 

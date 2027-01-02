@@ -6,14 +6,18 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../call/call_service.dart';
 import '../channel_copy/save_copy_dialog.dart';
 import '../guests/guest_mark.dart';
 import '../guests/models.dart';
 import '../guests/passes.dart';
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -23,6 +27,7 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -32,9 +37,11 @@ import '../state/closed.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
+import '../type_to_talk/reading_sign.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -53,6 +60,8 @@ import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
+import '../game_servers/game_server_watch.dart';
+import '../game_servers/game_server_words.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -162,7 +171,7 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
-  /// Opens the games in common with the people of this person's call.
+  /// Opens the page "Games".
   final VoidCallback onGames;
 
   /// The same with the people in the call of a channel.
@@ -408,6 +417,16 @@ class _ChannelListState extends State<ChannelList> {
     // A whisper can reach the other channels too.
     final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
+    final playing = !isInCall
+        ? null
+        : state.people
+              .where(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+              .firstOrNull;
     return _CallerRow(
       session: session,
       volumes: widget.volumes,
@@ -421,19 +440,16 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
-      sound:
-          isInCall &&
-              state.people.any(
-                (person) =>
-                    person.userId == id &&
-                    person.isPlayingSound &&
-                    person.volume > 0,
-              )
-          ? (id == session.account.id
-                    ? SoundboardScope.of(context)?.playing?.name
-                    : null) ??
-                'Playing a sound'
-          : null,
+      sound: switch (playing) {
+        null => null,
+        CallPerson(isReadingOut: true) => 'Reads out',
+        _ =>
+          (id == session.account.id
+                  ? SoundboardScope.of(context)?.playing?.name
+                  : null) ??
+              'Playing a sound',
+      },
+      isReadingOut: playing?.isReadingOut ?? false,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       badConnection: switch (session.connectionOf(channel.id, id)) {
@@ -634,6 +650,16 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.knocks.reasonAt(channel) != null)
+        [
+          // The page has the words to send, and says what it means.
+          MenuAction(
+            knockIcon,
+            'Knock',
+            spoken: 'Knock on ${channel.name}',
+            () => widget.onShown(channel),
+          ),
+        ],
       if (session.comparesGames && channel.kind == ChannelKind.voice)
         [
           MenuAction(
@@ -813,72 +839,83 @@ class _ChannelListState extends State<ChannelList> {
         : channel.id == firstToWrite?.id
         ? TourStop.write
         : null;
+    // The channels of teams stand a little to the right, below the one that was split.
+    String? splitNameOf(Channel channel) => switch (channel.temporary) {
+      Temporary(splitFrom: _?) => session.teams.around(channel)?.channel.name,
+      _ => null,
+    };
     Widget newChannelRow(
       Channel channel,
       Group? group, {
       required bool isLast,
     }) {
-      final row = Column(
-        key: _callKey(channel.id),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TourTarget(
-            stop: tourStopOf(channel),
-            child: ListenableBuilder(
-              // It is about this person's own call, and changes with everything in it.
-              listenable: Listenable.merge([
-                if (channel.id == session.callChannel?.id) widget.recordings,
-              ]),
-              builder: (_, _) => _ChannelRow(
-                focusNode: _focusOf(Place.channel(channel.id)),
-                channel: channel,
-                people: session.callers(channel.id).length,
-                isRecorded:
-                    session
-                        .callers(channel.id)
-                        .values
-                        .any((caller) => caller.isRecording) ||
-                    channel.id == session.callChannel?.id &&
-                        widget.recordings.isRecorded,
-                // Whoever is there sees the message itself.
-                hasVoiceDraft:
-                    !isSelected(channel) && session.hasVoiceDraft(channel.id),
-                isMuted: switch (muteOf(channel)) {
-                  Mute.channel || Mute.server => true,
-                  Mute.none || null => false,
-                },
-                isSelected: isSelected(channel),
-                isInCall: channel.id == session.callChannel?.id,
-                isJoining: session.isJoining(channel),
-                joins: session.canJoin(channel),
-                moves: session.callChannel != null,
-                onTap: () => widget.onSelected(channel),
-                onShown: () => widget.onShown(channel),
-                onBeside: opensBeside(channel)
-                    ? () => widget.onBeside?.call(channel)
-                    : null,
-                actions: channelActions(channel, group),
-                deleter: channel.may('delete_channels')
-                    ? deleter(Place.channel(channel.id), channel.name)
-                    : null,
+      final row = Padding(
+        padding: EdgeInsets.only(left: splitNameOf(channel) == null ? 0 : 18),
+        child: Column(
+          key: _callKey(channel.id),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TourTarget(
+              stop: tourStopOf(channel),
+              child: ListenableBuilder(
+                // It is about this person's own call, and changes with everything in it.
+                listenable: Listenable.merge([
+                  if (channel.id == session.callChannel?.id) widget.recordings,
+                ]),
+                builder: (_, _) => _ChannelRow(
+                  focusNode: _focusOf(Place.channel(channel.id)),
+                  channel: channel,
+                  people: session.callers(channel.id).length,
+                  splitName: splitNameOf(channel),
+                  isRecorded:
+                      session
+                          .callers(channel.id)
+                          .values
+                          .any((caller) => caller.isRecording) ||
+                      channel.id == session.callChannel?.id &&
+                          widget.recordings.isRecorded,
+                  // Whoever is there sees the message itself.
+                  hasVoiceDraft:
+                      !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                  line: session.lineOf(channel),
+                  nameOf: session.nameOf,
+                  isMuted: switch (muteOf(channel)) {
+                    Mute.channel || Mute.server => true,
+                    Mute.none || null => false,
+                  },
+                  isSelected: isSelected(channel),
+                  isInCall: channel.id == session.callChannel?.id,
+                  isJoining: session.isJoining(channel),
+                  joins: session.canJoin(channel),
+                  moves: session.callChannel != null,
+                  onTap: () => widget.onSelected(channel),
+                  onShown: () => widget.onShown(channel),
+                  onBeside: opensBeside(channel)
+                      ? () => widget.onBeside?.call(channel)
+                      : null,
+                  actions: channelActions(channel, group),
+                  deleter: channel.may('delete_channels')
+                      ? deleter(Place.channel(channel.id), channel.name)
+                      : null,
+                ),
               ),
             ),
-          ),
-          for (final (id, name, caller) in _callersOf(channel))
-            ListenableBuilder(
-              // An open menu stays with its person when others come and go.
-              key: ValueKey(id),
-              listenable: Listenable.merge([
-                session.codeChecks,
-                session.talking,
-                session.connections,
-                widget.recordings,
-                widget.whispers,
-              ]),
-              builder: (context, _) =>
-                  _callerRow(context, channel, id, name, caller),
-            ),
-        ],
+            for (final (id, name, caller) in _callersOf(channel))
+              ListenableBuilder(
+                // An open menu stays with its person when others come and go.
+                key: ValueKey(id),
+                listenable: Listenable.merge([
+                  session.codeChecks,
+                  session.talking,
+                  session.connections,
+                  widget.recordings,
+                  widget.whispers,
+                ]),
+                builder: (context, _) =>
+                    _callerRow(context, channel, id, name, caller),
+              ),
+          ],
+        ),
       );
       // It stands apart from where it belongs, so nothing is dragged to or from there.
       if (broken.contains(channel)) {
@@ -1177,15 +1214,6 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
-          ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
-            isBold: widget.isInGames,
-            isSelected: widget.isInGames,
-            colour: widget.isInGames ? palette.listText : palette.listMuted,
-            onTap: widget.onGames,
-          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1213,6 +1241,45 @@ class _ChannelListState extends State<ChannelList> {
                         ),
                       ),
                 onTap: widget.onEvents,
+              );
+            },
+          ),
+        if (session.triesLater || session.gamesPage != null)
+          GameServerWatch(
+            all: session.gameServers,
+            serverId: server.id,
+            every: const Duration(minutes: 2),
+            builder: (context) {
+              final title = session.gamesPage;
+              if (title == null) return const SizedBox.shrink();
+              final all = session.gameServers;
+              final playing = switch (all.of(server.id)) {
+                final panel?
+                    when session.hasGameServers &&
+                        !isOldNews(panel, all.clockOf(server.id)) =>
+                  playingText(panel.gameServers),
+                _ => null,
+              };
+              return ListButton(
+                icon: gamesIcon,
+                text: title,
+                label: [
+                  title,
+                  if (playing != null) '$playing on the game servers',
+                ].join(', '),
+                isBold: widget.isInGames,
+                isSelected: widget.isInGames,
+                colour: widget.isInGames ? palette.listText : palette.listMuted,
+                trailing: playing == null
+                    ? null
+                    : Text(
+                        playing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onGames,
               );
             },
           ),
@@ -1425,10 +1492,13 @@ class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
     required this.people,
+    required this.splitName,
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
     required this.hasVoiceDraft,
+    required this.line,
+    required this.nameOf,
     required this.isMuted,
     required this.isJoining,
     required this.joins,
@@ -1445,6 +1515,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// How many are in its call.
   final int people;
+
+  /// The name of the channel that was split, if this belongs to one of its teams.
+  final String? splitName;
   final bool isSelected;
   final bool isInCall;
 
@@ -1453,6 +1526,10 @@ class _ChannelRow extends StatelessWidget {
 
   /// Whether a voice message waits here to be sent.
   final bool hasVoiceDraft;
+
+  /// What is going on in its call, and the name of who wrote that.
+  final CallLine? line;
+  final String Function(String userId) nameOf;
 
   /// Whether it notifies about nothing, by itself or with all others.
   final bool isMuted;
@@ -1477,6 +1554,11 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final words = switch (line) {
+      null => null,
+      final line => StreamerScope.safeText(context, line.text),
+    };
+    final isTeam = splitName != null;
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
     return ListButton(
@@ -1486,19 +1568,27 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      detail: words,
+      fullDetail: switch (line) {
+        null => null,
+        final line => '$words (${nameOf(line.userId)})',
+      },
       mayCut: true,
-      sign: temporary != null
+      sign: temporary != null && !isTeam
           ? TemporarySign(temporary, people: people)
           : isJoining || isInCall
           ? status(isJoining ? 'Joining…' : "You're here")
           : null,
       label: [
-        if (temporary == null)
+        if (splitName case final first?)
+          '${channel.name}, a team of $first'
+        else if (temporary == null)
           '${channel.name}, $kind channel'
         else ...[
           '${channel.name}, temporary $kind channel',
           ?temporary.placesText(people),
         ],
+        ?words,
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (hasVoiceDraft) 'a voice message waits to be sent',
@@ -1511,7 +1601,7 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? CountBadge(channel.mentions)
-          : isJoining && temporary != null
+          : isJoining && temporary != null && !isTeam
           ? status('Joining…')
           : isRecorded
           ? RecordingMark(colour: palette.listDanger)
@@ -1645,6 +1735,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.isReadingOut = false,
     this.whisper,
     this.isRecording = false,
     this.isMissing = false,
@@ -1674,8 +1765,9 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
-  /// What to say while their soundboard plays.
+  /// What to say while their soundboard plays, or a line that they typed.
   final String? sound;
+  final bool isReadingOut;
 
   /// What a whisper between them and this person does now.
   final String? whisper;
@@ -1732,7 +1824,7 @@ class _CallerRow extends StatelessWidget {
           )
         : sound != null
         ? (
-            icon: Icons.play_arrow_outlined,
+            icon: isReadingOut ? readsOutIcon : Icons.play_arrow_outlined,
             words: sound!,
             colour: palette.listAccent,
           )
@@ -1764,13 +1856,15 @@ class _CallerRow extends StatelessWidget {
         if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
-        if (sound != null) 'playing a sound',
+        if (sound != null) isReadingOut ? 'reads out' : 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
         for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
           words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
+        if (session.triesLater && caller.terminals.isNotEmpty)
+          'showing a terminal',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
             'muted by a moderator and deafened',
@@ -1829,13 +1923,19 @@ class _CallerRow extends StatelessWidget {
                       spacing: 6,
                       children: [
                         Flexible(
-                          child: Text(
+                          child: PersonName(
                             isLeaving ? '$name, not yet removed' : name,
+                            id: id,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 15,
-                              color: colour ?? palette.listMuted,
+                              color: palette.listMuted,
                             ),
+                            // A warning has no effects.
+                            roleColour: isLeaving
+                                ? colour ?? palette.listMuted
+                                : colour,
+                            isOnList: true,
                           ),
                         ),
                         if (sign
@@ -2031,7 +2131,9 @@ class ActionMenu extends StatelessWidget {
 
   /// A route of its own, because menus of the list and of its rows would lie inside each
   /// other, and stay open together.
-  Future<void> _openAt(BuildContext context, Offset? position) async {
+  ///
+  /// Without a [position], it opens below [context].
+  Future<void> openAt(BuildContext context, [Offset? position]) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final box = context.findRenderObject()! as RenderBox;
@@ -2067,7 +2169,7 @@ class ActionMenu extends StatelessWidget {
       return builder(context);
     }
     final child = MenuGestures(
-      onOpen: (position) => _openAt(context, position),
+      onOpen: (position) => openAt(context, position),
       child: builder(context),
     );
     if (!hasKeys) return child;
@@ -2077,7 +2179,7 @@ class ActionMenu extends StatelessWidget {
           SingleActivator(LogicalKeyboardKey.contextMenu),
           SingleActivator(LogicalKeyboardKey.f10, shift: true),
         ])
-          key: () => _openAt(context, null),
+          key: () => openAt(context),
       },
       child: child,
     );
@@ -2153,6 +2255,8 @@ class ListButton extends StatelessWidget {
     required this.colour,
     required this.onTap,
     this.label,
+    this.detail,
+    this.fullDetail,
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
@@ -2176,6 +2280,11 @@ class ListButton extends StatelessWidget {
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
+
+  /// Small, on a line of its own below the rest. It is cut off where it is too long, and the
+  /// tooltip has [fullDetail].
+  final String? detail;
+  final String? fullDetail;
   final String? label;
   final Color colour;
   final bool isBold;
@@ -2216,6 +2325,35 @@ class ListButton extends StatelessWidget {
         fontWeight: isBold ? FontWeight.bold : null,
       ),
     );
+    Widget words = sign == null
+        ? name
+        : Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [name, ?sign],
+          );
+    if (detail case final detail?) {
+      words = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          words,
+          Text(
+            detail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: palette.listMuted),
+          ),
+        ],
+      );
+    }
+    if (sign != null || detail != null) {
+      words = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: words,
+      );
+    }
     final row = Semantics(
       label: label ?? text,
       hint: tip,
@@ -2244,19 +2382,7 @@ class ListButton extends StatelessWidget {
                 spacing: 8,
                 children: [
                   leading ?? Icon(icon, size: 18, color: palette.listMuted),
-                  Expanded(
-                    child: sign == null
-                        ? name
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              children: [name, ?sign],
-                            ),
-                          ),
-                  ),
+                  Expanded(child: words),
                   if (trailing case final trailing?)
                     // The name keeps some room beside very large text.
                     ConstrainedBox(
@@ -2274,7 +2400,7 @@ class ListButton extends StatelessWidget {
     return tip == null
         ? row
         : Tooltip(
-            message: tip,
+            message: [tip, ?fullDetail].join('\n'),
             triggerMode: TooltipTriggerMode.manual,
             waitDuration: const Duration(milliseconds: 500),
             excludeFromSemantics: true,

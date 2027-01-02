@@ -9,6 +9,8 @@ import 'package:null9/notifications/notifier.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/state/session.dart';
 
+import 'package:null9/ai/models.dart';
+
 import 'fake_notices.dart';
 
 final _now = DateTime.utc(2026, 12, 26, 12);
@@ -21,6 +23,7 @@ ArrivedMessage _message({
   bool followed = false,
   Duration age = Duration.zero,
   String body = 'Dinner at eight?',
+  String? answer,
 }) => ArrivedMessage(
   serverId: 'home',
   serverName: 'Home',
@@ -40,6 +43,10 @@ ArrivedMessage _message({
     authorName: 'Ana',
     body: body,
     nonce: '$seq',
+    kind: answer == null ? MessageKind.person : MessageKind.aiAnswer,
+    aiAnswer: answer == null
+        ? null
+        : AiAnswer(text: answer, questionId: 'question'),
   ),
   isMention: mention,
   isFollowedThread: followed,
@@ -207,6 +214,23 @@ void main() {
       expect(system.visible, isEmpty);
     });
   });
+
+  test(
+    'an answer of the AI has a title of its own, and hides as others do',
+    () async {
+      await notifier.arrived(
+        _message(thread: 't', followed: true, answer: '**Yes**, at eight.'),
+      );
+      final notice = system.visible.values.single;
+      expect(notice.title, startsWith('The AI answered'));
+      expect(notice.body, '**Yes**, at eight.');
+      settings.value = settings.value.copyWith(hideText: true);
+      await notifier.arrived(
+        _message(seq: 11, thread: 't', followed: true, answer: 'No.'),
+      );
+      expect(system.visible.values.last.body, 'Sent a message');
+    },
+  );
 
   group('which messages', () {
     test('mentions and followed threads only, unless asked', () async {

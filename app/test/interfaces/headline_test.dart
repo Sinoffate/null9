@@ -75,6 +75,23 @@ void main() {
     expect(headlineOf(message, (id) => id), 'When?');
   });
 
+  test('a headline tells no spoiler', () {
+    String name(String id) => id;
+    final message = _message('**so** ||the ghost|| did');
+    expect(headlineOf(message, name), 'so ||the ghost|| did');
+    expect(headlineOf(message, name, hasSpoilers: true), 'so [Spoiler] did');
+    const file = SharedFile(
+      id: 'f',
+      name: 'ghost.png',
+      size: 10,
+      spoiler: (width: 4, height: 3),
+    );
+    final picture = _message('', files: [file]);
+    expect(headlineOf(picture, name, hasSpoilers: true), '[Spoiler]');
+    expect(pictureIn([picture]), isNotNull);
+    expect(pictureIn([picture], hasSpoilers: true), isNull);
+  });
+
   test('the signs that format a message are not part of its words', () {
     expect(_quote('this is **perfect**'), 'this is perfect');
     expect(_quote('waits `800 ms` first'), 'waits 800 ms first');

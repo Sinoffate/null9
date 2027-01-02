@@ -2,15 +2,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../ai/ai_api.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../celebrations/celebration_api.dart';
 import '../direct/direct_api.dart';
 import '../incidents/incident_api.dart';
+import '../game_shelf/shelf_api.dart';
+import '../game_news/game_news_api.dart';
 import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
 import '../tasks/task_api.dart';
 import '../tournaments/tournament_api.dart';
+import '../welcome/models.dart';
 import 'models.dart';
 
 /// Refuses everything that no guest may ask. Nothing of it ever reaches the server.
@@ -23,6 +28,10 @@ mixin _Closed {
 
 class _NoPermissions with _Closed implements PermissionApi {}
 
+class _NoAi with _Closed implements AiApi {}
+
+class _NoShelf with _Closed implements ShelfApi {}
+
 class _NoTasks with _Closed implements TaskApi {}
 
 class _NoIncidents with _Closed implements IncidentApi {}
@@ -30,6 +39,10 @@ class _NoIncidents with _Closed implements IncidentApi {}
 class _NoReports with _Closed implements ReportApi {}
 
 class _NoTournaments with _Closed implements TournamentApi {}
+
+class _NoCelebrations with _Closed implements CelebrationApi {}
+
+class _NoGameNews with _Closed implements GameNewsApi {}
 
 class _NoDirect with _Closed implements DirectApi {}
 
@@ -81,13 +94,21 @@ class GuestServer with _Closed implements Null9Api {
   @override
   final PermissionApi permissions = _NoPermissions();
   @override
+  final ShelfApi shelf = _NoShelf();
+  @override
   final TaskApi tasks = _NoTasks();
   @override
   final IncidentApi incidents = _NoIncidents();
   @override
+  final AiApi ai = _NoAi();
+  @override
   final ReportApi reports = _NoReports();
   @override
   final TournamentApi tournaments = _NoTournaments();
+  @override
+  final CelebrationApi celebrations = _NoCelebrations();
+  @override
+  final GameNewsApi gameNews = _NoGameNews();
   @override
   final DirectApi direct = _NoDirect();
   @override
@@ -104,6 +125,10 @@ class GuestServer with _Closed implements Null9Api {
 
   @override
   Future<String> sessionId() async => pass.sessionId;
+
+  /// Not for guests. Without this, the app would ask again and again.
+  @override
+  Future<Welcome?> welcome(String serverId) async => null;
 
   @override
   Future<List<ServerSummary>> servers() async => [_server];

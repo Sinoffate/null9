@@ -1,4 +1,5 @@
 import '../api/models.dart';
+import '../message_body/spoilers.dart';
 import '../screens/mentions.dart';
 import '../screens/parts.dart' show dayInWords;
 import '../times/moment.dart';
@@ -84,7 +85,7 @@ String entryText(
 
 String _lineOf(Message message, String? Function(String id) nameOf) {
   final text = readMoments(
-    readMentions(message.words, nameOf),
+    readMentions(withoutSpoilers(message.words), nameOf),
     isLocal: true,
   ).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).join(' ');
   return text.isNotEmpty ? text : message.files.firstOrNull?.name ?? 'A file';

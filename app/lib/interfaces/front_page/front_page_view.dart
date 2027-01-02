@@ -24,6 +24,7 @@ import '../../theme/palette.dart';
 import '../../times/moment.dart';
 import '../../theme/people_look.dart';
 import '../../theme/reading.dart';
+import '../../type_to_talk/reading_sign.dart';
 import '../interface_host.dart';
 import '../party.dart';
 import '../scene_pages.dart';
@@ -299,6 +300,8 @@ class _Masthead extends StatelessWidget {
               link('Streams', () => open(InterfacePage.streams)),
               if (host.session.hasEventsPage)
                 link('Events', () => open(InterfacePage.events)),
+              if (host.session.gamesPage case final title?)
+                link(title, () => open(InterfacePage.games)),
               if (host.session.seerrAddress != null)
                 link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),
@@ -503,7 +506,11 @@ class _OnAirState extends State<_OnAir> {
       ...facts.signs(context),
       if (facts.isPriority) Icon(Icons.star_border, size: 18, color: paper.ink),
       if (person.isPlayingSound && person.volume > 0)
-        Icon(Icons.music_note, size: 18, color: paper.ink),
+        Icon(
+          person.isReadingOut ? readsOutIcon : Icons.music_note,
+          size: 18,
+          color: paper.ink,
+        ),
     ];
     final face = Semantics(
       container: true,
@@ -514,6 +521,7 @@ class _OnAirState extends State<_OnAir> {
         if (facts.isBlocked) soundBlocked,
         if (facts.about.isNotEmpty) facts.about,
         if (facts.isPriority) 'Priority speaker',
+        if (person.isReadingOut && person.volume > 0) 'Reads out',
       ].join('. '),
       excludeSemantics: true,
       child: SizedBox(
@@ -902,6 +910,7 @@ String _headline(BuildContext context, InterfaceHost host, Message message) =>
       headlineOf(
         message,
         host.session.nameOf,
+        hasSpoilers: host.session.triesLater,
         timeInWords: host.session.triesLater
             ? (moment) => shortMoment(
                 moment,
@@ -963,7 +972,7 @@ class _Lead extends StatelessWidget {
     if (newest == null || roomForHeadline < 70) return const SizedBox.shrink();
     final headline = _headline(context, host, newest);
     final picture = FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     // Whole, and with at least three messages below it. One of those can be the picture
     // itself, in colour and as large.
@@ -1053,7 +1062,7 @@ class _PhoneLead extends StatelessWidget {
     final messages = timeline.hasNewer ? const <Message>[] : timeline.messages;
     final newest = newestIn(messages);
     final picture = newest != null && FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

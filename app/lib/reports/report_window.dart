@@ -15,6 +15,7 @@ import '../screens/call_places.dart';
 import '../screens/host_panel.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
+import '../message_body/spoilers.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -323,13 +324,25 @@ class _ReportWindowState extends State<_ReportWindow> {
   String _contactText(BuildContext context) =>
       hostContactText(_host ?? HostInfo.nothing, context);
 
+  /// Whoever reports something may not have opened its spoilers.
+  String _shown(String body) => withoutMomentMarks(
+    widget.session.triesLater ? withoutSpoilers(body) : body,
+  );
+
+  bool _hides(String body) =>
+      widget.session.triesLater && spoilersIn(body).isNotEmpty;
+
   Widget _about(BuildContext context) => switch (widget.subject) {
     ReportedMessage(:final message) => _Quote(
       title: '$_name, ${momentText(context, message.createdAt)}',
       text: message.body.isEmpty
           ? 'A message with files'
-          : withoutMomentMarks(message.body),
-      note: message.body.isEmpty ? _dontPass : null,
+          : _shown(message.body),
+      note: message.body.isEmpty
+          ? _dontPass
+          : _hides(message.body)
+          ? 'They also read what is hidden as a spoiler.'
+          : null,
     ),
     // Never the picture itself.
     ReportedFile(:final message, :final file) => _Quote(
@@ -417,7 +430,7 @@ class _ReportWindowState extends State<_ReportWindow> {
               visualDensity: VisualDensity.compact,
               value: _chosen.contains(text.id),
               title: Text(
-                StreamerScope.safeText(context, withoutMomentMarks(text.body)),
+                StreamerScope.safeText(context, _shown(text.body)),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -426,6 +439,8 @@ class _ReportWindowState extends State<_ReportWindow> {
                 () => isOn! ? _chosen.add(text.id) : _chosen.remove(text.id),
               ),
             ),
+          if (_excerpt.any(_hides))
+            const Muted('What is hidden as a spoiler is sent too.'),
           if (_isTooLong)
             const Problem('That is too much text for one report. Choose less.'),
         ],

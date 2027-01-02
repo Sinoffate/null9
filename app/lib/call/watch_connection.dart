@@ -48,6 +48,9 @@ class WatchConnection implements ShareConnection {
   VideoTrack? trackOf(Watch watch) => _shares?.trackOf(watch);
 
   @override
+  bool isPaused(Watch watch) => _shares?.isPaused(watch) ?? false;
+
+  @override
   bool hasSound(Watch watch) => _shares?.hasSound(watch) ?? false;
 
   @override
@@ -125,6 +128,8 @@ class WatchConnection implements ShareConnection {
           look();
         })
         ..on<TrackUnsubscribedEvent>((_) => look())
+        ..on<TrackMutedEvent>((_) => look())
+        ..on<TrackUnmutedEvent>((_) => look())
         ..on<RoomReconnectingEvent>((_) {
           encryption.checkEverythingAgain();
           look();

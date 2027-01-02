@@ -7,7 +7,9 @@ import 'call_access.dart';
 import 'call_details.dart';
 import 'check_microphone.dart';
 import 'cameras.dart';
+import 'cover.dart';
 import 'microphone_trouble.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
@@ -19,6 +21,7 @@ import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
 
+export 'cover.dart' show Covering;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
 
 /// Everything the app needs from a call.
@@ -145,14 +148,22 @@ abstract interface class CallService {
 
   /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
   /// no microphone and changes nothing about it, so it also works while muted. [sound] is
-  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1. The others see what it is
+  /// from [use].
   ///
   /// Call this only when the person asked for it. Throws a [CallException] if it can't.
-  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  });
   Future<void> stopSound();
 
   /// How much of the person's own sound the others have got, or null when none plays.
   Duration? get soundPosition;
+
+  /// What the person plays to the others now, or is about to. Null if that is nothing.
+  SentSound? get sentSound;
 
   /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
   Future<void> setSoundboardVolume(double volume);
@@ -244,6 +255,15 @@ abstract interface class CallService {
 
   Future<void> stopShare();
 
+  /// Shows viewers [cover] in place of what this person shares, or the screen again with
+  /// null. No new picture of the screen goes out from now on, but what is on its way still
+  /// arrives: [CallState.covering] says when viewers see nothing of it any more. The sound
+  /// of the computer stops too unless [Cover.keepsSound]. The microphone stays as it is.
+  ///
+  /// Every new share starts without a cover. Does nothing without a share, and for a
+  /// stream from OBS.
+  void cover(Cover? cover);
+
   /// Sets the server's limits, for this share and later ones.
   Future<void> limitShare(ShareLimits limits);
 
@@ -294,6 +314,9 @@ abstract interface class CallService {
 
   /// The cameras of the call, this person's own too.
   Cameras get cameras;
+
+  /// Makes this person louder while they talk softly, for this call only.
+  NightVoice get nightVoice;
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
@@ -350,7 +373,10 @@ enum MicrophoneProblem {
     'Null9 may not use your microphone. Allow it in the system settings.',
   ),
 
-  missing('No microphone', 'No microphone is connected.');
+  missing('No microphone', 'No microphone is connected.'),
+
+  /// The big screen on a TV never opens one.
+  listens('You only listen', 'Null9 uses no microphone on a TV.');
 
   const MicrophoneProblem(this.short, this.message);
 
@@ -392,6 +418,7 @@ class CallState {
     this.isStreaming = false,
     this.shareEncoder,
     this.shareFormat,
+    this.covering = Covering.off,
     this.heardByViewers = const {},
     this.phone = const PhoneBreak(),
   });
@@ -406,6 +433,9 @@ class CallState {
 
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
+
+  /// Whether nobody offers this person to talk.
+  bool get isOnlyListening => microphoneProblem == MicrophoneProblem.listens;
 
   /// Why others may hear this person badly. Comes once in a call, and stays until
   /// [CallService.closeMicrophoneTrouble].
@@ -484,6 +514,9 @@ class CallState {
 
   /// What it goes out as. Null unless this person chose a newer format.
   final FormatInUse? shareFormat;
+
+  /// How far the cover is that [CallService.cover] asked for.
+  final Covering covering;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
@@ -585,6 +618,7 @@ class CallPerson {
     this.deviceKey,
     this.isTalking = false,
     this.isPlayingSound = false,
+    this.isReadingOut = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -604,6 +638,10 @@ class CallPerson {
   /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
   /// or the media server could leave that out.
   final bool isPlayingSound;
+
+  /// Whether that sound is a line that they typed, in a computer's voice. This too is only
+  /// what their app and the media server say. It can never be true of a microphone.
+  final bool isReadingOut;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.
@@ -671,6 +709,15 @@ class AudioDevice {
 
   @override
   int get hashCode => Object.hash(id, name);
+}
+
+/// What someone plays into a call.
+enum SentSound {
+  /// From the soundboard.
+  board,
+
+  /// A typed line, in a computer's voice.
+  line,
 }
 
 enum ShareKind { screen, window, stream }

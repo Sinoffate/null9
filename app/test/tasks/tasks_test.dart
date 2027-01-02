@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/screens/message_tile.dart';
@@ -145,6 +146,21 @@ void main() {
     await tapOn(tester, find.text('Keep'));
     expect(find.text('Show the decision'), findsOneWidget);
     expect(find.text('Make a task'), findsOneWidget);
+  });
+
+  testDesktop('news of a game can not be kept', (tester) async {
+    opened.api.serverList = [_server(hasDecisions: true)];
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: 'January update',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    opened.api.post('netcode', 'News about a game', by: 'tess', news: news);
+    await opened.open(tester);
+    await tapOn(tester, find.byTooltip('Message options').first);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Keep'), findsNothing);
   });
 
   testDesktop('the tab is there once the channel has had a task', (

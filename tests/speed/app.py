@@ -40,9 +40,12 @@ FIRST_SCREEN = (488, 119)
 START_SHARE = (804, 653)
 WATCH = (132, 628)
 MESSAGES = (650, 300)
-# Where the messages are on the screen, when the window is where the window manager puts it.
-WINDOW = (5, 29)
-AREA = (WINDOW[0] + 272, WINDOW[1] + 130, 756, 480)
+# Where the window manager puts the window: in a frame, or without one where the app draws it.
+FRAMED, BARE = (5, 29), (0, 0)
+# How much lower everything at the top of the window is when the app draws the frame.
+OWN_TITLE = 31
+# Where the messages are on the screen, in both cases.
+AREA = (277, 159, 756, 480)
 # A ready-made theme that draws a picture behind the messages, as the app writes it.
 NORTHERN_LIGHTS = {
     "null9_theme": 2,
@@ -131,6 +134,9 @@ def run(*command, display=DISPLAY, **options):
 
 
 class App:
+    # How much lower everything at the top of the window is, as OWN_TITLE. Known after a start.
+    title = 0
+
     def __init__(self, folder, program, person, me, cores, pulse, noise, display):
         self.display = display
         self.folder, self.program, self.cores, self.pulse = folder, program, cores, pulse
@@ -283,8 +289,9 @@ async def time_start(app, screen):
             raise RuntimeError("The app shows nothing")
         await asyncio.sleep(0.005)
     await app.running()
-    if (place := screen.place(int(app.window))) != WINDOW:
+    if (place := screen.place(int(app.window))) not in (FRAMED, BARE):
         raise RuntimeError(f"The window is at {place}, so the wrong part of the screen was timed")
+    type(app).title = OWN_TITLE if place == BARE else 0
     return first - app.began, changed - app.began
 
 
@@ -397,7 +404,7 @@ async def join(app, live, voice, people):
     for _ in range(5):
         app.raise_window()
         await asyncio.sleep(0.5)
-        app.click(VOICE_CHANNEL)
+        app.click((VOICE_CHANNEL[0], VOICE_CHANNEL[1] + app.title))
         for _ in range(16):
             await asyncio.sleep(0.25)
             if len((live.presence or {}).get("calls", {}).get(voice, {})) == people:
@@ -478,7 +485,7 @@ async def scenes(options, result, apps, people, text, voice):
 
         other.click(SHARE)
         await asyncio.sleep(2)
-        other.click(FIRST_SCREEN)
+        other.click((FIRST_SCREEN[0], FIRST_SCREEN[1] + other.title))
         await asyncio.sleep(0.5)
         other.click(START_SHARE)
         await asyncio.sleep(3)

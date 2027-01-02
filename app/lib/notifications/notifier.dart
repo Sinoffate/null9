@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
@@ -26,6 +27,22 @@ class _Shown {
   final ArrivedMessage arrival;
 }
 
+/// What a notification about a knock is about. [userId] is null for this person's own.
+typedef KnockNotice = ({String channelId, String? userId});
+
+typedef KnockWords = ({
+  String title,
+  String body,
+
+  /// As in [Notice.isPrivate].
+  bool isPrivate,
+
+  /// Whether it can be answered right there.
+  bool hasAnswers,
+});
+
+enum KnockAnswer { open, notNow, letIn }
+
 /// Decides which messages become notifications, and clears them once they are read.
 class Notifier {
   Notifier({
@@ -44,6 +61,7 @@ class Notifier {
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
     this._onSleepAnswer,
+    this._onKnock,
     this._now = DateTime.now,
   });
 
@@ -83,6 +101,9 @@ class Notifier {
 
   /// Gets whether the person stays in the call that the sleep timer is about to leave.
   final void Function({required bool stays})? _onSleepAnswer;
+
+  /// The person clicked something about a knock.
+  final void Function(KnockNotice notice, KnockAnswer answer)? _onKnock;
 
   static bool _never() => false;
 
@@ -358,6 +379,9 @@ class Notifier {
             title: noticeTitle(arrival),
             body: switch (arrival.message.body) {
               _ when _settings.value.hideText => 'Sent a message',
+              _ when arrival.message.kind == MessageKind.aiAnswer => noticeText(
+                arrival.message.aiAnswer?.text ?? 'Open Null9 to read it.',
+              ),
               '' => 'Sent a file',
               _ => noticeText(_textOf(arrival)),
             },
@@ -555,7 +579,31 @@ class Notifier {
     if (id == _sleepId && const [_stay, _leave].contains(action)) {
       _onSleepAnswer?.call(stays: action == _stay);
     }
+    final answer = switch (action) {
+      _notNow => KnockAnswer.notNow,
+      _letIn => KnockAnswer.letIn,
+      _ => null,
+    };
+    if (answer != null) {
+      if (_takeKnock(id) case final notice?) _onKnock?.call(notice, answer);
+    }
     _others[id]?.call(action);
+  }
+
+  static const _timerId = -5;
+
+  /// Says that the timer of the call has ended.
+  Future<void> timeIsUp() async {
+    if (_settings.value.doNotDisturb) return;
+    await _inOrder(
+      () => _system.show(
+        const Notice(
+          id: _timerId,
+          title: 'Time is up',
+          body: 'The timer in your call has ended.',
+        ),
+      ),
+    );
   }
 
   static const _turnId = -9;
@@ -653,6 +701,33 @@ class Notifier {
     );
   }
 
+  /// Each knock has a number of its own, so that a press can't let in someone else who
+  /// knocked just then. They count down from here.
+  int _nextKnockId = -1000;
+  final _knocks = <int, KnockNotice>{};
+
+  /// Says that someone knocks on this person's call, or that someone let this person in.
+  Future<void> knocked(KnockNotice about, KnockWords words) {
+    final id = _nextKnockId--;
+    _knocks[id] = about;
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: noticeText(words.title),
+          body: noticeText(words.body),
+          isPrivate: words.isPrivate,
+          actions: words.hasAnswers
+              ? const [
+                  NoticeAction(_notNow, 'Not now'),
+                  NoticeAction(_letIn, 'Let in'),
+                ]
+              : const [],
+        ),
+      ),
+    );
+  }
+
   static const _copyId = -20;
 
   /// Says how saving a copy of a channel ended, while its window was closed.
@@ -671,6 +746,27 @@ class Notifier {
   Future<void> clearWarning(HealthPart about) =>
       _inOrder(() => _system.clear(_healthId(about)));
 
+  static const _notNow = 'not-now';
+  static const _letIn = 'let-in';
+
+  Future<void> clearKnocks(bool Function(KnockNotice notice) test) {
+    final gone = [
+      for (final MapEntry(:key, :value) in _knocks.entries)
+        if (test(value)) key,
+    ];
+    gone.forEach(_knocks.remove);
+    return Future.wait([
+      for (final id in gone) _inOrder(() => _system.clear(id)),
+    ]);
+  }
+
+  /// Not every system takes a notice away once it was clicked.
+  KnockNotice? _takeKnock(int id) {
+    final notice = _knocks.remove(id);
+    if (notice != null) unawaited(_inOrder(() => _system.clear(id)));
+    return notice;
+  }
+
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
@@ -682,6 +778,7 @@ class Notifier {
     _ids.clear();
     _read.clear();
     _alerted.clear();
+    _knocks.clear();
     return _inOrder(_system.clearAll);
   }
 
@@ -713,6 +810,9 @@ class Notifier {
   }
 
   void _opened(int id) {
+    if (_takeKnock(id) case final notice?) {
+      return _onKnock?.call(notice, KnockAnswer.open);
+    }
     if (id == _badgeId) return _openBadge();
     if (id == _copyId) return _openCopy?.call();
     if (_others[id] case final press?) return press(NoticeAction.open.id);

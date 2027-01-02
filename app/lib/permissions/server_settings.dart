@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../badges/badge_parts.dart';
 import '../badges/badges_page.dart';
+import '../game_servers/game_server_words.dart' show gameServersIcon;
+import '../game_servers/game_servers_page.dart';
 import '../gifs/emoji_and_gifs_page.dart';
+import '../game_news/game_news_page.dart';
+import '../game_news/news_post.dart' show newsIcon;
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
@@ -10,6 +14,7 @@ import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../updates/server_updates.dart';
+import '../welcome/welcome_settings.dart';
 import 'channels_page.dart';
 import 'invites_page.dart';
 import 'log_view.dart';
@@ -27,6 +32,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Server',
     [
       ('Server', Icons.dns_outlined, OverviewPlace()),
+      ('Welcome', Icons.waving_hand_outlined, WelcomePlace()),
       ('Emoji and GIFs', Icons.emoji_emotions_outlined, EmojiPlace()),
     ],
   ),
@@ -45,6 +51,13 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     [
       ('Reports', Icons.flag_outlined, ReportsPlace()),
       ('Log', Icons.history, LogPlace()),
+    ],
+  ),
+  (
+    'Connections',
+    [
+      ('Game servers', gameServersIcon, GameServersPlace()),
+      ('Game news', newsIcon, GameNewsPlace()),
     ],
   ),
   (
@@ -195,14 +208,17 @@ class ServerSettingsView extends StatelessWidget {
               ),
               PeoplePlace() => PeoplePage(session: session),
               EmojiPlace() => EmojiAndGifsPage(session: session),
+              WelcomePlace() => WelcomeSettings(session: session),
               InvitesPlace() => InvitesPage(session: session),
               BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
+              GameNewsPlace() => GameNewsPage(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,
                 showsWeek: showsWeek,
               ),
+              GameServersPlace() => GameServersPage(session: session),
               AccountsPlace() => AccountsPage(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },

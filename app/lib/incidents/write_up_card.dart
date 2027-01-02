@@ -84,6 +84,7 @@ class WriteUpCard extends StatelessWidget {
                 text: text,
                 mentionName: session.nameOf,
                 hasMoments: true,
+                hasSpoilers: true,
               ),
             if (left > 0 && channel != null && session.hasTasks(channel))
               TextButton.icon(
