@@ -117,6 +117,49 @@ void main() {
     });
   });
 
+  group('on Linux with xz', () {
+    final small = {
+      ...file(),
+      'system': 'linux-x64-xz',
+      'name': 'null9-linux-x64.tar.xz',
+      'size': 5,
+    };
+    UpdateFile parseXz(List<Object?> files) => UpdateFile.parse(
+      jsonEncode(list(files)),
+      version: version,
+      system: UpdateSystem.linuxXz,
+    );
+
+    test('takes the smaller archive, or the other from an older list', () {
+      final found = parseXz([file(), small]);
+      expect((found.system, found.size), (UpdateSystem.linuxXz, 5));
+      final older = parseXz([file()]);
+      expect((older.system, older.size), (UpdateSystem.linux, 7));
+    });
+
+    test('takes no other one when the entry of the smaller one is wrong', () {
+      for (final change in <Map<String, Object?>>[
+        {'name': 'null9-linux-x64.tar.gz'},
+        {'size': 0},
+        {'sha256': 'ab'},
+      ]) {
+        expect(
+          () => parseXz([
+            {...small, ...change},
+            file(),
+          ]),
+          throwsFormatException,
+          reason: '$change',
+        );
+      }
+    });
+
+    test('an app that does not know it passes over it', () {
+      final found = parse(list([small, file()]));
+      expect((found.system, found.size), (UpdateSystem.linux, 7));
+    });
+  });
+
   test('other phones never take the small file', () {
     final small = {
       ...file(),
