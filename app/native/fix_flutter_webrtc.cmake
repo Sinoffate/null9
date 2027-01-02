@@ -1,8 +1,8 @@
 # Fixes two crashes and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
-# what the soundboard, recording, placing people and a second sound device need, and shows video
-# with less work on Windows.
+# what the soundboard, recording, placing people, a second sound device and changing networks in a
+# call need, and shows video with less work on Windows.
 #
 # This compiles changed copies of five files, or seven on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
@@ -787,6 +787,34 @@ if(EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_encoded_video.h")
   target_sources(flutter_webrtc_plugin PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/stream_buffer/connect.cc")
   target_link_libraries(flutter_webrtc_plugin PRIVATE stream_buffer)
+endif()
+
+# Changing networks in a call. Sends over the network that the computer uses now, and gives up a
+# dead way sooner. webrtc/networks.patch adds it to our own build of WebRTC.
+set(connection_header "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_peerconnection.h")
+if(EXISTS "${connection_header}")
+  file(STRINGS "${connection_header}" can_prefer REGEX "PreferNetwork")
+  if(can_prefer)
+    replace_code([[
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]] [[
+  } else if (method_call.method_name().compare("null9PreferNetwork") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string kind = findString(params, "kind");
+    const libwebrtc::RTCNetworkKind preferred =
+        kind == "ethernet" ? libwebrtc::kEthernetNetwork
+        : kind == "wifi"   ? libwebrtc::kWifiNetwork
+        : kind == "mobile" ? libwebrtc::kCellularNetwork
+                           : libwebrtc::kAnyNetwork;
+    const int give_up_after = static_cast<int>(findLongInt(params, "giveUpAfter"));
+    const int check_every = static_cast<int>(findLongInt(params, "checkEvery"));
+    for (const auto& connection : peerconnections_)
+      connection.second->PreferNetwork(preferred, give_up_after, check_every);
+    result->Success();
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]])
+  endif()
 endif()
 
 compile_instead(flutter_webrtc.cc)
