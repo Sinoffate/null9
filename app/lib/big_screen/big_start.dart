@@ -4,10 +4,11 @@ import '../state/settings.dart';
 import 'big_screen.dart';
 
 /// Whether this device opens Null9 in big screen mode.
+/// Without a choice, only a TV does.
 extension BigScreenStart on Settings {
   static const _starts = 'big_screen.starts';
 
-  bool get startsInBigScreen => choice<bool>(_starts) ?? false;
+  bool get startsInBigScreen => choice<bool>(_starts) ?? isTv;
   set startsInBigScreen(bool starts) => setChoice(_starts, starts);
 
   /// Whether the person never said if they want it.

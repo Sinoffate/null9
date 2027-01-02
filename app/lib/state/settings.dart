@@ -301,6 +301,9 @@ class Settings extends ChangeNotifier {
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
 
+  /// Whether this is a TV, or a box for one. Set at the start.
+  bool isTv = false;
+
   static const _next = 'next.tried';
 
   /// Whether the app shows what is being built for 0.5.0. Everything that a person could

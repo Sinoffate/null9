@@ -966,18 +966,34 @@ class LiveKitCallService implements CallService {
     }
   }
 
+  /// Looks at once, for whoever knows that the answer is another one now.
+  void lookAtMicrophone() {
+    _looksNow = true;
+    unawaited(_lookAtMicrophone());
+  }
+
+  /// Kept while a look is not possible yet, such as while joining.
+  bool _looksNow = false;
+
   /// Notices that the person allowed or blocked the microphone, or plugged one in or out.
   Future<void> _lookAtMicrophone() async {
     final room = _room;
     // Unmuting looks for itself.
     if (room == null || _isLookingAtMicrophone || _openingFor != null) return;
     // On Windows this opens the device for a moment, so do it less when all is well.
-    if (_problem == null && (_microphone == null || ++_ticks % 5 != 0)) return;
+    if (!_looksNow &&
+        _problem == null &&
+        (_microphone == null || ++_ticks % 5 != 0)) {
+      return;
+    }
+    _looksNow = false;
     _isLookingAtMicrophone = true;
     final problem = await _findProblem(microphoneAccess.look);
     _isLookingAtMicrophone = false;
     if (_room != room || _openingFor != null) return;
     await _setProblem(problem);
+    // That answer may be from before.
+    if (_looksNow) await _lookAtMicrophone();
   }
 
   Future<void> _setProblem(MicrophoneProblem? problem) async {
@@ -993,7 +1009,7 @@ class LiveKitCallService implements CallService {
   Future<void> fixMicrophone() async {
     final room = _room;
     switch (_problem) {
-      case null || MicrophoneProblem.missing:
+      case null || MicrophoneProblem.missing || MicrophoneProblem.listens:
         return;
       case MicrophoneProblem.refused:
         final problem = await _findProblem(microphoneAccess.ask);
@@ -3153,6 +3169,8 @@ String? whyShareEnded(OwnShareEnd end) => switch (end) {
     'Your share ended, because you may not share your screen here.',
   OwnShareEnd.notPrivate =>
     'Your share ended, because the server broke a rule that keeps it private.',
+  // Only a terminal ends for want of an answer.
+  OwnShareEnd.noAnswer ||
   OwnShareEnd.failed => 'Your share ended, because it could not get its keys.',
 };
 

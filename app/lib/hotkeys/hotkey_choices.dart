@@ -51,6 +51,7 @@ enum HotkeyAction implements HotkeyUse {
   share('Share a screen or stop sharing', HotkeyReach.call),
   cover('Put up or take away the pause card', HotkeyReach.streaming),
   camera('Turn your camera on or off', HotkeyReach.call),
+  terminal('Pause my terminal', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   hand('Raise or lower your hand', HotkeyReach.call),
   rest('Be right back, or back again', HotkeyReach.call),

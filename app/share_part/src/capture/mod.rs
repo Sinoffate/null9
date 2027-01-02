@@ -38,6 +38,8 @@ pub enum Picture {
         time: i64,
         /// What it shows.
         mark: Mark,
+        /// Whether this is the smaller of two sizes. Each one comes on its own.
+        is_light: bool,
     },
 }
 
@@ -58,6 +60,17 @@ pub struct Wanted {
     pub turn: u64,
     /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
     pub cover: Option<Arc<Cover>>,
+    /// Encode every picture in this size too. Whoever can't, leaves it out, and the larger size
+    /// goes on.
+    pub light: Option<WantedLight>,
+}
+
+/// The same for the smaller of two sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WantedLight {
+    pub height: u32,
+    pub kbps: u32,
+    pub key_frame: bool,
 }
 
 /// The formats that turned out not to work in this share. H.264 takes their place.
@@ -78,9 +91,37 @@ impl Ruled {
 impl Wanted {
     /// What to begin with.
     fn first(settings: &Settings) -> Self {
-        let Limits { frame_rate, height, kbps } = settings.limits;
+        let Limits { frame_rate, height, kbps, .. } = settings.limits;
         let format = settings.format;
-        Self { frame_rate, height, kbps, key_frame: false, format, turn: 0, cover: None }
+        Self {
+            frame_rate,
+            height,
+            kbps,
+            key_frame: false,
+            format,
+            turn: 0,
+            cover: None,
+            // Only a connection can take it.
+            light: None,
+        }
+    }
+
+    /// What to want once this came from the share. There can be more than one picture before the
+    /// encoder hears of it, so what it was asked for before still counts.
+    pub fn then(&self, mut next: Self) -> Self {
+        next.key_frame |= self.key_frame;
+        if let (Some(before), Some(light)) = (self.light, &mut next.light) {
+            light.key_frame |= before.key_frame;
+        }
+        next
+    }
+
+    /// Forgets the key frames, because the encoder has heard of them.
+    pub fn clear_key_frames(&mut self) {
+        self.key_frame = false;
+        if let Some(light) = &mut self.light {
+            light.key_frame = false;
+        }
     }
 
     /// The mark for an encoded picture that shows the cover, if there is one.

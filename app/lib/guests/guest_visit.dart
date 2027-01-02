@@ -6,6 +6,7 @@ import '../api/live_updates.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../terminal/terminal_socket.dart';
 import '../voice_input/voice_input.dart';
 import 'guest_server.dart';
 import 'guest_session.dart';
@@ -111,6 +112,7 @@ class VisitTools {
     required this.voice,
     required this.store,
     required this.makeRoom,
+    this.connectTerminal,
     this.now = DateTime.now,
   });
 
@@ -124,6 +126,14 @@ class VisitTools {
 
   /// Leaves every other call of this device.
   final Future<void> Function() makeRoom;
+
+  /// Opens the connection of a terminal that someone shows. Null where that can't be.
+  final Future<TerminalSocket?> Function(
+    ServerAddress address,
+    String token,
+    String groupId,
+  )?
+  connectTerminal;
   final DateTime Function() now;
 }
 
@@ -361,6 +371,8 @@ class GuestVisit extends ChangeNotifier {
         pass: stay,
         connect: () => _tools.connect(stay.address, stay.token),
       ),
+      connectTerminal: (groupId) async =>
+          _tools.connectTerminal?.call(stay.address, stay.token, groupId),
       address: stay.address,
       voice: _tools.voice,
       deviceKey: _StayKey(this),

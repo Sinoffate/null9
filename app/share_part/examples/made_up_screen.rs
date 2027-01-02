@@ -25,6 +25,10 @@ use pattern::{HEIGHT, WIDTH, draw};
 /// Pictures 0 to 299, that x264 made. Only the first is a key frame.
 const CLIP: &[u8] = include_bytes!("../tests/covered/screen.h264");
 
+/// The same in half the size.
+const SMALL_CLIP: &[u8] = include_bytes!("../tests/covered/screen_small.h264");
+const SMALL_COVER: &[u8] = include_bytes!("../tests/covered/cover_small.h264");
+
 /// 30 pictures of the cover in tests/covered.rs, made in the same way.
 const COVER: &[u8] = include_bytes!("../tests/covered/cover.h264");
 
@@ -52,6 +56,9 @@ impl Source for MadeUp {
     fn run(mut self, _: &Settings, mut show: Show, _: &Previews) -> Why {
         let card = if self.encoded_for.is_zero() { vec![] } else { frames(CLIP) };
         let covers = frames(COVER);
+        // They always go along with the larger ones, and begin anew together with them.
+        let (small_card, small_covers) = (frames(SMALL_CLIP), frames(SMALL_COVER));
+        let mut has_light = false;
         let start = Instant::now();
         let mut waiting = VecDeque::new();
         // Numbers of the card's clip are never used again, so that nobody mixes them up.
@@ -66,25 +73,36 @@ impl Source for MadeUp {
                 wanted
             } else if start.elapsed() < self.encoded_for {
                 // The first picture after a change still shows what came before.
-                let clip = if mark.is_cover { &covers } else { &card };
-                let Frame { data, is_key } = &clip[next];
+                let (clip, small) =
+                    if mark.is_cover { (&covers, &small_covers) } else { (&card, &small_card) };
                 if !mark.is_cover {
                     self.write_down(next as u16);
                 }
-                let wanted = show(Some(Picture::Encoded {
-                    encoder: Encoder::Nvenc,
-                    format: Format::H264,
-                    frame: Frame { data: data.clone(), is_key: *is_key },
-                    size: (WIDTH, HEIGHT),
-                    captured: (WIDTH, HEIGHT),
-                    time: start.elapsed().as_micros() as i64,
-                    mark,
-                }));
+                let mut give = |Frame { data, is_key }: &Frame, scale, is_light| {
+                    show(Some(Picture::Encoded {
+                        encoder: Encoder::Nvenc,
+                        format: Format::H264,
+                        frame: Frame { data: data.clone(), is_key: *is_key },
+                        size: (WIDTH / scale, HEIGHT / scale),
+                        captured: (WIDTH, HEIGHT),
+                        time: start.elapsed().as_micros() as i64,
+                        mark,
+                        is_light,
+                    }))
+                };
+                let before = has_light.then(|| give(&small[next], 2, true));
+                let wanted = give(&clip[next], 1, false);
+                let wanted = match before {
+                    Some(before) => before.then(wanted),
+                    None => wanted,
+                };
+                has_light = wanted.light.is_some();
                 let before = mark;
                 mark = wanted.mark();
                 mark.is_cover &= !self.draws_no_cover;
                 next = match () {
                     () if wanted.key_frame => 0,
+                    () if wanted.light.is_some_and(|light| light.key_frame) => 0,
                     // Like a real encoder, it makes no key frame of its own for this.
                     () if mark.is_cover != before.is_cover => 1,
                     () => (next + 1) % clip.len(),

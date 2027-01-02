@@ -11,6 +11,7 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
+import 'package:null9/terminal/terminal_socket.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
@@ -94,6 +95,10 @@ class _Server implements WatchServer {
   @override
   List<String> sharesOf(String channelId, String userId) =>
       shares[userId] ?? const [];
+  @override
+  List<String> terminalsOf(String channelId, String userId) => const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async => null;
   @override
   Map<String, String> streamsIn(String channelId) => streams;
   @override

@@ -69,6 +69,17 @@ overlay() {
         docker compose -f compose.yaml -f compose.spare.yaml "$@"
 }
 start() { dc up -d --no-build "$@" > spare/log 2>&1 || { cat spare/log >&2; return 1; }; }
+# On a slow disk, Docker's list can still say "running" for a moment after the stop. "up" goes by
+# that list, and would leave the container off. So this ends only once the list is right.
+stop() {
+    dc --profile backups stop "$@" > /dev/null 2>&1
+    for _ in $(seq 60); do
+        running=$(dc --profile backups ps -q --status running "$@" 2> /dev/null) || running=unknown
+        [ -n "$running" ] || return 0
+        sleep 1
+    done
+    return 1
+}
 
 # Folders that the containers look into. Nothing in these two is secret, and backups.sh may run as
 # someone else.

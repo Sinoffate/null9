@@ -13,6 +13,8 @@ import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'big_screen/big_start.dart';
 import 'big_screen/pads.dart';
+import 'call/microphone_access.dart';
+import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
@@ -114,6 +116,7 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  settings.isTv = await isTv();
   final asksForBigScreen = startBigScreen(
     settings,
     isGamingMode: isSteamGamingMode(),
@@ -153,13 +156,30 @@ Future<void> main(List<String> arguments) async {
       final use => use?.title ?? id,
     },
   );
-  final calls = LiveKitCallService(sharePart: SharePart.installed());
+  bool onlyListens() => chosenInterface(settings)?.isBigScreen ?? false;
+  // Everything that opens a microphone asks this one.
+  final tvMicrophone = settings.isTv
+      ? TvMicrophoneAccess(onlyListens: onlyListens)
+      : null;
+  final calls = LiveKitCallService(
+    sharePart: SharePart.installed(),
+    microphoneAccess: tvMicrophone,
+  );
+  if (settings.isTv) {
+    var didOnlyListen = onlyListens();
+    settings.addListener(() {
+      if (onlyListens() == didOnlyListen) return;
+      didOnlyListen = !didOnlyListen;
+      // Someone may talk in a call now.
+      calls.lookAtMicrophone();
+    });
+  }
   CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,
-    test: LoopbackMicrophoneTest(),
-    recorder: MicrophoneRecorder(calls),
+    test: LoopbackMicrophoneTest(access: tvMicrophone),
+    recorder: MicrophoneRecorder(calls, access: tvMicrophone),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
@@ -297,7 +317,6 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
-  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -317,7 +336,6 @@ Future<void> main(List<String> arguments) async {
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       pads: pads,
       asksForBigScreen: asksForBigScreen,
-      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {

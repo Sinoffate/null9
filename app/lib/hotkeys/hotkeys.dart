@@ -176,8 +176,13 @@ class Hotkeys extends ChangeNotifier {
   }
 
   /// Handles a key that this app's window received, while [held] are down. Returns whether
-  /// it was a hotkey.
-  bool pressInWindow(KeyEvent event, Set<PhysicalKeyboardKey> held) {
+  /// it was a hotkey. With [onlyInCall], those for the window do nothing, because the key is
+  /// for something else.
+  bool pressInWindow(
+    KeyEvent event,
+    Set<PhysicalKeyboardKey> held, {
+    bool onlyInCall = false,
+  }) {
     // Right Alt is AltGr, which types characters.
     if (_isQuiet ||
         event is! KeyDownEvent ||
@@ -199,6 +204,7 @@ class Hotkeys extends ChangeNotifier {
     for (final action in _choices.uses) {
       // Nothing tells for certain that the window hears about the release.
       if (action.isHeld || _choices[action] != pressed) continue;
+      if (onlyInCall && action.reach != HotkeyReach.call) return false;
       // The system reports this press as well, so it must not count here too.
       final works = switch (action.reach) {
         HotkeyReach.app => true,

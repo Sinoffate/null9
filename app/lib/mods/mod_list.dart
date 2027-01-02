@@ -175,9 +175,10 @@ ModList? readModFolder(
   }
 }
 
-/// The files under [folder] that end with [ending], in lower case. [isAll] is false if there
-/// are too many folders. Folders that can't be read count as empty.
-({List<ModPlace> files, bool isAll}) findModFiles(
+/// The files under [folder] that end with [ending], in lower case. Null if [folder] can't be
+/// read. [isAll] is false if there are too many folders, or one of them can't be read. It
+/// follows links, because people and mod managers keep mods in other places with them.
+({List<ModPlace> files, bool isAll})? findModFiles(
   String folder,
   String ending,
 ) {
@@ -187,6 +188,7 @@ ModList? readModFolder(
   // Links can lead back to a folder above them.
   final seen = <String>{};
   final waiting = [(folder, 0)];
+  var isAll = true;
   while (waiting.isNotEmpty) {
     final (path, depth) = waiting.removeLast();
     try {
@@ -202,10 +204,11 @@ ModList? readModFolder(
         }
       }
     } on FileSystemException {
-      continue;
+      if (depth == 0) return null;
+      isAll = false;
     }
   }
-  return (files: files, isAll: true);
+  return (files: files, isAll: isAll);
 }
 
 /// Reads the mods in [places]. [modsIn] throws a [ModFileException] or [FormatException] for

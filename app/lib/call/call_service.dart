@@ -373,7 +373,10 @@ enum MicrophoneProblem {
     'Null9 may not use your microphone. Allow it in the system settings.',
   ),
 
-  missing('No microphone', 'No microphone is connected.');
+  missing('No microphone', 'No microphone is connected.'),
+
+  /// The big screen on a TV never opens one.
+  listens('You only listen', 'Null9 uses no microphone on a TV.');
 
   const MicrophoneProblem(this.short, this.message);
 
@@ -430,6 +433,9 @@ class CallState {
 
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
+
+  /// Whether nobody offers this person to talk.
+  bool get isOnlyListening => microphoneProblem == MicrophoneProblem.listens;
 
   /// Why others may hear this person badly. Comes once in a call, and stays until
   /// [CallService.closeMicrophoneTrouble].
