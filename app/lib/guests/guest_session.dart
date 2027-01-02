@@ -2,6 +2,7 @@ import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
 import '../friends/friends.dart';
 import '../api/models.dart';
+import '../api/null9_api.dart';
 import '../state/known_devices.dart';
 import '../state/session.dart';
 import 'guest_server.dart';
@@ -50,6 +51,14 @@ class GuestSession extends Session {
   @override
   String muteReason(Channel channel) =>
       isHereToListen ? 'You are here to listen' : "You can't speak right now";
+
+  /// The server closes the connection of a guest only once their pass is over, and "me" asks
+  /// nobody here.
+  @override
+  Future<bool> askWhyEnded() async {
+    api.onSignedOut?.call(ApiProblem.signedOut);
+    return true;
+  }
 
   // The key of a guest is gone after the call, and so are those that they compared.
   @override

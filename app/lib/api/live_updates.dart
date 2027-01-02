@@ -260,12 +260,14 @@ sealed class LiveUpdate {
     'event_reminder_changed' => LiveEventReminderChanged(
       json['event_id'] as String,
     ),
+    'sign_in_rests' => LiveSignInRests(DateTime.parse(json['at'] as String)),
     'health' => LiveHealth(HealthWarning.readAll(json['warnings'])),
     'hand_lowered' => LiveHandLowered(
       json['channel_id'] as String,
       by: json['by'] as String,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
+    'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
     'friends_changed' => const LiveFriendsChanged(),
     'task_given' => LiveTaskGiven(
@@ -290,6 +292,14 @@ sealed class LiveUpdate {
         by: json['by'] as String,
         toChannelId: json['to_channel_id'] as String?,
       );
+}
+
+/// The login service can't confirm the sign-in of this session, which the server pauses [at]
+/// some time if that stays so.
+class LiveSignInRests extends LiveUpdate {
+  const LiveSignInRests(this.at);
+
+  final DateTime at;
 }
 
 /// A stream that others can ask to watch, in the call or not.
@@ -568,6 +578,11 @@ class LivePoke extends LiveUpdate {
   final String message;
 }
 
+/// A device changed something that all of the person's devices have in common.
+class LiveSettingsChanged extends LiveUpdate {
+  const LiveSettingsChanged();
+}
+
 /// Someone whom this person follows went live.
 class LiveStreamStarted extends LiveUpdate {
   const LiveStreamStarted({
@@ -675,6 +690,8 @@ class LiveUpdates {
   /// The last event seen in each server.
   final Map<String, int> Function() cursors;
   final void Function(LiveUpdate update) onUpdate;
+
+  /// The server takes the session no more, and doesn't say here why.
   final void Function() onSignedOut;
 
   /// The account was deleted, here or on another device.
@@ -683,6 +700,9 @@ class LiveUpdates {
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
   static const sessionEnded = 4001;
+
+  /// The login service can't confirm the sign-in. See [ApiProblem.resting].
+  static const sessionRests = 4003;
   static const accountDeleted = 4002;
   static const _longestWait = 30;
 
@@ -769,7 +789,7 @@ class LiveUpdates {
       }
       if (attempt != _attempt) return;
       code = socket.closeCode;
-      if (code == sessionEnded) {
+      if (code case sessionEnded || sessionRests) {
         lost();
         return _end();
       }
@@ -785,7 +805,7 @@ class LiveUpdates {
       if (attempt != _attempt) return;
     }
     _socket = null;
-    lost(_waitThenRetry());
+    lost(tryLater());
   }
 
   void _end() {
@@ -793,14 +813,15 @@ class LiveUpdates {
     onSignedOut();
   }
 
-  /// Answers how long it waits.
-  Duration _waitThenRetry() {
+  /// Connects again after a while, which grows with each failure. Answers how long it waits.
+  Duration tryLater() {
     final seconds = min(_longestWait, 1 << min(_failures++, 5));
     // Spread out, so that a restarted server is not asked by everyone at once.
     final wait = Duration(
       milliseconds: seconds * 1000 - _random.nextInt(seconds * 250),
     );
     status.value = LiveStatus(retryAt: DateTime.now().add(wait));
+    _retry?.cancel();
     _retry = Timer(wait, start);
     return wait;
   }

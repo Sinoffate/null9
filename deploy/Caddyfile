@@ -53,6 +53,16 @@
 		rewrite /invite.html
 		file_server
 	}
+	# check.sh asks this by the server's name, to see whether a web proxy in front passes on what
+	# a live connection needs.
+	handle /live-check {
+		@live {
+			header Connection *pgrade*
+			header Upgrade websocket
+		}
+		respond @live "live: yes"
+		respond "live: no"
+	}
 	handle / {
 		respond "This is a Null9 server."
 	}

@@ -20,6 +20,7 @@ import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
+import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
@@ -85,12 +86,24 @@ class FakeDecision {
   );
 }
 
+/// How a log calls what shows that it is the person.
+String said(Identity who) => switch (who) {
+  Password(:final text) => text,
+  FreshSignIn(:final login) => switch (login.toJson()['ticket']) {
+    final ticket? => 'ticket $ticket',
+    null => 'a login',
+  },
+};
+
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   String? token;
   @override
-  void Function()? onSignedOut;
+  void Function(ApiProblem why)? onSignedOut;
+
+  /// Why the server takes the token no more. Null while it does.
+  ApiProblem? ended;
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
@@ -288,7 +301,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   void _check(String what) {
     log.add(what);
     if (failure case final failure?) {
-      if (failure.problem == ApiProblem.signedOut) onSignedOut?.call();
+      if (failure.isSignedOut || failure.problem == ApiProblem.resting) {
+        onSignedOut?.call(failure.problem);
+      }
       throw failure;
     }
   }
@@ -320,6 +335,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     Proof? proof,
   }) async {
     _check('sign in $username');
+    if (signInFailure case final failure?) throw failure;
     _checkProof(proof);
     return SignedIn(account, 'token-of-$username');
   }
@@ -429,11 +445,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<AuthenticatorKey> startTwoFactor(
-    String password, {
-    Proof? proof,
-  }) async {
-    _check('start two-factor with $password');
+  Future<AuthenticatorKey> startTwoFactor(Identity who, {Proof? proof}) async {
+    _check('start two-factor with ${said(who)}');
     _checkProof(proof);
     return AuthenticatorKey('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
   }
@@ -451,16 +464,16 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) async {
-    _check('new recovery codes with $password');
+  Future<List<String>> newRecoveryCodes(Identity who, {Proof? proof}) async {
+    _check('new recovery codes with ${said(who)}');
     _checkProof(proof);
     recoveryCodesLeft = 8;
     return recoveryCodeList;
   }
 
   @override
-  Future<void> turnOffTwoFactor(String password, {Proof? proof}) async {
-    _check('turn off two-factor with $password');
+  Future<void> turnOffTwoFactor(Identity who, {Proof? proof}) async {
+    _check('turn off two-factor with ${said(who)}');
     _checkProof(proof);
     twoFactorOn = false;
     securityKeys.clear();
@@ -468,15 +481,15 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) async {
-    _check('remove the app with $password');
+  Future<void> removeAuthenticatorApp(Identity who, {Proof? proof}) async {
+    _check('remove the app with ${said(who)}');
     _checkProof(proof);
     twoFactorOn = false;
   }
 
   @override
-  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) async {
-    _check('start a key with $password');
+  Future<KeyChallenge> startSecurityKey(Identity who, {Proof? proof}) async {
+    _check('start a key with ${said(who)}');
     _checkProof(proof);
     _challenges++;
     return KeyChallenge(challengeId, {
@@ -513,17 +526,17 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> removeSecurityKey(
     String keyId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    _check('remove the key $keyId with $password');
+    _check('remove the key $keyId with ${said(who)}');
     _checkProof(proof);
     securityKeys.removeWhere((key) => key.id == keyId);
   }
 
   @override
-  Future<CardChallenge> startCard(String password, {Proof? proof}) async {
-    _check('start a card with $password');
+  Future<CardChallenge> startCard(Identity who, {Proof? proof}) async {
+    _check('start a card with ${said(who)}');
     _checkProof(proof);
     _challenges++;
     return _cardChallenge;
@@ -551,12 +564,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
-  Future<void> removeCard(
-    String cardId,
-    String password, {
-    Proof? proof,
-  }) async {
-    _check('remove the card $cardId with $password');
+  Future<void> removeCard(String cardId, Identity who, {Proof? proof}) async {
+    _check('remove the card $cardId with ${said(who)}');
     _checkProof(proof);
     cards.removeWhere((card) => card.id == cardId);
   }
@@ -584,6 +593,98 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<StartedLogin> startLogin(
+    String secretHash,
+    WayBack back, {
+    Newcomer? newcomer,
+  }) async {
+    _check(
+      'start a login${newcomer == null ? '' : ' for ${newcomer.toJson()}'}',
+    );
+    _failLogin();
+    return startedLogin;
+  }
+
+  /// Where the browser goes.
+  StartedLogin startedLogin = StartedLogin(
+    'attempt',
+    Uri.parse('https://login.example.org/authorize?state=1'),
+  );
+
+  /// What goes wrong with the password at sign-in, and with nothing else.
+  ApiException? signInFailure;
+
+  /// What goes wrong with the next requests about the login service, one each.
+  final loginFailures = <ApiException>[];
+
+  void _failLogin() {
+    if (loginFailures.isNotEmpty) throw loginFailures.removeAt(0);
+  }
+
+  @override
+  Future<SignedIn> signInWithLogin(
+    FinishedLogin login, {
+    Newcomer? newcomer,
+    String? code,
+    Proof? proof,
+  }) async {
+    _check(
+      'sign in with ${said(FreshSignIn(login))}'
+      '${newcomer == null ? '' : ' as ${newcomer.username}'}'
+      '${code == null ? '' : ' and $code'}'
+      '${proof == null ? '' : ' and ${proof.toJson()}'}',
+    );
+    _failLogin();
+    return SignedIn(account, 'token of the login');
+  }
+
+  @override
+  Future<StartedLogin> startOwnLogin(
+    String secretHash,
+    WayBack back,
+    LoginAim aim,
+  ) async {
+    _check('start a login to ${aim.toJson()}');
+    _failLogin();
+    return startedLogin;
+  }
+
+  @override
+  Future<void> confirmLogin(FinishedLogin login, LoginAim aim) async {
+    _check('confirm ${aim.toJson()} with ${said(FreshSignIn(login))}');
+    _failLogin();
+  }
+
+  @override
+  Future<String> tieAccount(
+    FinishedLogin login, {
+    required String password,
+    Proof? proof,
+  }) async {
+    _check('tie with $password and ${said(FreshSignIn(login))}');
+    onTie?.call();
+    _failLogin();
+    return 'token of the tie';
+  }
+
+  /// Runs before the server answers that the account is tied.
+  void Function()? onTie;
+  OwnLogin? own;
+  List<TiedAccount>? tied;
+
+  @override
+  Future<OwnLogin?> ownLogin() async {
+    _check('own login');
+    return own;
+  }
+
+  @override
+  Future<List<TiedAccount>?> tiedAccounts() async {
+    _check('tied accounts');
+    return tied;
+  }
+
+  @override
   Future<void> signOut() async {
     _check('sign out');
     await onSignOut?.call();
@@ -595,6 +696,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<Account> me() async {
     _check('me');
+    if (ended case final why?) {
+      onSignedOut?.call(why);
+      throw ApiException(why, 'The session is over.');
+    }
     return account;
   }
 
@@ -1071,8 +1176,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   void Function()? onUpdateServer;
 
   @override
-  Future<void> updateServer(String password, {Proof? proof}) async {
-    _check('update the server with $password');
+  Future<void> updateServer(Identity who, {Proof? proof}) async {
+    _check('update the server with ${said(who)}');
     _checkProof(proof);
     onUpdateServer?.call();
   }
@@ -1095,8 +1200,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Completer<void>? holdDeletion;
 
   @override
-  Future<void> deleteAccount(String password) async {
-    log.add('delete account with $password');
+  Future<void> deleteAccount(Identity who, {Proof? proof}) async {
+    log.add('delete account with ${said(who)}');
     onDeleteAccount?.call();
     await holdDeletion?.future;
     if (failure case final failure?) throw failure;
@@ -1106,10 +1211,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> handOver(
     String serverId,
     String userId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    _check('hand $serverId to $userId with $password');
+    _check('hand $serverId to $userId with ${said(who)}');
     _checkProof(proof);
     serverList = [
       for (final server in serverList)
@@ -1128,10 +1233,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> deleteServer(
     String serverId,
-    String password, {
+    Identity who, {
     Proof? proof,
   }) async {
-    _check('delete server $serverId with $password');
+    _check('delete server $serverId with ${said(who)}');
     _checkProof(proof);
     serverList = [
       for (final server in serverList)
@@ -1313,12 +1418,24 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     int? before,
   }) async {
     _check('search $query');
+    final inPictures = {
+      for (final MapEntry(key: id, value: words) in words.entries)
+        if (words.contains(query)) id,
+    };
     final page = await _page(
-      posted.where((m) => m.body.contains(query)),
+      posted.where(
+        (m) =>
+            m.body.contains(query) ||
+            m.files.any((file) => inPictures.contains(file.id)),
+      ),
       before,
       null,
     );
-    return MessagePage(page.messages.reversed.toList(), hasMore: page.hasMore);
+    return MessagePage(
+      page.messages.reversed.toList(),
+      hasMore: page.hasMore,
+      foundInPictures: inPictures,
+    );
   }
 
   @override
@@ -2034,6 +2151,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     contents[fileId] = bytes;
   }
 
+  /// The words in each picture, by the id of its file.
+  final Map<String, String> words = {};
+
+  /// Why the server takes no words.
+  ApiException? wordsFailure;
+
+  @override
+  Future<void> setPictureWords(String fileId, String words) async {
+    _check('words $fileId');
+    if (wordsFailure case final failure?) throw failure;
+    this.words[fileId] = words;
+  }
+
+  @override
+  Future<String> pictureWords(String fileId) async {
+    _check('show words $fileId');
+    return words[fileId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<void> removePictureWords(String fileId) async {
+    _check('remove words $fileId');
+    words.remove(fileId);
+  }
+
   @override
   Future<void> uploadBackupPart(
     String partId,
@@ -2483,6 +2626,28 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     final answer = notifications;
     await holdNotifications?.future;
     return answer;
+  }
+
+  /// What the person's devices have in common, as JSON.
+  Map<String, Object?> shared = {};
+
+  /// What was sent, one for each time.
+  final sharedChanges = <Map<String, Object?>>[];
+
+  /// Thrown instead of keeping or giving any of it.
+  ApiException? sharedFailure;
+
+  @override
+  Future<Map<String, Object?>> sharedSettings() async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    return jsonDecode(jsonEncode(shared)) as Map<String, Object?>;
+  }
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    sharedChanges.add(settings);
+    shared = {...shared, ...settings};
   }
 
   @override

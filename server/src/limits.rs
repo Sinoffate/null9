@@ -66,6 +66,7 @@ pub struct Limits {
     two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
+    settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     shelf: Bucket<Uuid>,
     link_previews: Bucket<Uuid>,
@@ -156,6 +157,7 @@ impl Default for Limits {
             two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
+            settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
             shelf: Bucket::new(30.0, 0.5),
@@ -330,6 +332,11 @@ impl Limits {
     /// For a theme or a sound pack.
     pub fn theme(&self, user: Uuid) -> Result<()> {
         self.themes.take(user)
+    }
+
+    /// All of the person's devices load their settings again.
+    pub fn settings(&self, user: Uuid) -> Result<()> {
+        self.settings.take(user)
     }
 
     pub fn emoji(&self, user: Uuid) -> Result<()> {

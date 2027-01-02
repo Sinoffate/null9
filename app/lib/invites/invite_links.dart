@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -5,9 +7,15 @@ import '../api/server_address.dart';
 import '../guests/models.dart';
 import '../state/settings.dart';
 
+/// What the browser brings back after a sign-in at the login service of [server].
+typedef LoginTicket = ({ServerAddress server, String ticket});
+
 /// Invites and guest passes that the system hands over, because someone pressed "I have Null9 already" on
 /// the page of a server. Any page or program can do the same, so a link only ever leads to a
 /// question, and one that is not exactly one of them does nothing.
+///
+/// On Android, the browser also comes back here after a sign-in at a login service. That counts
+/// only while the app waits for it.
 ///
 /// The other half is `LinkChannel` on Android, and `links` in `linux/runner` and
 /// `windows/runner`.
@@ -42,8 +50,25 @@ class InviteLinks extends ChangeNotifier {
     return pass;
   }
 
+  final _tickets = StreamController<LoginTicket>.broadcast();
+  Stream<LoginTicket> get tickets => _tickets.stream;
+
+  static final _signedIn = RegExp(
+    r'^null9://([A-Za-z0-9.:[\]-]{1,260})/signed-in#([A-Za-z0-9_-]{20,200})$',
+  );
+
   void open(Object? link) {
-    if (link is! String || !_settings.triesLater) return;
+    if (link is! String) return;
+    if (_signedIn.firstMatch(link) case final match?) {
+      try {
+        final server = ServerAddress.parse('https://${match[1]}');
+        _tickets.add((server: server, ticket: match[2]!));
+      } on FormatException {
+        // Not from a server.
+      }
+      return;
+    }
+    if (!_settings.triesLater) return;
     if (GuestLink.read(link) case final pass?) {
       _waitingPass = pass;
       return notifyListeners();
@@ -57,6 +82,7 @@ class InviteLinks extends ChangeNotifier {
   @override
   void dispose() {
     _channel.setMethodCallHandler(null);
+    unawaited(_tickets.close());
     super.dispose();
   }
 }

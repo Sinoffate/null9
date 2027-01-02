@@ -69,9 +69,10 @@ class GuestServer with _Closed implements Null9Api {
   @override
   set token(String? token) => _api.token = token;
   @override
-  void Function()? get onSignedOut => _api.onSignedOut;
+  void Function(ApiProblem why)? get onSignedOut => _api.onSignedOut;
   @override
-  set onSignedOut(void Function()? tell) => _api.onSignedOut = tell;
+  set onSignedOut(void Function(ApiProblem why)? tell) =>
+      _api.onSignedOut = tell;
   @override
   GuestApi get guests => _api.guests;
   @override

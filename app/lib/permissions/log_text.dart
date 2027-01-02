@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
+
 import '../api/models.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import 'models.dart';
 import 'names.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -327,6 +330,11 @@ String _roleChange(Session session, LogEntry entry) {
     ('permissions', 'now allows', 'no longer allows'),
     ('always', 'now always allows', 'no longer always allows'),
     ('never', 'now never lets them', 'no longer says never about'),
+    (
+      'own_only',
+      'no longer lets them give to others',
+      'now lets them give to others',
+    ),
   ]) {
     if (_change(details, list) case (final from, final to)) {
       final old = _names(from), names = _names(to);
@@ -350,6 +358,30 @@ String _roleChange(Session session, LogEntry entry) {
       for (final key in from.keys)
         if (!to.containsKey(key))
           'took away the limit: ${RoleLimit.named(key)?.title ?? key}',
+    ]);
+  }
+  // Names, because those roles may be gone by now.
+  if (_change(details, 'givers') case (final from, final to)) {
+    final old = _names(from), names = _names(to);
+    for (final (what, changed) in [
+      ('now lets these roles give it', names.difference(old)),
+      ('no longer lets these roles give it', old.difference(names)),
+    ]) {
+      if (changed.isNotEmpty) parts.add('$what: ${listed(changed)}');
+    }
+  }
+  if (_change(details, 'protection') case (final Json from, final Json to)) {
+    final changed = {
+      for (final MapEntry(:key, :value) in to.entries)
+        if (!setEquals(_names(from[key]), _names(value)) ||
+            !from.containsKey(key))
+          key: value,
+    };
+    parts.addAll([
+      for (final text in protectionTexts(changed)) 'set who can act: $text',
+      for (final key in from.keys)
+        if (!to.containsKey(key))
+          'lets anyone act again: ${Act.named(key)?.title ?? key}',
     ]);
   }
   return 'changed the role $name${parts.isEmpty ? '' : ': '}'

@@ -15,6 +15,7 @@ import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/run_timer/run.dart';
 import 'package:null9/start/start_choice.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/call_volumes.dart';
 import 'package:null9/state/known_devices.dart';
@@ -121,7 +122,7 @@ void main() {
   test('signing out deletes the debug log, but the server cannot', () async {
     await app.start();
     await app.signIn(address, username: 'ann', password: 'long enough');
-    api.onSignedOut!();
+    api.onSignedOut!(ApiProblem.signedOut);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect(log.cleared, 0);
@@ -169,7 +170,7 @@ void main() {
     expect(app.plex!.tokenForSeerr, 'secret');
 
     // The server ended the session, so nothing is deleted.
-    api.onSignedOut!();
+    api.onSignedOut!(ApiProblem.signedOut);
     await pumpEventQueue();
     expect(app.session, isNull);
     expect((app.plex!.tokenForSeerr, plexStore.wasSaved), (null, true));
@@ -324,6 +325,7 @@ void main() {
       await makeKey();
       await pumpEventQueue();
       api.onSignOut = () {
+        api.ended = ApiProblem.signedOut;
         live.drop(4001);
         return pumpEventQueue();
       };
@@ -339,8 +341,10 @@ void main() {
         await signIn();
         await makeKey();
         await pumpEventQueue();
+        api.ended = ApiProblem.signedOut;
         live.drop(code);
         await pumpEventQueue();
+        api.ended = null;
         expect(app.session, isNull);
         expect(await key(), 'the key');
         await signIn();
@@ -352,7 +356,7 @@ void main() {
       await app.start();
       await signIn();
       await makeKey();
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, isNull);
       expect(deviceKey.saved, isNull);
@@ -430,6 +434,7 @@ void main() {
 
     test('also when the server is quicker to say so than to answer', () async {
       api.onSignOut = () {
+        api.ended = ApiProblem.signedOut;
         live.drop(4001);
         return pumpEventQueue();
       };
@@ -442,6 +447,7 @@ void main() {
       final keys = DeviceKeys(deviceKey);
       await keys.of(address, 'ann').save('anns');
       await keys.of(address, 'ben').save('bens');
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       api.account = const Account(
@@ -459,13 +465,14 @@ void main() {
     });
 
     test('goes when the person deletes the account here', () async {
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, isNull);
       expect(list.saved, isNull);
     });
 
     test('stays when the server ends the session', () async {
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       expect(app.session, isNull);
@@ -544,7 +551,7 @@ void main() {
     });
 
     test('go when the person deletes the account here', () async {
-      await app.session!.deleteAccount('long enough');
+      await app.session!.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(erased, ['ann at $address']);
     });
@@ -555,8 +562,10 @@ void main() {
         await app.signIn(address, username: 'ann', password: 'long enough');
         await pumpEventQueue();
         expect(app.session!.direct, direct);
+        api.ended = ApiProblem.signedOut;
         live.drop(code);
         await pumpEventQueue();
+        api.ended = null;
         expect(app.session, isNull);
         expect(direct.hasErased, isFalse);
         expect(erased, isEmpty);
@@ -583,6 +592,7 @@ void main() {
         name: 'Ben',
         username: 'ben',
       );
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
@@ -706,7 +716,7 @@ void main() {
     }
 
     test('forgets it on this device', () async {
-      await session.deleteAccount('long enough');
+      await session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(api.log, contains('delete account with long enough'));
       expectForgotten();
@@ -715,7 +725,7 @@ void main() {
 
     test('says the same when the session ends before the answer', () async {
       api.onDeleteAccount = () => live.drop(4002);
-      await session.deleteAccount('long enough');
+      await session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expectForgotten();
       expect(app.notice, startsWith('Your account was deleted. Removing'));
@@ -724,7 +734,10 @@ void main() {
     test('changes nothing after a wrong password', () async {
       const wrong = ApiException(ApiProblem.forbidden, 'Wrong.');
       api.failure = wrong;
-      await expectLater(session.deleteAccount('nope'), throwsA(wrong));
+      await expectLater(
+        session.deleteAccount(const Password('nope')),
+        throwsA(wrong),
+      );
       expect(app.session, session);
       expect(store.saved, isNotNull);
       expect(settings.choice<num>('volume.ben'), 0.5);
@@ -735,7 +748,7 @@ void main() {
         ..failure = ApiException.offline
         ..holdDeletion = Completer()
         ..onDeleteAccount = () => live.drop(4002);
-      final asked = session.deleteAccount('long enough');
+      final asked = session.deleteAccount(const Password('long enough'));
       await pumpEventQueue();
       expect(app.session, session, reason: 'the answer may still come');
       api.holdDeletion!.complete();
@@ -748,11 +761,13 @@ void main() {
     test('does not claim that it failed when no answer came', () async {
       api.failure = ApiException.offline;
       await expectLater(
-        session.deleteAccount('long enough'),
+        session.deleteAccount(const Password('long enough')),
         throwsA(ApiException.offline),
       );
       expect(app.session, session);
       // The next connection is refused, because the account is gone.
+      api.failure = null;
+      api.ended = ApiProblem.signedOut;
       live.drop(4001);
       await pumpEventQueue();
       expect(app.session, isNull);

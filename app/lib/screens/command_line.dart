@@ -422,6 +422,7 @@ class _CommandLineState extends State<CommandLine> {
                         builder: (_, _) => AttachedFiles(
                           files: timeline.draftFiles,
                           asText: pastes.asText,
+                          wordsFor: channel.name,
                         ),
                       ),
                     ),

@@ -45,6 +45,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 | The games that someone shares to find one to play, if they turned that on | Encrypted in transit, stored on your server until they take them out. People who share a server with them, and share their own, see which games they have in common | Yes |
+| The [settings that all devices of a person share](#settings-on-all-devices), such as their look | Encrypted in transit, stored on your server. Only the person gets them | Yes |
 | [Events](server-api.md#events) that people plan, and who comes | Encrypted in transit, stored until a day after the event. Only people who can see its voice channel get any of it | Yes |
 | Previews of links in messages: the title, a few words and a small picture | Encrypted in transit, stored on your server with the message | Yes |
 | The status that someone set, with their own words | Encrypted in transit, stored until it ends or they remove it | Yes |
@@ -157,13 +158,15 @@ sign-in. [Decision 0014](decisions/0014-certificates-at-sign-in.md) has the choi
 
 ## The host's own login service
 
-A host can let people sign in with the login service that they have for everything. The server has this already. The app gets its part
-[later](https://github.com/Sinoffate/null9/issues/760). [Signing in with your own login service](own-login.md) has the whole design.
+A host can let people sign in with the login service that they have for everything. In the app it is behind the switch
+"Try what comes after 0.5.0", which only test versions have. [Signing in with your own login service](own-login.md) has the whole design.
 
 - **Whoever runs that service can sign in as anyone who is tied to it.** So can someone who breaks into it. A second step in Null9 is asked all the same.
 - **Only the host can set it up,** on the machine itself. It stays off until a test showed that the service keeps out someone who was disabled.
 - **A link can't open someone else's account.** The sign-in goes back through the person's own browser to the app that started it, and counts only
   together with a secret that this app kept.
+- **A server can't have the app open just anything.** The app opens only `https`, only at the login service that it named before, and only in the
+  system's browser. On a computer it waits for the answer at `127.0.0.1`, for 10 minutes at most.
 - **Null9 never sees that password,** and keeps only a fixed id, no name and no email address.
 - **Someone who is removed there** is out within an hour, or at once if the service says so. With Authelia it can take a day. To be sure, remove them in Null9 too.
 - **If the service is down,** people stay in for a day. One account that can host always keeps a password.
@@ -230,6 +233,9 @@ pictures.
   it, without the name of the GIF.
 - Removing one erases it, also from messages. So does deleting the account that added it. Only a
   report of a message with it keeps a copy, as with other files.
+- In a private message, a GIF is sealed like any other file, and others get it from there, not from
+  the server's collection. The server can still guess which GIF it was, because the app loads it
+  right before, and from the size of the sealed file. Pick a file of your own if that matters.
 - Null9 has no search for GIFs on the internet, because each search would go to another company.
 
 ## Game shelf
@@ -282,6 +288,25 @@ run anything or contact anyone.
   It checks which parts the picture has, their order and the size in pixels, and never
   decodes it.
 - Only members of a server can load its themes, and a browser would save one and not open it.
+
+## Settings on all devices
+
+A person's look, themes, closed channel groups and similar choices go through the server to their other
+devices. The server can read them, like a shared theme, but nobody else gets them. A
+dishonest server could also change them. So the app has a fixed list of what it sends and
+takes, and ignores everything else that a server says.
+
+- **Never on the list:** keys, sign-ins, the people someone verified, the microphone and how it
+  opens, hotkeys, updates and folders. The same goes for whatever a server could use against someone by
+  changing it, such as whether others see their game or that they are typing, whether photos
+  lose their details, the sound of a share, and streamer mode.
+- **About other people:** how loud someone hears each person, and the groups they whisper to, stay
+  on the device, because the host could learn from them what someone thinks of others.
+- Themes go through the same strict check as [shared themes](#shared-themes). Their pictures stay on
+  the device.
+- A server hears only of the closed channel groups on itself. The device remembers which account the
+  settings are from as a hash, so its settings file does not name the server.
+- Each device can stay out of this, under "Account" in the settings of the app.
 
 ## Reports
 
@@ -616,6 +641,10 @@ the people in the call have. Nobody who runs a server can see it.
 - **Only the person can turn their camera on.** They see their own picture first, and nothing of
   it is sent until they say so. No server and no moderator can turn it on, or on again. The
   server can end it, and does when they lose the permission.
+- **What is behind a person is hidden on their own computer,** if they choose that, before the picture
+  is encrypted. If that fails or is late, [no picture leaves](cameras.md#what-is-behind-a-person). It is
+  no promise of privacy: in a trial, a clear piece of the room showed in 16 % of the pictures. The app
+  says so at the choice. The server can't see the choice, but that the track is muted for a while.
 - **Everyone in the call who receives a picture can keep it,** with any program that films a
   screen. The app promises nothing about that.
 
@@ -761,6 +790,13 @@ stranger, and what reads it is C and C++ code. So:
 - **All or nothing.** An error, a crash or too little time gives no words, never some of them.
 - **Its answer is text from a stranger.** It is checked for size and for characters that nobody
   can see. It must only ever be shown as plain text, and go into no file, log or command.
+- **Only what is sent is read,** the very same bytes. A picture that was changed or covered first is read
+  again, so nothing covered is in its words.
+- **The sender decides.** They can see the words and take them out before sending, and take them out
+  later. A setting under "Files" turns reading off. Words that aren't there 3 seconds after pressing "Send" are
+  left out.
+- **In channels only.** Words in private messages belong inside what is sealed. Until the app can
+  do that, it doesn't read pictures there.
 - **Nothing is kept.** The picture, the words and errors go into no log, file or command line. A
   crash leaves no copy of the memory.
 
@@ -983,7 +1019,6 @@ These have a security design. Nothing of them is built yet, except where it says
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
 - [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
-- [Signing in with your own login service](own-login.md), and losing the way in when removed there. The server part is built, the app is not
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

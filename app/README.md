@@ -17,7 +17,8 @@ You need Flutter 3.50.4, its
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
 `libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
-with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`. The
+models that find a person in a picture go to `packages/camera_background/rust/effect/model/`.
 On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
 OpenSSL is built along with the call key library, which needs Perl. On Windows, install
 [Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
@@ -175,6 +176,9 @@ first.
   down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
   buttons that do not take the letters of the command line. A part whose size depends on its
   text asks `ReadingScope.room`, not the text scale alone.
+- `lib/own_login/` signs people in with [the host's own login service](../docs/own-login.md), through
+  the system's browser. `way_back.dart` waits for the answer, on a port that only this computer reaches.
+  Tests have a browser of their own.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -273,6 +277,7 @@ first.
   [direct connections](../docs/direct-connections.md). Starting one shows our internet
   address, so whoever does that has to check first that the person allows it. For private messages,
   `lib/direct/direct_links.dart` does that, and knows which device has which message.
+  `direct_files.dart` keeps files on the device and gives them to the others.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -297,6 +302,11 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
+  color. `native/guard.h` stands in the media library between the camera and everything else, and
+  `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
+  must never happen. `GatedCamera` in `lib/call/gated_tracks.dart` puts it there: open no camera in
+  another way. Run its tests from its own folder.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
@@ -500,8 +510,8 @@ with `null9-server create-admin ann` first.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
   recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
   nothing else may play meanwhile.
-- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
-  needs the same as `watch_share_test.dart`.
+- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera, and
+  looks for clear pictures of what is behind a person. It needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the

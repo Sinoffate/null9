@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/guests/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
+import 'package:null9/permissions/protection.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_null9_api.dart';
@@ -93,6 +94,12 @@ class FakePermissionApi implements PermissionApi {
     bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
+    Set<String>? ownOnly,
+    Set<String>? expectedOwnOnly,
+    Set<String>? givers,
+    Set<String>? expectedGivers,
+    Map<Act, Set<String>?> protection = const {},
+    Map<Act, Set<String>?> expectedProtection = const {},
   }) async => _save(
     [
       'change role $roleId',
@@ -111,8 +118,19 @@ class FakePermissionApi implements PermissionApi {
         }}',
       if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
+      if (ownOnly != null)
+        'own only ${_sorted(ownOnly)}, was ${_sorted(expectedOwnOnly!)}',
+      if (givers != null)
+        'givers ${_sorted(givers)}, were ${_sorted(expectedGivers!)}',
+      if (protection.isNotEmpty)
+        'protection ${_acts(protection)}, was ${_acts(expectedProtection)}',
     ].join(', '),
   );
+
+  static String _acts(Map<Act, Set<String>?> protection) => [
+    for (final MapEntry(key: act, value: by) in protection.entries)
+      '${act.id} by ${by == null ? 'all' : '[${_sorted(by)}]'}',
+  ].join(' ');
 
   RoleEffect roleEffect = const RoleEffect();
 
@@ -124,7 +142,9 @@ class FakePermissionApi implements PermissionApi {
   ) async {
     _note(
       'try role $roleId, may ${_sorted(rules.permissions)}, '
-      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}',
+      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}'
+      '${rules.givers == null ? '' : ', givers ${_sorted(rules.givers!)}'}'
+      '${rules.protection.isEmpty ? '' : ', protection ${_acts(rules.protection)}'}',
     );
     return roleEffect;
   }

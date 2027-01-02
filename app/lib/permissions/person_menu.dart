@@ -24,6 +24,7 @@ import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'place_roles.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -54,6 +55,7 @@ List<Widget> personActions(
   }
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
+  final mayRemove = isBelow && session.mayAct(Act.remove, userId);
   // Only where these entries have a place to lead to.
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
@@ -135,19 +137,21 @@ List<Widget> personActions(
             ),
           ),
         ),
-      if (isBelow && may('time_out_members'))
+      if (isBelow &&
+          may('time_out_members') &&
+          session.mayAct(Act.timeOut, userId))
         MenuRow(
           icon: Icons.schedule,
           text: 'Time out',
           onPressed: () => showTimeoutDialog(context, session, userId),
         ),
-      if (may('give_roles') && session.myRank > 1)
+      if (session.mayChangeRolesOf(userId))
         MenuRow(
           icon: Icons.shield_outlined,
           text: 'Roles',
           onPressed: () => showRolesDialog(context, session, userId),
         ),
-      if (call != null && session.mayGiveSomeIn(Place.channel(call.id)))
+      if (call != null && session.mayGiveSomeIn(Place.channel(call.id), userId))
         MenuRow(
           icon: Icons.add_moderator_outlined,
           text: 'Give a role in ${call.name}',
@@ -169,7 +173,7 @@ List<Widget> personActions(
         ),
     ],
     [
-      if (isBelow && may('kick_members'))
+      if (mayRemove && may('kick_members'))
         MenuRow(
           icon: Icons.person_remove_outlined,
           text: 'Remove from ${server.name}',
@@ -177,7 +181,7 @@ List<Widget> personActions(
           onPressed: () =>
               unawaited(showRemoveDialog(context, session, userId)),
         ),
-      if (isBelow && may('ban_members'))
+      if (mayRemove && may('ban_members'))
         MenuRow(
           icon: Icons.block,
           text: 'Ban from ${server.name}',
@@ -515,6 +519,24 @@ class _RolesDialogState extends State<_RolesDialog> {
       widget.session.memberOf(widget.userId)?.roleIds.contains(role.id) ??
       false;
 
+  /// Why this role can't be given or taken here, if so.
+  String? _lock(Role role) {
+    final session = widget.session, userId = widget.userId;
+    if (!session.outranks(Subject.role(role.id))) {
+      return 'Not below your highest role';
+    }
+    if (_has(role)
+        ? session.mayTake(role, userId)
+        : session.mayGive(role, userId)) {
+      return null;
+    }
+    return !session.mayGive(role)
+        ? 'You may not give this role'
+        : userId == session.account.id
+        ? 'You may give this to others, but not to yourself'
+        : 'You may only take this from people below you';
+  }
+
   Future<void> _save() async {
     final session = widget.session;
     try {
@@ -561,10 +583,11 @@ class _RolesDialogState extends State<_RolesDialog> {
                   contentPadding: EdgeInsets.zero,
                   value: _changes[role.id] ?? _has(role),
                   title: Text(role.name),
-                  subtitle: session.outranks(Subject.role(role.id))
-                      ? null
-                      : const Text('Not below your highest role'),
-                  onChanged: session.outranks(Subject.role(role.id))
+                  subtitle: switch (_lock(role)) {
+                    final lock? => Text(lock),
+                    null => null,
+                  },
+                  onChanged: _lock(role) == null
                       ? (value) => setState(() {
                           value == _has(role)
                               ? _changes.remove(role.id)

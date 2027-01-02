@@ -1183,7 +1183,7 @@ class Composer extends StatelessWidget {
   /// Whether someone can write here as soon as it opens.
   final bool takesFocus;
 
-  Future<void> _addEmoji(BuildContext context, EmojiList own) async {
+  Future<void> _addEmoji(BuildContext context, EmojiList? own) async {
     final chosen = await chooseEmoji(
       context,
       title: 'Add an emoji',
@@ -1206,7 +1206,11 @@ class Composer extends StatelessWidget {
     BuildContext context,
     ValueChanged<ServerGif> send,
   ) async {
-    final gif = await chooseGif(context, session);
+    final gif = await chooseGif(
+      context,
+      session,
+      fromAnyServer: channelId == null,
+    );
     if (gif == null) return;
     send(gif);
     if (context.mounted) focusNode.requestFocus();
@@ -1227,6 +1231,8 @@ class Composer extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, files, wait, rollProblem]),
       builder: (context, _) {
+        final channel = channelId;
+        final own = channel == null ? null : session.emojiIn(channel);
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
         final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
@@ -1252,7 +1258,19 @@ class Composer extends StatelessWidget {
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: pastes.asText),
+              AttachedFiles(
+                files: files,
+                asText: pastes.asText,
+                wordsFor: switch (channelId) {
+                  final id? =>
+                    session.server?.channels
+                            .where((channel) => channel.id == id)
+                            .firstOrNull
+                            ?.name ??
+                        'this channel',
+                  null => null,
+                },
+              ),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -1311,14 +1329,14 @@ class Composer extends StatelessWidget {
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (channelId case final channelId?)
-                            if (session.emojiIn(channelId) case final own?)
-                              IconButton(
-                                tooltip: 'Add an emoji',
-                                color: palette.text,
-                                icon: const Icon(Icons.emoji_emotions_outlined),
-                                onPressed: () => _addEmoji(context, own),
-                              ),
+                          // The emoji of a server mean nothing in private messages.
+                          if (channelId == null || own != null)
+                            IconButton(
+                              tooltip: 'Add an emoji',
+                              color: palette.text,
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              onPressed: () => _addEmoji(context, own),
+                            ),
                           if (maxFileBytes case final max?)
                             RecordVoiceButton(
                               draft: voiceDraft,

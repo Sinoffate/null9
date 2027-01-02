@@ -119,6 +119,7 @@ mod secret_roles;
 mod security_keys;
 mod seerr;
 mod servers;
+mod settings;
 pub mod setup;
 mod shared_games;
 mod shelf;
@@ -444,6 +445,7 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/settings", get(settings::get).patch(settings::change))
         .route("/me/event-reminders", put(planned::set_reminders))
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
         .route("/me/friends", get(friends::list))
