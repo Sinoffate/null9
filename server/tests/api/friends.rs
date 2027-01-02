@@ -156,8 +156,9 @@ async fn blocking_ends_a_friendship_and_hides_requests(db: PgPool) {
     let cy = server.join(&ann, &id, "cy").await;
     add(&ann, &bob).await;
     add(&bob, &ann).await;
-    add(&cy, &bob).await;
     let mut cys = connect(&cy).await;
+    add(&cy, &bob).await;
+    cys.next_of("friends_changed").await;
     let waiting = list(&cy).await;
     for person in [&ann, &cy] {
         bob.put(&format!("/me/whispers/blocked/{}", person.id), json!({})).await.ok(204);
