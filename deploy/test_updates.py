@@ -2,6 +2,12 @@
 
   python3 -I deploy/test_updates.py
 
+Building the server takes most of the time. This only does that, and then this test, test_spare.py
+and test_move.py take the package instead of building their own:
+
+  python3 -I deploy/test_updates.py --pack /tmp/package.tar.gz
+  NULL9_TEST_PACKAGE=/tmp/package.tar.gz python3 -I deploy/test_updates.py
+
 It needs Docker 28, git, openssl, sudo or root, and the ports that test.sh needs, and refuses to
 run where a server is set up. It signs its own versions with throwaway keys and serves them on this machine.
 """
@@ -241,12 +247,26 @@ def clean_up_spare(work):
                    capture_output=True, check=False)
 
 
+def make_package(out):
+    """Builds the server of this folder as the version that the test starts with."""
+    changelog = ROOT / "app/CHANGELOG.md"
+    before = changelog.read_bytes()
+    try:
+        changelog.write_bytes(f"## {GOOD} - 2027-01-01\n\n- Test.\n\n".encode() + before)
+        run("release/server_package.sh", GOOD, out, cwd=ROOT, quiet=False)
+    finally:
+        changelog.write_bytes(before)
+
+
 def main(work):
     versions = Versions(work / "web")
-    changelog = ROOT / "app/CHANGELOG.md"
-    changelog.write_text(f"## {GOOD} - 2027-01-01\n\n- Test.\n\n" + changelog.read_text())
-    run("release/server_package.sh", GOOD, work / "real.tar.gz", cwd=ROOT, quiet=False)
-    run("tar", "-C", work, "-xzf", work / "real.tar.gz")
+    package = os.environ.get("NULL9_TEST_PACKAGE")
+    if not package:
+        package = work / "real.tar.gz"
+        make_package(package)
+    test_spare.unpack(package, work)
+    loaded = test_spare.load_image(work)
+    check("the package holds the version that it should", loaded == f"null9-server:{GOOD}", loaded)
     names = {file.name for file in (work / "null9-server/deploy").iterdir()}
     check("a package leaves out the helper", "compose.yaml" in names and "app-updates.sh" not in names, names)
 
@@ -532,6 +552,9 @@ exec sleep 1000
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--pack"]:
+        make_package(Path(sys.argv[2]).absolute())
+        sys.exit()
     os.environ["COMPOSE_PROJECT_NAME"] = PROJECT
     refuse_to_replace()
     # An update changes these.

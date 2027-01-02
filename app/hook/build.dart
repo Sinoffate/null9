@@ -13,13 +13,13 @@ void main(List<String> args) => build(args, (input, output) async {
     cratePath: '../call-keys/bridge',
     extraCargoBuildArgs: const ['--locked'],
     extraCargoEnvironmentVariables: {
-      if (Platform.isWindows) ...{
-        if (_windowsPerl.existsSync()) 'OPENSSL_SRC_PERL': _windowsPerl.path,
-        // Paths may have 260 characters. OpenSSL's are long, so the usual folder is too deep.
-        'CARGO_TARGET_DIR': input.packageRoot
-            .resolve('../call-keys/target')
-            .toFilePath(),
-      },
+      if (Platform.isWindows && _windowsPerl.existsSync())
+        'OPENSSL_SRC_PERL': _windowsPerl.path,
+      // One place for the tests and the app, or each would compile everything again. It is a
+      // short path, because one may have only 260 characters on Windows, and OpenSSL's are long.
+      'CARGO_TARGET_DIR': input.packageRoot
+          .resolve('../call-keys/target')
+          .toFilePath(),
     },
   ).run(input: input, output: output);
 });

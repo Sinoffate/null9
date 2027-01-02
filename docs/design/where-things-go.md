@@ -61,7 +61,7 @@ picture. The sign for streamer mode is there only while it is on.
 | Quick switcher | "Search", Ctrl+K, and "Jump to a channel or person" on the empty search page |
 | Catch up | The tray |
 | Your own tasks, saved messages, reminders, drafts and scheduled messages | Tabs in Catch up |
-| Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
+| Host an evening, make a server (also a ready-made one), move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
 | Theme for this server | The menu of the server's tab, which leads to "Look" |
