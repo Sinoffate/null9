@@ -79,6 +79,10 @@ void main() {
       await tapOn(tester, find.text('Prediction'));
       expect(find.byType(AskWindow), findsOneWidget);
       expect(find.text('Also for my stream'), findsNothing);
+      // Nobody has to close it to be silent.
+      await tapOn(tester, find.text('Mute'));
+      expect(it.calls.state.value.isMuted, isTrue);
+      expect(find.byType(AskWindow), findsOneWidget);
       for (final (at, text) in ['Who wins?', 'Red', 'Blue'].indexed) {
         await tester.enterText(
           find
