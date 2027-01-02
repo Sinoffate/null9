@@ -26,6 +26,7 @@ import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../link_previews/link_picture.dart';
 import '../gifs/gif_picture.dart' show maxGifBytes;
+import '../incidents/incident_api.dart';
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
@@ -77,6 +78,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final IncidentApi incidents = HttpIncidentApi(_ask);
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);

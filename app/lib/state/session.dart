@@ -30,6 +30,9 @@ import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../free_times/own_times.dart';
 import '../health/machine_health.dart';
+import '../incidents/broken_now.dart';
+import '../incidents/incident.dart';
+import '../incidents/incidents.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
 import '../permissions/models.dart';
@@ -691,6 +694,7 @@ class Session extends ChangeNotifier {
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
+  final _incidentNews = StreamController<LiveUpdate>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -846,6 +850,9 @@ class Session extends ChangeNotifier {
 
   /// Each [LiveTaskGiven] and [LiveTaskSeen].
   Stream<LiveUpdate> get taskNews => _taskNews.stream;
+
+  /// Each [LiveIncidentOpened] and [LiveIncidentSeen].
+  Stream<LiveUpdate> get incidentNews => _incidentNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1599,6 +1606,7 @@ class Session extends ChangeNotifier {
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
         tasks.missed();
+        incidents.missed();
         _messageChanges.add(null);
         tournaments.changed(serverId);
         decisions.lists.allChanged();
@@ -1703,6 +1711,13 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveIncidentOpened():
+        if (triesLater && _cursors.containsKey(update.serverId)) {
+          _incidentNews.add(update);
+        }
+      case LiveIncidentSeen(:final incidentId):
+        _wasSeen(incidentId);
+        _incidentNews.add(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -2216,6 +2231,11 @@ class Session extends ChangeNotifier {
           isNew: event.kind == 'message_created' && isNew,
         );
         if (message.isDeleted) _deletions.add(message.id);
+        if (message.isInTimeline || message.isDeleted) {
+          if (loadedChannel(message.channelId)?.incident case final incident?) {
+            incidents.changed(incident.id);
+          }
+        }
         _messageChanges.add(message);
         decisions.onMessage(message);
         if (message.threadRootId != null) _loadSoon(serverId);
@@ -2245,8 +2265,9 @@ class Session extends ChangeNotifier {
         if (event.kind == 'member_left') {
           unawaited(events.load(serverId));
           tournaments.changed(serverId);
-          // Nobody has the tasks of someone who left.
+          // Nobody has the tasks of someone who left, and they lead nothing.
           tasks.missed();
+          incidents.missed();
         }
       case 'tournament_changed':
         tournaments.changed(serverId, event.tournamentId);
@@ -2258,6 +2279,8 @@ class Session extends ChangeNotifier {
         if ((event.channelId, event.taskId) case (final at?, final id?)) {
           tasks.changed(at, id);
         }
+      case 'incident_changed':
+        if (event.incidentId case final id?) incidents.changed(id);
       case 'emoji_changed':
         _missEmoji(serverId);
       case _:
@@ -2331,6 +2354,118 @@ class Session extends ChangeNotifier {
       triesLater &&
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
+
+  /// The timelines of what broke.
+  late final Incidents incidents = Incidents(api.incidents);
+
+  /// Whether the person sees what broke on a server, and not only its channels.
+  bool showsIncidentsOn(String? serverId) =>
+      triesLater && (_details[serverId]?.hasIncidents ?? false);
+
+  /// Whether this person can open channels for something that broke, on this server.
+  bool get mayOpenIncidents =>
+      showsIncidentsOn(_serverId) &&
+      (server?.permissions.contains('open_incidents') ?? false);
+
+  /// Whether this person can end [incident] of the server on screen, and open it again.
+  bool mayEnd(Incident incident) =>
+      incident.inCharge == account.id || mayOpenIncidents;
+
+  /// What broke, if [channel] is the text channel for it.
+  Incident? incidentOf(Channel channel) =>
+      showsIncidentsOn(_serverOf(channel.id)) ? channel.incident : null;
+
+  /// What is broken now on this server, with the channels for it.
+  List<BrokenNow> get brokenNow =>
+      showsIncidentsOn(_serverId) ? brokenOn(server!) : const [];
+
+  /// Opens both channels for something that broke, and shows them. The same [nonce] again
+  /// opens nothing twice. Throws an [ApiException].
+  Future<void> openIncident(
+    String serverId, {
+    required String line,
+    required String roleId,
+    required String inCharge,
+    required String nonce,
+  }) async {
+    final made = await api.incidents.open(
+      serverId,
+      line: line,
+      roleId: roleId,
+      inCharge: inCharge,
+      nonce: nonce,
+    );
+    await _load(serverId);
+    if (!_isDisposed && _serverId == serverId) goToChannel(made.channelId);
+  }
+
+  /// Says that something works again, which closes its text channel. [writeUpId] is the
+  /// message that tells how it went. Throws an [ApiException].
+  Future<void> endIncident(String id, {String? writeUpId}) async {
+    try {
+      await api.incidents.end(id, writeUpId: writeUpId);
+    } on ApiException catch (error) {
+      if (error.problem != ApiProblem.conflict) rethrow;
+      // It may have worked the first time, and only the answer got lost.
+      final (:incident, entries: _) = await api.incidents.show(id);
+      if (!incident.isOver) rethrow;
+    }
+    await _reloadIncident(id);
+  }
+
+  /// Throws an [ApiException].
+  Future<void> openAgain(String id) async {
+    await api.incidents.openAgain(id);
+    await _reloadIncident(id);
+  }
+
+  Future<void> _reloadIncident(String id) async {
+    if (_isDisposed) return;
+    incidents.changed(id);
+    if (_serverOfIncident(id) case (final serverId, _)) await _load(serverId);
+  }
+
+  (String, Channel)? _serverOfIncident(String id) => [
+    for (final MapEntry(key: serverId, value: server) in _details.entries)
+      for (final channel in server.channels)
+        if (channel.incident?.id == id) (serverId, channel),
+  ].firstOrNull;
+
+  /// The text channel for something that broke, on any server. Null if this person can't
+  /// see it.
+  Channel? channelOfIncident(String id) => _serverOfIncident(id)?.$2;
+
+  /// Every one that this person was told of and has not seen, on all servers.
+  List<(ServerDetails, Channel)> get newIncidents => [
+    for (final server in _details.values)
+      if (showsIncidentsOn(server.id))
+        for (final channel in server.channels)
+          if (channel.incident case final incident?
+              when incident.isNew && !incident.isOver)
+            (server, channel),
+  ];
+
+  /// Notes that the person knows of what broke in [channel].
+  Future<void> seeIncident(Channel channel) async {
+    final id = incidentOf(channel)?.id;
+    final incident = id == null ? null : channelOfIncident(id)?.incident;
+    if (incident == null || !incident.isNew) return;
+    _wasSeen(incident.id);
+    _incidentNews.add(LiveIncidentSeen(incident.id));
+    try {
+      await api.incidents.seen(incident.id);
+    } on ApiException {
+      // It is new again after the next load, and then the app says so once more.
+    }
+  }
+
+  void _wasSeen(String id) {
+    final (serverId, channel) = _serverOfIncident(id) ?? (null, null);
+    final incident = channel?.incident;
+    if (serverId == null || incident == null || !incident.isNew) return;
+    _replaceChannel(serverId, channel!.withIncident(incident.asSeen));
+    notifyListeners();
+  }
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
@@ -3773,6 +3908,7 @@ class Session extends ChangeNotifier {
     ownTimes.dispose();
     tournaments.dispose();
     decisions.dispose();
+    incidents.dispose();
     _talking.dispose();
     _connections.dispose();
     reports.dispose();
@@ -3817,6 +3953,7 @@ class Session extends ChangeNotifier {
       _eventNotices,
       _reads,
       _taskNews,
+      _incidentNews,
       _deletions,
       _messageChanges,
       _lostChannels,

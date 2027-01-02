@@ -188,7 +188,7 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
                 'id': widget.id,
                 'server': server.name,
                 'channels': [
-                  for (final channel in _voiceChannels(server))
+                  for (final channel in _voiceChannels(session, server))
                     if (widget.channelIds.contains(channel.id))
                       {'id': channel.id, 'name': channel.name},
                 ],
@@ -199,11 +199,12 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
     };
   }
 
-  static List<Channel> _voiceChannels(ServerDetails server) => [
-    for (final section in channelSections(server))
-      for (final channel in section.channels)
-        if (channel.kind == ChannelKind.voice) channel,
-  ];
+  static List<Channel> _voiceChannels(Session session, ServerDetails server) =>
+      [
+        for (final section in channelSections(session, server))
+          for (final channel in section.channels)
+            if (channel.kind == ChannelKind.voice) channel,
+      ];
 
   bool get _isDue {
     final last = _lastNews;
@@ -397,7 +398,7 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
               'id': server.id,
               'name': server.name,
               'channels': [
-                for (final channel in _voiceChannels(server))
+                for (final channel in _voiceChannels(session, server))
                   {
                     'id': channel.id,
                     'name': channel.name,

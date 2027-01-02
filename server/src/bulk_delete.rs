@@ -21,6 +21,7 @@ use crate::{
     error::{Error, Result, invalid},
     events,
     extract::{Json, Path},
+    incidents,
     log::Entry,
     messages,
     overrides::{self, Place},
@@ -150,16 +151,18 @@ pub async fn written(
     let has_more = ids.len() as i64 == size;
     deletion.erase(&mut tx, &access, &ids).await?;
     // Those that a report hid are deleted already. Now nobody can show them again.
-    sqlx::query(
+    let hidden: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM hidden_messages h USING messages m
          WHERE m.id = h.message_id AND m.author_id = $1 AND m.channel_id = ANY($2)
-             AND m.created_at >= $3",
+             AND m.created_at >= $3
+         RETURNING h.message_id",
     )
     .bind(user_id)
     .bind(&channels)
     .bind(since)
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
+    incidents::forget_write_ups(&mut tx, &hidden).await?;
     let kept = sqlx::query_scalar(
         "SELECT count(*) FROM messages WHERE author_id = $1 AND channel_id = ANY($2)
              AND deleted_at IS NULL AND created_at >= $3",
@@ -225,6 +228,7 @@ pub async fn selection(
         .bind(&ids)
         .execute(&mut *tx)
         .await?;
+    incidents::forget_write_ups(&mut tx, &ids).await?;
     tx.commit().await?;
     app.wake_file_removal();
     let deleted: HashSet<Uuid> = ids.into_iter().collect();
@@ -362,6 +366,7 @@ impl Deletion {
         }
         for (channel, (messages, authors)) in by_channel {
             let parts = messages::erase_parts(db, &messages).await?;
+            incidents::forget_write_ups(db, &messages).await?;
             let files = parts.files as i32;
             let author = authors.into_iter().collect::<Vec<_>>();
             let author = if let [one] = author[..] { one } else { None };

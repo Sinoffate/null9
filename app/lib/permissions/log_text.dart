@@ -34,6 +34,11 @@ const logActions = {
   'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
+  'incident_opened': 'Channels opened for what broke',
+  'incident_taken_over': 'People who took over what broke',
+  'incident_ended': 'What works again',
+  'incident_reopened': 'What broke again',
+  'timeline_entry_removed': 'Entries taken out of timelines',
   'reaction_removed': 'Reactions removed',
   'report_hidden': 'Reported messages hidden',
   'report_shown': 'Reported messages shown again',
@@ -154,6 +159,17 @@ String logText(Session session, LogEntry entry) {
     'link_preview_removed' =>
       'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
+    'incident_opened' =>
+      'opened channels for something that broke, in $place, told $role and '
+          'put $whom in charge',
+    // Nobody was in charge, or their account is gone.
+    'incident_taken_over' when entry.userId == null => 'took over in $place',
+    'incident_taken_over' => 'took over from $whom in $place',
+    'incident_ended' => 'said that it works again in $place',
+    'incident_reopened' =>
+      'opened it again in $place, because it is still broken',
+    'timeline_entry_removed' =>
+      'took an entry by $whom out of the timeline in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'gif_added' => 'added a GIF',

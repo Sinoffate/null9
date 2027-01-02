@@ -873,6 +873,34 @@ async fn a_guest_stays_behind_when_the_call_is_split(db: PgPool) {
     s.media.wait_for(&one, &[&bobs]).await;
 }
 
+/// A guest who connects slowly finds the call about something that broke, although it is over.
+#[sqlx::test]
+async fn a_guest_who_connects_keeps_the_call_about_what_broke(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    let role = s.ann.give_role(&s.id, &s.ann, json!([])).await;
+    let body = json!({
+        "line": "The game server is down", "role_id": role, "in_charge": s.ann.id,
+        "nonce": Uuid::new_v4(),
+    });
+    let opened = s.ann.post(&format!("/servers/{}/incidents", s.id), body).await.ok(201);
+    s.lounge = text(&opened["voice_channel_id"]);
+    s.room(&[]);
+    s.look_around().await;
+    let gus = s.guest(&s.code().await, "Gus").await;
+    sqlx::query("UPDATE incident_calls SET last_joined_at = now() - interval '1 hour'")
+        .execute(&s.server.db)
+        .await
+        .unwrap();
+    gus.client.post("/guest/call", Value::Null).await.ok(200);
+    let is_kept: bool = sqlx::query_scalar(
+        "SELECT last_joined_at > now() - interval '1 minute' FROM incident_calls",
+    )
+    .fetch_one(&s.server.db)
+    .await
+    .unwrap();
+    assert!(is_kept);
+}
+
 #[sqlx::test]
 async fn guests_have_a_minute_after_the_last_member_leaves(db: PgPool) {
     let s = Scene::start(db).await;

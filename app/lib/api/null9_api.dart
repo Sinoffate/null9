@@ -13,6 +13,7 @@ import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
+import '../incidents/incident_api.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../own_login/models.dart';
@@ -45,6 +46,9 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+
+  /// Channels for something that broke.
+  IncidentApi get incidents;
 
   /// Private messages.
   DirectApi get direct;

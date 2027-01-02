@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/incidents/incident.dart';
 import 'package:null9/tabletop/dice.dart';
 import 'package:null9/tabletop/turns.dart';
 import 'package:null9/files/file_source.dart';
@@ -36,6 +37,7 @@ import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'incidents/fake_incident_api.dart';
 import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -134,6 +136,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeIncidentApi incidents = FakeIncidentApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -259,6 +264,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    WriteUp? writeUp,
+    bool isInTimeline = false,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -291,6 +298,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
       },
+      writeUp: writeUp,
+      isInTimeline: isInTimeline,
     );
     posted.add(message);
     if (root != null) {
@@ -302,8 +311,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   void check(String what) => _check(what);
 
+  /// What one request is refused with, by how it stands in the log.
+  final Map<String, ApiException> failures = {};
+
   void _check(String what) {
     log.add(what);
+    if (failures[what] case final failure?) throw failure;
     if (failure case final failure?) {
       if (failure.isSignedOut || failure.problem == ApiProblem.resting) {
         onSignedOut?.call(failure.problem);
@@ -2168,6 +2181,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: isDeleted ? null : _pollOf(messageId),
       freeTimes: isDeleted ? null : freeTimesOf(messageId),
       form: isDeleted ? null : old.form,
+      writeUp: isDeleted ? null : old.writeUp,
+      isInTimeline: old.isInTimeline,
     );
   }
 

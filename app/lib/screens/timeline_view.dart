@@ -44,6 +44,9 @@ import '../free_times/free_view.dart';
 import '../free_times/free_window.dart';
 import '../polls/poll_view.dart';
 import '../polls/poll_window.dart';
+import '../incidents/incidents_scope.dart';
+import '../incidents/open_window.dart';
+import '../incidents/over_line.dart';
 import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
 import '../decisions/decision_window.dart';
@@ -161,6 +164,8 @@ class _TimelineViewState extends State<TimelineView>
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
       _session.shortCommands == null,
+      _session.incidentOf(widget.channel),
+      IncidentsScope.of(context) == null,
     );
   }
 
@@ -299,6 +304,7 @@ class _TimelineViewState extends State<TimelineView>
     if (_isAtNewest) {
       _session.inView.add(_timeline);
       _session.markRead(_timeline);
+      if (!_isThread) unawaited(_session.seeIncident(widget.channel));
     } else {
       _session.inView.remove(_timeline);
     }
@@ -462,7 +468,8 @@ class _TimelineViewState extends State<TimelineView>
               message.poll == null &&
               message.freeTimes == null &&
               message.form == null &&
-              message.roll == null
+              message.roll == null &&
+              message.writeUp == null
           ? () => _edit(message)
           : null,
       onShowFreeList:
@@ -491,6 +498,20 @@ class _TimelineViewState extends State<TimelineView>
               !message.isSavedCopy
           ? () => unawaited(
               askWhatWasDecided(context, _session, widget.channel, message),
+            )
+          : null,
+      onAddToTimeline:
+          !message.isInTimeline &&
+              !message.isSavedCopy &&
+              _session.incidentOf(widget.channel)?.isOver == false &&
+              widget.channel.may('send_messages')
+          ? () => unawaited(
+              _attempt(
+                () => _session.incidents.addMessage(
+                  widget.channel.incident!.id,
+                  message.id,
+                ),
+              ),
             )
           : null,
       onMakeTask:
@@ -890,6 +911,11 @@ class _TimelineViewState extends State<TimelineView>
                                           ),
                                         )
                                       : null,
+                                  onSomethingBroke: _session.mayOpenIncidents
+                                      ? () => unawaited(
+                                          saySomethingBroke(context, _session),
+                                        )
+                                      : null,
                                   onSendGif: _sendGif,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
@@ -904,6 +930,8 @@ class _TimelineViewState extends State<TimelineView>
                       ],
                     ),
                   )
+                : _session.incidentOf(channel)?.isOver ?? false
+                ? OverLine(session: _session, channel: channel)
                 : _session.server?.timedOutUntil != null
                 ? TimeoutNote(until: _session.server!.timedOutUntil!)
                 : Text(
@@ -1181,6 +1209,7 @@ class Composer extends StatelessWidget {
     required this.onSendGif,
     required this.onFindTime,
     required this.onAddTask,
+    required this.onSomethingBroke,
     required this.onSend,
     required this.onTyped,
     required this.takesFocus,
@@ -1221,6 +1250,9 @@ class Composer extends StatelessWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null for people who can't open channels for that.
+  final VoidCallback? onSomethingBroke;
   final VoidCallback onSend;
 
   /// What the person wrote so far. Not called for changes that they did not type.
@@ -1359,6 +1391,7 @@ class Composer extends StatelessWidget {
                               onMakePoll == null &&
                               onFindTime == null &&
                               onAddTask == null &&
+                              onSomethingBroke == null &&
                               !session.triesLater
                           ? null
                           : AttachButton(
@@ -1367,6 +1400,7 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
                               onAddTask: onAddTask,
+                              onSomethingBroke: onSomethingBroke,
                               takesScreenshots: channelId != null,
                               onAddTime: session.triesLater
                                   ? () => unawaited(

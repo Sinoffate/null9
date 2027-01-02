@@ -19,6 +19,7 @@ import '../short_commands/short_commands.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../incidents/open_window.dart';
 import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -361,6 +362,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final mayAddTime = mayWrite && _session.triesLater;
+    final mayTellBroken = mayWrite && _session.mayOpenIncidents;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -456,6 +458,7 @@ class _CommandLineState extends State<CommandLine> {
                         mayMakePolls ||
                         mayFindTimes ||
                         hasTasks ||
+                        mayTellBroken ||
                         mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -471,6 +474,9 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTask: hasTasks
                         ? () =>
                               unawaited(makeTaskIn(context, _session, channel))
+                        : null,
+                    onSomethingBroke: mayTellBroken
+                        ? () => unawaited(saySomethingBroke(context, _session))
                         : null,
                     onAddTime: mayAddTime
                         ? () => unawaited(addMoment(context, _text, _focus))

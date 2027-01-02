@@ -42,6 +42,9 @@ import '../guests/other_call.dart';
 import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
+import '../incidents/incident.dart';
+import '../incidents/incident_card.dart';
+import '../incidents/incidents_scope.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/interface_frame.dart';
 import '../interfaces/interface_host.dart';
@@ -262,6 +265,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<ToldIncident> _fromIncidents;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final OfferedBadges _offers;
@@ -339,6 +343,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The tab that was used last in each channel.
   final Map<String, KeptTab> _keptTabs = {};
 
+  /// The channels whose timeline someone closed. It is open at first, where there is room.
+  final Set<String> _closedTimelines = {};
+
   /// The decision that someone went to.
   DecisionSpot? _decision;
 
@@ -390,6 +397,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openGiven(task);
+    });
+    _fromIncidents = widget.notifications.openedIncidents.listen((one) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _openIncident(one);
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
@@ -858,6 +870,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTurns.cancel());
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
+    unawaited(_fromIncidents.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
@@ -1123,7 +1136,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The list of channels is not there, and changes in progress would be lost.
     if (_pane == _Pane.settings || _pane == _Pane.server) return;
     final channels = [
-      for (final section in channelSections(server)) ...section.channels,
+      for (final section in channelSections(_session, server))
+        ...section.channels,
     ];
     if (channels.isEmpty) return;
     final open = channels.indexWhere(
@@ -1236,6 +1250,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The tabs of what is kept in [channel], as far as this person can see it.
   List<KeptTab> _tabsOf(Channel channel) => [
+    if (_session.incidentOf(channel) != null) KeptTab.timeline,
     if (_hasPins) KeptTab.pins,
     // It stays while it is open, although the last one was taken off.
     if (_session.showsDecisions &&
@@ -1255,12 +1270,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _hasTasks(Channel channel) =>
       _session.tasks.of(channel.id)?.isUsed ?? false;
 
+  /// The timeline of what is broken stands beside its channel until someone closes it.
+  ({String channelId, Timeline? covers})? get _openTimeline {
+    final channel = _session.channel;
+    if (channel == null ||
+        !_session.hasRoomForThread ||
+        _isTableShown ||
+        _closedTimelines.contains(channel.id)) {
+      return null;
+    }
+    final incident = _session.incidentOf(channel);
+    return incident == null || incident.isOver
+        ? null
+        : (channelId: channel.id, covers: null);
+  }
+
   /// The channel whose pins, decisions or tasks are on screen. A thread that was opened after them
   /// comes first.
   Channel? get _pinsChannel {
-    final pins = _pins;
-    if (pins == null || _pane != _Pane.channel) return null;
+    if (_pane != _Pane.channel) return null;
     final thread = _session.thread;
+    final pins = _pins ?? (thread == null ? _openTimeline : null);
+    if (pins == null) return null;
     if (thread != null && thread != pins.covers) return null;
     return [
       ?_session.channel,
@@ -1272,7 +1303,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _hasSide =>
       _session.thread != null || _pinsChannel != null || _isTableShown;
 
-  void _closePins() => setState(() => _pins = null);
+  void _closePins() => setState(() {
+    if (_pinsChannel?.id case final id?) _closedTimelines.add(id);
+    _pins = null;
+  });
 
   /// Opens what is kept in [channel], at [tab] or at the one that was used last.
   void _showKept(Channel channel, {KeptTab? tab}) => setState(() {
@@ -1289,8 +1323,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     _task = null;
     _isTableOpen = false;
+    _closedTimelines.remove(channel.id);
     _pins = (channelId: channel.id, covers: _session.thread);
   });
+
+  void _showTimeline(Channel channel) {
+    if (![_session.channel?.id, _beside.channel?.id].contains(channel.id)) {
+      _open(channel);
+    }
+    _showKept(channel, tab: KeptTab.timeline);
+  }
 
   void _showPins(Channel channel) => _showKept(channel, tab: KeptTab.pins);
 
@@ -1313,6 +1355,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!_session.goToChannel(task.channelId)) return;
     _showChannel();
     _showTasks(_session.channel!, taskId: task.id);
+  }
+
+  /// Shows the channel for something that broke, on whichever server it is.
+  void _openIncident(ToldIncident incident) {
+    widget.notifications.incidentNews?.opened(incident.id);
+    if (_session.goToChannel(incident.channelId)) _showChannel();
+  }
+
+  /// The call about something that broke, if this person can join it.
+  Channel? _callAbout(ToldIncident incident) {
+    final text = _session.loadedChannel(incident.channelId);
+    final id = text?.incident?.voiceChannelId;
+    final voice = id == null ? null : _session.loadedChannel(id);
+    return voice != null && _session.mayTalkIn(voice) ? voice : null;
+  }
+
+  /// Joins the call, and shows the channel where people write about it.
+  Future<void> _joinIncident(ToldIncident incident) async {
+    final voice = _callAbout(incident);
+    if (voice == null) return;
+    if (voice.id != _session.callChannel?.id &&
+        !await joinCall(context, _session, voice)) {
+      return;
+    }
+    if (mounted) _openIncident(incident);
   }
 
   void _showTask(String? taskId) => setState(() => _task = taskId);
@@ -1806,7 +1873,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open(() => _openStream(stream));
         }
       },
-      child: child,
+      child: IncidentsScope(
+        show: (channel) => open(() => _showTimeline(channel)),
+        child: child,
+      ),
     );
   }
 
@@ -2075,6 +2145,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               if (widget.notifications.taskNews case final news?)
                 GivenCard(news: news, onOpen: _openGiven),
+              if (widget.notifications.incidentNews case final news?)
+                IncidentCard(
+                  news: news,
+                  onOpen: _openIncident,
+                  onJoin: (one) => unawaited(_joinIncident(one)),
+                  mayJoin: (one) => _callAbout(one) != null,
+                ),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.
@@ -2227,7 +2304,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         PageHeader(
           title: channel.name,
-          detail: hasTopic ? channel.topic : '',
+          // The line of something that broke is its topic too, in case the name is cut.
+          detail: hasTopic && channel.topic != channel.name
+              ? channel.topic
+              : '',
           sign: slowModeSign(session, channel, onPressed: openSettings),
           onBack: isPhone ? _back : null,
           onClose: onClose,

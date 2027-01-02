@@ -147,6 +147,7 @@ class PermissionGroup {
       _camera,
       _guests,
       makeEvents,
+      openIncidents,
       giveBadges,
       _copies,
       handleReports,
@@ -207,6 +208,7 @@ const _poke = 'poke';
 const giveBadges = 'give_badges';
 const _guests = 'invite_guests';
 const makeEvents = 'make_events';
+const openIncidents = 'open_incidents';
 const _camera = 'use_camera';
 const _copies = 'save_copies';
 
@@ -452,6 +454,15 @@ const _groups = [
       'Plan events',
       detail: 'Also change events of others and call them off',
       alsoFor: 'make create game night calendar',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Open channels when something breaks', [
+    PermissionInfo._(
+      openIncidents,
+      _Reach.serverOnly,
+      'Open channels when something breaks',
+      detail: 'Also take over from others, and say that it works again',
+      alsoFor: 'incident outage down broke',
     ),
   ]),
   PermissionGroup._(_people, 'Invite people', [

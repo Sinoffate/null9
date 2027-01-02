@@ -878,7 +878,8 @@ class _OnAirState extends State<_OnAir> {
 /// Every channel in the order of the normal list.
 List<Channel> _inOrder(InterfaceHost host) => [
   if (host.session.server case final server?)
-    for (final section in channelSections(server)) ...section.channels,
+    for (final section in channelSections(host.session, server))
+      ...section.channels,
 ];
 
 /// Those of [channels] that may be quoted, with unread messages first.

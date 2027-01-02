@@ -123,6 +123,7 @@ sealed class LiveUpdate {
       tournamentId: json['tournament_id'] as String?,
       channelId: json['channel_id'] as String?,
       taskId: json['task_id'] as String?,
+      incidentId: json['incident_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -277,6 +278,12 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'incident_opened' => LiveIncidentOpened(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      incidentId: json['incident_id'] as String,
+    ),
+    'incident_seen' => LiveIncidentSeen(json['incident_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -442,6 +449,7 @@ class LiveEvent extends LiveUpdate {
     this.tournamentId,
     this.channelId,
     this.taskId,
+    this.incidentId,
   });
 
   final String serverId;
@@ -460,6 +468,9 @@ class LiveEvent extends LiveUpdate {
 
   /// The task that it is about, if it is about one.
   final String? taskId;
+
+  /// What broke, if it is about that.
+  final String? incidentId;
 }
 
 /// Too much was missed: load the server again.
@@ -660,6 +671,25 @@ class LiveTaskGiven extends LiveUpdate {
 class LiveTaskSeen extends LiveUpdate {
   const LiveTaskSeen(this.taskId);
   final String taskId;
+}
+
+/// Something broke, and this person should know.
+class LiveIncidentOpened extends LiveUpdate {
+  const LiveIncidentOpened({
+    required this.serverId,
+    required this.channelId,
+    required this.incidentId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String incidentId;
+}
+
+/// This person looked at what broke on one of their devices, or it is over.
+class LiveIncidentSeen extends LiveUpdate {
+  const LiveIncidentSeen(this.incidentId);
+  final String incidentId;
 }
 
 /// Another device of this person changed whose whispers they accept.

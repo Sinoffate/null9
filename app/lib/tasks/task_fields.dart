@@ -22,10 +22,14 @@ class PersonField extends StatefulWidget {
     required this.person,
     required this.onChosen,
     this.caption,
+    this.label = 'Who does it',
+    this.allowsNobody = true,
   });
 
   final Session session;
-  final Channel channel;
+
+  /// Null for everyone on the server on screen.
+  final Channel? channel;
   final TaskPerson person;
 
   /// Null while nobody can be chosen.
@@ -33,6 +37,10 @@ class PersonField extends StatefulWidget {
 
   /// Stands in front of the name, where the field has no label above it.
   final String? caption;
+
+  /// What a screen reader calls it without a [caption].
+  final String label;
+  final bool allowsNobody;
 
   @override
   State<PersonField> createState() => _PersonFieldState();
@@ -48,12 +56,16 @@ class _PersonFieldState extends State<PersonField> {
   @override
   void initState() {
     super.initState();
-    widget.session.channelPeople.show(widget.channel.id);
+    if (widget.channel case final channel?) {
+      widget.session.channelPeople.show(channel.id);
+    }
   }
 
   @override
   void dispose() {
-    widget.session.channelPeople.hide(widget.channel.id);
+    if (widget.channel case final channel?) {
+      widget.session.channelPeople.hide(channel.id);
+    }
     _search.dispose();
     super.dispose();
   }
@@ -84,11 +96,15 @@ class _PersonFieldState extends State<PersonField> {
 
   List<Widget> _choices() {
     final session = widget.session;
-    final seers = session.channelPeople.of(widget.channel.id);
+    final channel = widget.channel;
+    final seers = channel == null ? null : session.channelPeople.of(channel.id);
+    final isLoading = channel != null && seers == null;
     final ownId = session.account.id;
     final all = [
       for (final member in session.members)
-        if (seers?.contains(member.id) ?? member.id == ownId) member,
+        if (channel == null ||
+            (seers?.contains(member.id) ?? member.id == ownId))
+          member,
     ]..sort((a, b) => a.id == ownId ? -1 : (b.id == ownId ? 1 : 0));
     final wanted = _search.text.trim().toLowerCase();
     final found = [
@@ -120,20 +136,24 @@ class _PersonFieldState extends State<PersonField> {
           ),
         ),
       ],
-      MenuRow(
-        icon: Icons.person_off_outlined,
-        text: 'Nobody',
-        onPressed: () => _choose(null),
-      ),
-      const MenuLine(),
+      if (widget.allowsNobody) ...[
+        MenuRow(
+          icon: Icons.person_off_outlined,
+          text: 'Nobody',
+          onPressed: () => _choose(null),
+        ),
+        const MenuLine(),
+      ],
       for (final member in found) _row(member),
-      if (seers == null || found.isEmpty)
+      if (isLoading || found.isEmpty)
         Padding(
           padding: const EdgeInsets.all(10),
           child: Text(
-            seers != null
-                ? 'Nobody who can see ${widget.channel.name} has this name.'
-                : session.channelPeople.hasFailed(widget.channel.id)
+            channel == null
+                ? 'Nobody here has this name.'
+                : seers != null
+                ? 'Nobody who can see ${channel.name} has this name.'
+                : session.channelPeople.hasFailed(channel.id)
                 ? 'The others could not be loaded.'
                 : 'Loading the others…',
             style: TextStyle(fontSize: 14, color: context.palette.muted),
@@ -152,10 +172,10 @@ class _PersonFieldState extends State<PersonField> {
           : person.id == widget.session.account.id && widget.caption == null
           ? '${person.name}, you'
           : person.name;
-      return _FieldMenu(
+      return FieldMenu(
         controller: _menu,
         onOpen: _search.clear,
-        label: widget.caption ?? 'Who does it',
+        label: widget.caption ?? widget.label,
         value: name,
         caption: widget.caption,
         picture: person == null || widget.caption != null
@@ -187,7 +207,7 @@ class DayField extends StatelessWidget {
     final now = DateTime.now();
     final day = this.day;
     void choose(DateTime? day) => onChosen?.call(day);
-    return _FieldMenu(
+    return FieldMenu(
       label: 'By',
       caption: 'By',
       value: day == null ? 'No day' : _named(day, now),
@@ -320,8 +340,9 @@ class PickChip extends StatelessWidget {
 }
 
 /// A field that opens a menu.
-class _FieldMenu extends StatelessWidget {
-  const _FieldMenu({
+class FieldMenu extends StatelessWidget {
+  const FieldMenu({
+    super.key,
     this.controller,
     this.onOpen,
     required this.label,

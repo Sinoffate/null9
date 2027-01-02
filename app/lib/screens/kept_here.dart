@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../decisions/decisions_view.dart';
+import '../incidents/timeline_tab.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
 import 'pins_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
+  timeline('Timeline'),
   pins('Pins'),
   decisions('Decisions'),
   tasks('Tasks');
@@ -108,6 +110,12 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
         ),
       Expanded(
         child: switch (widget.open) {
+          KeptTab.timeline => TimelineTab(
+            session: widget.session,
+            channel: widget.channel,
+            incident: widget.session.incidentOf(widget.channel)!,
+            onOpenMessage: widget.onOpen,
+          ),
           KeptTab.pins => PinsView(
             session: widget.session,
             channel: widget.channel,
