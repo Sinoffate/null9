@@ -192,7 +192,11 @@ impl Change<'_> {
         let mut all = Vec::new();
         for row in rows {
             let (id, written_at, plan, is_refused) = row?;
-            if let Ok(Content::Text(text)) = serde_json::from_str(&plan) {
+            if let Ok(Content::Text(mut text)) = serde_json::from_str(&plan) {
+                // Nothing shows it here, because its giver has it elsewhere.
+                if let Some(prize) = &mut text.prize {
+                    prize.key = None;
+                }
                 all.push(Outgoing { id, written_at, text, is_refused });
             }
         }
@@ -223,6 +227,7 @@ impl Change<'_> {
         if is_made {
             return Err(Error::OnItsWay);
         }
+        self.forget_agreed(message)?;
         let Some(count) = count else {
             self.db.execute("DELETE FROM outbox WHERE seq = ?1", [seq])?;
             return Ok(());
@@ -397,8 +402,18 @@ impl Change<'_> {
             self.correct_backup(id, now)?;
         }
         let held = self.is_held(id, &group)?;
-        let message =
-            self.waiting(id, if held { "about_devices = 1" } else { "what = 'message'" })?;
+        let message = loop {
+            let next =
+                self.waiting(id, if held { "about_devices = 1" } else { "what = 'message'" })?;
+            // Who may have a key is asked again each time it is sealed. A device that came in
+            // between holds it back, and nothing else.
+            match next {
+                Some(row) if self.holds_back_prize(id, &group, &row)? => {
+                    self.refused(id, row.nonce)?;
+                }
+                next => break next,
+            }
+        };
         let has_open = group.pending_proposals().next().is_some();
         let has_old_keys = conversation.keys_at.is_none_or(|made| (now - made).abs() > KEYS_LAST);
         let must_commit = conversation.owes_keys
@@ -415,6 +430,14 @@ impl Change<'_> {
         }
         let is_waiting = held && self.waiting(id, "1")?.is_some();
         Ok(if is_waiting { Next::Wait(Wait::Held) } else { Next::Nothing })
+    }
+
+    fn holds_back_prize(&self, id: Uuid, group: &MlsGroup, row: &Row) -> Result<bool> {
+        let body: Map<String, Value> = serde_json::from_str(&row.plan)?;
+        match row.id {
+            Some(message) if body.contains_key("prize") => self.is_not_for_all(id, group, message),
+            _ => Ok(false),
+        }
     }
 
     fn post(&self, conversation: &Conversation, row: Row) -> Result<Next> {

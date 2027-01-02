@@ -153,6 +153,20 @@ pub enum Personal {
         channel_id: Uuid,
         message_id: Uuid,
     },
+    /// Something that the person gives away was drawn, changed or deleted.
+    GiveawaysChanged {
+        server_id: Uuid,
+    },
+    /// The person was drawn.
+    GiveawayWon {
+        server_id: Uuid,
+        channel_id: Uuid,
+        message_id: Uuid,
+    },
+    /// There is nothing more to tell them about that.
+    GiveawayOver {
+        message_id: Uuid,
+    },
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
         server_id: Uuid,
@@ -430,6 +444,10 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM free_time_answers WHERE ctid = ANY(ARRAY(
              SELECT a.ctid FROM free_time_answers a JOIN free_times f USING (message_id)
              WHERE f.ends_at < now() - interval '7 days' LIMIT 5000))",
+        // Until then, someone else can be drawn.
+        "DELETE FROM giveaway_entries WHERE ctid = ANY(ARRAY(
+             SELECT e.ctid FROM giveaway_entries e JOIN giveaways g USING (message_id)
+             WHERE g.state <> 'open' AND g.ends_at < now() - interval '7 days' LIMIT 5000))",
         // Files that were announced or uploaded, but never sent. Also parts of a backup that no
         // index names. One that is locked is just being used.
         "DELETE FROM files WHERE ctid = ANY(ARRAY(

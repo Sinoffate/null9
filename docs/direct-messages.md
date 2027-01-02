@@ -466,6 +466,34 @@ back in who has left since. After restoring:
   backup is in the server's list again, but no app adds them, because it goes by its last group. If they make the
   new group themselves, [the others' apps hold back everything](#in-the-code) until someone decides.
 
+## Giving away a key
+
+Someone can [give away a game key](server-api.md#giving-away-a-key) in a channel. The server draws who wins, and the giver's app sends them
+the key as a private message. A key is worth money and works once, so it has rules of its own:
+
+- **The keys stay on the giver's device,** in the sealed file, from before the card is sent. They are in no card,
+  notification, preview, log or search, and no other device of the giver has them.
+- **It goes by itself only to verified devices.** Every device that the winner has in the conversation must be one that the
+  giver compared codes with, or that such a device [vouches for](#your-own-devices). For any other, the app asks the
+  giver, who can compare codes, send it all the same, or draw someone else. Saying yes counts for the devices that are
+  there at that moment. If another one comes in before the key left, the app asks again.
+- **The library checks this, not the screen.** It looks at the devices in the group each time that it seals the
+  message. If one is neither verified nor agreed to, nothing is sealed and the key waits. Other messages go on.
+- **The key is deleted from the giver's device** only once the winner's device says, in the same conversation, that it has it.
+  The server can't say so in its place. The giver's history holds the message without the key, and so do its copies and the locked backup.
+- **A winner who didn't accept the conversation yet** gets the key with the request. Their app answers only once they
+  accept, because an answer accepts. Until then the giver's app keeps the key and shows that it is on its way.
+- **If the server turns it down,** because the winner takes no messages or blocked the giver, it does not go later by itself. The giver is not told why, and
+  can draw again or hand it over in their own way.
+- **A key that may have left can't go to someone else.** Only one that the server turned down, or that was never sealed, can be taken back.
+- **The winner's app covers the key,** all but its last three signs, until they ask to see it. Copying it uses the same way as the backup code, which
+  keeps it out of the clipboard history where the system allows that.
+- If it is called off, its card is deleted or nobody wins, the key stays with the giver, who can look at it or delete it.
+  Signing out deletes it with the sealed file, and the app says so before.
+
+What this doesn't stop: whoever runs the server can name the winner, and someone who wins can say that a key didn't work.
+Null9 can't check a key.
+
 ## Calls in a conversation
 
 For the build in [#484](https://github.com/Sinoffate/null9/issues/484), reviewed again by

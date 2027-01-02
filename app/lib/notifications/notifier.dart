@@ -6,6 +6,7 @@ import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
+import '../giveaways/giveaway.dart';
 import '../tasks/task_news.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
@@ -36,6 +37,7 @@ class Notifier {
     required this._textOf,
     this._openHealth,
     this._openTask = _ignore,
+    this._openWon = _ignore,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
@@ -77,7 +79,8 @@ class Notifier {
   static bool _never() => false;
 
   final void Function(GivenTask task) _openTask;
-  static void _ignore(GivenTask _) {}
+  final void Function(WonNotice won) _openWon;
+  static void _ignore(Object _) {}
 
   bool _holds(ArrivedMessage arrival) =>
       arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
@@ -89,6 +92,9 @@ class Notifier {
 
   /// The notifications about tasks, by the id of the task.
   final _tasks = <String, ({int id, GivenTask task})>{};
+
+  /// The same about things that the person won, by the id of the message.
+  final _wins = <String, ({int id, WonNotice won})>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -233,7 +239,11 @@ class Notifier {
     _clearWhere(
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
-    if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
+    if (_isHeldBack()) ...[
+      clearDirect(),
+      replaceTasks(const []),
+      replaceWins(const []),
+    ],
   ]);
 
   /// Says that someone gave this person a task.
@@ -274,6 +284,43 @@ class Notifier {
           if (shown.title != task.title) taskGiven(task, alerts: false),
         ] else if (isNews?.call(task) ?? true)
           taskGiven(task),
+    ]);
+  }
+
+  /// Says that this person won something. It never says what, nor that a key goes with it.
+  Future<void> won(WonNotice won) {
+    final id = _ids.putIfAbsent('won ${won.messageId}', () => _ids.length + 1);
+    _wins[won.messageId] = (id: id, won: won);
+    final title = 'You won something in ${noticeText(won.channelName)}';
+    const body = 'Open Null9 to see it';
+    return _inOrder(
+      () => _system.show(
+        Notice(
+          id: id,
+          title: title,
+          body: body,
+          alerts: true,
+          lockedTitle: 'You won something',
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearWon(String messageId) => switch (_wins.remove(messageId)) {
+    final shown? => _inOrder(() => _system.clear(shown.id)),
+    null => Future.value(),
+  };
+
+  /// Shows the notifications about [wanted], and about nothing else that was won. The server
+  /// leaves out what the person knows of.
+  Future<void> replaceWins(List<WonNotice> wanted) {
+    if (_isHeldBack() || _settings.value.doNotDisturb) wanted = const [];
+    final ids = {for (final one in wanted) one.messageId};
+    return Future.wait([
+      for (final id in [..._wins.keys])
+        if (!ids.contains(id)) clearWon(id),
+      for (final one in wanted)
+        if (!_wins.containsKey(one.messageId)) won(one),
     ]);
   }
 
@@ -336,6 +383,8 @@ class Notifier {
     _clearWhere((arrival) => arrival.channel.id == channelId),
     for (final shown in [..._tasks.values])
       if (shown.task.channelId == channelId) clearTask(shown.task.id),
+    for (final shown in [..._wins.values])
+      if (shown.won.channelId == channelId) clearWon(shown.won.messageId),
   ]);
 
   Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
@@ -559,6 +608,7 @@ class Notifier {
     _others.clear();
     _shownDirect.clear();
     _tasks.clear();
+    _wins.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
@@ -599,6 +649,9 @@ class Notifier {
     }
     for (final shown in _tasks.values) {
       if (shown.id == id) return _openTask(shown.task);
+    }
+    for (final shown in _wins.values) {
+      if (shown.id == id) return _openWon(shown.won);
     }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);

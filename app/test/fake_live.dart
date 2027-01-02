@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/giveaways/giveaway.dart';
 
 /// The server's end of live updates.
 class FakeLive {
@@ -120,6 +121,27 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
         null => null,
       },
       'answers_deleted': times.areAnswersDeleted,
+    },
+  if (message.giveaway case final one?)
+    'giveaway': {
+      'game': one.game,
+      'keys': one.keys,
+      'by_hand': one.byHand,
+      'ends_at': one.endsAt.toUtc().toIso8601String(),
+      'state': switch (one.state) {
+        GiveawayState.open => 'open',
+        GiveawayState.drawn => 'drawn',
+        GiveawayState.calledOff => 'called_off',
+        GiveawayState.ended => 'ended',
+      },
+      'entered': one.entered,
+      'mine': one.isIn,
+      'winners': [
+        for (final winner in one.winners)
+          {'user_id': winner.id, 'name': winner.name},
+      ],
+      'left': one.left,
+      'won': one.hasWon ? {'got': one.hasKey} : null,
     },
   if (message.decision case final mark?)
     'decision': {

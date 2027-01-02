@@ -64,6 +64,7 @@ mod free_times;
 mod friends;
 mod gif;
 mod gifs;
+pub mod giveaways;
 mod guests;
 pub mod health;
 mod home_screen;
@@ -319,6 +320,7 @@ pub async fn serve(
     background.spawn(rounds::watch(app.clone()));
     background.spawn(predictions::watch(app.clone()));
     background.spawn(planned::watch(app.clone()));
+    background.spawn(giveaways::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
@@ -689,6 +691,13 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/votes", get(polls::votes))
         .route("/messages/{message}/poll/end", post(polls::end))
         .route("/messages/{message}/free-times", get(free_times::show).put(free_times::answer))
+        .route("/servers/{server}/giveaways", get(giveaways::list_own))
+        .route("/messages/{message}/giveaway/entry", put(giveaways::enter))
+        .route("/messages/{message}/giveaway/draw", post(giveaways::draw_now))
+        .route("/messages/{message}/giveaway/draw-instead", post(giveaways::draw_instead))
+        .route("/messages/{message}/giveaway/end", post(giveaways::end))
+        .route("/messages/{message}/giveaway/again", post(giveaways::again))
+        .route("/messages/{message}/giveaway/seen", put(giveaways::seen))
         .route("/channels/{channel}/decisions", get(decisions::list))
         .route("/messages/{message}/decision", put(decisions::set))
         .route("/decisions/{decision}", delete(decisions::remove))

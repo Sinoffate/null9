@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../random_id.dart';
 import '../files/outgoing_file.dart';
+import '../giveaways/giveaway_draft.dart';
 import '../free_times/free_draft.dart';
 import '../forms/channel_form.dart';
 import '../polls/poll_draft.dart';
@@ -93,6 +94,9 @@ class Timeline extends ChangeNotifier {
 
   /// The same for a question about when people are free.
   FreeDraft draftFree = FreeDraft();
+
+  /// Something that someone started to give away here.
+  GiveawayDraft draftGiveaway = GiveawayDraft();
 
   /// The files that someone added to a form here, by the id of their field.
   final Map<String, OutgoingFile> formFiles = {};
@@ -343,6 +347,23 @@ class Timeline extends ChangeNotifier {
     if (_isDisposed) return;
     apply(sent);
     if (root != null) noteReply(sent);
+  }
+
+  /// Sends [draftGiveaway] without its keys, which the caller has to keep. As [sendPoll] does.
+  Future<Message> sendGiveaway() async {
+    final draft = draftGiveaway;
+    final sent = await _api.send(
+      channelId,
+      body: draft.game.trim(),
+      nonce: draft.nonce,
+      threadRootId: root?.id,
+      giveaway: draft.asked,
+    );
+    if (draftGiveaway == draft) draftGiveaway = GiveawayDraft();
+    if (_isDisposed) return sent;
+    apply(sent);
+    if (root != null) noteReply(sent);
+    return sent;
   }
 
   /// Sends a filled in [form], and first the [files] that belong in it, by the ids of their

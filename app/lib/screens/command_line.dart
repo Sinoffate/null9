@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../files/attach_files.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../giveaways/give_window.dart';
 import '../free_times/ask_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
@@ -356,6 +357,7 @@ class _CommandLineState extends State<CommandLine> {
     final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final mayGiveAway = mayWrite && _session.hasGiveaways;
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final hints = _suggestions;
     final prompt = TextStyle(
@@ -450,6 +452,7 @@ class _CommandLineState extends State<CommandLine> {
                     (maxBytes != null ||
                         mayMakePolls ||
                         mayFindTimes ||
+                        mayGiveAway ||
                         hasTasks))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -461,6 +464,9 @@ class _CommandLineState extends State<CommandLine> {
                         ? () => unawaited(
                             askForFreeTimes(context, _session, timeline),
                           )
+                        : null,
+                    onGiveAway: mayGiveAway
+                        ? () => unawaited(giveAway(context, _session, timeline))
                         : null,
                     onAddTask: hasTasks
                         ? () =>

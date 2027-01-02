@@ -32,6 +32,10 @@ import '../files/file_source.dart';
 import '../files/line_link.dart';
 import '../files/text_files.dart';
 import '../files/text_page.dart';
+import '../giveaways/giveaway.dart';
+import '../giveaways/giveaway_view.dart';
+import '../giveaways/key_notes.dart';
+import '../giveaways/won_news.dart';
 import '../friends/friends_view.dart';
 import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
@@ -237,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<WonNotice> _fromWins;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
@@ -337,6 +342,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       _openGiven(task);
+    });
+    _fromWins = widget.notifications.openedWins.listen((won) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      unawaited(_openWon(won));
     });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
@@ -673,6 +683,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromPokes.cancel());
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
+    unawaited(_fromWins.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
@@ -932,6 +943,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!_session.goToChannel(task.channelId)) return;
     _showChannel();
     _showTasks(_session.channel!, taskId: task.id);
+  }
+
+  /// Shows the card of something that this person won, on whichever server it is.
+  Future<void> _openWon(WonNotice won) async {
+    final messenger = ScaffoldMessenger.of(context);
+    widget.notifications.wonNews?.opened(won.messageId);
+    try {
+      final message = await _session.api.message(won.messageId);
+      if (mounted) await _openMessage(message);
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   void _showTask(String? taskId) => setState(() => _task = taskId);
@@ -1605,6 +1628,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               if (widget.notifications.taskNews case final news?)
                 GivenCard(news: news, onOpen: _openGiven),
+              if (widget.notifications.wonNews case final news?)
+                WonCard(news: news, onOpen: _openWon),
+              KeyNotes(_session),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.
@@ -2809,7 +2835,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   );
 
   @override
-  Widget build(BuildContext context) => LineLinks(
+  Widget build(BuildContext context) =>
+      GiveawayScope(setUp: _openAllChats, child: _screen(context));
+
+  Widget _screen(BuildContext context) => LineLinks(
     open: widget.settings.triesLater ? _openLine : null,
     child: ListenableBuilder(
       listenable: Listenable.merge([_session, widget.settings]),

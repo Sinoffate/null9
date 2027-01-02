@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../giveaways/giveaway_view.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
@@ -53,6 +54,7 @@ class MessageTile extends StatefulWidget {
     this.onEndPoll,
     this.onShowFreeList,
     this.onTakeFreeBack,
+    this.onReplaceKey,
     this.onPin,
     this.onDecide,
     this.onMakeTask,
@@ -84,6 +86,9 @@ class MessageTile extends StatefulWidget {
 
   /// Deletes what the person answered to when they are free.
   final VoidCallback? onTakeFreeBack;
+
+  /// Gives a winner another key, because theirs was used up.
+  final VoidCallback? onReplaceKey;
 
   /// Pins the message to its channel, or takes that back.
   final VoidCallback? onPin;
@@ -278,6 +283,12 @@ class _MessageTileState extends State<MessageTile> {
             text: 'Delete your times',
             onPressed: take,
           ),
+        if (widget.onReplaceKey case final replace? when !message.isDeleted)
+          MenuRow(
+            icon: Icons.repeat,
+            text: 'The key was used up…',
+            onPressed: replace,
+          ),
       ],
       [
         if (about.isNotEmpty)
@@ -406,6 +417,13 @@ class _MessageTileState extends State<MessageTile> {
             else if (message.freeTimes case final times?
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
+            else if (message.giveaway case final giveaway?
+                when session.showsGiveaways)
+              GiveawayView(
+                session: session,
+                message: message,
+                giveaway: giveaway,
+              )
             else
               MessageContent(session: session, message: message),
             if (_showDecision() case final show?)
@@ -481,6 +499,9 @@ class MessageContent extends StatelessWidget {
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
         FreeName(session: session, message: message)
+      else if (message.giveaway case final giveaway?
+          when session.showsGiveaways)
+        GiveawayName(giveaway)
       else if (message.form case final form? when session.showsForms)
         FormView(session: session, message: message, form: form)
       else if (message.body.isNotEmpty)

@@ -22,6 +22,7 @@ mod forms;
 mod free_times;
 mod friends;
 mod gifs;
+mod giveaways;
 mod guests;
 mod health;
 mod inner_groups;

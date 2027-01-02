@@ -479,9 +479,11 @@ class LineSync {
           isDirty = true;
           return true;
         case ApiProblem.notReachable:
+          await _store.holdKey(conversation: id, nonce: step.nonce);
           trouble = LineTrouble.refused;
           isDirty = true;
         case ApiProblem.notAccepted:
+          await _store.holdKey(conversation: id, nonce: step.nonce);
           trouble = LineTrouble.notAccepted;
         case ApiProblem.forbidden when step.kind == NextKind.message:
           // The server is about to take this device out, or did.

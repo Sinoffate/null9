@@ -65,6 +65,9 @@ class FakeBackup {
 }
 
 class FakeDirectServer {
+  /// Those whom nobody can write to now.
+  final unreachable = <String>{};
+
   final devices = <String, ServerDevice>{};
   final lines = <String, Line>{};
 
@@ -391,6 +394,9 @@ class FakeDirectServer {
           });
         }
       case 'POST messages':
+        if (line.people.any(unreachable.contains)) {
+          _refuse(ApiProblem.notReachable);
+        }
         if (!line.accepted.containsAll(line.people) &&
             line.kind == 'pair' &&
             body['quiet'] != true &&

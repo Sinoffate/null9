@@ -12,6 +12,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/giveaways/giveaway.dart';
 import 'package:null9/free_times/free_times.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -31,6 +32,7 @@ import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'tournaments/fake_tournament_api.dart';
+import 'giveaways/fake_giveaway_api.dart';
 import 'tasks/fake_task_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -124,6 +126,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeGiveawayApi giveaways = FakeGiveawayApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -245,8 +250,13 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<SharedFile> files = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    Giveaway? giveaway,
     FilledForm? form,
   }) {
+    if (giveaway != null) {
+      giveaways.all['m${seq + 1}'] = giveaway;
+      body = 'I give away a key for $body. Update Null9 to join in.';
+    }
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
       body = 'When are you free? $body\n\nUpdate Null9 to answer.';
@@ -271,6 +281,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       files: files,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
+      giveaway: giveaways.all['m$seq'],
       form: form,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
@@ -286,6 +297,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   void check(String what) => _check(what);
+
+  /// The message as it is now.
+  Message changed(String messageId) => _change(messageId, null);
 
   void _check(String what) {
     log.add(what);
@@ -1441,6 +1455,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<String> fileIds = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    NewGiveaway? giveaway,
     FilledIn? form,
   }) async {
     _check('send $body');
@@ -1458,6 +1473,15 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,
+      giveaway: giveaway == null
+          ? null
+          : Giveaway(
+              game: body,
+              endsAt: DateTime.now().add(Duration(minutes: giveaway.minutes)),
+              keys: giveaway.keys,
+              byHand: giveaway.byHand,
+              left: giveaway.keys,
+            ),
       form: filled,
     );
     if (losesNextAnswer) {
@@ -1962,6 +1986,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
                 ?.mark,
       poll: isDeleted ? null : _pollOf(messageId),
       freeTimes: isDeleted ? null : freeTimesOf(messageId),
+      giveaway: isDeleted ? null : giveaways.all[messageId],
       form: isDeleted ? null : old.form,
     );
   }

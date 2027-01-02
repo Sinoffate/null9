@@ -19,6 +19,8 @@ import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
+import '../giveaways/giveaway.dart';
+import '../giveaways/giveaway_api.dart';
 import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
@@ -39,6 +41,7 @@ abstract interface class Null9Api implements FileSource {
   ReportApi get reports;
 
   TaskApi get tasks;
+  GiveawayApi get giveaways;
 
   /// Private messages.
   DirectApi get direct;
@@ -365,6 +368,7 @@ abstract interface class Null9Api implements FileSource {
     NewPoll? poll,
     FilledIn? form,
     List<AskedDay>? freeTimes,
+    NewGiveaway? giveaway,
   });
 
   /// The question of a message with what everyone answered.

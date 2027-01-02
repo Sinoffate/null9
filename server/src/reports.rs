@@ -268,9 +268,10 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
         return Err(Error::NotFound);
     }
     // Without what the server adds for older apps.
-    let text = match (message.poll, message.free_times) {
-        (Some(poll), _) => poll.written(),
-        (_, Some(question)) => question.written(),
+    let text = match (message.poll, message.free_times, message.giveaway) {
+        (Some(poll), ..) => poll.written(),
+        (_, Some(question), _) => question.written(),
+        (.., Some(giveaway)) => giveaway.written(),
         _ => message.body,
     };
     Ok(Target {

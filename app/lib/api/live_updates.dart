@@ -250,6 +250,13 @@ sealed class LiveUpdate {
       channelId: json['channel_id'] as String,
       taskId: json['task_id'] as String,
     ),
+    'giveaways_changed' => LiveGiveawaysChanged(json['server_id'] as String),
+    'giveaway_won' => LiveGiveawayWon(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      messageId: json['message_id'] as String,
+    ),
+    'giveaway_over' => LiveGiveawayOver(json['message_id'] as String),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
     // The rest of these are about its keys.
     final String type
@@ -600,6 +607,31 @@ class LiveTaskGiven extends LiveUpdate {
 class LiveTaskSeen extends LiveUpdate {
   const LiveTaskSeen(this.taskId);
   final String taskId;
+}
+
+/// Something changed about what this person gives away on a server.
+class LiveGiveawaysChanged extends LiveUpdate {
+  const LiveGiveawaysChanged(this.serverId);
+  final String serverId;
+}
+
+/// This person won something that someone gave away.
+class LiveGiveawayWon extends LiveUpdate {
+  const LiveGiveawayWon({
+    required this.serverId,
+    required this.channelId,
+    required this.messageId,
+  });
+
+  final String serverId;
+  final String channelId;
+  final String messageId;
+}
+
+/// This person knows that they won, or it went to someone else.
+class LiveGiveawayOver extends LiveUpdate {
+  const LiveGiveawayOver(this.messageId);
+  final String messageId;
 }
 
 /// Another device of this person changed whose whispers they accept.

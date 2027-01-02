@@ -214,6 +214,11 @@ impl Change<'_> {
         // The key of a copy is only of use to the device that it is for.
         let is_for_another = kept.is_for.is_some_and(|one| one != self.me.identity.session);
         let content = kept.content.filter(|_| !is_for_another);
+        // A key that was given away is only of use to whoever won it. Nothing of the giver
+        // keeps it, and no copy or backup of theirs can.
+        let is_mine = from.is_some_and(|from| self.is_me(from.identity.user));
+        let without = content.filter(|_| is_mine).and_then(content::without_prize);
+        let content = without.as_deref().or(content);
         self.db
             .prepare_cached(
                 "INSERT INTO message (conversation, number, sent_at, user, session, key, id,
@@ -233,6 +238,9 @@ impl Change<'_> {
                 doubtful,
                 content,
             ])?;
+        if let (Some(id), Some(content), false) = (kept.id, content, is_mine) {
+            self.note_prize(conversation.id, id, content)?;
+        }
         match (kind, kept.id, kept.about) {
             ("text", None, _) => {
                 let seq = self.db.last_insert_rowid();
@@ -656,7 +664,7 @@ impl Change<'_> {
         self.delete_group(conversation.group_id)?;
         self.delete_words(id)?;
         self.db.execute("DELETE FROM conversation WHERE id = ?1", [id])?;
-        Ok(())
+        self.forget_prizes(id)
     }
 
     fn delete_words(&self, id: Uuid) -> Result<()> {
