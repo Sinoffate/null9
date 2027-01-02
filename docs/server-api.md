@@ -73,7 +73,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in` and `moves_in_inner_groups` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in`, `moves_in_inner_groups` and `moves_in_ready_made` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -966,7 +966,7 @@ or name of a person.
 | `stand_in_ended` | `why`: `by_owner`, `declined`, `by_stand_in`, `no_answer`, `not_a_member`, `new_owner` or `stepped_in` |
 | `step_in_called_off` | `why`: `owner_is_back`, `called_off` or `started_anew` |
 | `way_back_ended` | None. The old owner left, or deleted their account |
-| `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
+| `moved_in` | `from`: `discord`, `teamspeak` or `ready_made`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
@@ -1655,7 +1655,8 @@ key or password of the old one.
 }
 ```
 
-- `from` is `discord` or `teamspeak`, and only the log uses it. Everything else is optional.
+- `from` is `discord`, `teamspeak` or `ready_made`, and only the log uses it. The last is for
+  [ready-made servers](ready-made-servers.md). Everything else is optional.
 - `everyone` replaces what every member may do. Left out, that stays as it is.
 - `roles` has the highest first. They come above "everyone" and below every role that is there.
   Nobody has them yet. `{ "role": 0 }` means the first of them.
@@ -1676,7 +1677,7 @@ key or password of the old one.
 
 `moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
 would make a new server without any of this, so apps offer it only with the field.
-`moves_in_inner_groups` says the same about groups in groups.
+`moves_in_inner_groups` says the same about groups in groups, and `moves_in_ready_made` about `ready_made` in `from`.
 
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 

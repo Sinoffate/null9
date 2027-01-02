@@ -225,6 +225,8 @@ first.
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
   [Moving in](../docs/moving-in.md). It must never log or keep a key.
+- `lib/ready_made/` has the lists that a new server can start with. See
+  [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
