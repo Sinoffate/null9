@@ -86,7 +86,12 @@ class _Encryption extends Fake implements CallEncryption {
   @override
   void Function(Track track)? onClosed;
   @override
-  void Function(TrackPublication publication, String? codec)? onUnreadable;
+  void Function(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  })?
+  onUnreadable;
 
   @override
   MediaKeys receiveWith(
