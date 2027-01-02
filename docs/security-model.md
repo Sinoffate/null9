@@ -438,7 +438,7 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft and Factorio. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft, Factorio and Terraria. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
 - **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
@@ -448,7 +448,8 @@ app treats each one as a hostile file:
   file, and refuses a name that is there twice, passwords, and a file that is not where the
   list says. It never looks into a zip file inside of another.
 - **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
-  512 MB for everything that is read and unpacked. Over a limit, the list says that it is not complete.
+  512 MB for everything that is read and unpacked. In Steam's workshop, it looks into 10,000
+  folders, and never in circles. Over a limit, the list says that it is not complete.
 - **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
   that could not be read.
 - **A broken file is skipped** and named, and the others are still read.
@@ -549,6 +550,22 @@ own microphone, on their device.
 - It never opens the microphone or changes how loud it is.
 - The [check for bad sound](#hearing-oneself-back) uses it too, only while it records the sentence. It
   does so also when the hint is switched off, because the person started the check.
+
+## Night voice
+
+[Night voice](voice-settings.md#night-voice) makes a soft voice louder on the person's own device, before
+it is encrypted.
+
+- It never opens the microphone. Who is muted stays muted, and a talk key still has to be held.
+- It notices nothing about a closed or muted microphone, and lifts nothing of it. The microphone's own
+  track tells it, as for the [hint above](#trouble-with-the-microphone). Opening the microphone by talking
+  measures how loud a microphone is that is not muted, with night voice as without.
+- Two numbers and a yes or no leave the part that lifts: whether it runs, by how much it lifts now, and
+  whether the room is loud. They are not sent, saved or logged. Neither the server nor anyone else is told.
+- It opens the microphone at a quieter sound, so others can hear more of the room. The switch says so when
+  the room is loud.
+- It ends when the person leaves the call, so that nobody is heard from further away the next day without
+  knowing.
 
 ## Text files
 
@@ -681,6 +698,8 @@ they press "Sync now", and at most once a day if they turn that on. Steam then s
 address. The key stays in the system's key store, goes to Steam in a header and never in an address,
 and follows no redirect. Null9's servers get neither the key nor the Steam account. Without a key store,
 the app asks for the key each time.
+When they open "Games in common", the app also asks Steam's store which of their own Steam games are for
+several people, without the key. That address is not in Steam's documents. The app reads nothing else from the answer.
 
 If a server's host has connected a [Seerr](media-requests.md), its page "Requests on Plex" contacts two more
 places, and only for people who use it. Plex gets the sign-in that a person starts there. The Seerr
@@ -769,9 +788,8 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
 
 ## Game servers
 
-A host can let a server show the group's own game servers. It is off by default.
-[Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works. Restarting them is
-not built.
+A host can let a server show the group's own game servers, and let people restart them. Both are off by
+default. [Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works.
 
 - **The Null9 server contacts no game server.** A program of its own asks those that the host listed in a
   file on the machine. Nobody can add an address in the app, so a stolen account can't use this to
@@ -779,12 +797,19 @@ not built.
 - That program reads what strangers may send. So it has no secret, no database and no control over
   Docker, and can't reach what listens only for the machine itself. It can reach the host's network
   and the internet, as any program in Docker can.
-- Both programs cut and clean the words that a game server sends. A game server can still lie about
+- That program and the Null9 server both cut and clean the words that a game server sends. A game server can still lie about
   itself.
 - **Names of players** stay out unless the host turns them on for that game server. What was asked
   is replaced twice a minute, and is not logged or stored in the database.
 - The address to join is visible to all members of a server that shows it. The address where the
   program asks is not.
+- **Restarting is a second program, with Docker's socket,** so it is as powerful as root. It has no
+  network. The Null9 server can only leave it an empty file with the id of a game server.
+- It goes through the host's own list, restarts only a container that runs and is listed, and never one
+  of Null9's own. **Someone who took over the Null9 server can restart the listed game servers, each
+  once in 10 minutes, and nothing else.** That program keeps those times where the Null9 server can't write.
+- It takes the permission `restart_game_servers`, which only the owner and administrators have at first.
+  The server's log says who did it, and members who see the game server see who was last.
 
 ## Cameras
 
@@ -995,6 +1020,8 @@ for streaming with another program, or turn it off.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
+- **Knocks on a call** are held back too, with their notification, their sound and their card. A
+  switch lets the app say that someone knocks. It names nobody, and only the page of the call says who it is.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those
   name nobody.

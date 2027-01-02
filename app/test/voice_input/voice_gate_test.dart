@@ -13,6 +13,7 @@ void main() {
   late FakeWatcher watcher;
   late List<bool> calls;
   late VoiceGate gate;
+  late bool isForSoftVoice;
 
   const talkKey = VoiceSettings(
     mode: VoiceMode.pushToTalk,
@@ -29,7 +30,9 @@ void main() {
         setOpen: calls.add,
         level: level.stream,
         talkKeyWatcher: watcher,
+        isForSoftVoice: () => isForSoftVoice,
       );
+      isForSoftVoice = false;
       gate.apply(settings);
       async.flushMicrotasks();
       expect(calls, isEmpty, reason: 'it starts closed');
@@ -157,6 +160,22 @@ void main() {
         level.add(0);
         async.elapse(VoiceGate.voiceTail);
         expect(calls, [true, false]);
+      });
+    });
+
+    test('opens at a quieter sound for a soft voice', () {
+      run(voice, (async) {
+        level.add(0.051);
+        expect(calls, isEmpty);
+        isForSoftVoice = true;
+        level.add(0.049);
+        expect(calls, isEmpty);
+        level.add(0.051);
+        expect(calls, [true]);
+        isForSoftVoice = false;
+        async.elapse(VoiceGate.voiceTail);
+        level.add(0.051);
+        expect(calls, [true, false], reason: 'the choice from before counts');
       });
     });
 

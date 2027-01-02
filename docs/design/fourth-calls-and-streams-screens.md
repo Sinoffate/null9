@@ -1,6 +1,7 @@
 # Screens for night voice, a director and a part of the screen
 
-**Status:** Proposals for [#932](https://github.com/Sinoffate/null9/issues/932). Nothing here is built, and the project
+**Status:** Proposals for [#932](https://github.com/Sinoffate/null9/issues/932). Only [night voice](#night-voice)
+is built, for Windows and Linux. The project
 owner has not seen the drawings yet. What each part does comes from the plan
 [fourth calls and streams](../plans/fourth-calls-and-streams.md), which the project owner agreed to. What the screens
 added is listed under [beyond the plan](#beyond-the-plan).
@@ -56,6 +57,10 @@ There is no new button in the main window. "Together" in "Activities" is full wi
 | | Whether the room is loud enough to be heard |
 
 It needs nothing from the server.
+
+**As built:** the switch stands in the menu that "Microphone" opens, below the microphones. The settings call
+the gentle noise removal "Remove some", so they say "Removes only some while night voice is on". Android
+has no place for it in the path of the microphone yet, so it does not show the switch.
 
 ## What is behind you
 

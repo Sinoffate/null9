@@ -1,4 +1,7 @@
 import '../api/models.dart';
+import '../direct/direct_messages.dart';
+import '../direct/direct_parts.dart';
+import '../direct/direct_words.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import 'folded.dart';
@@ -54,11 +57,15 @@ class StreamPlace extends Place {
 class PersonPlace extends Place {
   const PersonPlace(
     this.person, {
+    this.chat,
     required super.serverId,
     required super.serverName,
   });
 
   final Member person;
+
+  /// The private messages with them, if there are any already.
+  final DirectChat? chat;
 
   @override
   String get key => 'person/$serverId/${person.id}';
@@ -66,29 +73,74 @@ class PersonPlace extends Place {
   String get name => person.displayName;
 }
 
+/// Private messages that no [PersonPlace] leads to: a group, or someone who is on none of the
+/// servers any more.
+class ChatPlace extends Place {
+  const ChatPlace(this.chat) : super(serverId: '', serverName: '');
+
+  final DirectChat chat;
+
+  @override
+  String get key => 'chat/${chat.id ?? chat.key}';
+  @override
+  String get name => nameOfChat(chat);
+}
+
+/// Whether choosing [userId] leads to private messages, and not to their profile. [chat] is
+/// what the two have already.
+bool opensChat(Session session, String userId, DirectChat? chat) =>
+    session.readyDirect != null &&
+    ((chat?.unread ?? 0) > 0 ||
+        !session.hasBlocked(userId) &&
+            chat?.state != DirectState.closed &&
+            chat?.hold is! HoldRefused);
+
 /// Everything that this person can go to now, on every server that they are on. It is all in
 /// memory already, so this asks the server nothing.
-List<Place> placesOf(Session session) => [
-  for (final ServerSummary(:id, :name) in session.servers)
-    if (session.loadedServer(id) case final server?) ...[
-      for (final channel in server.channels)
-        ChannelPlace(channel, serverId: id, serverName: name),
-      for (final stream in session.streams.of(id)?.running ?? const <Message>[])
-        if (server.channels
-                .where((channel) => channel.id == stream.channelId)
-                .firstOrNull
-            case final channel?)
-          StreamPlace(
-            stream,
-            channelName: channel.name,
-            serverId: id,
-            serverName: name,
-          ),
-      for (final person in session.membersOn(id))
-        if (person.id != session.account.id)
-          PersonPlace(person, serverId: id, serverName: name),
-    ],
-];
+List<Place> placesOf(Session session) {
+  final chats = session.readyDirect?.chats ?? const <DirectChat>[];
+  final byPerson = {
+    for (final chat in chats)
+      if (!chat.isGroup)
+        if (chat.others.firstOrNull case final person?) person.id: chat,
+  };
+  final members = {
+    for (final server in session.servers)
+      for (final person in session.membersOn(server.id)) person.id,
+  };
+  return [
+    for (final ServerSummary(:id, :name) in session.servers)
+      if (session.loadedServer(id) case final server?) ...[
+        for (final channel in server.channels)
+          ChannelPlace(channel, serverId: id, serverName: name),
+        for (final stream
+            in session.streams.of(id)?.running ?? const <Message>[])
+          if (server.channels
+                  .where((channel) => channel.id == stream.channelId)
+                  .firstOrNull
+              case final channel?)
+            StreamPlace(
+              stream,
+              channelName: channel.name,
+              serverId: id,
+              serverName: name,
+            ),
+        for (final person in session.membersOn(id))
+          if (person.id != session.account.id)
+            PersonPlace(
+              person,
+              chat: byPerson[person.id],
+              serverId: id,
+              serverName: name,
+            ),
+      ],
+    // The name of someone new could be anything, so it waits on the page of requests.
+    for (final chat in chats)
+      if (chat.state != DirectState.request &&
+          (chat.isGroup || !members.contains(chat.others.firstOrNull?.id)))
+        ChatPlace(chat),
+  ];
+}
 
 /// A place that was found, and where in its name.
 typedef FoundPlace = ({Place place, FoldedMatch match});

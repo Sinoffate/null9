@@ -1344,6 +1344,61 @@ void main() {
       expect(find.text('Even out voices'), findsOneWidget);
     });
 
+    _testDesktop('have night voice beside the microphone', (tester) async {
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      await open(tester);
+      await join(tester);
+      await calls.setMuted(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice is on'), findsNothing);
+      await tapOn(tester, button('Microphone'));
+      await tapOn(tester, find.text('Night voice'));
+      expect(calls.nightVoice.isOn, isTrue);
+      expect(calls.state.value.isMuted, isTrue);
+      expect(find.text('Night voice is on'), findsOneWidget);
+      expect(find.textContaining('Your room is not quiet'), findsNothing);
+      calls.voiceLift.isRoomLoud = true;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Your room is not quiet'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Your room is not quiet'), findsNothing);
+
+      await tapOn(tester, find.text('Turn off'));
+      expect(calls.nightVoice.isOn, isFalse);
+      expect(find.text('Night voice is on'), findsNothing);
+
+      calls.voiceLift.works = false;
+      calls.nightVoice.turnOn();
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice did not start'), findsOneWidget);
+      calls.voiceLift.works = true;
+      await tapOn(tester, find.text('Try again'));
+      expect(find.text('Night voice is on'), findsOneWidget);
+      calls.voiceLift.hasFailed = true;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice stopped'), findsOneWidget);
+      calls.nightVoice.turnOff();
+    });
+
+    _testDesktop('offer no night voice before its version, or where it can not '
+        'run', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Microphone'));
+      expect(find.text('Night voice'), findsNothing);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      calls.voiceLift.isSupported = false;
+      await tester.pumpAndSettle();
+      expect(find.text('Night voice'), findsNothing);
+    });
+
     _testDesktop('put a problem with encryption before the microphone', (
       tester,
     ) async {

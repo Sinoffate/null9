@@ -105,6 +105,9 @@ void main() {
       sounds.sayHandUp();
       expect(played(time), [Tone.hand]);
       expect(Tone.hand.minVolume, 0);
+      sounds.sayKnock();
+      expect(played(time), [Tone.knock]);
+      expect(Tone.knock.minVolume, 0);
       show(const [], isDeafened: true);
       played(time);
       sounds.sayHandUp();

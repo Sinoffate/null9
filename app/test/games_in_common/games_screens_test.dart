@@ -287,6 +287,32 @@ void main() {
     expect(find.textContaining("doesn't have it"), findsNothing);
   });
 
+  testDesktop('shows first what several people can play', (tester) async {
+    const space = SharedGame('Deep Space');
+    it.api.gamesOf.addAll({
+      'ann': [space, hills],
+      'tess': [space, hills],
+    });
+    it.steam.several = {7};
+    await openRoom(tester, inCall: const ['tess']);
+    await it.session.steam!.connect(key: steamKey, profile: steamId);
+    await openFromMenu(tester);
+    expect(find.text('For several people'), findsOneWidget);
+    final first = tester.getTopLeft(find.text('Hollow Hills')).dy;
+    expect(
+      tester.getTopLeft(find.text('For several people')).dy,
+      greaterThan(first),
+    );
+    expect(
+      tester.getTopLeft(find.text('Deep Space')).dy,
+      greaterThan(tester.getTopLeft(find.text('For several people')).dy),
+    );
+    // About all of the person's games, and not only those in common.
+    expect(it.steam.askedAbout, [
+      [7, 8],
+    ]);
+  });
+
   testDesktop('asks whom to compare with outside a call', (tester) async {
     it.api.gamesOf['ann'] = [hills];
     await openRoom(tester);

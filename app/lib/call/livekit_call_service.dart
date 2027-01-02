@@ -40,6 +40,7 @@ import 'microphone_level.dart';
 import 'microphone_trouble.dart';
 import 'microphone_use.dart';
 import 'system_microphone.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
@@ -84,6 +85,7 @@ class LiveKitCallService implements CallService {
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
     VoiceCleaner? cleaner,
+    this._lift,
     this._sharePart,
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
@@ -168,6 +170,17 @@ class LiveKitCallService implements CallService {
     watching: watching,
     source: _VoiceForViewers(this),
   );
+
+  @override
+  late final nightVoice = NightVoice(
+    onChanged: () {
+      final before = noiseRemoval.inUse;
+      noiseRemoval.isForSoftVoice = nightVoice.isOn;
+      if (noiseRemoval.inUse != before) unawaited(_changeNoiseRemoval());
+    },
+    lift: _lift,
+  );
+  final VoiceLift? _lift;
 
   @override
   late final CheckMicrophone check = _MicrophoneForCheck(this);
@@ -674,6 +687,7 @@ class LiveKitCallService implements CallService {
     _priorityMoves = null;
     _trouble.stop();
     _room = null;
+    nightVoice.turnOff();
     _applyPlaces();
     _callChannelId = null;
     _forgetConnection();
@@ -1321,8 +1335,12 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+  Future<void> setNoiseSuppression(NoiseSuppression choice) {
     noiseRemoval.choice = choice;
+    return _changeNoiseRemoval();
+  }
+
+  Future<void> _changeNoiseRemoval() async {
     // Someone who is still joining may have started it already.
     if (_room == null && !viewerVoice.isOn) return;
     noiseRemoval.start();

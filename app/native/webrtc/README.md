@@ -7,7 +7,7 @@ the same commits and with the same scripts, but with a newer Opus and five small
 
 | Patch | For | What it does |
 | --- | --- | --- |
-| `decoder.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app give a decoder for H.264, where WebRTC's own takes over whenever it can't go on, and one for H.265. Takes out the parts of `libwebrtc` that use Windows' own H.265 |
+| `decoder.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app give a decoder for H.264 and one for AV1, where WebRTC's own take over whenever they can't go on, and one for H.265. Takes out the parts of `libwebrtc` that use Windows' own H.265 |
 | `av1.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Puts [two steps of ours](../av1_frames/README.md) around the encryption of AV1, which gives no picture without them |
 | `encoded_video.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Hands the app the frames of a received video as they came, for [a buffer in memory](../stream_buffer/README.md). WebRTC has this itself, for recording in a browser, and the patch only passes it on |
 | `other_device.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app tell the echo removal what it plays on another device than WebRTC, for [a second sound device](https://github.com/Sinoffate/null9/issues/887) |
@@ -16,7 +16,8 @@ the same commits and with the same scripts, but with a newer Opus and five small
 None of them changes WebRTC's own code, its encryption, or anything about keys. `av1.patch` changes
 where the encryption is attached: AV1 frames get a few fixed bytes after they are encrypted, and
 lose them before they are decrypted. Other video passes as it is, and sound never gets there. As long as the app
-gives no decoder, H.264 is decoded as before, and H.265 is neither offered nor accepted.
+gives no decoder, H.264 and AV1 are decoded as before, and H.265 is neither offered nor accepted.
+Builds up to `webrtc-m150.7871.10-5` have no place for a decoder of AV1.
 
 `libwebrtc` would use Windows' own H.265 encoder and decoder inside the app, which has the keys of
 the call. That is why we take those parts out. Nothing in this library can decode H.265 by

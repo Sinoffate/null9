@@ -82,6 +82,10 @@ cancelled or failed. Only the checks of the latest commit count. Give a new work
 `concurrency` group as the others, so that replaced commits don't hold up finished ones. Only
 "WebRTC build" has none, because a later run can count on the build of an earlier one.
 
+On main, the server's checks and those of the call keys always finish once they run. One that
+still waits makes way for a newer commit, so a failure there can come from any commit since the
+last one that passed.
+
 If something can only be checked after the merge, the pull request says "Refs"
 instead of "Closes", and the assigned engineer records the result on the issue and
 closes it.

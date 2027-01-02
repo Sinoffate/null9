@@ -105,6 +105,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("game_vote_notices.user_id", "goes with the row, as soon as they leave the server"),
     ("game_vote_options.game", "goes with their vote"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("game_server_restarts.user_id", "emptied"),
     ("incident_entries.added_by", "emptied"),
     ("incident_entries.person_id", "emptied"),
     ("incident_entries.words", "emptied"),
@@ -317,11 +318,12 @@ const OTHERS: &str = "
     free_times: message_id starts_at half_hours ends_at event_id
     friend_requests: created_at declined withdrawn
     friends: since
+    game_server_restarts: game_id server_id asked_at
+    game_servers: server_id game_id
     game_vote_choices: message_id is_time position created_at
     game_vote_notices: message_id server_id id kind made_at told
     game_vote_options: message_id is_time position starts_at
     game_votes: message_id channel_id ends_at state reason decide_by game time event_id
-    game_servers: server_id game_id
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
     guests: id session_id pass_id token_hash name muted joined_at
@@ -798,6 +800,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     .execute(&server.db)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO game_server_restarts VALUES ('island', $1, $2)")
+        .bind(id.parse::<Uuid>().unwrap())
+        .bind(zan.id.parse::<Uuid>().unwrap())
+        .execute(&server.db)
+        .await
+        .unwrap();
     let eve = server.join(ann, id, "eve").await;
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
