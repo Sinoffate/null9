@@ -218,7 +218,7 @@ class _SceneScreenState extends State<SceneScreen> {
     final isChecked =
         share.hasPicture &&
         share.phase == WatchPhase.watching &&
-        !share.isPaused;
+        !share.isResting;
     return Semantics(
       button: true,
       label: '${screenOf(share)}. ${watchStatus(share)}. Open',

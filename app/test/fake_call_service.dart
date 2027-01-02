@@ -6,6 +6,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/check_microphone.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/night_voice.dart';
@@ -158,6 +159,30 @@ class FakeStreaming implements Streaming {
       isHeld: isHeld,
     );
   }
+
+  @override
+  void cover(Cover? cover) {
+    cards.add(cover);
+    showCovering(cover == null ? Covering.off : Covering.coming);
+  }
+
+  /// Says how far the cover is.
+  void showCovering(Covering covering) {
+    final old = state.value;
+    state.value = StreamState(
+      phase: old.phase,
+      channelId: old.channelId,
+      streamId: old.streamId,
+      isEncrypted: old.isEncrypted,
+      hasSound: old.hasSound,
+      encoder: old.encoder,
+      isHeld: old.isHeld,
+      covering: covering,
+    );
+  }
+
+  /// Every cover that was asked for, or null for taking one away.
+  final cards = <Cover?>[];
 
   /// Set where the person can see what they stream.
   @override
@@ -455,6 +480,7 @@ class FakeCallService implements CallService {
     CallWhispers? whispers,
     PhoneBreak? phone,
     Set<String>? overdue,
+    Covering? covering,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -479,8 +505,21 @@ class FakeCallService implements CallService {
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
       phone: phone ?? old.phone,
+      covering: covering ?? old.covering,
     );
   }
+
+  /// Every cover that was asked for, or null for taking one away.
+  final cards = <Cover?>[];
+
+  @override
+  void cover(Cover? cover) {
+    cards.add(cover);
+    showCovering(cover == null ? Covering.off : Covering.coming);
+  }
+
+  /// Says how far the cover is.
+  void showCovering(Covering covering) => _change(covering: covering);
 
   /// What the real one did, in order.
   final phoneLog = <String>[];
@@ -831,7 +870,7 @@ class FakeCallService implements CallService {
     if (stream case final stream? when !stream.isCompleted) {
       stream.complete(false);
     }
-    _change(shares: const []);
+    _change(shares: const [], covering: Covering.off);
   }
 
   @override

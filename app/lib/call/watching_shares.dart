@@ -769,6 +769,8 @@ class WatchingShares implements Watching, WatchHost {
       volume: _volumes[one.userId] ?? 1,
       volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
+      isPausedBySharer:
+          watch != null && (_receiverOf(watch)?.isPaused(watch) ?? false),
     );
   }
 

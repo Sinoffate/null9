@@ -266,6 +266,24 @@ class CallActions {
   Future<void> Function()? get stopSharing =>
       isSharing ? () => attemptCall(_context, _calls.stopShare) : null;
 
+  /// Puts the pause card over what they share or stream, or takes it away.
+  Future<void> Function()? get toggleCover => cover ?? uncover;
+
+  /// Null if it is up already, or nothing can have it.
+  Future<void> Function()? get cover {
+    final card = _session.pauseCard;
+    return _canCover && !card.covering.isOn
+        ? () => card.cover(_settings)
+        : null;
+  }
+
+  Future<void> Function()? get uncover {
+    final card = _session.pauseCard;
+    return _canCover && card.covering.isOn ? () async => card.uncover() : null;
+  }
+
+  bool get _canCover => _settings.triesLater && _session.pauseCard.canCover;
+
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
       !_session.isGuest &&

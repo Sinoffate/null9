@@ -34,6 +34,7 @@ import '../game_news/news_lists.dart';
 import '../health/machine_health.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
+import '../pause_card/pause_card.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show giveBadges, makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
@@ -264,6 +265,9 @@ class Session extends ChangeNotifier {
   /// Keeps a token that replaces the one before.
   final Future<void> Function(String token)? _onNewToken;
   CallService get calls => voice.calls;
+
+  /// Covers what this person shares or streams.
+  late final pauseCard = PauseCard(calls, callState);
 
   /// Whether the call on this device belongs to another session. Then nothing here may take
   /// it for its own.
