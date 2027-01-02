@@ -632,9 +632,9 @@ deleting everything can break them.
 4. Ask a lawyer where you live, before you need the answer.
 
 [Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
-them. Keep them as private as the server itself. The
-[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
-yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+them. Keep them as private as the server itself. That goes for the
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) too. They also hold the files
+that only a report still keeps, for example once their message is hidden.
 
 ### Guests
 
