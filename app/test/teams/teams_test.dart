@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/screens/call_places.dart';
 import 'package:null9/teams/split_window.dart';
 import 'package:null9/teams/team_models.dart';
 
@@ -675,6 +676,22 @@ void main() {
       await ask(tester, question: null);
       expect(title, findsNothing);
       expect(it.api.log, isEmpty);
+    });
+
+    testDesktop('is asked anew when it is about another team', (tester) async {
+      serve(isSplit: true);
+      await join(tester);
+      await ask(tester);
+      final old = tester.element(find.byType(CallWindow));
+      await ask(tester, question: {'to_channel_id': 't1', 'by': 'mako'});
+      expect(title, findsNothing);
+      expect(find.text('Stop sharing and move to Team 1?'), findsOneWidget);
+      // Another window, so that no press meant for the first one counts.
+      expect(old.mounted, isFalse);
+      // Closing the first one was no answer.
+      expect(it.api.log, isEmpty);
+      await tapOn(tester, button('Move'));
+      expect(it.api.log, ['answer teams workshop true']);
     });
 
     testDesktop('is asked about moving alone when nothing is shared', (

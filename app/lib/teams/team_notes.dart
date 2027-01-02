@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../big_screen/pick.dart';
 import '../permissions/parts.dart' show attempt;
 import '../recording/recording_parts.dart' show namesInWords;
 import '../screens/parts.dart';
@@ -97,7 +98,6 @@ class TeamNotes extends StatelessWidget {
               title: title,
               text: text,
               onClose: teams.dismissNews,
-              closeTooltip: 'Close this message',
             ),
           ),
         if (teams.shown != null)
@@ -117,7 +117,6 @@ class _Strip extends StatelessWidget {
     required this.text,
     this.action,
     this.onClose,
-    this.closeTooltip,
   });
 
   final IconData icon;
@@ -127,7 +126,6 @@ class _Strip extends StatelessWidget {
   final String text;
   final Widget? action;
   final VoidCallback? onClose;
-  final String? closeTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -180,11 +178,7 @@ class _Strip extends StatelessWidget {
                   Expanded(child: words),
                   if (!isNarrow) ?action,
                   if (onClose case final close?)
-                    IconButton(
-                      tooltip: closeTooltip,
-                      onPressed: close,
-                      icon: const Icon(Icons.close),
-                    ),
+                    CloseButtonOf(onPressed: close),
                 ],
               ),
               if (isNarrow) ?action,
@@ -234,12 +228,11 @@ class _Shown extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
+              CloseButtonOf(
                 tooltip: isMine
                     ? 'Close the teams for everyone'
                     : 'Close the teams',
                 onPressed: session.teams.closeShown,
-                icon: const Icon(Icons.close),
               ),
             ],
           ),

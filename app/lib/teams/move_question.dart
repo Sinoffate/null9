@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -9,9 +10,12 @@ import 'call_teams.dart';
 
 /// Asks someone who shares a screen whether they move too. Without an answer they stay.
 Future<void> showMoveQuestion(BuildContext context, Session session) async {
+  final asked = session.teams.question;
   await showCallWindow(context, _MoveWindow(session));
-  // Closing it is an answer too.
-  if (session.teams.question != null) await session.teams.answer(go: false);
+  // Closing it is an answer too, but only to what it asked.
+  if (session.teams.question case final now? when now.to.id == asked?.to.id) {
+    await session.teams.answer(go: false);
+  }
 }
 
 class _MoveWindow extends StatefulWidget {
@@ -45,7 +49,9 @@ class _MoveWindowState extends State<_MoveWindow> {
 
   void _onChange() {
     final question = widget.session.teams.question;
-    if (question == null) {
+    // Where it leads to another team by now, a new window asks. No press that was meant for
+    // this one may answer that.
+    if (question == null || question.to.id != _question?.to.id) {
       // Another window can be on top of this one.
       if (ModalRoute.of(context) case final route? when route.isActive) {
         Navigator.of(context).removeRoute(route);
@@ -77,10 +83,12 @@ class _MoveWindowState extends State<_MoveWindow> {
           onPressed: () => _answer(go: true),
           child: const Text('Move'),
         ),
-        FilledButton(
-          autofocus: true,
-          onPressed: () => _answer(go: false),
-          child: const Text('Stay here'),
+        Careful(
+          child: FilledButton(
+            autofocus: true,
+            onPressed: () => _answer(go: false),
+            child: const Text('Stay here'),
+          ),
         ),
       ],
       children: [
