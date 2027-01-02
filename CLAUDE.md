@@ -27,6 +27,8 @@ what and how work is handed over.
 
 ```sh
 python3 -I scripts/check_docs.py
+# After a change in .github/workflows/.
+python3 -I scripts/check_caches.py
 npx --yes markdownlint-cli2@0.25.0
 # After a change in scripts/review-comments/.
 python3 -I scripts/test_review_comments.py
@@ -41,7 +43,7 @@ python3 -I deploy/test_move.py
 python3 -I deploy/test_invite.py
 # After a change in tests/media/. Set up first, as its README says.
 (cd tests/media && .venv/bin/python -m unittest)
-# After a change in release/. Needs minisign, apksigner, keytool and the files from an
+# After a change in release/. Needs minisign, apksigner, aapt, keytool and the files from an
 # App builds run.
 python3 -I release/test_release.py <folder with the files>
 # After a change in tests/noise/. Set up first, as its README says.

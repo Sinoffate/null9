@@ -248,9 +248,10 @@ The first version of the app, for testing calls between a few people.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
-- Watch up to four shared screens and streams at once. Click one to make it large, or open
-  each in a window of its own. If your connection is too slow for all of them, some pause so
-  that your call stays clear.
+- Watch up to 15 shared screens and streams at once. Those that you scroll out of sight don't use
+  your connection. Click one to make it large, or open each in a window of its own. If your
+  connection is too slow for all of them, some pause so that the rest stays clear. The person
+  who runs the server has to update it first.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -304,9 +305,12 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- The Android app also installs on an Android TV, stands in the TV's menu and works with the
+  remote. A large view for the couch comes later.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On

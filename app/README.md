@@ -378,6 +378,8 @@ first.
   [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
   [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+  frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 
 ## Theme files
@@ -630,6 +632,11 @@ program=build/linux/x64/release/bundle/null9
 NULL9_LOAD_SENDS=1 xvfb-run -a -s "-screen 0 640x360x24" $program &
 xvfb-run -a -s "-screen 0 1280x720x24" $program
 ```
+
+`shares_load.dart` does the same for 4 and 15 shares of a screen, then for 15 of which one row or
+none is on the screen. Give the people who share a small one with something that moves, because
+15 large ones are too much to encode on one machine. On 4 cores without a graphics card, 480 by 270
+arrives at full speed, and 960 by 540 doesn't.
 
 Two of the tests in `private_call_test.dart` cut the network for a while. They run only when
 `NULL9_TEST_CUT` names a way to do that, which needs root and `iptables`. Give the media server

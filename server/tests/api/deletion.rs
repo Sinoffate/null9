@@ -1283,3 +1283,38 @@ async fn one_that_cannot_be_erased_does_not_hold_up_the_others(db: PgPool) {
     }
     panic!("the second account is still there");
 }
+
+/// Both take rows of the same server, in another order.
+#[sqlx::test]
+async fn a_server_can_be_deleted_while_an_account_is_erased(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    ann.give_role(&id, &bob, json!([])).await;
+
+    // Keeps the erasing from going on, and with it the deletion of the server.
+    let mut hold = db.begin().await.unwrap();
+    let held = sqlx::query("SELECT FROM log WHERE user_id = $1::uuid FOR UPDATE")
+        .bind(&bob.id)
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    assert!(held.rows_affected() > 0);
+    let waiting = async |wanted: i64| {
+        let query = "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while sqlx::query_scalar::<_, i64>(query).fetch_one(&db).await.unwrap() < wanted {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    delete(&bob).await;
+    waiting(1).await;
+    let release = async {
+        waiting(2).await;
+        hold.commit().await.unwrap();
+    };
+    let (deleted, ()) = tokio::join!(ann.delete_server(&id), release);
+    deleted.ok(204);
+    wait_until_gone(&db).await;
+}

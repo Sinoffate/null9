@@ -296,7 +296,7 @@ run anything or contact anyone.
 
 ## Settings on all devices
 
-A person's look, themes, closed channel groups and similar choices go through the server to their other
+A person's look, themes, short commands, closed channel groups and similar choices go through the server to their other
 devices. The server can read them, like a shared theme, but nobody else gets them. A
 dishonest server could also change them. So the app has a fixed list of what it sends and
 takes, and ignores everything else that a server says.
@@ -309,6 +309,8 @@ takes, and ignores everything else that a server says.
   on the device, because the host could learn from them what someone thinks of others.
 - Themes go through the same strict check as [shared themes](#shared-themes). Their pictures stay on
   the device.
+- [Short commands](#short-commands) have to fit the rules of the app too: a word that it allows, a text no longer
+  than a message, and 50 at most. Any others that arrive stay on the server.
 - A server hears only of the closed channel groups on itself. The device remembers which account the
   settings are from as a hash, so its settings file does not name the server.
 - Each device can stay out of this, under "Account" in the settings of the app.
@@ -606,15 +608,20 @@ A person can have Null9 join their usual voice channel when they start it. It is
 
 ## Short commands
 
-The texts that a person saves under a word of their own stay in the settings file of this device. The server
-is not told of them, and learns only what the person sends. The file is not encrypted, so the app
-says to keep no passwords there. Signing out keeps them, like themes.
+The texts that a person saves under a word of their own are among the [settings on all devices](#settings-on-all-devices). So
+whoever runs the server can read them, and the file with the settings on each device is not encrypted. The app
+says who can read them where they are written, and to keep no passwords there. On a device that stays out of
+sharing, they are on that device only. Signing out keeps them, like themes.
 
 - **Choosing one only fills the message box.** Sending takes another press, and the usual rules for
   messages and mentions count then.
+- **One that was saved before they were shared stays on its device,** because the app said so then. It has a mark,
+  and is shared once the person saves it again.
+- **A dishonest server could change a text.** The person sees it in the message box before sending it. Nothing
+  else ever uses it.
 - **Streamer mode covers them,** on their page and in the list that `/` opens.
-- **A private message can't be saved as one** from its menu, because short commands are meant to go
-  through the server to the person's other devices later, and the host could read them there.
+- **A private message can't be saved as one** from its menu, because short commands go
+  through the server to the person's other devices, and the host could read it there.
 
 ## The app's debug log
 
