@@ -465,10 +465,12 @@ def main_test(work):
     del own["two-factor-key"]
     channel_for_calls = ann.ask("POST", f"/servers/{server}/channels", {"name": "calls", "kind": "voice"})["id"]
     (DEPLOY / "secrets/login-client-secret").write_text("made up: $1 'x'\n")
+    (DEPLOY / "secrets/ai-key").write_text("made up too\n")
     join(main, spare)
     given = spare.folder / "secrets/login-client-secret"
     check("it gets the secret for the login service", given.read_text() == "made up: $1 'x'" and
           given.stat().st_mode & 0o777 == 0o600)
+    check("it gets the key of the host's own AI", (spare.folder / "secrets/ai-key").read_text() == "made up too")
     follow(main, spare, ann, server, channel, early, own)
     attack(main, spare, work)
     take_over(main, spare, ann, server, channel, channel_for_calls)

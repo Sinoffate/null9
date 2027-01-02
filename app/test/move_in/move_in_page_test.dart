@@ -369,6 +369,19 @@ void main() {
         .controller
         .text;
 
+    for (final size in [desktop, phone]) {
+      testDesktop('says where the key comes from, at $size', (tester) async {
+        await open(tester, size: size);
+        await tapOn(tester, find.text('TeamSpeak').last);
+        // People typed the command where it is not known.
+        expect(find.textContaining('not in the console'), findsOneWidget);
+        expect(find.text('apikeyadd scope=manage lifetime=1'), findsOneWidget);
+        expect(find.text('TSSERVER_QUERY_ADMIN_API_KEY'), findsOneWidget);
+        expect(find.textContaining('change it once more'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testDesktop('shows how far it is, and forgets the key', (tester) async {
       await ask(tester);
       expect(reader!.key, 'not-a-real-key');

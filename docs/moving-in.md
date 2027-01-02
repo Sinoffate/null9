@@ -51,16 +51,45 @@ Both could be read without signing in, and the Null9 server made everything from
 ## TeamSpeak
 
 It takes the address of the server and a key for its web query, with TeamSpeak 3 or 6. The host
-turns the web query on with `query_protocols=http` for TeamSpeak 3, or
-`TSSERVER_QUERY_HTTP_ENABLED=1` for the TeamSpeak 6 image. This command makes a key that runs
-out after a day:
+turns the web query on with `query_protocols=raw,http` for TeamSpeak 3, or
+`TSSERVER_QUERY_HTTP_ENABLED=1` for the TeamSpeak 6 image. Null9 reads it through port 10080, so
+a container has to pass that port on. Keep it closed to the internet.
+
+**The address** is that of the machine that TeamSpeak runs on, best as an IP address like
+`192.168.1.5`. A name that leads to a web proxy doesn't work, because the proxy has nothing on that
+port or answers itself. A name is fine if it leads to the machine:
+
+- Names of a home network, such as `tower` or `nas.local`, and its IP addresses are asked without
+  encryption, on port 10080. Null9 first checks that the name leads to an address at home.
+- All others are asked with encryption, on port 10443. For a name like `ts.example.com` that leads to
+  a machine at home without a certificate, type `http://` in front of it.
+
+There are two ways to get a key. Both make one with `scope=manage`, because one with `scope=read`
+can't read groups. Such a key can also change the server, so end it afterwards.
+
+**TeamSpeak 6: choose the key yourself.** This needs nothing but the settings of the container.
+
+1. Set `TSSERVER_QUERY_ADMIN_API_KEY` to a long random password of letters and numbers.
+2. Start the server again, and type the same password into Null9 as the key.
+3. Afterwards, change it to another random password and start the server once more. Only that ends
+   the old key. Taking the variable away does not. After that start, it can go.
+
+**TeamSpeak 3 or 6: make the key with a command.** It runs out by itself after a day:
 
 ```text
 apikeyadd scope=manage lifetime=1
 ```
 
-A key with `scope=read` can't read groups. One with `scope=manage` can also change the server,
-so delete it afterwards.
+This is a command of TeamSpeak's own ServerQuery, so the console of the container or of Linux says
+that it is not found. Sign in to ServerQuery as `serveradmin` first:
+
+- TeamSpeak 6 has it over SSH, off by default. Set `TSSERVER_QUERY_SSH_ENABLED=1` and a password in
+  `TSSERVER_QUERY_ADMIN_PASSWORD`, pass port 10022 on, and use `ssh -p 10022 serveradmin@<address>`.
+- TeamSpeak 3 has it on port 10011, for `telnet <address> 10011`, unless `query_protocols` leaves out
+  `raw`. Type `login serveradmin <password>` there. Telnet is not encrypted, so do this only at home.
+
+Tried on 2027-01-02 with the images of TeamSpeak 6.0.0-beta15.1, both ways, and TeamSpeak 3.13.9, the
+command only.
 
 - **It goes slowly on purpose.** TeamSpeak stops answering for 10 minutes after about 10
   questions in 3 seconds. The app asks one a second, and needs one for each channel.

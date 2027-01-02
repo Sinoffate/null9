@@ -116,6 +116,8 @@ if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
     mv secrets/new-code secrets/setup-code
 fi
+# For the host's own AI. Empty until the host writes a key into it, as most need none.
+[ -e secrets/ai-key ] || : > secrets/ai-key
 # For signing in with your own login service. Empty, they do nothing.
 for name in login-client-secret login-ca.pem; do
     [ -e "secrets/$name" ] || : > "secrets/$name"

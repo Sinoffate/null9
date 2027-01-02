@@ -718,7 +718,7 @@ cancel() {
         mkdir -p files
         give files
         new_key two-factor-key
-        for key in login-client-secret login-ca.pem; do
+        for key in login-client-secret login-ca.pem ai-key; do
             : > "secrets/$key"
             give "secrets/$key"
         done

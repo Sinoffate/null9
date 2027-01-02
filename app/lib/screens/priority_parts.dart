@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../state/priority_speakers.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -70,9 +71,11 @@ class PriorityNote extends StatelessWidget {
                 },
                 child: const Text('Change how much'),
               ),
-              OutlinedButton(
-                onPressed: priority.choices.learn,
-                child: const Text('OK'),
+              Careful(
+                child: OutlinedButton(
+                  onPressed: priority.choices.learn,
+                  child: const Text('OK'),
+                ),
               ),
             ],
           ),

@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
@@ -38,6 +39,7 @@ import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
+import 'night_voice_parts.dart';
 import 'one_hand.dart';
 import 'parts.dart';
 import 'person_in_call.dart';
@@ -82,6 +84,7 @@ class VoiceView extends StatelessWidget {
       session.calls.state,
       session.calls.cameras,
       session.signs,
+      session.knocks,
       recordings,
       table,
     ]),
@@ -145,6 +148,12 @@ class _Join extends StatelessWidget {
                     onPressed: () => attempt(context, session, () async {}),
                     child: const Text('Try again'),
                   ),
+                )
+              else if (hasDoor(session, channel))
+                KnockDoor(
+                  key: ValueKey(channel.id),
+                  session: session,
+                  channel: channel,
                 )
               else if (!mayConnect)
                 const Text(
@@ -254,6 +263,18 @@ class _InCallState extends State<_InCall> {
   PrioritySpeakers get priority => widget.priority;
   Recordings get recordings => widget.recordings;
   bool get isPhone => widget.isPhone;
+
+  @override
+  void initState() {
+    super.initState();
+    session.knocks.countPage(isOpen: true);
+  }
+
+  @override
+  void dispose() {
+    session.knocks.countPage(isOpen: false);
+    super.dispose();
+  }
 
   /// Whose camera stands large, by [CallPerson.id].
   String? _large;
@@ -494,6 +515,11 @@ class _InCallState extends State<_InCall> {
             load: calls.microphones,
             onPicked: (device) =>
                 voice.change(voice.settings.withMicrophone(device.id)),
+            more: [
+              if (calls.nightVoice.isSupported &&
+                  CallPlaces.of(context).settings.triesLater)
+                NightVoiceSwitch(night: calls.nightVoice),
+            ],
           ),
           DevicePicker(
             label: 'Speaker',
@@ -577,6 +603,8 @@ class _InCallState extends State<_InCall> {
                           '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                           '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
                     ),
+                  if (!isJoining && session.knocks.hasNews)
+                    KnocksInCall(session: session, channel: channel),
                   if (!isJoining && session.signs.hands.isNotEmpty)
                     HandsUp(session: session, channel: channel),
                   if (widget.table case final table?
@@ -951,6 +979,7 @@ class _Person extends StatelessWidget {
           name: person.name,
           size: isTile ? 64 : 38,
           opensProfile: true,
+          ring: palette.accent,
         ),
       ),
     );

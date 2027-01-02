@@ -13,6 +13,7 @@ import 'package:null9/activity/installed_games.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/game_settings/game_choices.dart';
 import 'package:null9/game_settings/game_switcher.dart';
+import 'package:null9/counters/kept_counters.dart';
 import 'package:null9/run_timer/run.dart';
 import 'package:null9/start/start_choice.dart';
 import 'package:null9/own_login/models.dart';
@@ -145,6 +146,21 @@ void main() {
     expect(api.token, 'token-of-ann');
     expect(store.saved!.token, 'token-of-ann');
     expect(store.saved!.address, address);
+  });
+
+  test('keeps the counters of an account until it is deleted', () async {
+    const deaths = Counter(id: 'd', name: 'Deaths', number: 4);
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    app.keptCounters!.keepName('netcode', deaths);
+    await app.signOut();
+    expect(app.keptCounters, isNull);
+    expect(settings.nameOfCounter('d'), 'Deaths');
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    expect(app.keptCounters!.nameOf('d'), 'Deaths');
+    await app.session!.deleteAccount(const Password('long enough'));
+    await pumpEventQueue();
+    expect(settings.nameOfCounter('d'), isNull);
   });
 
   test('the session follows the switch for what is coming', () async {

@@ -136,7 +136,7 @@ class _EdgeBarViewState extends State<EdgeBarView> {
   void _endMessage() => setState(() => _message = null);
 
   void _closePanel() {
-    if (_host.board != null) _host.toggleSoundboard?.call();
+    if (_host.board != null) _host.closeBoard();
     _message?.cancel();
     setState(() {
       _panel = null;

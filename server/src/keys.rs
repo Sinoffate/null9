@@ -1210,6 +1210,8 @@ mod tests {
             machine: crate::health::Machine::real(None, None, None, None),
             spare: None,
             time_zone: "UTC".into(),
+            ai: None,
+            steam: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

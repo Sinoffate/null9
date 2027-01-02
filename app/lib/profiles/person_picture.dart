@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../theme/palette.dart';
 import '../state/settings.dart';
 import '../theme/people_look.dart';
+import '../theme/person_looks.dart';
+import 'picture_frame.dart';
 import 'profile_pictures.dart';
 import 'profile_window.dart';
 
@@ -14,13 +17,41 @@ class ProfileScope extends InheritedNotifier<Session> {
     super.key,
     required Session? session,
     required this.motion,
+    this.showsLooks = false,
+    this.showsBanners = false,
     required super.child,
   }) : super(notifier: session);
 
   final PictureMotion motion;
 
+  /// Whether names and pictures have the effects and frames that people chose.
+  final bool showsLooks;
+  final bool showsBanners;
+
   static ProfileScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProfileScope>();
+
+  /// The effect on a name. Null where names are plain.
+  static NameEffect? effectOf(BuildContext context, String userId) =>
+      NameEffect.named(_lookOf(context, userId)?.effect);
+
+  /// The frame around a picture. Null where pictures are plain.
+  static PictureFrame? frameOf(BuildContext context, String userId) =>
+      PictureFrame.named(_lookOf(context, userId)?.frame);
+
+  static ({String? effect, String? frame})? _lookOf(
+    BuildContext context,
+    String userId,
+  ) {
+    final scope = of(context);
+    return scope == null ||
+            !scope.showsLooks ||
+            MediaQuery.highContrastOf(context) ||
+            // Such a page has a style of its own for people.
+            PeopleLook.of(context) != null
+        ? null
+        : scope.notifier?.lookOf(userId);
+  }
 
   /// Whether a picture moves now. [isLarge] is for one that the person came to see.
   bool moves(
@@ -37,7 +68,10 @@ class ProfileScope extends InheritedNotifier<Session> {
 
   @override
   bool updateShouldNotify(ProfileScope oldWidget) =>
-      motion != oldWidget.motion || super.updateShouldNotify(oldWidget);
+      motion != oldWidget.motion ||
+      showsLooks != oldWidget.showsLooks ||
+      showsBanners != oldWidget.showsBanners ||
+      super.updateShouldNotify(oldWidget);
 }
 
 /// Lies over every picture below it, where an interface is too dark for bright ones.
@@ -63,6 +97,8 @@ class PersonPicture extends StatefulWidget {
     this.isLarge = false,
     this.opensProfile = false,
     this.takesFocus = true,
+    this.showsFrame = true,
+    this.ring,
   });
 
   final String id;
@@ -78,6 +114,13 @@ class PersonPicture extends StatefulWidget {
   /// Whether the keyboard stops at it. For a long list with another way to the profile.
   final bool takesFocus;
 
+  /// Whether it has the frame that the person chose, if it is large enough for one.
+  final bool showsFrame;
+
+  /// The color of a ring around the picture that says who talks. A frame that looks like it
+  /// is left out, or its owner would seem to talk all the time.
+  final Color? ring;
+
   @override
   State<PersonPicture> createState() => _PersonPictureState();
 }
@@ -90,7 +133,21 @@ class _PersonPictureState extends State<PersonPicture> {
 
   @override
   Widget build(BuildContext context) {
-    final PersonPicture(:id, :name, :size) = widget;
+    final PersonPicture(:id, :name) = widget;
+    final chosen = widget.showsFrame && widget.size >= FramedPicture.smallest
+        ? ProfileScope.frameOf(context, id)
+        : null;
+    final ring = widget.ring;
+    final frame =
+        chosen != null &&
+            ring != null &&
+            context.palette.isFrameLike(chosen, ring)
+        ? null
+        : chosen;
+    // The frame lies inside the room of the picture, so that nothing around it moves.
+    final size = frame == null
+        ? widget.size
+        : widget.size * FramedPicture.inside;
     final scope = ProfileScope.of(context);
     final session = scope?.notifier;
     final picture = session?.pictureOf(id);
@@ -132,13 +189,16 @@ class _PersonPictureState extends State<PersonPicture> {
       );
     }
     if (PeopleLook.of(context) != null) result = BlackAndWhite(child: result);
+    if (frame != null) {
+      result = FramedPicture(frame: frame, size: widget.size, child: result);
+    }
     if (context.dependOnInheritedWidgetOfExactType<PictureShade>()
         case final shade?) {
       result = DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           color: shade.colour,
-          borderRadius: Avatar.cornersOf(context, size),
+          borderRadius: Avatar.cornersOf(context, widget.size),
         ),
         child: result,
       );
@@ -161,7 +221,7 @@ class _PersonPictureState extends State<PersonPicture> {
               type: MaterialType.transparency,
               child: InkWell(
                 canRequestFocus: widget.takesFocus,
-                borderRadius: Avatar.cornersOf(context, size),
+                borderRadius: Avatar.cornersOf(context, widget.size),
                 onTap: open,
               ),
             ),

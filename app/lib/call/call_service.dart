@@ -8,6 +8,7 @@ import 'call_details.dart';
 import 'check_microphone.dart';
 import 'cameras.dart';
 import 'microphone_trouble.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
@@ -145,14 +146,22 @@ abstract interface class CallService {
 
   /// Plays a sound to everyone in the call, in place of the one that plays now. It needs
   /// no microphone and changes nothing about it, so it also works while muted. [sound] is
-  /// one channel at `soundRate`, and [volume] goes from 0 to 1.
+  /// one channel at `soundRate`, and [volume] goes from 0 to 1. The others see what it is
+  /// from [use].
   ///
   /// Call this only when the person asked for it. Throws a [CallException] if it can't.
-  Future<void> playSound(Int16List sound, {double volume = 1});
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  });
   Future<void> stopSound();
 
   /// How much of the person's own sound the others have got, or null when none plays.
   Duration? get soundPosition;
+
+  /// What the person plays to the others now, or is about to. Null if that is nothing.
+  SentSound? get sentSound;
 
   /// Sets how loud the sounds of others are, for this call and later ones. 1 is normal.
   Future<void> setSoundboardVolume(double volume);
@@ -294,6 +303,9 @@ abstract interface class CallService {
 
   /// The cameras of the call, this person's own too.
   Cameras get cameras;
+
+  /// Makes this person louder while they talk softly, for this call only.
+  NightVoice get nightVoice;
 
   /// Lets those who only watch hear this person.
   ViewerVoice get viewerVoice;
@@ -585,6 +597,7 @@ class CallPerson {
     this.deviceKey,
     this.isTalking = false,
     this.isPlayingSound = false,
+    this.isReadingOut = false,
     this.isSilent = false,
     this.volume = 1,
   });
@@ -604,6 +617,10 @@ class CallPerson {
   /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
   /// or the media server could leave that out.
   final bool isPlayingSound;
+
+  /// Whether that sound is a line that they typed, in a computer's voice. This too is only
+  /// what their app and the media server say. It can never be true of a microphone.
+  final bool isReadingOut;
 
   /// Whether their encryption can't be checked yet because nothing arrives from them, or
   /// this device's own microphone gives no sound. This never means that they are encrypted.
@@ -671,6 +688,15 @@ class AudioDevice {
 
   @override
   int get hashCode => Object.hash(id, name);
+}
+
+/// What someone plays into a call.
+enum SentSound {
+  /// From the soundboard.
+  board,
+
+  /// A typed line, in a computer's voice.
+  line,
 }
 
 enum ShareKind { screen, window, stream }
