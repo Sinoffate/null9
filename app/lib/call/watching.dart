@@ -5,6 +5,8 @@ import 'call_access.dart';
 import 'call_key_link.dart';
 import 'call_service.dart' show CallException;
 import 'stream_details.dart';
+import '../terminal/terminal_socket.dart';
+import '../terminal/terminals.dart';
 import 'watch_agreement.dart';
 
 export 'watch_agreement.dart' show WatchEnd, WatchPhase;
@@ -34,6 +36,12 @@ abstract interface class WatchServer {
 
   /// The groups of the shares of someone in a channel, as the server says.
   List<String> sharesOf(String channelId, String userId);
+
+  /// The groups of the terminals that someone shows in a channel.
+  List<String> terminalsOf(String channelId, String userId);
+
+  /// Opens the connection of one of them, or of our own. Null if there is none right now.
+  Future<TerminalSocket?> connectTerminal(String groupId);
   bool isInCall(String channelId, String userId);
 
   /// The streams in a channel by id, each with the group of its share.
@@ -53,6 +61,9 @@ abstract interface class WatchServer {
 /// Watching shares, and who watches ours. See `docs/watch-keys.md`.
 abstract interface class Watching {
   ValueListenable<WatchState> get state;
+
+  /// The terminals of our call, which go the same way.
+  Terminals get terminals;
 
   /// From now on, everything goes through [server]. Null ends all of it.
   void use(WatchServer? server);

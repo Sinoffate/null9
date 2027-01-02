@@ -42,6 +42,7 @@ import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -52,6 +53,7 @@ import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../two_factor/models.dart';
 import '../tasks/channel_tasks.dart';
+import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
 import 'channel_people.dart';
@@ -154,6 +156,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this._connectTerminal,
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
@@ -241,9 +244,11 @@ class Session extends ChangeNotifier {
     if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    teams.addListener(notifyListeners);
     knocks = Knocks(this);
   }
 
+  final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
   final ServerAddress address;
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
@@ -564,6 +569,8 @@ class Session extends ChangeNotifier {
     _onEvents();
   }
 
+  /// Calls that are split into teams.
+  late final teams = CallTeams(this);
   bool _isDisposed = false;
 
   Account account;
@@ -1634,6 +1641,8 @@ class Session extends ChangeNotifier {
         :final streams,
         :final activities,
         :final idle,
+        :final splits,
+        :final shownTeams,
         :final guests,
       ):
         if (!_cursors.containsKey(serverId)) return;
@@ -1647,6 +1656,7 @@ class Session extends ChangeNotifier {
         _activities[serverId] = activities;
         final wasIdle = _idle[serverId];
         _idle[serverId] = idle;
+        final hasTeamNews = teams.hear(serverId, splits, shownTeams);
         final hadGuests = _guests[serverId] ?? const {};
         _guests[serverId] = guests;
         for (final here in guests.values) {
@@ -1655,6 +1665,7 @@ class Session extends ChangeNotifier {
         final areGuestsSame = _areEqual(hadGuests, guests);
         if (!areGuestsSame) _nameChanges.add(null);
         final isSame =
+            !hasTeamNews &&
             old != null &&
             areGuestsSame &&
             setEquals(wasIdle, idle) &&
@@ -2523,6 +2534,7 @@ class Session extends ChangeNotifier {
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
+    teams.forget(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -3079,12 +3091,21 @@ class Session extends ChangeNotifier {
 
   void dismissCallNotice() => _sayOfCall(null);
 
-  void _sayOfCall(String? notice, {FailedCall? failed, _LeftCall? left}) {
+  void _sayOfCall(
+    String? notice, {
+    FailedCall? failed,
+    _LeftCall? left,
+    bool isArrival = false,
+  }) {
     callNotice = notice;
+    this.isArrival = isArrival;
     failedCall = failed;
     _left = left;
     notifyListeners();
   }
+
+  /// Whether [callNotice] is about someone else moving this person, who is muted now.
+  bool isArrival = false;
 
   /// The call that [callNotice] is about, if it went wrong and not because someone wanted
   /// that.
@@ -3465,6 +3486,7 @@ class Session extends ChangeNotifier {
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
+    teams.isKnown = grant.hasTeams;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
@@ -3722,7 +3744,10 @@ class Session extends ChangeNotifier {
     final channelId = news.channelId;
     final serverId = _serverOf(channelId);
     if (serverId == null) return;
-    final by = nameOf(news.by, serverId: serverId);
+    // Whoever splits a call into teams can be in one of them.
+    final by = news.by == account.id
+        ? 'You'
+        : nameOf(news.by, serverId: serverId);
     final name = _channel(_details[serverId], channelId)!.name;
     final isInIt = _callChannelId == channelId;
     switch (news.what) {
@@ -3785,6 +3810,7 @@ class Session extends ChangeNotifier {
         (lost?.channelId == fromId && lost?.attempt == _callAttempt);
     if (!wasInIt) return;
     final attempt = _callAttempt;
+    final from = _channel(_details[serverId], fromId);
     if (_channel(_details[serverId], toId) == null) await _load(serverId);
     final channel = _channel(_details[serverId], toId);
     // They may have left or joined another call in the meantime.
@@ -3793,7 +3819,12 @@ class Session extends ChangeNotifier {
       if (_callChannelId == fromId) await leaveCall();
       return _sayOfCall('$by moved you to a call that you cannot open.');
     }
-    _sayOfCall('$by moved you to ${channel.name}. Joining, muted.');
+    final why = CallTeams.whyMoved(by, from, channel);
+    _sayOfCall(
+      why == null
+          ? '$by moved you to ${channel.name}. Joining, muted.'
+          : '$why Joining ${channel.name}, muted.',
+    );
     final wasOnScreen =
         _serverId == serverId && _channelIds[serverId] == fromId;
     final joining = _tryJoin(serverId, channel, isMuted: true);
@@ -3801,11 +3832,15 @@ class Session extends ChangeNotifier {
     final problem = await joining;
     if (!_isCallOpen) _closed = null;
     if (_callChannelId != toId && problem == null) return;
-    _sayOfCall(
-      problem == null
-          ? '$by moved you to ${channel.name}. You are muted until you unmute.'
-          : '$by moved you to ${channel.name}. ${problem.$1}',
-    );
+    _sayOfCall(switch (problem) {
+      null when why != null =>
+        '$why You are in ${channel.name}, and muted until you unmute.',
+      null =>
+        '$by moved you to ${channel.name}. You are muted until you unmute.',
+      (final text, _) when why != null =>
+        '$why You belong in ${channel.name}. $text',
+      (final text, _) => '$by moved you to ${channel.name}. $text',
+    }, isArrival: problem == null);
   }
 
   @override
@@ -3831,6 +3866,9 @@ class Session extends ChangeNotifier {
       ..removeListener(notifyListeners)
       ..dispose();
     calls.watching.state.removeListener(_followPredictions);
+    teams
+      ..removeListener(notifyListeners)
+      ..dispose();
     if (!_isCallElsewhere()) calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
@@ -4025,6 +4063,12 @@ class _WatchServer implements WatchServer {
         if (stream.userId == userId) stream.watchGroup,
     },
   ];
+  @override
+  List<String> terminalsOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.terminals ?? const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async =>
+      _session._connectTerminal?.call(groupId);
   @override
   Map<String, String> streamsIn(String channelId) => {
     for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)

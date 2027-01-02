@@ -283,14 +283,14 @@ it take over, and remove this one: ./spare.sh add"
     # shellcheck disable=SC2086 # One word for each.
     [ -z "$helpers" ] || docker stop $helpers > /dev/null
     [ ! -e update/work ] || fail "an update began at the same moment"
-    dc --profile backups stop caddy livekit backup backup-check server > /dev/null 2>&1
+    stop caddy livekit backup backup-check server || fail "the server did not stop"
     # Would it look at the record? It has to say so, and then it stops again.
     start --no-deps server || fail "the server does not start with a number"
     group=$(in_spares -c "SELECT group_id FROM sign_of_life")
     if ! wait_until 60 in_charge || [ "$said_number $said_group" != "$number $group" ]; then
         fail "the server does not say that it is in charge as machine $number"
     fi
-    dc stop server > /dev/null 2>&1
+    stop server || fail "the server did not stop"
 
     echo "Writing the file."
     in_server sign-move "$new" < /dev/null > move/packing/record 2> spare/log || { cat spare/log >&2; fail "the record could not be signed"; }

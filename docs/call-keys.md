@@ -411,8 +411,14 @@ The checks in the app do not cover this connection, so the share part does its o
   not.
 - It checks which codec is really in use. For pictures that the media library encodes, it allows
   VP8 and H.264 only. For pictures that a graphics card or OBS encoded, it allows only the format
-  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs, no
-  dynacast, and no more than one version of the picture.
+  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs and no
+  dynacast.
+- **The picture goes out once, or in exactly two sizes.** Two only if the app asks for that, and a
+  graphics card encodes both as H.264. They have one key and one encryptor, as with a
+  [camera](#cameras): the nonce has the number of the stream, and each size is a stream of its own.
+  The program stops if there are more. The small size runs all the time, whether someone watches
+  it or not. If the program stops it, because there is no room for it, it stays away until the next
+  connection, which has a new encryptor and new streams. The media server can't stop or start it.
 - One connection never carries two formats. When the format changes, the share part goes to the
   slot without a key, and the connection ends. The next one begins with every check.
 - H.264 stays the usual one. The app can ask for H.265 or AV1. If the media server does not

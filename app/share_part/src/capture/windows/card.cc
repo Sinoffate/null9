@@ -100,7 +100,9 @@ struct Null9Capture {
 
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
+    // There may be no picture this time.
     is_key_due_ |= wanted.key_frame;
+    is_light_key_due_ |= wanted.light_key_frame;
     if (!wanted.cover || !is_on_card_) {
       // It would keep its memory on the graphics card.
       cover_.reset();
@@ -112,7 +114,7 @@ struct Null9Capture {
         size_ = {picture.width, picture.height};
         picture_ = picture.picture;
         if (device_.Get() != picture.device) {
-          encoder_.reset();
+          Close();
           to_nv12_.reset();
           small_.reset();
           cover_.reset();
@@ -164,6 +166,37 @@ struct Null9Capture {
     uint64_t turn;
     bool is_cover;
   };
+
+  // An encoder that runs, and what it makes.
+  struct Running {
+    Running(std::unique_ptr<Encoder> opened, const hw_share::Wanted& wanted)
+        : encoder(std::move(opened)), makes(wanted), since(Clock::now()) {}
+
+    // Goes on with this. False if that takes a new encoder.
+    bool GoesOn(const hw_share::Wanted& wanted) {
+      if (wanted.width != makes.width || wanted.height != makes.height ||
+          wanted.frame_rate != makes.frame_rate || wanted.format != makes.format) {
+        return false;
+      }
+      const double change = static_cast<double>(wanted.kbps) / makes.kbps;
+      // The estimate of the connection moves a little all the time.
+      if (change > 0.95 && change < 1.05) return true;
+      if (encoder->SetBitrate(wanted.kbps)) {
+        makes.kbps = wanted.kbps;
+        return true;
+      }
+      return (change > 0.75 && change < 1.5) || Clock::now() - since < kSameBitrateFor;
+    }
+
+    std::unique_ptr<Encoder> encoder;
+    hw_share::Wanted makes;
+    Clock::time_point since;
+    // Only for the pictures that this encoder got. The first is about the oldest frame in it.
+    std::deque<Shows> shows;
+    // Nobody can use anything of a new encoder before its first key frame.
+    bool is_key_due = true;
+  };
+
   struct OnCardCover {
     uint64_t turn;
     Size size;
@@ -228,39 +261,27 @@ struct Null9Capture {
         is_on_card_ = false;
         return;
       }
-      if (ID3D11Texture2D* const target = encoder_->Target()) {
-        to_nv12_->Convert(shown_.Get(), target, encoded_.width, encoded_.height);
-        const int64_t time = std::chrono::duration_cast<std::chrono::microseconds>(
-                                 Clock::now().time_since_epoch())
-                                 .count();
-        const bool is_cover = wanted.cover != nullptr;
-        if (shows_.empty() || shows_.back().turn != wanted.turn ||
-            shows_.back().is_cover != is_cover) {
-          shows_.push_back({time, wanted.turn, is_cover});
-        }
-        encoder_->Send(time, is_key_due_);
-        is_key_due_ = false;
-      }
+      const int64_t time = std::chrono::duration_cast<std::chrono::microseconds>(
+                               Clock::now().time_since_epoch())
+                               .count();
+      const bool was_sent = Send(*sharp_, wanted, time);
+      OnLight([&] {
+        PrepareLight(wanted);
+        if (light_ && was_sent) Send(*light_, wanted, time);
+      });
       // Most encoders are done long before the next picture. Waiting here saves the time
       // until then.
       std::chrono::microseconds patience(1'000'000 / wanted.frame_rate / 2);
       hw_share::Frame frame;
-      while (encoder_->Take(&frame, patience)) {
-        Null9Picture picture = {};
-        picture.encoder = which_;
-        picture.width = size_.width;
-        picture.height = size_.height;
-        picture.time = frame.time_us;
-        picture.data = frame.data.data();
-        picture.length = frame.data.size();
-        picture.format = format_;
-        picture.encoded_width = encoded_.width;
-        picture.encoded_height = encoded_.height;
-        // Frames come out in order, and some long after their picture went in.
-        while (shows_.size() > 1 && shows_[1].since <= frame.time_us) shows_.pop_front();
-        picture.turn = shows_.front().turn;
-        picture.is_cover = shows_.front().is_cover;
-        take(context, &picture);
+      while (sharp_->encoder->Take(&frame, patience)) {
+        // First, because it goes out together with the larger one.
+        OnLight([&] {
+          hw_share::Frame light_frame;
+          while (light_ && light_->encoder->Take(&light_frame, {})) {
+            Give(*light_, light_frame, true, take, context);
+          }
+        });
+        Give(*sharp_, frame, false, take, context);
         patience = {};
       }
     } catch (const Failure&) {
@@ -270,8 +291,62 @@ struct Null9Capture {
     }
   }
 
+  // Does something for the smaller size. If that fails, the larger one goes on alone.
+  template <typename Work>
+  void OnLight(const Work& work) {
+    try {
+      work();
+      return;
+    } catch (const Failure&) {
+    } catch (const winrt::hresult_error&) {
+    }
+    light_.reset();
+    has_no_light_ = true;
+  }
+
+  // Encodes what is shown now. False if the encoder can't keep up.
+  bool Send(Running& running, const Null9Wanted& wanted, int64_t time) {
+    ID3D11Texture2D* const target = running.encoder->Target();
+    if (!target) return false;
+    to_nv12_->Convert(shown_.Get(), target, running.makes.width, running.makes.height);
+    const bool is_cover = wanted.cover != nullptr;
+    auto& shows = running.shows;
+    if (shows.empty() || shows.back().turn != wanted.turn || shows.back().is_cover != is_cover) {
+      shows.push_back({time, wanted.turn, is_cover});
+    }
+    running.encoder->Send(time, running.is_key_due);
+    running.is_key_due = false;
+    return true;
+  }
+
+  void Give(Running& running, const hw_share::Frame& frame, bool is_light, Null9Take take,
+            void* context) {
+    Null9Picture picture = {};
+    picture.encoder = which_;
+    picture.width = size_.width;
+    picture.height = size_.height;
+    picture.time = frame.time_us;
+    picture.data = frame.data.data();
+    picture.length = frame.data.size();
+    picture.format = format_;
+    picture.encoded_width = running.makes.width;
+    picture.encoded_height = running.makes.height;
+    // Frames come out in order, and some long after their picture went in.
+    auto& shows = running.shows;
+    while (shows.size() > 1 && shows[1].since <= frame.time_us) shows.pop_front();
+    picture.turn = shows.front().turn;
+    picture.is_cover = shows.front().is_cover;
+    picture.is_light = is_light;
+    take(context, &picture);
+  }
+
+  void Close() {
+    light_.reset();
+    sharp_.reset();
+  }
+
   void Failed() {
-    encoder_.reset();
+    Close();
     to_nv12_.reset();
     if (++failures_ == kMostFailures && format_ != kH264) {
       is_ruled_out_[format_] = true;
@@ -284,50 +359,62 @@ struct Null9Capture {
   bool Prepare(const Null9Wanted& wanted) {
     const Size size = Fit(size_.width, size_.height, wanted.height);
     const Null9Format format = is_ruled_out_[wanted.format] ? kH264 : wanted.format;
-    const auto now = Clock::now();
-    if (encoder_ && size == encoded_ && wanted.frame_rate == frame_rate_ && format == format_) {
-      const double change = static_cast<double>(wanted.kbps) / kbps_;
-      // The estimate of the connection moves a little all the time.
-      if (change > 0.95 && change < 1.05) return true;
-      if (encoder_->SetBitrate(wanted.kbps)) {
-        kbps_ = wanted.kbps;
-        return true;
-      }
-      if ((change > 0.75 && change < 1.5) || now - opened_ < kSameBitrateFor) return true;
+    const hw_share::Wanted makes = {size.width, size.height, wanted.frame_rate, wanted.kbps,
+                                    FormatOf(format)};
+    const bool is_key_due = std::exchange(is_key_due_, false);
+    if (sharp_ && sharp_->GoesOn(makes)) {
+      sharp_->is_key_due |= is_key_due;
+      return true;
     }
-    encoder_.reset();
-    shows_.clear();
+    // Some cards have room for few at once.
+    Close();
     if (!to_nv12_) to_nv12_ = std::make_unique<hw_share::ToNv12>(device_.Get());
-    encoded_ = size;
-    frame_rate_ = wanted.frame_rate;
-    kbps_ = wanted.kbps;
-    opened_ = now;
     if (format != format_) failures_ = 0;
-    if (Find(format)) return true;
+    if (Find(format, makes)) return true;
     if (format == kH264) return false;
     // It would only look again for every change of the size.
     is_ruled_out_[format] = true;
-    return Find(kH264);
+    return Find(kH264, makes);
   }
 
   // Opens an encoder that makes this. False if there is none.
-  bool Find(Null9Format format) {
+  bool Find(Null9Format format, hw_share::Wanted makes) {
     format_ = format;
+    makes.format = FormatOf(format);
     // NVENC comes first, unless the person chose otherwise.
     const Null9Encoder first = source_.encoder == kOtherCard ? kOtherCard : kNvenc;
     const Null9Encoder second = first == kNvenc ? kOtherCard : kNvenc;
     for (const Null9Encoder which : {first, second}) {
-      encoder_ = Open(which, device_.Get(),
-                      {encoded_.width, encoded_.height, frame_rate_, kbps_, FormatOf(format)},
-                      source_.preset);
-      if (encoder_) {
+      if (auto encoder = Open(which, device_.Get(), makes, source_.preset)) {
+        sharp_.emplace(std::move(encoder), makes);
         which_ = which;
-        // Nobody can use anything of a new encoder before its first key frame.
-        is_key_due_ = true;
         return true;
       }
     }
     return false;
+  }
+
+  // Makes sure that there is an encoder for the smaller size, if one is wanted and the card can do
+  // both.
+  void PrepareLight(const Null9Wanted& wanted) {
+    const bool is_key_due = std::exchange(is_light_key_due_, false);
+    if (wanted.light_height <= 0 || has_no_light_) {
+      light_.reset();
+      return;
+    }
+    const Size size = Fit(size_.width, size_.height, wanted.light_height);
+    const hw_share::Wanted makes = {size.width, size.height, wanted.frame_rate, wanted.light_kbps,
+                                    FormatOf(format_)};
+    if (light_ && light_->GoesOn(makes)) {
+      light_->is_key_due |= is_key_due;
+      return;
+    }
+    light_.reset();
+    if (auto encoder = Open(which_, device_.Get(), makes, source_.preset)) {
+      light_.emplace(std::move(encoder), makes);
+    } else {
+      has_no_light_ = true;
+    }
   }
 
   const Null9Source source_;
@@ -348,18 +435,19 @@ struct Null9Capture {
   bool small_failed_ = false;
 
   std::unique_ptr<hw_share::ToNv12> to_nv12_;
-  std::unique_ptr<Encoder> encoder_;
-  // Only for the pictures that this encoder got. The first is about the oldest frame in it.
-  std::deque<Shows> shows_;
+  std::optional<Running> sharp_;
+  // The smaller of two sizes. The larger one never waits for it, or ends with it.
+  std::optional<Running> light_;
+  // Set once the card can't do both.
+  bool has_no_light_ = false;
+  // Wanted since the last picture.
+  bool is_key_due_ = false;
+  bool is_light_key_due_ = false;
+  // What encodes, and as what. It is the same for both.
   Null9Encoder which_ = kProcessor;
   Null9Format format_ = kH264;
   // The formats that did not work, by their number. H.264 takes their place.
   bool is_ruled_out_[3] = {};
-  Size encoded_ = {};
-  int frame_rate_ = 0;
-  int kbps_ = 0;
-  Clock::time_point opened_;
-  bool is_key_due_ = false;
 };
 
 // No exception may leave these functions, because Rust can't catch it.
