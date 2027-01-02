@@ -8,7 +8,10 @@ enum HotkeyReach {
   /// During a call, also while another app is in front, where the system allows it.
   call,
 
-  /// The same, and also without a call while someone is signed in.
+  /// The same, and also without a call while this person streams.
+  streaming,
+
+  /// The same as [call], and also without a call while someone is signed in.
   signedIn,
 
   /// The same, but without a call too, whoever is signed in.
@@ -46,7 +49,9 @@ enum HotkeyAction implements HotkeyUse {
   deafen('Deafen or undeafen', HotkeyReach.call),
   leave('Leave the call', HotkeyReach.call),
   share('Share a screen or stop sharing', HotkeyReach.call),
+  cover('Put up or take away the pause card', HotkeyReach.streaming),
   camera('Turn your camera on or off', HotkeyReach.call),
+  terminal('Pause my terminal', HotkeyReach.call),
   priority('Priority speaker', HotkeyReach.call),
   hand('Raise or lower your hand', HotkeyReach.call),
   rest('Be right back, or back again', HotkeyReach.call),
@@ -71,7 +76,10 @@ enum HotkeyAction implements HotkeyUse {
 
   /// Whether it is only for who tries what comes after 0.5.0.
   bool get isLater =>
-      this == skipMessage || this == readAloud || this == typeToTalk;
+      this == cover ||
+      this == skipMessage ||
+      this == readAloud ||
+      this == typeToTalk;
   @override
   bool get isHeld => this == talk;
 }
@@ -303,7 +311,10 @@ class HotkeyChoices {
   /// Those of [duringCall] that can also work without a call.
   Map<String, Hotkey> get outsideCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach case HotkeyReach.signedIn || HotkeyReach.always)
+      if (action.reach
+          case HotkeyReach.streaming ||
+              HotkeyReach.signedIn ||
+              HotkeyReach.always)
         action.id: hotkey,
   };
 

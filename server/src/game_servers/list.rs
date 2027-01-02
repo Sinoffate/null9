@@ -25,9 +25,10 @@ pub struct Listed {
     pub id: String,
     pub name: String,
     pub game: Option<String>,
-    pub protocol: Protocol,
-    /// Where to ask, with a port. Never leaves the machine.
-    pub address: String,
+    /// How and where to ask, with a port. Never leaves the machine.
+    pub ask: Option<(Protocol, String)>,
+    /// The container that people may restart. Never leaves the machine either.
+    pub container: Option<String>,
     /// Where people join, if the host wants to show it.
     pub join: Option<String>,
     pub show_names: bool,
@@ -81,6 +82,7 @@ struct Section {
     name: Option<String>,
     game: Option<String>,
     ask: Option<(Protocol, String)>,
+    container: Option<String>,
     join: Option<String>,
     show_names: bool,
     hide_count: bool,
@@ -105,6 +107,13 @@ impl Section {
                      ask = minecraft this-machine:25565",
                 )?);
             }
+            "container" => {
+                let is_name = is_container(value);
+                self.container =
+                    Some(is_name.then(|| value.to_owned()).ok_or(
+                        "container needs the name of one container, as docker ps shows it.",
+                    )?);
+            }
             "join" => {
                 let join = address_with_port(value);
                 self.join =
@@ -122,12 +131,14 @@ impl Section {
     fn finish(self) -> Result<Listed, String> {
         let missing = |what| format!("[{}] has no line that starts with {what} =", self.id);
         let name = self.name.ok_or_else(|| missing("name"))?;
-        let (protocol, address) = self.ask.ok_or_else(|| missing("ask"))?;
+        if self.ask.is_none() && self.container.is_none() {
+            return Err(missing("ask = or container"));
+        }
         Ok(Listed {
             name,
             game: self.game,
-            protocol,
-            address,
+            ask: self.ask,
+            container: self.container,
             join: self.join,
             show_names: self.show_names,
             show_count: !self.hide_count,
@@ -156,6 +167,13 @@ pub fn is_id(id: &str) -> bool {
         && !id.starts_with('-')
 }
 
+/// What Docker allows as a name.
+fn is_container(name: &str) -> bool {
+    (2..=128).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
 /// A name or a numeric address, and a port.
 pub fn address_with_port(typed: &str) -> Option<String> {
     let (host, port) = typed.rsplit_once(':')?;
@@ -181,12 +199,17 @@ name = Friends' world = the best
 game = Minecraft
 ask = minecraft this-machine:25565
 join = play.example.org:25565
+container = minecraft_1
 show-names = yes
 
 [island]
 name=Island
 ask = valve   192.0.2.7:28017
 show-count = no
+
+[factory]
+name = Factory
+container = factorio
 ";
 
     #[test]
@@ -198,14 +221,15 @@ show-count = no
                 id: "friends-world".into(),
                 name: "Friends' world = the best".into(),
                 game: Some("Minecraft".into()),
-                protocol: Protocol::Minecraft,
-                address: "this-machine:25565".into(),
+                ask: Some((Protocol::Minecraft, "this-machine:25565".into())),
+                container: Some("minecraft_1".into()),
                 join: Some("play.example.org:25565".into()),
                 show_names: true,
                 show_count: true,
             }
         );
-        assert_eq!((list[1].protocol, &*list[1].address), (Protocol::Valve, "192.0.2.7:28017"));
+        assert_eq!(list[1].ask, Some((Protocol::Valve, "192.0.2.7:28017".into())));
+        assert_eq!((&list[1].container, &list[2].ask), (&None, &None));
         assert!(!list[1].show_names && !list[1].show_count && list[1].join.is_none());
         assert_eq!(list[1].game, None);
         assert_eq!(read(&GOOD.replace('\n', "\r\n")).unwrap(), list);
@@ -231,6 +255,9 @@ show-count = no
             ("[a]\nask = valve a:65536", "Line 2: ask needs"),
             ("[a]\nask = valve a/b:1", "Line 2: ask needs"),
             ("[a]\njoin = a b:1", "Line 2: join needs"),
+            ("[a]\ncontainer = -v", "Line 2: container needs"),
+            ("[a]\ncontainer = a b", "Line 2: container needs"),
+            ("[a]\ncontainer = a/b", "Line 2: container needs"),
             ("[a]\nshow-names = maybe", "Line 2: show-names is yes or no"),
             ("[a]\ncolor = red", "Line 2: there is no setting color"),
             ("[a]\nask = valve a:1", "[a] has no line that starts with name"),

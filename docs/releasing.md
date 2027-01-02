@@ -107,8 +107,9 @@ builds check the hash of that library, so nobody can swap it unnoticed.
 
    It checks that GitHub built the files from `main`, and lists every pull request since
    the last version that you signed. Stop if you don't know one of them, or if it warns
-   about new update keys that you didn't make. It then asks for the two passwords, signs,
-   and puts the results in the draft. It notes in `KEYS/last-signed.json` what you signed.
+   about new update keys that you didn't make. It then asks for the two passwords, the
+   Android key's twice because there are two Android files, signs, and puts the results in
+   the draft. It notes in `KEYS/last-signed.json` what you signed.
 5. Disconnect the drive.
 6. Open the draft on GitHub, read it, and publish it. Leave "Set as a pre-release" off, or
    the app does not see it.
@@ -119,8 +120,8 @@ tag that people may already have seen. Release the next version instead.
 
 ## Update the signing script
 
-The version of 29 December 2026 also signs the server's file, and refuses a draft without it.
-Copies from before then have to be replaced.
+The version of 2 January 2027 also signs the small Android file, and refuses a draft without it. The
+one of 29 December 2026 did the same for the server's file. Older copies have to be replaced.
 
 After that, only when the script says it has to, or a release needs a newer one. With the drive
 connected, look at what changed, and copy the new script only if you understand every line

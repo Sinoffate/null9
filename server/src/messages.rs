@@ -13,7 +13,7 @@ use crate::{
     auth::Caller,
     celebrations::{self, Celebration},
     channels::Kind,
-    copies, counters, decisions,
+    clubs, copies, counters, decisions,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -23,12 +23,13 @@ use crate::{
     forms,
     free_times::{self, FreeTimes},
     game_news,
+    game_votes::{self, GameVote},
     incidents::{self, WriteUp},
     link_previews::{self, Preview},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    picture_words, polls, quotes,
+    picture_words, players, polls, quotes,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
     wall::Picture,
@@ -94,10 +95,20 @@ pub struct Message {
     #[sqlx(skip)]
     pub poll: Option<polls::Poll>,
     #[serde(skip)]
+    pub asks_for_players: bool,
+    /// The same for asking who is up for a game.
+    #[sqlx(skip)]
+    pub players: Option<players::Players>,
+    #[serde(skip)]
     pub has_free_times: bool,
     /// The same for a question about when people are free.
     #[sqlx(skip)]
     pub free_times: Option<FreeTimes>,
+    #[serde(skip)]
+    pub has_game_vote: bool,
+    /// The same for a vote on a game night.
+    #[sqlx(skip)]
+    pub game_vote: Option<GameVote>,
     /// Set while it is in the server's quote book.
     pub quote_id: Option<Uuid>,
     /// False once the author has taken it out of there, and for what has no words of its own: in
@@ -118,6 +129,12 @@ pub struct Message {
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
+    /// It starts the talk about a part of a game club, and its text is made for each reader.
+    #[serde(skip)]
+    pub is_talk: bool,
+    /// Left out for a message that is in no such talk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talk: Option<sqlx::types::Json<clubs::Talk>>,
     /// Set for what the server itself wrote, which has no author: an answer of the AI, a line
     /// about where it is allowed, news of a game, or people's days.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,18 +180,36 @@ struct Changed {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some() || self.free_times.is_some()
+        !self.reactions.is_empty()
+            || self.poll.is_some()
+            || self.players.is_some()
+            || self.free_times.is_some()
+            || self.game_vote.is_some()
+            || self.talk.is_some()
+    }
+
+    /// Whether it is in a talk that is closed for the person whose copy this is.
+    pub fn is_closed(&self) -> bool {
+        self.talk.as_ref().is_some_and(|talk| talk.closed)
     }
 
     /// Turns a copy that people share into the one for this person.
-    pub fn seen_by(&mut self, viewer: Uuid) {
-        reactions::seen_by(&mut self.reactions, viewer);
+    pub fn seen_by(&mut self, viewer: &Access) {
+        reactions::seen_by(&mut self.reactions, viewer.user_id);
         if let Some(poll) = &mut self.poll {
-            poll.seen_by(viewer);
+            poll.seen_by(viewer.user_id);
+        }
+        if let Some(players) = &mut self.players {
+            players.seen_by(viewer);
+        }
+        if let Some(vote) = &mut self.game_vote {
+            vote.seen_by(viewer);
         }
         if let Some(question) = &mut self.free_times {
-            question.seen_by(viewer);
+            question.seen_by(viewer.user_id);
         }
+        // Last, because it takes away what a closed talk must not show.
+        clubs::seen_by(self, viewer.user_id);
     }
 }
 
@@ -185,7 +220,8 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq,
                  coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
                  coalesce(u.username, '') AS author_username,
-                 CASE m.kind WHEN 'message' THEN coalesce(u.display_name, 'Deleted account')
+                 CASE m.kind WHEN 'message' THEN coalesce(u.display_name,
+                         CASE WHEN m.is_talk THEN 'Game club' ELSE 'Deleted account' END)
                      WHEN 'ai_answer' THEN 'AI' WHEN 'game_news' THEN 'Game news'
                      WHEN 'celebration' THEN (SELECT s.name FROM servers s
                          JOIN channels c ON c.server_id = s.id WHERE c.id = m.channel_id)
@@ -273,18 +309,29 @@ macro_rules! select_messages {
                      FROM decisions d LEFT JOIN users marker ON marker.id = d.marked_by
                      WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
+                 EXISTS (SELECT FROM player_asks pa WHERE pa.message_id = m.id)
+                     AS asks_for_players,
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
+                 EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id) AS has_game_vote,
                  (SELECT q.id FROM quotes q WHERE q.message_id = m.id) AS quote_id,
                  m.kind = 'message' AND NOT m.saved_copy AND m.roll IS NULL AND m.form IS NULL
                      AND NOT EXISTS (SELECT FROM refused_quotes q WHERE q.message_id = m.id)
                      AND NOT EXISTS (SELECT FROM polls po WHERE po.message_id = m.id)
                      AND NOT EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM player_asks pa WHERE pa.message_id = m.id)
+                     AND NOT EXISTS (SELECT FROM game_votes gv WHERE gv.message_id = m.id)
+                     -- Everyone sees a quote, and the talk is closed for some of them.
+                     AND NOT EXISTS (SELECT FROM club_parts cp
+                         WHERE cp.root_id = coalesce(m.thread_root_id, m.id))
                      AS quotable,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  st.video_from,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
-                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
+                     FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter,
+                 m.is_talk, ",
+            $crate::clubs::talk_of_message!(),
+            " AS talk
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
              LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
@@ -328,6 +375,8 @@ pub struct Create {
     body: String,
     nonce: Uuid,
     thread_root_id: Option<Uuid>,
+    /// Instead of `thread_root_id`: writes in the talk about this part of a game club.
+    club_part_id: Option<Uuid>,
     /// Dice to roll, instead of a body and files.
     roll: Option<String>,
     /// Files uploaded to this channel beforehand.
@@ -335,10 +384,14 @@ pub struct Create {
     file_ids: Vec<Uuid>,
     /// With the body as its question.
     poll: Option<polls::Create>,
+    /// With the body as the game.
+    players: Option<players::Create>,
     /// A filled in form, instead of everything else. Its files are among the answers.
     form: Option<forms::Sent>,
     /// The same, with the body as what it is for.
     free_times: Option<free_times::Create>,
+    /// Without a body: the server fills it in.
+    game_vote: Option<game_votes::Create>,
     /// Asks the AI. Apps only set this after telling the person where the question goes, so
     /// `@ai` alone asks nothing.
     #[serde(default)]
@@ -461,11 +514,15 @@ async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uu
     }
     reactions::fill(db, messages, viewer).await?;
     polls::fill(db, messages, viewer).await?;
+    players::fill(db, messages, viewer).await?;
     free_times::fill(db, messages, viewer).await?;
-    match viewer {
-        Some(viewer) => incidents::fill_write_ups(db, messages, viewer).await,
-        None => Ok(()),
+    game_votes::fill(db, messages, viewer).await?;
+    if let Some(viewer) = viewer {
+        incidents::fill_write_ups(db, messages, viewer).await?;
+        // Last, because it takes away what a closed talk must not show.
+        messages.iter_mut().for_each(|message| clubs::seen_by(message, viewer));
     }
+    Ok(())
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -498,13 +555,14 @@ pub async fn find_visible(
     Ok((message, access))
 }
 
-/// Like `find_visible`, for changing the message. See `access::lock_for_channel`.
+/// Like `find_visible`, for changing the message. See `access::lock_for_channel`. What it returns
+/// is not for sending: it holds the whole message, also in a talk that is closed for the person.
 pub async fn lock_message(
     db: &mut PgConnection,
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], None).await?.pop().ok_or(Error::NotFound)?;
     let access = access::lock_for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
@@ -518,11 +576,14 @@ pub async fn create(
     Json(mut body): Json<Create>,
 ) -> Result<(StatusCode, Json<Message>)> {
     app.limits.message(caller.user_id)?;
+    // The talk about a part of a game club is a thread too.
+    let in_thread = body.thread_root_id.is_some() || body.club_part_id.is_some();
     let form = body.form.take();
     if form.is_some() {
         let has_more = !body.body.is_empty() || !body.file_ids.is_empty();
-        let asks = body.poll.is_some() || body.free_times.is_some();
-        if has_more || asks || body.roll.is_some() || body.thread_root_id.is_some() {
+        let asks = body.poll.is_some() || body.free_times.is_some() || body.players.is_some();
+        let asks = asks || body.game_vote.is_some();
+        if has_more || asks || body.roll.is_some() || in_thread {
             return invalid("A form is a message of its own, outside of threads.");
         }
     }
@@ -533,10 +594,26 @@ pub async fn create(
         }
         body.body.clone_from(&poll.question);
     }
+    let players = body.players.take().map(|new| new.check(&body.body)).transpose()?;
+    if let Some(players) = &players {
+        if poll.is_some() || !body.file_ids.is_empty() || in_thread {
+            return invalid("Ask for players in the channel itself, without a poll or files.");
+        }
+        body.body.clone_from(&players.game);
+    }
+    let game_vote = body.game_vote.take().map(game_votes::Create::check).transpose()?;
+    if let Some(vote) = &game_vote {
+        let has_more = !body.body.is_empty() || !body.file_ids.is_empty() || body.roll.is_some();
+        let asks = poll.is_some() || players.is_some() || body.free_times.is_some();
+        if has_more || asks || in_thread {
+            return invalid("A vote on a game night is in the channel itself, with nothing else.");
+        }
+        body.body = vote.body();
+    }
     let now = OffsetDateTime::now_utc();
     let question = body.free_times.take().map(|asked| asked.check(&body.body, now)).transpose()?;
     if let Some(question) = &question {
-        if poll.is_some() || !body.file_ids.is_empty() {
+        if poll.is_some() || players.is_some() || !body.file_ids.is_empty() {
             return invalid("A message that asks when people are free holds no poll and no files.");
         }
         body.body.clone_from(&question.title);
@@ -573,6 +650,16 @@ pub async fn create(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
+    let topic = match body.club_part_id {
+        Some(_) if body.thread_root_id.is_some() => {
+            return invalid("Write in a thread or about a part of a game club, not both.");
+        }
+        Some(part_id) => Some(clubs::Topic::find(&mut tx, part_id, channel_id).await?),
+        None => None,
+    };
+    if let Some(topic) = &topic {
+        body.thread_root_id = topic.root_id;
+    }
     // Only streams start a thread in a voice channel.
     if kind != Kind::Text && body.thread_root_id.is_none() {
         return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
@@ -615,7 +702,7 @@ pub async fn create(
 
     // After looking for the nonce: sending again is not writing again, also when the form has
     // changed since.
-    if form_only && form.is_none() && body.thread_root_id.is_none() {
+    if form_only && form.is_none() && !in_thread {
         return Err(forms::NEEDED);
     }
     let form = match form {
@@ -637,6 +724,13 @@ pub async fn create(
         None
     };
     slow_mode::write(&mut tx, &access, channel_id, slow_mode_seconds).await?;
+    if let Some(topic) = topic.filter(|topic| topic.root_id.is_none()) {
+        let root_id = topic.start(&mut tx, access.server_id, channel_id).await?;
+        body.thread_root_id = Some(root_id);
+    }
+    if let Some(root_id) = body.thread_root_id.filter(|_| body.ask_ai) {
+        ai::require_open(&mut tx, root_id, caller.user_id).await?;
+    }
     let emoji = emoji::in_text(&mut tx, access.server_id, &body.body, &emoji::Names::new()).await?;
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
@@ -665,6 +759,12 @@ pub async fn create(
     };
     if let Some(poll) = &poll {
         poll.add(&mut tx, id).await?;
+    }
+    if let Some(players) = &players {
+        players.add(&app, &mut tx, &access, id, channel_id).await?;
+    }
+    if let Some(vote) = &game_vote {
+        vote.add(&mut tx, &access, id).await?;
     }
     if let Some(question) = &question {
         question.add(&mut tx, id).await?;
@@ -739,9 +839,11 @@ pub async fn update(
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
     polls::refuse_edit(&message)?;
+    players::refuse_edit(&message)?;
     copies::refuse_change(&message)?;
     forms::refuse_edit(&message)?;
     free_times::refuse_edit(&message)?;
+    game_votes::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -785,9 +887,10 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, previews, reactions, pin, quote, poll and question about free times
-/// at once, and what tasks and decisions copied from it. An empty record stays so that threads and
-/// timelines hold together and apps that were offline learn of it.
+/// Erases the text, form, files, previews, reactions, pin, quote, poll and question about free
+/// times at once, who was in for a game, every vote on a game night, and what tasks and decisions
+/// copied from it. An empty record stays so that threads and timelines hold together and apps that
+/// were offline learn of it.
 pub async fn delete(
     app: State,
     caller: Caller,
@@ -808,6 +911,9 @@ pub async fn delete(
     copies::refuse_change(&message)?;
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
+    }
+    if message.is_talk {
+        clubs::check_deletion(&mut tx, message_id).await?;
     }
     // If it was hidden because of a report, nobody can show it again.
     sqlx::query("DELETE FROM hidden_messages WHERE message_id = $1")
@@ -866,6 +972,9 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     }
     let parts = erase_parts(db, &[message.id]).await?;
     parts.announce(db, server_id, message.channel_id).await?;
+    if message.talk.is_some() {
+        clubs::tidy(db, server_id).await?;
+    }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
     events::emit(db, server_id, event).await?;
     Ok(true)
@@ -890,7 +999,9 @@ pub async fn erase_parts(db: &mut PgConnection, messages: &[Uuid]) -> Result<Par
         "DELETE FROM reactions WHERE message_id = ANY($1)",
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
+        "DELETE FROM player_asks WHERE message_id = ANY($1)",
         "DELETE FROM free_times WHERE message_id = ANY($1)",
+        "DELETE FROM game_votes WHERE message_id = ANY($1)",
         "DELETE FROM link_previews WHERE message_id = ANY($1)",
         "DELETE FROM quotes WHERE message_id = ANY($1)",
     ] {
@@ -1007,7 +1118,9 @@ pub async fn search(
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
     fill(&mut db, &mut messages, Some(caller.user_id)).await?;
-    let ids: Vec<Uuid> = messages.iter().map(|message| message.id).collect();
+    // Without those in closed talks, whose pictures nobody gets to see here.
+    let open = messages.iter().filter(|message| !message.is_closed());
+    let ids: Vec<Uuid> = open.map(|message| message.id).collect();
     let found_in_pictures = picture_words::matching(&mut db, &ids, &query).await?;
     Ok(Json(Found { page: Messages { messages, has_more }, found_in_pictures }))
 }

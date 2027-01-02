@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_page.dart';
+import '../call/card_decoding.dart';
 import '../control/control_page.dart';
 import '../direct/direct_page.dart';
 import '../files/file_settings.dart';
@@ -21,6 +22,7 @@ import '../theme/palette.dart';
 import '../updates/updates_view.dart';
 import '../whispers/whispers_page.dart';
 import 'account_page.dart';
+import 'call_bar.dart' show canShare;
 import 'channel_list.dart';
 import 'look_page.dart';
 import 'streams_page.dart';
@@ -53,7 +55,11 @@ final hotkeysPage = SettingsPage(
 final streamsPage = SettingsPage(
   'Streams',
   Icons.live_tv_outlined,
-  (settings, _, _) => StreamsPage(settings: settings),
+  (settings, session, _) => StreamsPage(
+    settings: settings,
+    hasCardDecoding: CardDecoding.here != null,
+    hasPauseCard: settings.triesLater && canShare(session.calls, settings),
+  ),
 );
 
 final streamerPage = SettingsPage(
@@ -260,6 +266,7 @@ class SettingsList extends StatelessWidget {
     required this.hasWhispers,
     required this.hasGames,
     required this.hasCardDecoding,
+    this.hasPauseCard = false,
     required this.hasTray,
     required this.hasStart,
     required this.hasDirect,
@@ -275,6 +282,7 @@ class SettingsList extends StatelessWidget {
   final bool hasWhispers;
   final bool hasGames;
   final bool hasCardDecoding;
+  final bool hasPauseCard;
   final bool hasTray;
   final bool hasStart;
   final bool hasDirect;
@@ -290,7 +298,7 @@ class SettingsList extends StatelessWidget {
       (page != whispersPage || hasWhispers) &&
       (page != soundboardPage || hasSoundboard) &&
       (page != gamesPage || hasGames) &&
-      (page != streamsPage || hasCardDecoding) &&
+      (page != streamsPage || hasCardDecoding || hasPauseCard) &&
       (page != statusPage || hasStatuses) &&
       (page != controlPage || hasControl) &&
       (page != shortCommandsPage || hasShortCommands) &&

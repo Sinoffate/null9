@@ -177,6 +177,16 @@ def remake(new, file, disk, change):
     return out
 
 
+def only_zeros_last(new, file):
+    """The same file with a longer end, so that the last block that age locks holds nothing else."""
+    age, = (new.folder / "move").glob("age-v*/age")
+    key = new.folder / "move/key"
+    plain = subprocess.run([age, "-d", "-i", key, file], capture_output=True, check=True).stdout
+    recipient = run(f"{age}-keygen", "-y", key).stdout.strip()
+    plain += bytes(-len(plain) % 65536 + 1000)
+    return subprocess.run([age, "-r", recipient], input=plain, capture_output=True, check=True).stdout
+
+
 def noted(**changes):
     def change(parts):
         for index, (entry, content) in enumerate(parts):
@@ -206,10 +216,12 @@ def bad_files(new, file, shown, disk):
     changed = disk / "changed.age"
     changed.write_bytes(content)
     new.refuses("[2] a file with one changed bit is refused", "another check", "open", changed, typed=(shown,))
-    new.refuses("[2] also if someone types its check", "Error", "open", changed, typed=(check_of(changed),))
+    new.refuses("[2] also if someone types its check", "the file is damaged", "open", changed, typed=(check_of(changed),))
     changed.write_bytes(file.read_bytes()[:-2000])
     new.refuses("[2] and one that was cut off", "another check", "open", changed, typed=(shown,))
-    new.refuses("[2] also with its check", "Error", "open", changed, typed=(check_of(changed),))
+    new.refuses("[2] also with its check", "the file is damaged", "open", changed, typed=(check_of(changed),))
+    changed.write_bytes(only_zeros_last(new, file)[:-500])
+    new.refuses("[2] also if only the empty end is missing", "the file is damaged", "open", changed, typed=(check_of(changed),))
     now = int(time.time())
     for what, why, change in (
         ("[7] a file from the day before yesterday", "too old", noted(packed=now - 48 * 3600)),
@@ -572,10 +584,15 @@ def erased(old, new):
     old.refuses("nothing is erased unless the new server answers", "nothing is erased", "erase", typed=(DOMAIN,))
     old.sees(new)
     old.refuses("or without the server's name", "Nothing was changed", "erase", typed=("yes",))
+    # As with game-servers.sh, whose project is not that of the server.
+    helper = f"{old.project}-game-servers"
+    (old.folder / "game-servers.conf").write_text("[ours]\nname = Ours\nask = minecraft 192.0.2.7:25565\n")
+    run("docker", "create", "--label", f"com.docker.compose.project={helper}", BUILT)
     old.cut("volume ls -q", "erase", typed=(DOMAIN,))
     said = old.move("erase").stdout
     left = [name for name in (*test_spare.LEFT, "settings.env") if (old.folder / name).exists() and name != "spare"]
     docker = run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={old.project}").stdout + \
+        run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={helper}").stdout + \
         run("docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={old.project}").stdout
     check("the old machine is erased, also if that was cut short", not left and not docker and "could not reach" in said, (left, docker, said))
     check("and the new server is not touched", new.is_open())

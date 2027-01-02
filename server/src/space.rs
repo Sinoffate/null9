@@ -6,6 +6,8 @@
 //! Nobody can tell a stolen moderator's account from its owner. So clearing follows rank, and one
 //! account can only clear so many files in a day.
 //!
+//! Files in a talk of a game club that is closed for the person count as not there.
+//!
 //! Pictures on the photo wall stay, because someone chose them. A GIF of the server takes no space
 //! of its own, so it is left out everywhere.
 //!
@@ -29,7 +31,7 @@ use crate::{
     extract::{Json, Path},
     log::Entry,
     permissions::Permissions,
-    shared::file_kind,
+    shared::{file_kind, not_closed},
     text,
 };
 
@@ -186,9 +188,21 @@ async fn require_allowance(db: &mut PgConnection, access: &Access, files: usize)
     Ok(())
 }
 
-/// Selects what is counted, with files `f` in the channels `$1`.
+/// What counts for the person `$2`: files `f` in the channels `$1`, but none from a talk of a game
+/// club that is closed for them.
+macro_rules! counted {
+    () => {
+        concat!(
+            "JOIN messages m ON m.id = f.message_id
+             WHERE f.channel_id = ANY($1) AND f.clearing_id IS NULL AND f.gif_id IS NULL AND",
+            not_closed!(2)
+        )
+    };
+}
+
+/// Selects how many files `f` there are, and how large they are together.
 macro_rules! select_totals {
-    ($what:literal, $rest:literal) => {
+    ($what:literal, $rest:expr) => {
         concat!(
             "SELECT ",
             $what,
@@ -198,12 +212,7 @@ macro_rules! select_totals {
         )
     };
     ($what:literal) => {
-        select_totals!(
-            $what,
-            "WHERE f.channel_id = ANY($1) AND f.message_id IS NOT NULL AND f.clearing_id IS NULL
-                 AND f.gif_id IS NULL
-             GROUP BY 1 ORDER BY size DESC, 1"
-        )
+        select_totals!($what, concat!(counted!(), " GROUP BY 1 ORDER BY size DESC, 1"))
     };
 }
 
@@ -213,28 +222,33 @@ pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Js
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, id, caller.user_id).await?;
     let ids = channels(&mut db, &access).await?;
-    let channels: Vec<InChannel> =
-        sqlx::query_as(select_totals!("f.channel_id,")).bind(&ids).fetch_all(&mut *db).await?;
+    let channels: Vec<InChannel> = sqlx::query_as(select_totals!("f.channel_id,"))
+        .bind(&ids)
+        .bind(caller.user_id)
+        .fetch_all(&mut *db)
+        .await?;
     let people = sqlx::query_as(select_totals!(
         "u.id AS user_id, u.username, u.display_name AS name,",
-        "JOIN users u ON u.id = f.uploader_id
-         WHERE f.channel_id = ANY($1) AND f.message_id IS NOT NULL AND f.clearing_id IS NULL
-                 AND f.gif_id IS NULL
-         GROUP BY u.id ORDER BY size DESC, lower(u.display_name), u.id"
+        concat!(
+            "JOIN users u ON u.id = f.uploader_id ",
+            counted!(),
+            " GROUP BY u.id ORDER BY size DESC, lower(u.display_name), u.id"
+        )
     ))
     .bind(&ids)
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     let kinds = sqlx::query_as(concat!(
         "SELECT ",
         file_kind!(),
         " AS kind, count(*) AS files, sum(f.size)::bigint AS size
-         FROM files f
-         WHERE f.channel_id = ANY($1) AND f.message_id IS NOT NULL AND f.clearing_id IS NULL
-                 AND f.gif_id IS NULL
-         GROUP BY 1 ORDER BY size DESC, 1"
+         FROM files f ",
+        counted!(),
+        " GROUP BY 1 ORDER BY size DESC, 1"
     ))
     .bind(&ids)
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     let mut cleared: Vec<Cleared> = sqlx::query_as(concat!(
@@ -320,7 +334,7 @@ pub async fn find(
         ids = vec![channel_id];
     }
     let (places, people) = clearable(&mut db, &access, &ids, None).await?;
-    let mut files: Vec<OldFile> = sqlx::query_as(
+    let mut files: Vec<OldFile> = sqlx::query_as(concat!(
         "SELECT f.id, f.name, f.size, f.channel_id, f.message_id, u.id AS author_id,
              u.display_name AS author_name, m.created_at AS sent_at,
              EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned
@@ -328,14 +342,16 @@ pub async fn find(
          WHERE (f.channel_id, f.uploader_id) IN (SELECT * FROM unnest($1::uuid[], $5::uuid[]))
              AND f.clearing_id IS NULL AND f.gif_id IS NULL AND f.size > $2
              AND NOT EXISTS (SELECT FROM wall w WHERE w.file_id = f.id AND w.put_at IS NOT NULL)
-             AND m.created_at < now() - make_interval(days => $3)
-         ORDER BY f.size DESC, f.id LIMIT $4",
-    )
+             AND m.created_at < now() - make_interval(days => $3) AND",
+        not_closed!(6),
+        "ORDER BY f.size DESC, f.id LIMIT $4"
+    ))
     .bind(&places)
     .bind(wanted.larger_than)
     .bind(wanted.older_than)
     .bind(MOST as i64 + 1)
     .bind(&people)
+    .bind(caller.user_id)
     .fetch_all(&mut *db)
     .await?;
     let has_more = files.len() > MOST;
@@ -377,7 +393,7 @@ fn entry(action: &'static str, total: &Total) -> Entry {
 }
 
 /// Clears files. Leaves out any that were deleted, pinned, cleared or put on the wall meanwhile,
-/// and those of people whom the caller does not rank above.
+/// those of people whom the caller does not rank above, and those in talks that are closed for them.
 pub async fn clear(
     app: State,
     caller: Caller,
@@ -391,20 +407,23 @@ pub async fn clear(
     let (access, channels) = lock(&mut tx, server_id, caller).await?;
     let (places, people) = clearable(&mut tx, &access, &channels, Some(&body.file_ids)).await?;
     let id = Uuid::now_v7();
-    let changed: Vec<Changed> = sqlx::query_as(
-        "UPDATE files f SET clearing_id = $1, cleared_at = now()
-         WHERE id = ANY($2) AND message_id IS NOT NULL
-             AND (channel_id, uploader_id) IN (SELECT * FROM unnest($3::uuid[], $5::uuid[]))
-             AND clearing_id IS NULL AND gif_id IS NULL
+    let changed: Vec<Changed> = sqlx::query_as(concat!(
+        "UPDATE files f SET clearing_id = $1, cleared_at = now() FROM messages m
+         WHERE f.id = ANY($2) AND m.id = f.message_id
+             AND (f.channel_id, f.uploader_id) IN (SELECT * FROM unnest($3::uuid[], $5::uuid[]))
+             AND f.clearing_id IS NULL AND f.gif_id IS NULL
              AND NOT EXISTS (SELECT FROM wall w WHERE w.file_id = f.id AND w.put_at IS NOT NULL)
-             AND (id = ANY($4) OR NOT EXISTS (SELECT FROM pins p WHERE p.message_id = f.message_id))
-         RETURNING message_id, channel_id, size",
-    )
+             AND (f.id = ANY($4) OR NOT EXISTS (SELECT FROM pins p WHERE p.message_id = m.id))
+             AND",
+        not_closed!(6),
+        "RETURNING f.message_id, f.channel_id, f.size"
+    ))
     .bind(id)
     .bind(&body.file_ids)
     .bind(&places)
     .bind(&body.pinned_file_ids)
     .bind(&people)
+    .bind(caller.user_id)
     .fetch_all(&mut *tx)
     .await?;
     if changed.is_empty() {

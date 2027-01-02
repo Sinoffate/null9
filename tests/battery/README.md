@@ -11,7 +11,9 @@ There are two halves, because neither is enough alone:
 
 ## Result
 
-Measured on 2027-01-02 on an emulator with Android 15, on a machine of GitHub. Three rounds of one
+### Before the app did less
+
+This is how it was before pictures rested while the screen is off. Measured on 2027-01-02 on an emulator with Android 15, on a machine of GitHub. Three rounds of one
 minute for each row, and the middle one counts. The screen is off unless the row says otherwise. All
 numbers are for each second.
 
@@ -33,8 +35,27 @@ numbers are for each second.
   woke up 10 to 14 % less often. (Two turns of two rounds each, on another machine.) But even voices and
   priority speakers need those answers, so this can't be slower while one of them is in use.
 
-An earlier run on a faster machine had other numbers, but the same picture: 118 ms without the stream
+Another run on a faster machine had other numbers, but the same picture: 118 ms without the stream
 and 367 ms with it. So compare only numbers from one run.
+
+### Now
+
+The app without the change and with it took turns on one emulator, on 2027-01-02: without, with, without,
+with. Each had two rounds of one minute in every turn, so each number is the average of four rounds. Work is
+that of Null9, for each second.
+
+| The phone is | Work before | Work now | Change | Wake-ups | Packets received | Pictures drawn |
+| --- | --- | --- | --- | --- | --- | --- |
+| Muted, and nobody talks | 89 ms | 71 ms | -21 % | 657 → 602 | 5 → 5 | 0 → 0 |
+| Muted, and someone talks | 111 ms | 96 ms | -14 % | 928 → 868 | 57 → 57 | 0 → 0 |
+| The same, watching a stream | 376 ms | **96 ms** | **-75 %** | 1982 → 967 | 85 → 57 | **29 → 0** |
+| The same, with the screen on | 633 ms | 637 ms | +1 % | 1560 → 1563 | 88 → 87 | 11 → 11 |
+
+- **A stream that nobody can see now costs nothing that we can measure.** Without it, the call is as much work.
+- **The muted call is less work** because Null9 asks every 2 seconds who is talking, and not every 150 ms.
+  That is the least certain number here. With someone talking, single rounds were between 101 and 118 ms
+  before, and between 91 and 102 ms now.
+- **With the screen on nothing changed,** as it should be.
 
 ### What this does not say
 
@@ -55,10 +76,12 @@ For [#1102](https://github.com/Sinoffate/null9/issues/1102), measured with `work
 screen off:
 
 1. No packets of streams or cameras arrive, and no picture is decoded or drawn.
-2. A call with an open stream is at most 10 % more work for Null9 than the same call without one. Today it is
+2. A call with an open stream is at most 10 % more work for Null9 than the same call without one. It was
    about 210 % more.
-3. A muted call is at least 10 % less work for Null9 than today, when neither even voices nor a priority
+3. A muted call is at least 10 % less work for Null9 than before, when neither even voices nor a priority
    speaker needs to know who is talking.
+
+The app reaches all three, as the table under "Now" shows, except that cameras were not tried there.
 
 How much battery that saves is no goal yet. It follows from the tries on a real phone.
 

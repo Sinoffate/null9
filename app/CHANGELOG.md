@@ -184,6 +184,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Android, streams, shared screens and cameras don't load while the screen is off or another app is in
+  front. Their sound goes on, and the picture is back when you are. That saves battery and data.
 - On Android, a call goes on while the screen is off or another app is in front. A notification
   says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
@@ -267,6 +269,8 @@ The first version of the app, for testing calls between a few people.
 - On Windows, your graphics card can decode the streams you watch, in H.264 or AV1, when the
   person who shares encodes on theirs. The processor takes over when that doesn't work. You can
   turn it off in Null9 settings, under Streams.
+- On Windows, showing large streams takes much less work from your processor, because your
+  graphics card now makes their colors.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
@@ -275,6 +279,8 @@ The first version of the app, for testing calls between a few people.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
+- On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
+  moves on your screen, it also takes less data and less work from the card.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
@@ -305,6 +311,8 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Updates on nearly every Android phone are about a third as large, because the app no longer
+  downloads what only other kinds of processor need.
 - If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
@@ -314,7 +322,8 @@ The first version of the app, for testing calls between a few people.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
-  Windows and Linux, the strong noise removal rests while your microphone is closed.
+  Windows and Linux, the strong noise removal rests while your microphone is closed. On Linux,
+  the line around the window no longer doubles the work of drawing.
 - Use Null9 as a command line. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.

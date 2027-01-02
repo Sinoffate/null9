@@ -51,7 +51,7 @@ pub struct Temporary {
     pub split_from: Option<Uuid>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Create {
     max_people: Option<i32>,
 }

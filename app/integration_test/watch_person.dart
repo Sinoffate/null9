@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart'
@@ -262,6 +263,8 @@ class WatchPerson {
   }
 
   Future<void> sees(WatchPerson sharer) async {
+    // No screen shows it here, and a picture that nobody sees stops coming in after a while.
+    watching.place(watched.id, this, const Size(1920, 1080));
     await until('there is a picture', () => watched.hasPicture, describe);
     await expectPictures();
   }

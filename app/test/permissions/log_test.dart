@@ -250,6 +250,27 @@ void main() {
       entry('banner_allowed', user: 'tess'): 'allowed the banner of Tess again',
       entry('tournament_deleted', user: 'tess', channel: 'netcode'):
           'deleted a tournament by Tess in netcode',
+      entry(
+        'game_news_added',
+        channel: 'netcode',
+        details: {'app_id': 1, 'name': 'Rust', 'only_updates': true},
+      ): 'chose Rust for game news in netcode',
+      entry(
+        'game_news_changed',
+        channel: 'netcode',
+        details: {
+          'app_id': 1,
+          ...change('name', 'Rust', 'Rust 2'),
+          'moved': true,
+        },
+      ): 'changed the game news of Rust 2 in netcode',
+      entry('game_news_changed', channel: 'netcode', details: {'app_id': 1}):
+          'changed the news of a game in netcode',
+      entry(
+        'game_news_removed',
+        channel: 'netcode',
+        details: {'app_id': 1, 'name': 'Rust'},
+      ): 'took Rust off the game news in netcode',
       entry('sound_pack_removed', user: 'tess'):
           'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):

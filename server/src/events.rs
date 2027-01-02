@@ -18,7 +18,9 @@ pub const ACCOUNT_DELETED: &str = "account_deleted";
 pub const TASK_CHANGED: &str = "task_changed";
 pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
+pub const PLANS_CHANGED: &str = "planned_events_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const CLUB_CHANGED: &str = "club_changed";
 pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
@@ -151,12 +153,21 @@ pub enum Personal {
     EventReminderChanged {
         event_id: Uuid,
     },
-    /// There is something new to tell about events. The live connections take it from here,
-    /// and it never reaches an app: see `planned::tell_devices`.
+    /// There is something new to tell about events, votes on game nights, or games that the
+    /// person is in for. The live connections take it from here, and it never reaches an app: see
+    /// `planned::tell_devices`.
     EventNews,
     /// This never goes through PostgreSQL. Each connection sends the notice itself, if the
     /// person may see it.
     EventNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a game that the person is in for.
+    PlayersNotice {
+        notice_id: Uuid,
+    },
+    /// The same for a vote on a game night.
+    GameVoteNotice {
         notice_id: Uuid,
     },
     /// Something about a stand-in that concerns the person: see `stand_ins::show`.
@@ -172,6 +183,11 @@ pub enum Personal {
     /// The person was given a badge, lost one, or answered on another device.
     BadgesChanged {
         server_id: Uuid,
+    },
+    /// The person joined or left a game club, finished a part, or opened or closed a talk.
+    ClubMarked {
+        channel_id: Uuid,
+        club_id: Uuid,
     },
     /// Someone else saved something that the person said.
     Quoted {
@@ -251,6 +267,11 @@ pub enum Event {
     PlansChanged {
         channel: Uuid,
     },
+    /// Made, changed or ended, or what people see of each other in it.
+    ClubChanged {
+        channel: Uuid,
+        club: Uuid,
+    },
 }
 
 impl Event {
@@ -280,7 +301,8 @@ impl Event {
             Event::TournamentChanged { channel, tournament } => {
                 (TOURNAMENT_CHANGED, Some(channel), Some(tournament))
             }
-            Event::PlansChanged { channel } => ("planned_events_changed", Some(channel), None),
+            Event::ClubChanged { channel, club } => (CLUB_CHANGED, Some(channel), Some(club)),
+            Event::PlansChanged { channel } => (PLANS_CHANGED, Some(channel), None),
         }
     }
 }

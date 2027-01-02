@@ -109,6 +109,43 @@ void main() {
     expect(find.text('600'), findsOne);
   }, variant: onBoth);
 
+  testWidgets('draws a line around the window without filling all of it', (
+    tester,
+  ) async {
+    await open(tester);
+    final colour = frameColour(appPalette(settings)).toARGB32();
+    final drawn = <Rect>[];
+    expect(
+      tester.renderObject(find.byType(FramedWindow)),
+      paints..everything((method, arguments) {
+        if (method == #drawRect &&
+            (arguments[1] as Paint).color.toARGB32() == colour) {
+          final Paint(:style) = arguments[1] as Paint;
+          expect(style, PaintingStyle.fill, reason: 'A stroke costs the area.');
+          drawn.add(arguments[0] as Rect);
+        }
+        return true;
+      }),
+    );
+    expect(drawn, const [
+      Rect.fromLTRB(0, 0, 800, 1),
+      Rect.fromLTRB(0, 599, 800, 600),
+      Rect.fromLTRB(0, 1, 1, 599),
+      Rect.fromLTRB(799, 1, 800, 599),
+    ]);
+
+    await tell(tester, 'state', {'isMaximized': true, 'isActive': true});
+    drawn.clear();
+    expect(
+      tester.renderObject(find.byType(FramedWindow)),
+      paints..everything((method, arguments) {
+        if (method == #drawRect) drawn.add(arguments[0] as Rect);
+        return true;
+      }),
+    );
+    expect(drawn, isNot(contains(const Rect.fromLTRB(0, 0, 800, 1))));
+  }, variant: onLinux);
+
   testWidgets('leaves the frame to a system that refuses', (tester) async {
     answer((_) => throw MissingPluginException());
     await open(tester);

@@ -1,9 +1,11 @@
-// Places a voice that the app sends to itself, on Windows or Linux. It needs speakers with two
-// channels, or virtual ones, but no server and no microphone.
+// Places a voice that the app sends to itself. It needs no server. On Windows and Linux it needs
+// speakers with two channels, or virtual ones, but no microphone. On Android it needs the
+// permission for the microphone, and measures what the phone plays.
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
@@ -12,8 +14,10 @@ import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/placed_tracks.dart';
 import 'package:null9/call/steady_recording.dart';
+import 'package:null9/state/settings.dart';
 import 'package:soundboard/soundboard.dart';
 
+import '../test/fake_settings_store.dart';
 import 'tones.dart';
 
 /// Sends [track] through this program, with two channels at the other end if [isStereo].
@@ -58,14 +62,52 @@ Future<rtc.MediaStreamTrack> _loop(
   fail('No connection: ${to.connectionState}');
 }
 
+/// `HeardSound.kt`, which only debug builds have.
+const _phone = MethodChannel('null9/test/heard');
+
+Future<(double, double)> _hear(rtc.MediaStreamTrack heard) async {
+  if (!Platform.isAndroid) return (await tonesIn(heard))[1500]!;
+  final [channels as double, left as double, right as double] = (await _phone
+      .invokeListMethod<Object?>('hear'))!;
+  expect(channels, 2);
+  return (left, right);
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  // As at the start of the app, for who tries what comes later.
+  setUpAll(() async {
+    await PlacedTracks.follow(
+      Settings(FakeSettingsStore())
+        ..isTestVersion = true
+        ..triesLater = true,
+    );
+    expect(PlacedTracks.isSupported, isTrue);
+    if (!Platform.isAndroid) return;
+    // The question for it would hold up the test.
+    const microphone = MethodChannel('null9/microphone');
+    for (
+      var i = 0;
+      await microphone.invokeMethod<String>('look') != null;
+      i++
+    ) {
+      // ignore: avoid_print
+      if (i == 0) print('PLEASE allow the microphone. README.md says how.');
+      expect(i, lessThan(60));
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  });
 
   Future<rtc.MediaStreamTrack> voice({required bool isStereo}) async {
     final track = await GatedSound.open(() => true, builtInNoiseRemoval: false);
     addTearDown(track.stop);
     final heard = await _loop(track, isStereo: isStereo);
     track.mediaStreamTrack.enabled = true;
+    if (Platform.isAndroid) {
+      await _phone.invokeMethod<void>('sendTone');
+      return heard;
+    }
     const output = SoundboardOutput();
     addTearDown(output.stop);
     output.play(
@@ -84,7 +126,7 @@ void main() {
       places.place({heard.id!: degrees});
       await places.look();
       await Future<void>.delayed(const Duration(milliseconds: 500));
-      final both = (await tonesIn(heard))[1500]!;
+      final both = await _hear(heard);
       // ignore: avoid_print
       print('${Platform.operatingSystem}, at $degrees: $both');
       return both;

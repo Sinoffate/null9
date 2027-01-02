@@ -5,13 +5,16 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
+import '../state/settings.dart';
 import 'call_service.dart';
 import 'share_sound.dart' show webRtcPath;
 
 /// Plays voices from the side where this person put them. `native/placed_voice.h` changes
-/// their sound, after decryption and only on this device.
+/// their sound, after decryption and only on this device. On Android, `PlacedVoices.kt` hands
+/// it over.
 class PlacedTracks {
   PlacedTracks({
     @visibleForTesting this._tell = _tellLibrary,
@@ -22,7 +25,24 @@ class PlacedTracks {
   _tell;
   final Future<int> Function() _channels;
 
-  static bool get isSupported => Platform.isWindows || Platform.isLinux;
+  static bool get isSupported =>
+      Platform.isWindows || Platform.isLinux || _isPhoneStereo;
+
+  static const _phone = MethodChannel('null9/places');
+  static bool _isPhoneStereo = false;
+
+  /// Has Android play calls in two channels for who tries what comes later. That has to be
+  /// said before the app first uses the media library. After that it needs a new start.
+  static Future<void> follow(Settings settings) async {
+    if (!Platform.isAndroid) return;
+    Future<void> look() async {
+      if (_isPhoneStereo || !settings.triesLater) return;
+      _isPhoneStereo = await _phone.invokeMethod<bool>('playInStereo') ?? false;
+    }
+
+    settings.addListener(() => unawaited(look()));
+    await look();
+  }
 
   /// Why everyone is heard from the middle although this person placed them.
   final ValueNotifier<PlacingProblem?> problem = ValueNotifier(null);
@@ -97,10 +117,15 @@ class PlacedTracks {
   static Future<Object?> _tellLibrary(
     String method,
     Map<String, Object> arguments,
-  ) => rtc.WebRTC.invokeMethod<Object?, Object?>(method, arguments);
+  ) => Platform.isAndroid
+      ? _phone.invokeMethod<Object?>(method, arguments)
+      : rtc.WebRTC.invokeMethod<Object?, Object?>(method, arguments);
 
   static Future<int> _channelsHere() async {
     if (!isSupported) return 0;
+    if (Platform.isAndroid) {
+      return await _phone.invokeMethod<int>('channels') ?? 0;
+    }
     final path = webRtcPath(
       Platform.operatingSystem,
       Platform.resolvedExecutable,

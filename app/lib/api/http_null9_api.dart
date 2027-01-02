@@ -17,6 +17,7 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -39,6 +40,7 @@ import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -75,6 +77,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
+
+  @override
+  late final GameNewsApi gameNews = HttpGameNewsApi(_ask);
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
@@ -1883,6 +1888,26 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) =>
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
+
+  @override
+  Future<void> setCallLine(String channelId, String text) =>
+      _ask('PUT', '/channels/$channelId/call/line', body: {'text': text});
+
+  @override
+  Future<void> removeCallLine(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/line');
+
+  @override
+  Future<int> serverTime() =>
+      readAnswer(_ask('GET', '/clock'), (json) => json['now'] as int);
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) =>
+      _ask('PUT', '/channels/$channelId/timer', body: plan.toJson());
+
+  @override
+  Future<void> stopTimer(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/timer');
 
   @override
   Future<void> knock(String channelId, {String message = ''}) => _ask(

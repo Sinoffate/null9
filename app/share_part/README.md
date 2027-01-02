@@ -187,6 +187,16 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - A card that is busy with a game often finishes two frames at once. They go on at least 4 ms
   apart, because WebRTC drops one of two that come together, and viewers then see nothing new
   until the next key frame.
+- **Each frame goes on as soon as it is encoded.** The program waits for the encoder until the next
+  picture is due. Some encoders keep a frame until they get the next picture, and then it goes on
+  with that one.
+- **On Windows, a new picture is encoded as soon as it is there,** up to the number of pictures in a
+  second that the app asks for. Before, the program only looked at fixed times.
+- **On Windows, a picture that did not change is left out.** For half a second after the last change,
+  the card encodes it again and again, which makes it sharper. Then it does so 10 times in a second.
+  Less would not do: WebRTC asks for a key frame only when it gets a frame, and someone who starts
+  to watch waits for one. The cover of the [pause card](#the-pause-card) counts as a picture that
+  does not change. On Linux, the desktop does not tell us whether a picture is new.
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
 - On a Windows computer with two graphics cards, it uses the one that the shared screen is connected
@@ -206,7 +216,7 @@ fits. Both are made from the same picture, by two encoders of the same kind on t
 - **The large size comes first.** The card gets each picture for it first, and never waits for the
   small one. If the card can't open a second encoder, or it fails, the large size goes on alone.
 - **It stops when there is no room.** The program looks at each 10 seconds, but for the first. If
-  the card or the connection lost a quarter of the large pictures, or the connection has less than
+  the card or the connection lost a quarter of the large pictures that were to be encoded, or the connection has less than
   half of the limit and the small size takes a good part of that, the small size stops. Viewers of
   it then get the large one.
 - **It does not come back on the same connection.** Nobody has shown yet that no nonce comes back

@@ -30,7 +30,9 @@ class ReadAloud extends ChangeNotifier {
     _app.addListener(_onApp);
     _app.settings.addListener(_onSettings);
     _app.streamerMode.addListener(_onSettings);
-    _calls.state.addListener(_onCall);
+    _calls
+      ..state.addListener(_onCall)
+      ..setFollowsVoices(choices.isOn);
     _onApp();
   }
 
@@ -138,6 +140,7 @@ class ReadAloud extends ChangeNotifier {
       chat.state == DirectState.open && chat.notifies;
 
   void _onSettings() {
+    _calls.setFollowsVoices(choices.isOn);
     _useDirect();
     if (!choices.isOn) return stop();
     _drop((news) => news.chat == null && !choices.reads(news.placeId));
@@ -177,10 +180,12 @@ class ReadAloud extends ChangeNotifier {
         number: message.seq,
         authorId: message.authorId,
         author: spokenName(message.authorName),
-        body: spokenText(
-          readMoments(message.words, isLocal: _session!.triesLater),
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        body: message.news != null
+            ? spokenPlain(message.words)
+            : spokenText(
+                readMoments(message.words, isLocal: _session!.triesLater),
+                (id) => _session?.nameOf(id, serverId: arrival.serverId),
+              ),
         files: message.files.length,
         at: message.createdAt,
       ),

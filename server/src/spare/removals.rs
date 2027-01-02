@@ -28,7 +28,7 @@ const LONGEST: Duration = Duration::from_secs(5);
 
 /// Everything that takes something away from someone, as `docs/spare-server.md` lists it. Some
 /// of these can also give something, which does no harm.
-const REMOVALS: [(Method, &str); 44] = [
+const REMOVALS: [(Method, &str); 45] = [
     (Method::DELETE, "/servers/{server}/members/{user}"),
     (Method::PUT, "/servers/{server}/bans/{user}"),
     (Method::PUT, "/servers/{server}/timeouts/{user}"),
@@ -77,6 +77,8 @@ const REMOVALS: [(Method, &str); 44] = [
     (Method::POST, "/servers/{server}/lockdown"),
     (Method::PATCH, "/servers/{server}/lockdown"),
     (Method::DELETE, "/channels/{channel}/guest-passes/{pass}"),
+    // Otherwise the server counts someone again who left.
+    (Method::DELETE, "/servers/{server}/stats/me"),
 ];
 
 /// One change on one machine, as the app keeps it: the term, the machine, and the place in the

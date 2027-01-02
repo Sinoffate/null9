@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../timer/call_timers.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../call_signs/knocks.dart';
 import '../api/live_updates.dart';
@@ -164,13 +165,16 @@ class AppNotifications {
   /// The channel whose copy the last notice was about.
   String? _copyShown;
 
-  String _textOf(ArrivedMessage arrival) => readMoments(
-    readMentions(
-      arrival.message.words,
-      (id) => _session?.nameOf(id, serverId: arrival.serverId),
-    ),
-    isLocal: _device.triesLater,
-  );
+  String _textOf(ArrivedMessage arrival) => arrival.message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? arrival.message.words
+      : readMoments(
+          readMentions(
+            arrival.message.words,
+            (id) => _session?.nameOf(id, serverId: arrival.serverId),
+          ),
+          isLocal: _device.triesLater,
+        );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
@@ -325,6 +329,7 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
@@ -664,6 +669,14 @@ class AppNotifications {
       LiveNews(stream, isNamed: !_app.streamerMode.isOn, isAsked: isAsked),
     ];
     _liveNews.value = all.sublist(max(0, all.length - _mostCards));
+  }
+
+  /// Tells someone who is looking at another app that the time is up.
+  void _onTimer(TimerNews news) {
+    if (news != TimerNews.timeUp || _isInFront() || phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.timeIsUp());
   }
 
   /// Tells someone who is looking at another app that someone knocks on their call, or let

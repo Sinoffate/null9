@@ -82,6 +82,11 @@ class ReportsPlace extends ServerPlace {
   const ReportsPlace();
 }
 
+/// The games whose news the server posts.
+class GameNewsPlace extends ServerPlace {
+  const GameNewsPlace();
+}
+
 /// How the machine of the server does, for the people who run it.
 class HealthPlace extends ServerPlace {
   const HealthPlace({this.showsWeek = false});
@@ -202,6 +207,9 @@ extension Openable on Session {
     BadgesPlace() => mayGiveBadges,
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
+    // Nothing to choose from while the host has it off, unless there are games from before.
+    GameNewsPlace() =>
+      _mayAny(const {'manage_server'}) && gameNews.isUsedOn(serverId),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
     HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
@@ -222,6 +230,7 @@ extension Openable on Session {
     BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
+    GameNewsPlace() => 'Game news',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     AccountsPlace() => 'Accounts',
     UpdatesPlace() => 'Updates',
@@ -247,6 +256,8 @@ extension Openable on Session {
       'Badges that your group makes up. Give one from the menu of a person. '
           'Null9 never gives any by itself.',
     ReportsPlace() => "You don't see who sent a report.",
+    GameNewsPlace() =>
+      'When a game gets an update, a post in a channel says so.',
     HealthPlace() ||
     AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',

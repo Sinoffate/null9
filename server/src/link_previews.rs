@@ -113,8 +113,12 @@ pub async fn add(
             .bind(message_id)
             .fetch_one(&mut *tx)
             .await?;
-    // Nobody can edit the first three, so no link of theirs could ever lose its preview.
-    let is_fixed = message.has_poll || message.has_free_times || message.form.is_some();
+    // Nobody can edit these, so no link of theirs could ever lose its preview.
+    let is_fixed = message.has_poll
+        || message.has_free_times
+        || message.asks_for_players
+        || message.has_game_vote
+        || message.form.is_some();
     if is_fixed || message.is_stream || !has_link(&body, &new.url) {
         return invalid("That link is not in the message.");
     }
@@ -229,8 +233,8 @@ pub async fn remove(
 /// Only for those who can read the message.
 pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Response> {
     let mut db = app.db.acquire().await?;
-    let (picture, channel_id): (Vec<u8>, Uuid) = sqlx::query_as(
-        "SELECT p.picture, m.channel_id FROM link_previews p
+    let (picture, channel_id, message_id): (Vec<u8>, Uuid, Uuid) = sqlx::query_as(
+        "SELECT p.picture, m.channel_id, m.id FROM link_previews p
          JOIN messages m ON m.id = p.message_id JOIN servers s ON s.id = p.server_id
          WHERE p.id = $1 AND p.picture IS NOT NULL AND s.link_previews",
     )
@@ -238,6 +242,9 @@ pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result
     .fetch_one(&mut *db)
     .await?;
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if messages::by_id(&mut db, message_id, caller.user_id).await?.is_closed() {
+        return Err(Error::NotFound);
+    }
     let mut response = picture.into_response();
     files::only_save(response.headers_mut());
     Ok(response)

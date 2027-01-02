@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -81,13 +80,7 @@ class _KnockDoorState extends State<KnockDoor> {
             children: [
               TextField(
                 controller: _words,
-                // The server counts characters in another way than people do.
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(_longest),
-                  TextInputFormatter.withFunction(
-                    (old, now) => now.text.runes.length > _longest ? old : now,
-                  ),
-                ],
+                inputFormatters: upTo(_longest),
                 onSubmitted: (_) => unawaited(_knock()),
                 decoration: const InputDecoration(
                   labelText: 'A few words, if you like',

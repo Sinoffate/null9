@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -245,6 +246,7 @@ class ServerDetails extends ServerSummary {
     this.hasDecisions = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
+    this.hasGameNews = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -298,6 +300,7 @@ class ServerDetails extends ServerSummary {
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
+      hasGameNews = json['has_game_news'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -409,6 +412,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to post news of games.
+  final bool hasGameNews;
 
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
@@ -536,6 +542,7 @@ class ServerDetails extends ServerSummary {
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
+    hasGameNews: hasGameNews,
     limits: limits,
     hasDice: hasDice,
   );
@@ -903,6 +910,7 @@ class Caller {
     this.raisedHand,
     this.breakMinutes,
     this.letInBy,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -922,7 +930,10 @@ class Caller {
       ],
       raisedHand = json['raised_hand'] as int?,
       breakMinutes = json['break_minutes'] as int?,
-      letInBy = json['let_in_by'] as String?;
+      letInBy = json['let_in_by'] as String?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -963,6 +974,9 @@ class Caller {
   /// Who let them in after a knock. Null for who is there without that.
   final String? letInBy;
 
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -978,7 +992,8 @@ class Caller {
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
       other.letInBy == letInBy &&
-      listEquals(other.watchGroups, watchGroups);
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -995,13 +1010,14 @@ class Caller {
     raisedHand,
     breakMinutes,
     letInBy,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes, $letInBy)';
+      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
 }
 
 @immutable
@@ -1422,6 +1438,7 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.news,
   });
 
   Message.fromJson(Json json)
@@ -1484,7 +1501,8 @@ class Message {
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
         _ => null,
-      };
+      },
+      news = GamePost.read(json['game_news']);
 
   final String id;
   final String channelId;
@@ -1539,8 +1557,12 @@ class Message {
   /// If there is one, [body] says the same as text, for apps that know no forms.
   final FilledForm? form;
 
+  /// If the server posted news of a game. [body] is only a text about it then, for apps that
+  /// know no such posts.
+  final GamePost? news;
+
   /// What was written, on its own.
-  String get words => poll?.question ?? freeTimes?.title ?? body;
+  String get words => news?.words ?? poll?.question ?? freeTimes?.title ?? body;
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1588,6 +1610,7 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      news: news,
     );
   }
 }
@@ -2268,6 +2291,8 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasLine = false,
+    this.hasTimer = false,
     this.hasTeams = false,
   });
 
@@ -2276,6 +2301,8 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      hasLine = json['has_line'] as bool? ?? false,
+      hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
@@ -2284,6 +2311,13 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether people in the call can write what is going on there. Older servers don't know
+  /// of it.
+  final bool hasLine;
+
+  /// Whether the server can run a timer in a call.
+  final bool hasTimer;
 
   /// Whether the server can split a call into teams. Older ones can't.
   final bool hasTeams;

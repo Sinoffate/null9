@@ -190,6 +190,7 @@ void main() {
     double volume = 1,
     double volumeBefore = 1,
     bool isPaused = false,
+    bool isPausedBySharer = false,
     int id = 1,
     String user = 'mako',
     String name = 'Mako',
@@ -209,6 +210,7 @@ void main() {
     hasSound: hasSound,
     volume: volume,
     volumeBefore: volumeBefore,
+    isPausedBySharer: isPausedBySharer,
     isPaused: isPaused,
   );
 
@@ -415,6 +417,13 @@ void main() {
       expect(find.text('Reconnecting'), findsNWidgets(2));
       await show(tester, [share(isPaused: true, hasPicture: false)]);
       expect(find.text('Paused, so that the rest stays clear'), findsOneWidget);
+      // The picture that was there last stays hidden.
+      await show(tester, [share(isPausedBySharer: true)]);
+      expect(find.text('Paused'), findsNWidgets(2));
+      expect(
+        find.textContaining('Mako shows nothing right now'),
+        findsOneWidget,
+      );
     });
 
     _testDesktop('is asked before a doubtful device is shown', (tester) async {

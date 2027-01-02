@@ -22,7 +22,6 @@ import '../state/call_volumes.dart';
 import '../state/streams.dart';
 import '../theme/palette.dart';
 import 'big_notices.dart';
-import '../ui/tv.dart';
 import '../updates/update_checks.dart';
 import 'big_field.dart';
 import 'big_parts.dart';
@@ -129,7 +128,6 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     if (_wasInCall) _pages.add(CallPage());
     if (_screen.asksToStart) _pages.add(StartPage());
     _watching.state.addListener(_onWatching);
-    _followPicture();
     _screen.addListener(_onScreen);
   }
 
@@ -152,7 +150,6 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
 
   @override
   void dispose() {
-    if (_keepsOn) unawaited(keepScreenOn(false));
     _goBack?.cancel();
     _watching.state.removeListener(_onWatching);
     _screen
@@ -212,7 +209,6 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
 
   void _onWatching() {
     if (!mounted) return;
-    _followPicture();
     _openWanted();
     final page = _watchPage;
     setState(() {});
@@ -314,17 +310,6 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     final share = _shareOf(page);
     return share != null && isPlaying(share);
   }
-
-  /// A call alone lets a TV go dark, because nobody looks at it.
-  void _followPicture() {
-    if (!_host.settings.isTv) return;
-    final isOn = _watching.state.value.watched.any(isPlaying);
-    if (isOn == _keepsOn) return;
-    _keepsOn = isOn;
-    unawaited(keepScreenOn(isOn));
-  }
-
-  var _keepsOn = false;
 
   @override
   bool get isFull => _isPlaying;

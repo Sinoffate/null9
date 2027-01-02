@@ -23,6 +23,7 @@ import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/soundboard/sound_files.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -111,6 +112,7 @@ ServerDetails serverWith({
   bool hasEvents = false,
   bool hasStreamPlans = false,
   bool hasFreeTimes = false,
+  bool hasGameNews = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -122,8 +124,10 @@ ServerDetails serverWith({
   int slowWait = 0,
   bool hasForms = false,
   bool hasClearing = false,
+  bool hasPredictions = false,
 }) => ServerDetails(
   hasClearing: hasClearing,
+  hasPredictions: hasPredictions,
   hasForms: hasForms,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
@@ -134,6 +138,7 @@ ServerDetails serverWith({
   hasFreeTimes: hasFreeTimes,
   knowsPlaceRoles: knowsPlaceRoles,
   temporaryRoleId: temporaryRoleId,
+  hasGameNews: hasGameNews,
   hasPermissionParts: hasParts,
   limits: limits,
   hasDice: true,
@@ -229,6 +234,7 @@ class OpenApp {
   MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+  void Function(Tone tone)? playTimerSound;
   void Function({required bool worked})? counted;
 
   /// The clock of the sleep timer. Null for the real one.
@@ -352,6 +358,7 @@ class OpenApp {
       askStillThere: askStillThere,
       counted: counted,
       sayHandUp: () => handSounds++,
+      playTimerSound: playTimerSound,
       sayKnock: () => knockSounds++,
       games: games,
       screenCamera: screenCamera,
