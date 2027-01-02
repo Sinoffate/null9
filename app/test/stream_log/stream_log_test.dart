@@ -178,38 +178,19 @@ void main() {
     });
   });
 
-  for (final (about, support, encoder, why) in [
-    (
-      'under Wayland',
-      const ShareSupport(screens: true, windows: true, desktopOffers: true),
-      null,
-      NoPicture.wayland,
-    ),
-    (
-      'from a graphics card',
-      const ShareSupport(screens: true, windows: true, encodesOnCard: true),
-      ShareEncoder.nvenc,
-      NoPicture.graphicsCard,
-    ),
-  ]) {
-    test('leaves the picture out $about', () {
-      timed((time) {
-        log.dispose();
-        calls = FakeCallService(shareSupport: support);
-        calls.streaming.canMeasure = false;
-        log = StreamLog(settings, calls, now: () => _start.add(time.elapsed))
-          ..open('home ann', titleOf: (_) => null);
-        begin(time, encoder: encoder);
-        watchedBy(['mako:1']);
-        time.elapse(const Duration(minutes: 1));
-        end();
-        final summary = log.summaries.single;
-        expect(summary.picture, isNull);
-        expect(summary.noPicture, why);
-        expect(summary.allViewers, 1);
-      });
+  test('leaves the picture out where nothing is known about it', () {
+    timed((time) {
+      calls.streaming.canMeasure = false;
+      begin(time);
+      watchedBy(['mako:1']);
+      time.elapse(const Duration(minutes: 1));
+      end();
+      final summary = log.summaries.single;
+      expect(summary.picture, isNull);
+      expect(summary.noPicture, NoPicture.unknown);
+      expect(summary.allViewers, 1);
     });
-  }
+  });
 
   test('a stream from OBS has its length and its viewers', () {
     timed((time) {

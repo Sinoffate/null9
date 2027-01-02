@@ -177,11 +177,7 @@ class StreamLog extends ChangeNotifier {
         ? null
         : _calls.streaming.measure(every: StreamCount.every);
     if (looks == null) {
-      _noPicture = _isFromObs
-          ? NoPicture.obs
-          : _calls.shareSupport.desktopOffers
-          ? NoPicture.wayland
-          : NoPicture.graphicsCard;
+      _noPicture = _isFromObs ? NoPicture.obs : NoPicture.unknown;
       return;
     }
     _measuring = looks.listen((details) {

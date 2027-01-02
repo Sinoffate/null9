@@ -228,6 +228,7 @@ calls](everyday-call-screens.md#rules-for-these-screens).
 | **The ping,** in the call panel | The details of the connection, and "Find out why it sounds bad". For as long as it lasts, [changing networks](fifth-calls-and-streams-screens.md#changing-networks) is there instead |
 
 - **One's own share** has the pause card, the zoom and, for a part of the screen, "Move the frame" beside "Stop", and hotkeys for the first two.
+  How much it sends is a line below the encoder, also for a stream without a call. The rest is behind [the details icon](main-screens.md#the-details-of-a-stream).
 - **Who may point on one's own share** is a button beside each viewer, in the list that "3 viewers" opens. While somebody may, [the call panel](sixth-calls-and-streams-screens.md#pointing-on-a-shared-screen) has "End it", and on Windows "Let them click too".
 - **"Take the call with you"** is a question on the other device, where the call panel would be.
 - **Beside an open side panel,** "Raise hand" and "Be right back" show only their icons, with the words in the

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/share_part.dart';
 import 'package:null9/call/share_preview.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
 
 import 'fake_program.dart';
 
@@ -290,6 +291,101 @@ void main() {
           program.say({'is': 'preview', 'width': width, 'height': height});
           time.flushMicrotasks();
           expect(program.wasKilled, isTrue);
+        });
+      }
+    });
+  });
+
+  group('says how sending goes', () {
+    final sent = {
+      'is': 'sent',
+      'stream': 7,
+      'bytes': 1000,
+      'frames': 0,
+      'width': 0,
+      'height': 0,
+      'codec': null,
+      'round_trip': null,
+      'lost': null,
+      'limit': null,
+      'goal_kbps': null,
+      'most_kbps': 8000,
+    };
+    final later = {
+      ...sent,
+      'bytes': 251000,
+      'frames': 60,
+      'width': 2560,
+      'height': 1440,
+      'codec': 'AV1',
+      'round_trip': 0.012,
+      'lost': 0,
+      'goal_kbps': 8000,
+    };
+
+    test('only while someone asks', () {
+      run((time) {
+        final first = part.counts.listen((_) {});
+        final second = part.counts.listen((_) {});
+        time.flushMicrotasks();
+        expect(program.commands, [
+          {'measure': true},
+        ]);
+        first.cancel();
+        time.flushMicrotasks();
+        expect(program.commands, hasLength(1));
+        second.cancel();
+        time.flushMicrotasks();
+        expect(program.commands.last, {'measure': false});
+      });
+    });
+
+    for (final (who, isStream, usesHardware) in [
+      ('a graphics card', false, true),
+      ('OBS', true, null),
+    ]) {
+      test('for pictures from $who', () {
+        run((time) {
+          if (isStream) {
+            part.receive('a:b:share', _limits, port: 47009, password: 'p');
+          } else {
+            program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
+          }
+          final seen = <StreamDetails?>[];
+          final measuring = measureCounts(part.counts).listen(seen.add);
+          time.flushMicrotasks();
+          program.say(sent);
+          time.flushMicrotasks();
+          program.say(later);
+          time.flushMicrotasks();
+          expect(program.wasKilled, isFalse);
+          expect((seen.first!.width, seen.first!.codec), (null, null));
+          final StreamDetails(:width, :height, :codec, :lost, :roundTrip) =
+              seen.last!;
+          expect((width, height, codec, lost), (2560, 1440, 'AV1', 0));
+          expect(roundTrip, const Duration(milliseconds: 12));
+          expect(seen.last!.usesHardware, usesHardware);
+          // Nothing goes out any more.
+          time.elapse(const Duration(seconds: 5));
+          expect(seen, [isNotNull, isNotNull, isNull]);
+          measuring.cancel();
+        });
+      });
+    }
+
+    test('ends a program whose numbers make no sense', () {
+      for (final wrong in [
+        {'bytes': -1},
+        {'frames': 1.5},
+        {'lost': -0.1},
+        {'codec': 3},
+        {'limit': 'magic'},
+        {'most_kbps': null},
+      ]) {
+        run((time) {
+          program.say({...sent, ...wrong});
+          time.flushMicrotasks();
+          expect(program.wasKilled, isTrue, reason: '$wrong');
         });
       }
     });

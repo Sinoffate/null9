@@ -14,6 +14,7 @@ class StreamDetails {
     this.height,
     this.frameRate,
     this.kbps,
+    this.goalKbps,
     this.codec,
     this.usesHardware,
     this.roundTrip,
@@ -32,6 +33,10 @@ class StreamDetails {
   /// Pictures per second. A screen on which little moves has fewer.
   final double? frameRate;
   final int? kbps;
+
+  /// The most that a graphics card may send now. It is the limit for the picture, or less if
+  /// the connection seems to carry less. Null for anything else.
+  final int? goalKbps;
 
   /// Such as `VP8`.
   final String? codec;
@@ -90,6 +95,12 @@ class StreamMeter {
 
   /// How far back the numbers look. Less jumps around, and more hides what is going on.
   static const _window = Duration(seconds: 4);
+
+  /// Our own names for two values that no report of the media library has: how much a graphics
+  /// card may send now, as the connection allows, and the most that it could get. Both are in
+  /// kilobits per second.
+  static const goal = 'goalKbps';
+  static const most = 'mostKbps';
 
   final bool isMine;
   final _samples = Queue<_Sample>();
@@ -156,6 +167,7 @@ class StreamMeter {
       height: count('frameHeight')?.toInt(),
       frameRate: perSecond(frames),
       kbps: bits == null ? null : (bits / 1000).round(),
+      goalKbps: count(goal)?.toInt(),
       codec:
           (find('codec', (one) => one.id == values['codecId'])?['mimeType']
                   as String?)
@@ -179,10 +191,22 @@ class StreamMeter {
       limit: switch (values['qualityLimitationReason']) {
         'bandwidth' when isMine => SendLimit.connection,
         'cpu' when isMine => SendLimit.device,
+        // The media library does not notice this for a graphics card.
+        _ when _isHeldBack(bits, count(goal), count(most)) =>
+          SendLimit.connection,
         _ => null,
       },
     );
   }
+
+  /// Whether a card uses up a [goal] that is far below the [most] it could get. While little
+  /// moves it needs less, and then nobody knows how much the connection can carry.
+  static bool _isHeldBack(double? bits, num? goal, num? most) =>
+      bits != null &&
+      goal != null &&
+      most != null &&
+      goal < most * 0.7 &&
+      bits / 1000 > goal * 0.8;
 
   /// The way to the server that is in use. Others may have been tried before.
   static Map<dynamic, dynamic>? _wayOf(List<StatsReport> reports) {
@@ -272,4 +296,16 @@ Stream<StreamDetails?> measureStream({
     },
   );
   return details.stream;
+}
+
+/// The same for a program of its own, whose [counts] arrive by themselves while it sends.
+Stream<StreamDetails?> measureCounts(Stream<List<StatsReport>> counts) {
+  final meter = StreamMeter(isMine: true);
+  final clock = Stopwatch()..start();
+  return counts
+      .map<StreamDetails?>((newest) => meter.read(newest, clock.elapsed))
+      .timeout(
+        const Duration(milliseconds: 2500),
+        onTimeout: (details) => details.add(null),
+      );
 }

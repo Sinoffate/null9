@@ -2738,8 +2738,9 @@ class LiveKitCallService implements CallService {
 
   @override
   Stream<StreamDetails?>? detailsOf(CallShare share) {
-    // A program of its own sends it, and does not say how that goes.
-    if (share.isMine && _separateShare != null) return null;
+    if (_separateShare case final separate? when share.isMine) {
+      return separate.measure();
+    }
     return measureStream(
       isMine: share.isMine,
       reports: () async =>

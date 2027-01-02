@@ -161,6 +161,7 @@ impl Session {
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
                 }
+                (Command::Measure(is_on), Some(share)) => share.measure(is_on),
                 (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
                 {

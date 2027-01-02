@@ -156,7 +156,8 @@ class StreamSender implements Streaming {
   @override
   Stream<StreamDetails?>? measure({required Duration every}) {
     final stream = _now;
-    if (stream == null || stream.part != null) return null;
+    if (stream == null) return null;
+    if (stream.part case final part?) return part.measure();
     return measureStream(
       isMine: true,
       every: every,

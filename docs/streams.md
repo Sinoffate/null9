@@ -176,7 +176,6 @@ Null9 can't always know it all, and says so on the page:
 | Stream | What is missing |
 | --- | --- |
 | From OBS | Everything about the picture, which doesn't go through the app. The rest counts only while Null9 is open |
-| Under Wayland, or encoded by a graphics card | Everything about the picture. The program that sends it gives no numbers yet |
 | Null9 closes during a stream | The whole page. It is made at the end of the stream |
 | A share in a call | The whole page |
 

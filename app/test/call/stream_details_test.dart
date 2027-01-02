@@ -124,6 +124,26 @@ void main() {
     expect(measured('bandwidth').trouble, StreamTrouble.slowConnection);
   });
 
+  test('a graphics card that could send more has a slow connection', () {
+    SendLimit? limit({required int kbps, required int? goal}) {
+      List<StatsReport> sent(int second) => [
+        _report('outbound-rtp', {
+          'bytesSent': kbps * 125 * second,
+          StreamMeter.goal: goal,
+          StreamMeter.most: 20000,
+        }),
+      ];
+      final meter = StreamMeter(isMine: true)..read(sent(0), Duration.zero);
+      return meter.read(sent(2), const Duration(seconds: 2))!.limit;
+    }
+
+    expect(limit(kbps: 5800, goal: 6000), SendLimit.connection);
+    expect(limit(kbps: 19000, goal: 20000), isNull);
+    // Little moves, so it does not need more.
+    expect(limit(kbps: 900, goal: 6000), isNull);
+    expect(limit(kbps: 5800, goal: null), isNull);
+  });
+
   test('it asks only while someone listens, and survives an error', () {
     fakeAsync((time) {
       var asked = 0;

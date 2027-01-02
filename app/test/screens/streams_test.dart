@@ -7,6 +7,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/watching.dart';
@@ -530,6 +531,30 @@ void main() {
       findsOneWidget,
     );
 
+    // How much goes out is in sight, and the rest behind the icon.
+    expect(find.textContaining('Sending'), findsNothing);
+    calls.streaming.details = const StreamDetails(
+      isMine: true,
+      kbps: 4800,
+      goalKbps: 28000,
+      codec: 'AV1',
+      usesHardware: true,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Sending 4.8 of up to 28.0 Mbps'), findsWidgets);
+    await tapOn(tester, find.byIcon(Icons.info_outline).first);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Graphics hardware'), findsOneWidget);
+    await tapOn(tester, find.byIcon(Icons.info_outline).first);
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    [AppLifecycleState.inactive, AppLifecycleState.hidden].forEach(lifecycle);
+    expect(calls.streaming.isMeasured, isFalse);
+    [AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(lifecycle);
+    expect(calls.streaming.isMeasured, isTrue);
+    await tester.pumpAndSettle();
+
     await tapOn(tester, button('Show preview').first);
     expect(find.text('what I stream'), findsOneWidget);
     await tapOn(tester, find.byTooltip('Hide preview').first);
@@ -541,6 +566,8 @@ void main() {
 
     // A smaller window has no room for both.
     tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('netcode').first);
     await tester.pumpAndSettle();
     await tapOn(tester, find.text('netcode').first);
     expect(chatField, findsNothing);

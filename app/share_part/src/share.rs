@@ -16,7 +16,7 @@ use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::native::frame_cryptor::{EncryptionState, FrameCryptor};
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::rtp_sender::{RtpSender, VideoEncoderBackend};
-use livekit::webrtc::stats::RtcStats;
+use livekit::webrtc::stats::{QualityLimitationReason, RtcStats};
 use livekit::webrtc::video_frame::{EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -29,7 +29,9 @@ use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{Encoder, Format, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
+use crate::protocol::{
+    Encoder, Format, KEY_SLOTS, Key, Limits, Report, SendLimit, Sent, Token, Why, WhyNoSound,
+};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
@@ -53,6 +55,9 @@ const APART: Duration = Duration::from_millis(4);
 
 /// How long we wait for a connection to be closed. It may not answer any more.
 const CLOSING: Duration = Duration::from_secs(1);
+
+/// How often to tell the app how sending goes. We look about twice as often.
+const TELLING: Duration = Duration::from_millis(900);
 
 /// As in docs/watch-keys.md, for the sound of every share.
 const SOUND_KBPS: u64 = 160;
@@ -88,6 +93,8 @@ struct State {
     stream: Option<Stream>,
     /// Nothing for a share without sound.
     sound: Option<Sound>,
+    /// Whether the app wants to know how sending goes.
+    is_measured: bool,
 }
 
 /// What we know of pictures that are encoded already.
@@ -275,6 +282,7 @@ impl Share {
             ruled: Ruled::default(),
             stream: None,
             sound: with_sound.then(Sound::default),
+            is_measured: false,
         };
         Self { name, keys, report, state: Mutex::new(state) }
     }
@@ -368,6 +376,11 @@ impl Share {
     /// Wants graphics cards to make this from now on.
     pub fn encode_as(&self, format: Format) {
         self.state().format = format;
+    }
+
+    /// Tells the app how sending goes from now on, or stops that.
+    pub fn measure(&self, is_on: bool) {
+        self.state().is_measured = is_on;
     }
 
     /// Whether the person has chosen something. We take no key or token before that.
@@ -584,6 +597,7 @@ impl Share {
         let source = sound.as_ref().map(|sound| sound.source.clone());
         let giving = self.give_sound(source.as_ref());
         tokio::pin!(giving);
+        let mut told: Option<Instant> = None;
         loop {
             tokio::select! {
                 () = &mut giving => {}
@@ -612,12 +626,33 @@ impl Share {
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
-            let is_wrong =
-                codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec, format));
+            let stats = track.get_stats().await.unwrap_or_default();
+            let is_wrong = codec_in_use(&stats).is_some_and(|codec| !is_allowed(codec, format));
             if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
+            if told.is_none_or(|told| told.elapsed() >= TELLING)
+                && let Some(sent) = self.measured(&stats)
+            {
+                told = Some(Instant::now());
+                (self.report)(Report::Sent(sent));
+            }
         }
+    }
+
+    /// What to tell the app about sending, if it wants to know and pictures go out.
+    fn measured(&self, stats: &[RtcStats]) -> Option<Sent> {
+        let (goal_kbps, most_kbps) = {
+            let state = self.state();
+            if !state.is_measured || state.open().is_none() {
+                return None;
+            }
+            // OBS does not follow the goal.
+            let encoded = state.encoded.as_ref().filter(|_| state.stream.is_none());
+            let most = state.limits.kbps.min(MOST_KBPS);
+            (encoded.and_then(|encoded| encoded.kbps).map(|goal| goal.min(most)), most)
+        };
+        Some(Sent { goal_kbps, most_kbps, ..sent(stats)? })
     }
 
     /// Whether the pictures are now of a kind that the connection can't take.
@@ -834,15 +869,45 @@ fn has_only_opus(sender: &RtpSender) -> bool {
 }
 
 /// The codec that pictures really go out with, or nothing before the first one.
-async fn codec_in_use(track: &LocalVideoTrack) -> Option<String> {
-    let stats = track.get_stats().await.ok()?;
+fn codec_in_use(stats: &[RtcStats]) -> Option<&str> {
     let used = stats.iter().find_map(|stats| match stats {
-        RtcStats::OutboundRtp(outbound) => Some(outbound.stream.codec_id.clone()),
+        RtcStats::OutboundRtp(outbound) => Some(&outbound.stream.codec_id),
         _ => None,
     })?;
-    stats.into_iter().find_map(|stats| match stats {
-        RtcStats::Codec(codec) if codec.rtc.id == used => Some(codec.codec.mime_type),
+    stats.iter().find_map(|stats| match stats {
+        RtcStats::Codec(codec) if codec.rtc.id == *used => Some(codec.codec.mime_type.as_str()),
         _ => None,
+    })
+}
+
+/// What the media library has counted, without the goals.
+fn sent(stats: &[RtcStats]) -> Option<Sent> {
+    let ours = stats.iter().find_map(|stats| match stats {
+        RtcStats::OutboundRtp(ours) => Some(ours),
+        _ => None,
+    })?;
+    // What the media server answers, once it has.
+    let answer = stats.iter().find_map(|stats| match stats {
+        RtcStats::RemoteInboundRtp(answer) => Some(&answer.remote_inbound),
+        _ => None,
+    });
+    Some(Sent {
+        stream: ours.stream.ssrc,
+        bytes: ours.sent.bytes_sent + ours.outbound.header_bytes_sent,
+        frames: ours.outbound.frames_sent,
+        width: ours.outbound.frame_width,
+        height: ours.outbound.frame_height,
+        codec: codec_in_use(stats).and_then(|codec| codec.split('/').nth(1)).map(str::to_owned),
+        round_trip: answer
+            .filter(|answer| answer.round_trip_time_measurements > 0)
+            .map(|answer| answer.round_trip_time),
+        lost: answer.map(|answer| answer.fraction_lost),
+        limit: match ours.outbound.quality_limitation_reason {
+            QualityLimitationReason::Bandwidth => Some(SendLimit::Bandwidth),
+            QualityLimitationReason::Cpu => Some(SendLimit::Cpu),
+            _ => None,
+        },
+        ..Sent::default()
     })
 }
 

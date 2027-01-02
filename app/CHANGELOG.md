@@ -285,6 +285,8 @@ The first version of the app, for testing calls between a few people.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.
+- See how much you send while you share or stream: a line such as "Sending 4.8 of up to 28.0 Mbps" stands
+  in the panel of your share. The icon there has the rest, now also with a graphics card's encoder and under Wayland.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
 - Find out why a call sounds bad: press the button behind the ping, or the one in Null9

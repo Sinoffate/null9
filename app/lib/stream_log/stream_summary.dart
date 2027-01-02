@@ -18,7 +18,8 @@ enum NoPicture {
   /// It came from OBS, and only passed through Null9.
   obs,
 
-  /// A program of its own sends the picture under Wayland, and does not say how that goes.
+  /// Only in older summaries: a program of its own sent the picture under Wayland, and did
+  /// not say how that went.
   wayland,
 
   /// The same for the encoder of a graphics card.

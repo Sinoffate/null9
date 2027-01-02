@@ -694,8 +694,12 @@ in the window, in full screen, and in the call panel of the person who shares.
 - A viewer sees what each side works with: "Mako encodes with" and "You decode with". The
   app of the viewer tells the first from the codec, so nothing more is sent. VP8 means the
   processor. H.264 means a graphics card or OBS, and the codec can't tell those apart.
-- For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
-  because a program of its own sends that share.
+- The person who shares or streams sees without opening anything how much goes out: "Sending 4.8
+  of up to 28.0 Mbps" stands below the encoder in the panel of their share or stream. The second number is the
+  most that a graphics card may send now. It falls when the connection is slow, and a still picture needs far less. With
+  OBS or the processor as the encoder, only the first number is there.
+- Under Wayland and with the encoder of a graphics card, a program of its own sends the picture and
+  [tells the app these numbers](../call-keys.md#how-the-app-and-the-share-part-talk).
 - A viewer can't see the losses between the person who shares and the server. So the panel
   sends them to that person when their own end looks fine.
 

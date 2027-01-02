@@ -70,7 +70,6 @@ Four features that the project owner picked from a list on 1 January 2027, after
 - **What it can't know:** how the picture looked at the viewers'. The page says that it tells only about the way from this device to the server.
 - **It doesn't pop up.** Where the running stream was, a line says "Your stream ended. See how it went."
 - **The last ten stay on the device,** and can be deleted there. Signing out deletes them.
-- **Under Wayland,** Null9 has [no numbers about the picture yet](../design/main-screens.md). Until it does, the page leaves that part out there and says so.
 - **A stream from OBS** has only the length and the viewers, and only while Null9 is open, because the picture doesn't go through Null9.
 - **Done when:** in a test with a made-up slow connection, the page names the right minutes and the right reason, the numbers fit a list kept by hand, and nothing about it is in the
   app's requests or its logs.
