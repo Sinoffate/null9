@@ -159,6 +159,7 @@ import 'kept_here.dart';
 import 'pins_view.dart';
 import '../decisions/decisions_scope.dart';
 import '../decisions/decisions_view.dart';
+import '../watch_together/start_video.dart';
 import 'priority_parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
@@ -1870,6 +1871,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _watchStream(Message stream) {
+    if (stream.isVideo) {
+      if (_session.videos.watchedId != stream.id) {
+        _session.videos.watch(stream.id);
+      }
+      return;
+    }
     final share = watchedStream(_session, stream.id);
     if (share == null || share.phase == WatchPhase.ended) {
       _watching.watch(stream.channelId, stream.authorId, streamId: stream.id);
@@ -1926,6 +1933,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         )
       : const SizedBox.shrink();
+
+  /// Nothing while this person can't start one.
+  Widget _videoButton() {
+    final channels = channelsForVideos(_session);
+    return channels.isEmpty
+        ? const SizedBox.shrink()
+        : Builder(
+            builder: (context) => OutlinedButton.icon(
+              onPressed: () async {
+                final video = await showStartVideo(
+                  context,
+                  _session,
+                  channels: channels,
+                  first: _session.callChannel,
+                );
+                if (video != null && mounted) _openStream(video);
+              },
+              icon: const Icon(Icons.ondemand_video, size: 20),
+              label: const Text('Watch a video'),
+            ),
+          );
+  }
 
   Future<void> _startStream([PlannedEvent? plan]) async {
     final stream = await startStream(
@@ -2992,7 +3021,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Watch or stream without joining voice',
         StreamsView(
           session: _session,
-          start: _hasWideHeader ? null : _startButton(),
+          start: _hasWideHeader
+              ? null
+              : Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [_videoButton(), _startButton()],
+                ),
           onOpen: _openStream,
           onWatch: (stream) {
             _watchStream(stream);
@@ -3092,6 +3127,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),
               const SizedBox(width: 10),
+              if (channelsForVideos(_session).isNotEmpty) ...[
+                _videoButton(),
+                const SizedBox(width: 10),
+              ],
               _startButton(),
             ],
             if (event != null)

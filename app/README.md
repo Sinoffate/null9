@@ -351,6 +351,8 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `native/youtube/` and `youtube/page.html` show [YouTube's player](native/youtube/README.md) over a part of
+  the app. Under Linux this needs `libwebkit2gtk-4.1-dev` to build.
 - `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
   color. `native/guard.h` stands in the media library between the camera and everything else, and
   `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what

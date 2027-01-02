@@ -16,6 +16,7 @@ add_executable(${BINARY_NAME}
   "tray.cc"
   "window_frame.cc"
   "window_memory.cc"
+  "youtube_window.cc"
   "${CMAKE_SOURCE_DIR}/../native/control_command/control_command.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
@@ -32,7 +33,7 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # the system's copy loaded first, any exception in a plugin ends the app, even a caught one.
 target_link_libraries(${BINARY_NAME} PRIVATE
   "-Wl,--push-state,--no-as-needed" gcc_s "-Wl,--pop-state")
-target_link_libraries(${BINARY_NAME} PRIVATE flutter)
+target_link_libraries(${BINARY_NAME} PRIVATE flutter ${CMAKE_DL_LIBS})
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK PkgConfig::EPOXY)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

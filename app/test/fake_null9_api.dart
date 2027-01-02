@@ -35,6 +35,7 @@ import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
+import 'package:null9/watch_together/shared_video.dart';
 import 'package:null9/welcome/models.dart';
 
 import 'package:null9/ai/models.dart';
@@ -194,6 +195,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       hasDice: true,
       hasStreamReactions: true,
       hasPredictions: true,
+      hasVideos: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -1521,6 +1523,78 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
+
+  @override
+  Future<Message> startVideo(
+    String channelId, {
+    required String title,
+    required String nonce,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) async {
+    _check(
+      'video $title $youtubeId at ${position.inSeconds} s in $channelId'
+      '${viewersControl ? '' : ', only for the starter'}',
+    );
+    final message = Message(
+      id: 'video-$youtubeId',
+      channelId: channelId,
+      seq: ++seq,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: title,
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isStream: true,
+      videoFrom: 'youtube',
+    );
+    posted.add(message);
+    return message;
+  }
+
+  /// The running videos by their id.
+  final videoList = <String, SharedVideo>{};
+
+  @override
+  Future<SharedVideo> video(String videoId) async {
+    _check('video $videoId');
+    return videoList[videoId]!;
+  }
+
+  @override
+  Future<SharedVideo> setPlayback(
+    String videoId, {
+    required int revision,
+    required bool isPlaying,
+    required Duration position,
+  }) async {
+    _check(
+      '${isPlaying ? 'play' : 'pause'} $videoId at ${position.inSeconds} s',
+    );
+    final video = videoList[videoId]!;
+    if (video.revision != revision) {
+      throw const ApiException(ApiProblem.stale, 'Someone else was faster.');
+    }
+    return videoList[videoId] = SharedVideo(
+      id: videoId,
+      youtubeId: video.youtubeId,
+      startedBy: video.startedBy,
+      changedBy: account.id,
+      viewersControl: video.viewersControl,
+      isPlaying: isPlaying,
+      position: position,
+      movedAt: video.movedAt.add(const Duration(seconds: 1)),
+      revision: revision + 1,
+      viewers: video.viewers,
+    );
+  }
+
+  @override
+  Future<void> letViewersControl(
+    String videoId, {
+    required bool mayThey,
+  }) async => _check('viewers control $videoId: $mayThey');
 
   /// By channel.
   final counterLists = <String, List<Counter>>{};

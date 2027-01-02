@@ -30,6 +30,9 @@ object AppEngine {
     var starts: StartChannel? = null
         private set
 
+    var youtube: YoutubeWindow? = null
+        private set
+
     var screen: MainActivity? = null
 
     /** Whether the screen stays on, for a stream on a TV. */
@@ -83,6 +86,7 @@ object AppEngine {
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)
         VoiceChannel(messenger)
+        youtube = YoutubeWindow(messenger)
         MethodChannel(messenger, "null9/device").setMethodCallHandler { call, result ->
             when (call.method) {
                 "isTv" -> result.success(
@@ -116,6 +120,7 @@ object AppEngine {
                     links = null
                     widgets = null
                     starts = null
+                    youtube = null
                 }
             },
         )

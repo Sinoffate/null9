@@ -583,7 +583,7 @@ class MessageContent extends StatelessWidget {
     children: [
       if (message.isStream)
         Text(
-          'Stream: ${streamTitle(message)}',
+          '${message.isVideo ? 'Video' : 'Stream'}: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
       else if (message.roll case final roll? when session.triesLater)

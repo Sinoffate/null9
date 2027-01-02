@@ -213,6 +213,7 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
     },
   if (message.isStream) ...{
     'is_stream': true,
+    'video_from': message.videoFrom,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
   'pinned': message.isPinned,

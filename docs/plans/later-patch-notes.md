@@ -122,6 +122,12 @@ without the switch "Try what comes after 0.5.0", which
   own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
   their stream and over their preview. You can turn reactions off for yourself. The person who runs
   the server has to update it first.
+- **Watch a video together.** Press "Watch a video" on the page "Streams", or "Watch together" under "Activities"
+  in a call, and paste a link to a video on YouTube. Everyone who watches follows the same moment, and anyone can
+  pause and skip, unless you turn that off. The video plays inside Null9, in YouTube's own player, after
+  you agreed to load it: YouTube sees your internet address and may show its own ads. On Linux this needs
+  WebKitGTK 4.1. Without it, the video opens in your browser. Everyone who can see the channel can read the
+  chat, and the server knows which video it is. The person who runs the server has to update it first.
 
 ## Chat
 

@@ -257,6 +257,7 @@ class ServerDetails extends ServerSummary {
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
+    this.hasVideos = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
     this.hasCelebrations = false,
@@ -313,6 +314,7 @@ class ServerDetails extends ServerSummary {
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
+      hasVideos = json['has_videos'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       hasCelebrations = json['has_celebrations'] as bool? ?? false,
@@ -474,6 +476,9 @@ class ServerDetails extends ServerSummary {
   /// Whether people can guess who wins, in calls and on streams.
   final bool hasPredictions;
 
+  /// Whether people can watch videos together there.
+  final bool hasVideos;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -546,6 +551,7 @@ class ServerDetails extends ServerSummary {
     hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
+    hasVideos: hasVideos,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
@@ -1463,6 +1469,7 @@ class Message {
     this.kind = MessageKind.person,
     this.aiAnswer,
     this.aiState,
+    this.videoFrom,
     this.news,
   });
 
@@ -1487,6 +1494,7 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      videoFrom = json['video_from'] as String?,
       streamCounter = switch (json['stream_counter']) {
         final Json counter => StreamCounter.fromJson(counter),
         _ => null,
@@ -1564,6 +1572,11 @@ class Message {
   /// Whether this says that someone streams. [body] is the title then, which can be empty,
   /// and the thread is the chat.
   final bool isStream;
+
+  /// Where the video is from, if this is one that people watch together and no stream of a
+  /// screen. [isStream] is true then as well.
+  final String? videoFrom;
+  bool get isVideo => videoFrom != null;
 
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
@@ -1645,6 +1658,7 @@ class Message {
       lastReplyBy: reply.authorId,
       files: files,
       isStream: isStream,
+      videoFrom: videoFrom,
       streamEndedAt: streamEndedAt,
       streamCounter: streamCounter,
       isPinned: isPinned,

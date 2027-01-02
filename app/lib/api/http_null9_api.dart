@@ -46,6 +46,7 @@ import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
 import '../timer/call_timer.dart';
+import '../watch_together/shared_video.dart';
 import '../welcome/models.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -1210,6 +1211,63 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> endStream(String streamId) =>
       _ask('POST', '/streams/$streamId/end');
+
+  @override
+  Future<Message> startVideo(
+    String channelId, {
+    required String title,
+    required String nonce,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/videos',
+      body: {
+        'title': title,
+        'nonce': nonce,
+        'youtube_id': youtubeId,
+        'position_ms': position.inMilliseconds,
+        'viewers_control': viewersControl,
+      },
+    ),
+    Message.fromJson,
+  );
+
+  static SharedVideo _readVideo(Json json) =>
+      SharedVideo.read(json) ?? (throw const FormatException('No such video'));
+
+  @override
+  Future<SharedVideo> video(String videoId) =>
+      readAnswer(_ask('GET', '/videos/$videoId'), _readVideo);
+
+  @override
+  Future<SharedVideo> setPlayback(
+    String videoId, {
+    required int revision,
+    required bool isPlaying,
+    required Duration position,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/videos/$videoId/playback',
+      body: {
+        'revision': revision,
+        'playing': isPlaying,
+        'position_ms': position.inMilliseconds,
+      },
+    ),
+    _readVideo,
+  );
+
+  @override
+  Future<void> letViewersControl(String videoId, {required bool mayThey}) =>
+      _ask(
+        'PUT',
+        '/videos/$videoId/control',
+        body: {'viewers_control': mayThey},
+      );
 
   @override
   Future<List<Counter>> counters(String channelId) => readAnswer(

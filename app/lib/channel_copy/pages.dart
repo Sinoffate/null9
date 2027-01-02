@@ -450,7 +450,11 @@ class _Pages {
     else if (message.kind == MessageKind.celebration)
       Html.tag(Tag.p, [_quiet(_celebrated)])
     else if (message.isStream)
-      Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+      Html.tag(Tag.p, [
+        _text(
+          '${message.isVideo ? 'Video' : 'Stream'}: ${streamTitle(message)}',
+        ),
+      ], isTyped: true)
     else if (message.news case final news?)
       // A stranger wrote it, so none of it means anything.
       Html.tag(Tag.p, [_text(news.words)], isTyped: true)
@@ -638,7 +642,9 @@ class _Pages {
 
   static String _firstLine(Message message) {
     if (message.isDeleted) return 'A deleted message';
-    if (message.isStream) return 'Stream: ${streamTitle(message)}';
+    if (message.isStream) {
+      return '${message.isVideo ? 'Video' : 'Stream'}: ${streamTitle(message)}';
+    }
     if (message.kind == MessageKind.celebration) return _celebrated;
     final line = message.words
         .split('\n')

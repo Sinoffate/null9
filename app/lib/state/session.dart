@@ -65,6 +65,7 @@ import '../tasks/channel_tasks.dart';
 import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
+import '../watch_together/watch_together.dart';
 import '../welcome/welcomes.dart';
 import 'channel_people.dart';
 import 'closed.dart';
@@ -340,6 +341,46 @@ class Session extends ChangeNotifier {
 
   /// The predictions in the call of this device and on its streams.
   late final predictions = Predictions(api);
+
+  /// The video that this device watches together with others.
+  late final videos = WatchTogether(api, send: _live.send);
+
+  /// Whether people can watch videos together in a channel, and this person sees what comes
+  /// after the next release.
+  bool hasVideos(String channelId) =>
+      triesLater && (_details[_serverOf(channelId)]?.hasVideos ?? false);
+
+  /// Starts a video from YouTube in the voice channel [channel], and watches it. Throws an
+  /// [ApiException].
+  Future<Message?> startVideo(
+    Channel channel, {
+    required String title,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) async {
+    final serverId = _serverOf(channel.id);
+    if (serverId == null) return null;
+    final made = await api.startVideo(
+      channel.id,
+      title: title,
+      nonce: PendingMessage.newNonce(),
+      youtubeId: youtubeId,
+      position: position,
+      viewersControl: viewersControl,
+    );
+    if (_isDisposed) return null;
+    videos.watch(made.id);
+    if (streams.of(serverId) == null) {
+      try {
+        await streams.load(serverId);
+      } on ApiException {
+        // The video runs all the same, and its page doesn't need the list.
+      }
+    }
+    streams.apply(serverId, made, isNew: true);
+    return made;
+  }
 
   /// Whether people can guess who wins in a channel, and this person sees what comes after the
   /// next release.
@@ -1675,6 +1716,7 @@ class Session extends ChangeNotifier {
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
         knocks.reconnected();
+        videos.reconnected();
       case LiveSignInRests(:final at):
         _restsAt = at;
         _lookWhetherItRests();
@@ -1795,6 +1837,8 @@ class Session extends ChangeNotifier {
         _tableNews.add(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
+      case LiveVideoNews():
+        videos.onNews(update);
       case LivePrediction(:final channelId, :final prediction):
         if (prediction != null && hasPredictions(channelId)) {
           predictions.onNews(channelId, prediction);
@@ -4125,6 +4169,7 @@ class Session extends ChangeNotifier {
     welcomes.dispose();
     typing.dispose();
     streamReactions.dispose();
+    videos.dispose();
     predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();

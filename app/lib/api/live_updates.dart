@@ -19,6 +19,7 @@ import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
 import '../timer/call_timer.dart';
+import '../watch_together/shared_video.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -237,6 +238,18 @@ sealed class LiveUpdate {
         json['prediction'] as Json,
         heardAt: DateTime.now(),
       ),
+    ),
+    'video' => switch (SharedVideo.read(json)) {
+      final video? => LiveVideo(video),
+      null => null,
+    },
+    'video_closed' => LiveVideoClosed(
+      json['video_id'] as String,
+      VideoEnd.named(json['reason']),
+    ),
+    'video_clock' => LiveVideoClock(
+      json['sent'] as int,
+      now: DateTime.fromMillisecondsSinceEpoch(json['now'] as int, isUtc: true),
     ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
@@ -603,6 +616,31 @@ class LivePrediction extends LiveUpdate {
 
   /// Null if this version of the app can't show it.
   final Prediction? prediction;
+}
+
+/// About a video that this device watches together with others.
+sealed class LiveVideoNews extends LiveUpdate {
+  const LiveVideoNews();
+}
+
+/// How it is now.
+class LiveVideo extends LiveVideoNews {
+  const LiveVideo(this.video);
+  final SharedVideo video;
+}
+
+/// This device doesn't watch it, or not any more.
+class LiveVideoClosed extends LiveVideoNews {
+  const LiveVideoClosed(this.videoId, this.why);
+  final String videoId;
+  final VideoEnd why;
+}
+
+/// The server's time, for the question with this [number].
+class LiveVideoClock extends LiveVideoNews {
+  const LiveVideoClock(this.number, {required this.now});
+  final int number;
+  final DateTime now;
 }
 
 /// The reports on a server that this person can read are no longer as they were.
