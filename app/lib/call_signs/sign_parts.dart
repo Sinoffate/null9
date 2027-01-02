@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../aside/aside_parts.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -16,12 +17,13 @@ const breakIcon = Icons.local_cafe_outlined;
 /// Blue, because a break asks nobody for anything.
 const _breakBlue = Color(0xFF9CCBFF);
 
-/// The hand and the break of someone, which stand before the signs about their microphone.
+/// The hand and the break of someone, and that they stepped aside, which stand before the signs about their microphone.
 /// Whoever places these also says [signWords], for screen readers.
 List<Widget> handAndBreak(
   BuildContext context, {
   required int? hand,
   required int? breakMinutes,
+  required bool isAside,
   bool isOnBar = false,
 
   /// Whether there is room for how long the break has been.
@@ -30,12 +32,18 @@ List<Widget> handAndBreak(
   if (hand != null) HandSign(hand),
   if (breakMinutes != null)
     BreakSign(breakMinutes, isOnBar: isOnBar, hasTime: hasTime),
+  if (isAside) AsideSign(isOnBar: isOnBar),
 ];
 
 /// The same in words, such as "hand up, 2nd".
-List<String> signWords({required int? hand, required int? breakMinutes}) => [
+List<String> signWords({
+  required int? hand,
+  required int? breakMinutes,
+  required bool isAside,
+}) => [
   if (hand != null) 'Hand up, ${inOrder(hand)}',
   if (breakMinutes != null) breakWords(breakMinutes),
+  if (isAside) asideWords,
 ];
 
 /// A raised hand with its place among the others.

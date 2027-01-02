@@ -554,6 +554,7 @@ List<Command> commandsFor(
     };
   }
 
+  final aside = session.aside;
   final timers = session.timer;
   Future<Said> startTimer(int minutes) async {
     if (timers.isRunning) {
@@ -758,6 +759,35 @@ List<Command> commandsFor(
         ),
       ),
     ],
+    if (aside.isAside)
+      Command('aside', 'Come back to the call', () {
+        aside.comeBack();
+        return _did('You are back in the call.');
+      })
+    else if (aside.isWaiting)
+      Command('aside', 'Take your question back', () {
+        aside.comeBack();
+        return _did('You asked nobody to step aside now.');
+      })
+    else if (aside.isOffered && aside.candidates.isNotEmpty)
+      Command.about(
+        'aside',
+        'person',
+        'Ask someone to step aside, where only they hear you',
+        (typed) => [
+          for (final id in _called(typed, aside.candidates, nameOf))
+            Suggestion(
+              '/aside ${nameOf(id)}',
+              'Ask them',
+              () async => await aside.ask({id})
+                  ? _did(
+                      'You asked ${nameOf(id)}. Until they say yes, the call '
+                      'hears you.',
+                    )
+                  : _cannot(aside.problem ?? 'You can not step aside now.'),
+            ),
+        ],
+      ),
     if (session.callCameraLimits != null)
       Command(
         'camera',

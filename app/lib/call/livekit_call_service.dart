@@ -312,8 +312,17 @@ class LiveKitCallService implements CallService {
   String? _whisperKey;
   bool _isWhisperKeyLost = false;
 
-  /// Runs for a moment after a whisper key was released.
+  /// Runs for a moment after a whisper key was released, or the person came back from aside.
   Timer? _whisperEnds;
+
+  /// Whom this person stepped aside with, by user id, and whether they were muted before.
+  ({Set<String> people, bool wasMuted})? _aside;
+
+  /// How often the microphone was closed because someone is not aside any more.
+  int _closedAfterAside = 0;
+
+  /// How loud the call is meanwhile.
+  static const _quiet = 0.25;
 
   /// The microphone hands over sound a little late, and removing noise adds to that. What
   /// was said before the release must not reach the call.
@@ -593,16 +602,17 @@ class LiveKitCallService implements CallService {
         openMicrophone: _openForWhisper,
         access: keys.channel.whisperAccess,
         mayPublish: () => _maySpeak,
-        isHeld: (keyId) =>
-            keyId == _whisperKey &&
-            !_isWhisperKeyLost &&
-            !_isPhoneBusy &&
-            _pause == null,
+        isHeld: (keyId) => keyId == CallAside.keyId
+            ? _aside != null && _mayBeHeard
+            : keyId == _whisperKey &&
+                  !_isWhisperKeyLost &&
+                  !_isPhoneBusy &&
+                  _pause == null,
         onChanged: () {
           if (_room == room) _refresh();
         },
       );
-      keys.whispers.setTargets(_whisperTargets);
+      _aimWhispers();
     }
   }
 
@@ -711,6 +721,7 @@ class LiveKitCallService implements CallService {
     _events = null;
     _encryption = null;
     _keys = null;
+    _aside = null;
     _microphone = null;
     _level.lose();
     _share = null;
@@ -815,8 +826,11 @@ class LiveKitCallService implements CallService {
       _refresh();
     });
     on<TrackMutedEvent>((event) {
-      // Whoever runs the call can mute someone too.
-      if (event.publication.track == _microphone) _isMuted = true;
+      // Whoever runs the call can mute someone too. This comes late, and the person can have
+      // unmuted themselves since.
+      if (event.publication.track == _microphone) {
+        _isMuted = _isMuted || (_microphone?.muted ?? true);
+      }
       _whispers?.lost(event.publication.track);
       _sounds?.lost(event.publication.track);
       _shareSound?.lost(event.publication.track);
@@ -1212,12 +1226,15 @@ class LiveKitCallService implements CallService {
       return _unmuteAnew();
     }
     _isMuted = muted;
+    final closed = _closedAfterAside;
     // Close the microphone first, without waiting for the server.
     _refresh();
     if (muted) {
       await track.muteByPerson();
     } else {
       await track.unmuteByPerson();
+      // They meant it for those they stepped aside with, and that ended meanwhile.
+      if (closed != _closedAfterAside) await track.muteByPerson();
     }
     _isMuted = track.muted;
     _refresh();
@@ -1436,7 +1453,11 @@ class LiveKitCallService implements CallService {
   bool get _hearsNobody =>
       _isDeafened || _isPhoneBusy || (_pause?.isQuiet ?? false);
 
-  bool get _mayTalk =>
+  /// Whether the call may hear the person.
+  bool get _mayTalk => _aside == null && _mayBeHeard;
+
+  /// The same for whoever they talk to, which is the call or those they stepped aside with.
+  bool get _mayBeHeard =>
       !_isMuted &&
       !_isPhoneBusy &&
       _pause == null &&
@@ -1475,6 +1496,10 @@ class LiveKitCallService implements CallService {
   }) async {
     final sounds = _sounds;
     if (sounds == null) throw const CallException('You are not in a call.');
+    // They may mean it only for those they stepped aside with, and the whole call would hear it.
+    if (use == SentSound.line && _aside != null) {
+      throw const CallException('Go back to the call to type to talk.');
+    }
     await sounds.play(sound, volume: volume, use: use);
   }
 
@@ -2243,7 +2268,61 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> setWhisperTargets(List<WhisperTarget> targets) async {
     _whisperTargets = List.unmodifiable(targets);
-    if (_whispers != null) _keys?.whispers.setTargets(_whisperTargets);
+    _aimWhispers();
+  }
+
+  void _aimWhispers() {
+    final keys = _keys;
+    if (_whispers == null || keys == null) return;
+    keys.whispers.setTargets([
+      // First, so that it is never the one too many.
+      if (_aside case final aside? when aside.people.isNotEmpty)
+        WhisperTarget(
+          keyId: CallAside.keyId,
+          channelId: keys.channelId,
+          people: aside.people,
+        ),
+      ..._whisperTargets,
+    ]);
+  }
+
+  @override
+  Future<void> stepAside(Set<String> people) async {
+    if (_whispers == null) return;
+    _aside = (
+      people: Set.unmodifiable(people),
+      wasMuted: _aside?.wasMuted ?? _isMuted,
+    );
+    // Close the microphone first. The others need a moment to get their keys.
+    _refresh();
+    _aimWhispers();
+    await _applyVolumes();
+  }
+
+  @override
+  Future<void> comeBack({required bool wentBack}) async {
+    final aside = _aside;
+    if (aside == null) return;
+    Future<void>? muted;
+    if (!wentBack || aside.wasMuted) {
+      // Hearing the others again, or the end of a call on the phone, must not open it either.
+      _wasMutedBeforeDeafened = true;
+      _closedByOther();
+      _pause?.opens = false;
+      _isMuted = true;
+      _closedAfterAside++;
+      muted = _microphone?.muteByPerson();
+    }
+    _aside = null;
+    // The microphone hands over sound late, as after a whisper.
+    _whisperEnds?.cancel();
+    _whisperEnds = Timer(_whisperTail, () {
+      _whisperEnds = null;
+      _refresh();
+    });
+    _refresh();
+    _aimWhispers();
+    await Future.wait([?muted, _applyVolumes()]);
   }
 
   @override
@@ -2343,29 +2422,58 @@ class LiveKitCallService implements CallService {
       isLost: _isWhisperKeyLost,
       sent: [
         for (final plan in whispers.plans)
-          WhisperTo(
-            target: plan.target,
-            isReady: _whispers?.isReady(plan.whisper) ?? false,
-            isOpen: _whispers?.isOpen(plan.whisper) ?? false,
-            isPaused: plan.whisper?.isPaused ?? false,
-            listeners: plan.whisper?.listeners ?? const [],
-            asking: plan.asking,
-            impostors: plan.impostors,
-            notAvailable: plan.notAvailable,
-            problem: plan.problem,
-            code: _codeOf(plan.whisper),
-          ),
+          if (plan.target.keyId != CallAside.keyId)
+            WhisperTo(
+              target: plan.target,
+              isReady: _whispers?.isReady(plan.whisper) ?? false,
+              isOpen: _whispers?.isOpen(plan.whisper) ?? false,
+              isPaused: plan.whisper?.isPaused ?? false,
+              listeners: plan.whisper?.listeners ?? const [],
+              asking: plan.asking,
+              impostors: plan.impostors,
+              notAvailable: plan.notAvailable,
+              problem: plan.problem,
+              code: _codeOf(plan.whisper),
+            ),
       ],
       toMe: [
         for (final whisper in whispers.heard)
-          WhisperToMe(
-            speaker: whisper.speaker,
-            isKnown: whisper.isSpeakerKnown,
-            isTalking: _isWhispering(whisper),
-            others: whisper.others,
-            code: _codeOf(whisper) ?? '',
-          ),
+          // That is no whisper to them, but what they stepped aside for.
+          if (!_isAsideWith(whisper.speaker))
+            WhisperToMe(
+              speaker: whisper.speaker,
+              isKnown: whisper.isSpeakerKnown,
+              isTalking: _isWhispering(whisper),
+              others: whisper.others,
+              code: _codeOf(whisper) ?? '',
+            ),
       ],
+    );
+  }
+
+  bool _isAsideWith(String identity) =>
+      _aside?.people.contains(identity.split(':').first) ?? false;
+
+  CallAside? _describeAside() {
+    final aside = _aside;
+    if (aside == null) return null;
+    final plan = _keys?.whispers.plans
+        .where((plan) => plan.target.keyId == CallAside.keyId)
+        .firstOrNull;
+    return CallAside(
+      people: aside.people,
+      hearing: {
+        for (final one in plan?.whisper?.listeners ?? const <WhisperDevice>[])
+          one.userId,
+      },
+      talking: {
+        for (final whisper in _keys?.whispers.heard ?? const <HeardWhisper>[])
+          if (_isAsideWith(whisper.speaker) && _isWhispering(whisper))
+            whisper.speaker.split(':').first,
+      },
+      isReady: _whispers?.isReady(plan?.whisper) ?? false,
+      isOpen: _whispers?.isOpen(plan?.whisper) ?? false,
+      problem: plan?.problem,
     );
   }
 
@@ -2527,6 +2635,8 @@ class LiveKitCallService implements CallService {
   }) {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
+    // The call goes on quietly for someone who stepped aside.
+    if (_aside != null) others *= _quiet;
     if (_isSoundboard(publication)) {
       // A typed line is what they say, so it is as loud as they are. Their app says which it
       // is, and it could not get louder this way than their voice.
@@ -2534,7 +2644,9 @@ class LiveKitCallService implements CallService {
           ? chosen * others
           : chosen * others * _soundboardVolume;
     }
-    if (_isWhisper(publication)) return chosen * _whisperVolume;
+    if (_isWhisper(publication)) {
+      return _isAsideWith(speaker) ? chosen : chosen * _whisperVolume;
+    }
     final voice = _sound.isForMusic ? chosen : chosen * _even.of(speaker);
     return _isPriority(speaker) ? voice : voice * others;
   }
@@ -3068,6 +3180,7 @@ class LiveKitCallService implements CallService {
       isForMusic: _sound.isForMusic,
       code: keys?.code,
       whispers: _describeWhispers(),
+      aside: _describeAside(),
       isPriorityHeard: _priority.isOn,
       recordings: keys?.recordings.signs ?? const [],
       ownRecording: switch (_recordingPath) {

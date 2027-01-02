@@ -904,6 +904,7 @@ class Caller {
     this.raisedHand,
     this.breakMinutes,
     this.letInBy,
+    this.isAside = false,
     this.terminals = const [],
   });
 
@@ -925,6 +926,7 @@ class Caller {
       raisedHand = json['raised_hand'] as int?,
       breakMinutes = json['break_minutes'] as int?,
       letInBy = json['let_in_by'] as String?,
+      isAside = json['aside'] as bool? ?? false,
       terminals = [
         for (final id in json['terminals'] as List? ?? const []) id as String,
       ];
@@ -968,6 +970,9 @@ class Caller {
   /// Who let them in after a knock. Null for who is there without that.
   final String? letInBy;
 
+  /// Whether they talk with a few others, and the rest of the call does not hear them.
+  final bool isAside;
+
   /// The same for terminals, which only those in the call can watch.
   final List<String> terminals;
 
@@ -986,6 +991,7 @@ class Caller {
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
       other.letInBy == letInBy &&
+      other.isAside == isAside &&
       listEquals(other.watchGroups, watchGroups) &&
       listEquals(other.terminals, terminals);
 
@@ -1004,6 +1010,7 @@ class Caller {
     raisedHand,
     breakMinutes,
     letInBy,
+    isAside,
     Object.hashAll(terminals),
   );
 
@@ -1011,7 +1018,7 @@ class Caller {
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
+      '$raisedHand, $breakMinutes, $letInBy, $isAside, $terminals)';
 }
 
 @immutable
@@ -2121,6 +2128,7 @@ class CallGrant {
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
     this.hasLine = false,
+    this.hasAside = false,
     this.hasTimer = false,
     this.hasTeams = false,
   });
@@ -2131,6 +2139,7 @@ class CallGrant {
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
       hasLine = json['has_line'] as bool? ?? false,
+      hasAside = json['has_aside'] as bool? ?? false,
       hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
@@ -2145,12 +2154,72 @@ class CallGrant {
   /// of it.
   final bool hasLine;
 
+  /// Whether people in the call can step aside. Older servers don't know of it.
+  final bool hasAside;
+
   /// Whether the server can run a timer in a call.
   final bool hasTimer;
 
   /// Whether the server can split a call into teams. Older ones can't.
   final bool hasTeams;
 }
+
+/// Who is aside with this person, and who asks them to come, as the server says.
+@immutable
+class AsideView {
+  const AsideView({this.mine, this.asks = const []});
+
+  AsideView.fromJson(Json json)
+    : mine = switch (json['mine']) {
+        final Json mine => (
+          id: mine['id'] as String,
+          inside: _ids(mine['inside']),
+          waiting: _ids(mine['waiting']),
+        ),
+        _ => null,
+      },
+      asks = [
+        for (final ask in json['asks'] as List) AsideAsk.fromJson(ask as Json),
+      ];
+
+  static Set<String> _ids(Object? list) => {
+    for (final id in list! as List) id as String,
+  };
+
+  /// Where this device is, or waits for the first one to come. `inside` has this person too,
+  /// and nobody else while they wait.
+  final ({String id, Set<String> inside, Set<String> waiting})? mine;
+
+  /// Those that wait for this person's answer, the oldest first.
+  final List<AsideAsk> asks;
+}
+
+/// Someone asks this person to step aside.
+@immutable
+class AsideAsk {
+  const AsideAsk({
+    required this.id,
+    required this.by,
+    required this.people,
+    required this.secondsLeft,
+  });
+
+  AsideAsk.fromJson(Json json)
+    : id = json['id'] as String,
+      by = json['by'] as String,
+      people = AsideView._ids(json['people']),
+      secondsLeft = json['seconds_left'] as int;
+
+  final String id;
+  final String by;
+
+  /// Everyone who may be there, this person too. Nobody else ever gets in.
+  final Set<String> people;
+  final int secondsLeft;
+}
+
+/// Why this person is not aside any more, though they did not go back themselves.
+enum AsideEnd { alone, nobodyCame, removed }
 
 /// Someone who knocks on the call that this device is in.
 class Knock {

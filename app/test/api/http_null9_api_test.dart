@@ -577,6 +577,57 @@ void main() {
     );
   });
 
+  test('asks people to step aside, answers and goes back', () async {
+    answer = (request, _) => reply(request, 201, {
+      'id': 'corner',
+      'not_asked': ['cy'],
+    });
+    final asked = await api.askAside('c1', {'bo', 'cy'});
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/call/aside'),
+    );
+    expect(requests.last.$3, {
+      'people': ['bo', 'cy'],
+    });
+    expect(asked.id, 'corner');
+    expect(asked.notAsked, {'cy'});
+
+    answer = (request, _) => reply(request, 204, null);
+    await api.answerAside('c1', 'corner', yes: true);
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/call/aside/corner/answer'),
+    );
+    expect(requests.last.$3, {'yes': true});
+    await api.comeBack('c1');
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('DELETE', '/api/v1/channels/c1/call/aside'),
+    );
+
+    answer = (request, _) => reply(request, 200, {
+      'mine': {
+        'id': 'corner',
+        'inside': ['ann', 'bo'],
+        'waiting': ['cy'],
+      },
+      'asks': [
+        {
+          'id': 'other',
+          'by': 'dee',
+          'people': ['ann', 'dee'],
+          'seconds_left': 12,
+        },
+      ],
+    });
+    final view = await api.aside('c1');
+    expect(view.mine!.inside, {'ann', 'bo'});
+    expect(view.mine!.waiting, {'cy'});
+    final ask = view.asks.single;
+    expect((ask.id, ask.by, ask.secondsLeft), ('other', 'dee', 12));
+  });
+
   test('marks messages as decided, lists them and takes them off', () async {
     const mark = {
       'id': 'd1',

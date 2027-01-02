@@ -728,6 +728,18 @@ abstract interface class Null9Api implements FileSource {
   /// counts, and it is a [ApiProblem.conflict] for the others.
   Future<void> letIn(String channelId, String userId);
 
+  /// Asks [people] in the call of this device to step aside with this person. Answers with
+  /// those who can't be asked, and never why.
+  Future<({String id, Set<String> notAsked})> askAside(
+    String channelId,
+    Set<String> people,
+  );
+  Future<void> answerAside(String channelId, String id, {required bool yes});
+
+  /// Goes back to the call, or takes the question back.
+  Future<void> comeBack(String channelId);
+  Future<AsideView> aside(String channelId);
+
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
   Future<ShareGrant> shareInCall(String channelId, {bool withSound = false});

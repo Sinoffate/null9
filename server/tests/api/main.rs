@@ -4,6 +4,7 @@ mod accounts;
 mod activity;
 mod ai;
 mod always_never;
+mod aside;
 mod away;
 mod backgrounds;
 mod badges;

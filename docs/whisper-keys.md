@@ -50,8 +50,8 @@ It follows [call keys](call-keys.md), with these differences:
   refuses everything that an app refuses in a call.
 - **Key packages** are asked for when needed, because everyone involved is online. Each is
   used once.
-- **Limits:** 10 whisper groups for each speaker, in at most 4 channels besides the
-  speaker's own, 100 devices in each, and 50 groups that one device listens to. The
+- **Limits:** 11 whisper groups for each speaker, one of which is for
+  [stepping aside](#stepping-aside), in at most 4 channels besides the speaker's own, 100 devices in each, and 50 groups that one device listens to. The
   speaker and the listeners must be in calls of the same server.
 
 ### Which devices may be added
@@ -224,6 +224,39 @@ The traffic is everything that the machine sent to itself, so an app sends less 
 The limit of 4 other channels can stay: a whisper to all of them takes about 0.6 Mbit/s of
 upload. Not measured on Windows, Android or over the internet.
 
+## Stepping aside
+
+Two to four people in a call can step aside: they hear each other at normal volume and the rest of
+the call quietly, and the call doesn't hear them. Each of them whispers to the others, with the
+groups, keys and checks of any whisper, so there is no new kind of key. This differs:
+
+- **No key is held.** The whisper stays open until the person comes back, and otherwise follows their
+  usual way to talk. So someone who muted themselves is not heard there either.
+- **Everyone says yes first.** One person asks up to three others, who have a minute to answer. It
+  begins with the first yes. Nobody can join or be added later who was not asked at the start, and
+  those who were asked see who else was.
+- **The person's app decides who hears them:** only people whom the person picked, or who were named in the
+  question that they said yes to. The server says who of them is there now. It can leave
+  someone out, but can't add anyone. An app that is told that its person is aside without their yes does
+  nothing, and tells the server that they are not.
+- **The normal microphone closes first,** before the app even knows whether the others have the
+  keys. Until they do, nobody hears the person, and the app says so. After 20 seconds without
+  anyone who can hear them, it ends.
+- **The normal microphone never opens by itself.** Only "Come back", pressed on this device, makes it
+  as it was: open if it was open, and muted if the person was muted before or muted themselves meanwhile. For 200 ms
+  after that, both stay closed, as after a whisper. In every other case, the person is muted for the call
+  and told why: the last one left, someone taken out by the server, and anything
+  that broke. This holds for changing the channel or joining again too.
+- **Everyone in the channel sees who stepped aside,** but not with whom. The server knows it, as it
+  knows the members of every whisper group.
+- **Blocks stay hidden.** Someone who can't be asked is "can't be asked now", whatever the
+  reason. If someone blocks a person they are aside with, they are the one who is taken out.
+- **Nothing else goes there.** A sound from the soundboard still goes to the whole call, and
+  typing to talk waits until the person is back. What is said aside is not in a recording of the
+  call, and people who only watch a stream don't hear it.
+
+The app on phones can't show who whispers yet, so it answers every question with no.
+
 ## Permissions and moderation
 
 - A new permission, `whisper`, is needed in the channel where the listener is, together
@@ -278,7 +311,8 @@ upload. Not measured on Windows, Android or over the internet.
 ## How it is tested
 
 Each of these is an automated test. `app/integration_test/whisper_test.dart` has 1 to 6 and 9
-with real media. For 5, losing an extra connection or unplugging the microphone is still to be
+with real media. It also runs 1, 5 and 6 for people who
+[stepped aside](#stepping-aside). For 5, losing an extra connection or unplugging the microphone is still to be
 added. There, the app that is attacked is told what a changed media server would
 say. What needs a changed Null9 server's own signature, in 3 and 4, is in
 `call-keys/tests/whisper.rs`, and 6 to 8 are also in the server's tests.

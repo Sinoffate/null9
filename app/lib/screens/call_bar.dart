@@ -6,6 +6,7 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../aside/aside_parts.dart';
 import '../call/call_service.dart';
 import '../call_activities/call_activities.dart';
 import '../events/stream_plans.dart';
@@ -415,7 +416,7 @@ List<CallControl> callControls(
       (
         icon: state.isMuted || !maySpeak
             ? Icons.mic_off_outlined
-            : state.isMicrophoneOpen
+            : state.isMicrophoneOpen || (state.aside?.isOpen ?? false)
             ? Icons.mic
             : Icons.mic_none,
         text: !maySpeak || actions.isPhoneBusy
@@ -745,6 +746,9 @@ class CallBar extends StatelessWidget {
     final actions = CallActions(context, session, settings, priority);
     final sleepTimer = CallPlaces.of(context).sleepTimer;
     final record = actions.recordWith(recordings);
+    final aside = session.aside;
+    final mayStepAside = aside.isOffered && !aside.isAside && !aside.isWaiting;
+    final hasWhispers = whispers?.inCall.isNotEmpty ?? false;
     return [
       if (actions.hand case final toggle?)
         MoreEntry(icon: handIcon, text: handText(session.signs), onTap: toggle),
@@ -777,12 +781,27 @@ class CallBar extends StatelessWidget {
           text: 'Sleep timer…',
           onTap: () => showSleepWindow(context, sleepTimer),
         ),
-      if (onTypeToTalk case final open? when isIn)
+      // Aside, the whole call would hear what they type.
+      if (onTypeToTalk case final open? when isIn && !session.aside.isAside)
         MoreEntry(
           icon: readsOutIcon,
           text: 'Type to talk',
           trailing: typeToTalkKey,
           onTap: open,
+        ),
+      if (isIn && mayStepAside)
+        MoreEntry(
+          icon: asideIcon,
+          text: hasWhispers ? 'Talk to a few…' : 'Step aside…',
+          onTap: () => unawaited(
+            showStepAside(context, session, hasWhispers: hasWhispers),
+          ),
+        )
+      else if (isIn && hasWhispers)
+        MoreEntry(
+          icon: whisperIcon,
+          text: 'Who hears your whispers',
+          onTap: () => showWhoHears(context),
         ),
       if (onSoundboard case final open? when isIn)
         MoreEntry(
@@ -798,12 +817,6 @@ class CallBar extends StatelessWidget {
           trailing: priority.isOn ? 'On' : 'Off',
           isOn: priority.isOn,
           onTap: toggle,
-        ),
-      if (isIn && (whispers?.inCall.isNotEmpty ?? false))
-        MoreEntry(
-          icon: whisperIcon,
-          text: 'Who hears your whispers',
-          onTap: () => showWhoHears(context),
         ),
       if (isIn && !session.isGuest && calls.canRecord && recordings.own == null)
         MoreEntry(
@@ -859,6 +872,7 @@ class CallBar extends StatelessWidget {
         calls.cameras,
         calls.nightVoice.state,
         session.signs,
+        session.aside,
         session.knocks,
         priority,
         recordings,
@@ -1014,6 +1028,8 @@ class CallBar extends StatelessWidget {
                 (!isCallOpen || !session.knocks.isPageOpen) &&
                 KnockPanel.isFor(context, session)
             ? KnockPanel(session: session, channel: channel, onOpen: onOpen)
+            : isIn && session.aside.asks.isNotEmpty
+            ? AsideQuestion(aside: session.aside, ask: session.aside.asks.first)
             : isIn && session.signs.question != null
             ? SignQuestionPanel(
                 session: session,
@@ -1021,6 +1037,12 @@ class CallBar extends StatelessWidget {
                 stopSharing:
                     actions.stopSharing ??
                     () => attemptCall(context, calls.streaming.stop),
+              )
+            : null;
+        final aside = AsidePanel.isFor(session.aside)
+            ? AsidePanel(
+                session: session,
+                onUnmute: state.isMuted ? actions.mute : null,
               )
             : null;
         // A phone has a line of its own for it.
@@ -1158,6 +1180,7 @@ class CallBar extends StatelessWidget {
                       !hasTalk &&
                           (!isTyping ||
                               !maySpeak ||
+                              state.aside != null ||
                               state.microphoneProblem != null));
               final more = CallButton(
                 (
@@ -1178,6 +1201,7 @@ class CallBar extends StatelessWidget {
                                     changes: Listenable.merge([
                                       session,
                                       session.signs,
+                                      session.aside,
                                       calls.state,
                                       priority,
                                       recordings,
@@ -1224,6 +1248,7 @@ class CallBar extends StatelessWidget {
                     ArrivalNews(checks: session.codeChecks),
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
+                      ?aside,
                       ?question,
                       ?night,
                       ?ownSigns,
@@ -1315,12 +1340,13 @@ class CallBar extends StatelessWidget {
               ),
             WhoSign(checks: session.codeChecks),
             cameraProblems,
-            if (!isTyping) ...[?night, ?ownSigns, ?question],
+            if (!isTyping) ...[?night, ?ownSigns, ?aside, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
             if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
                 isTyping &&
                 (!maySpeak ||
+                    state.aside != null ||
                     state.microphoneProblem != null ||
                     MicrophoneSign.isSilent(state)))
               microphone,
@@ -1415,6 +1441,7 @@ class CallBar extends StatelessWidget {
           if (!isRoomy) ?recorded,
           if (backgroundNote.hasNews) backgroundNote,
           ...shares,
+          ?aside,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
           if (!isPhone) ?trouble,
@@ -1445,6 +1472,7 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?recorded,
                     ...shares,
+                    ?aside,
                     ?question,
                     ?seenLine,
                     ?above,
@@ -1654,6 +1682,10 @@ class MicrophoneSign extends StatelessWidget {
       return isStillMuted ? 'You are still muted' : 'You are muted';
     }
     if (isSilent(state)) return noSound;
+    if (state.aside case final aside?) {
+      if (!aside.isReady) return 'Nobody hears you yet';
+      if (aside.isOpen) return 'Only those with you hear you';
+    }
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
     if (settings.mode == VoiceMode.voiceActivation) {
@@ -1682,7 +1714,10 @@ class MicrophoneSign extends StatelessWidget {
       final now = _line(
         context,
         words,
-        isOpen: state.isMicrophoneOpen && !state.isMuted && !isSilent(state),
+        isOpen:
+            (state.isMicrophoneOpen || (state.aside?.isOpen ?? false)) &&
+            !state.isMuted &&
+            !isSilent(state),
       );
       if (!voice.usesButton) return now;
       // Keeps the room of the longest, or the button to talk would move under the finger

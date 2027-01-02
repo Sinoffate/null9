@@ -7,6 +7,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../aside/aside_parts.dart';
 import '../games_in_common/games_in_common_view.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -292,6 +293,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<DiceRoll> _fromDice;
   late final StreamSubscription<void> _fromTurns;
   late final StreamSubscription<SignNews> _fromSigns;
+  late final StreamSubscription<SignNews> _fromAside;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
   late final StreamSubscription<TimerNews> _fromTimer;
@@ -498,6 +500,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     _fromCopies = widget.notifications.copiesOpened.listen(_showCopy);
     _fromSigns = _session.signs.news.listen((news) {
+      _say(news.words);
+      if (news.hasSound) widget.app.sayHandUp?.call();
+    });
+    _fromAside = _session.aside.news.listen((news) {
       _say(news.words);
       if (news.hasSound) widget.app.sayHandUp?.call();
     });
@@ -1032,6 +1038,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromAside.cancel());
     unawaited(_fromTimer.cancel());
     unawaited(_fromKnocks.cancel());
     unawaited(_toChannels.cancel());
@@ -2036,6 +2043,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? 'You can type to talk again when they unmute you.'
                       : 'That goes for typing to talk too.',
                   isTaken: channel.isMutedHere,
+                )
+              : state.aside != null
+              ? (
+                  icon: asideIcon,
+                  title: 'You stepped aside',
+                  text: 'The whole call would hear what you type. Come back first.',
+                  isTaken: false,
                 )
               : state.phase != CallPhase.inCall
               ? (

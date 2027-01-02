@@ -2703,6 +2703,41 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }
 
   @override
+  Future<({String id, Set<String> notAsked})> askAside(
+    String channelId,
+    Set<String> people,
+  ) async {
+    _check('ask aside $channelId ${(people.toList()..sort()).join(' ')}');
+    if (asideFailure case final failure?) throw failure;
+    return (id: 'corner', notAsked: notAsked);
+  }
+
+  /// What the next answer about stepping aside is instead of success.
+  ApiException? asideFailure;
+  Set<String> notAsked = const {};
+  AsideView asideView = const AsideView();
+
+  @override
+  Future<void> answerAside(
+    String channelId,
+    String id, {
+    required bool yes,
+  }) async {
+    _check('answer aside $channelId $id $yes');
+    if (asideFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> comeBack(String channelId) async =>
+      _check('come back $channelId');
+
+  @override
+  Future<AsideView> aside(String channelId) async {
+    _check('aside $channelId');
+    return asideView;
+  }
+
+  @override
   Future<List<Knock>> knocks(String channelId) async {
     _check('knocks $channelId');
     return knocking;

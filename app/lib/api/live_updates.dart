@@ -308,6 +308,19 @@ sealed class LiveUpdate {
       by: json['by'] as String,
       secondsLeft: json['seconds_left'] as int,
     ),
+    'aside' => LiveAside(
+      json['channel_id'] as String,
+      AsideView.fromJson(json),
+    ),
+    'aside_ended' => LiveAsideEnded(
+      json['channel_id'] as String,
+      id: json['id'] as String,
+      why: switch (json['reason']) {
+        'alone' => AsideEnd.alone,
+        'nobody_came' => AsideEnd.nobodyCame,
+        _ => AsideEnd.removed,
+      },
+    ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
@@ -709,6 +722,23 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Who is aside with this person, or asks them, changed.
+class LiveAside extends LiveUpdate {
+  const LiveAside(this.channelId, this.view);
+
+  final String channelId;
+  final AsideView view;
+}
+
+/// This person is not aside any more, and did not go back themselves.
+class LiveAsideEnded extends LiveUpdate {
+  const LiveAsideEnded(this.channelId, {required this.id, required this.why});
+
+  final String channelId;
+  final String id;
+  final AsideEnd why;
 }
 
 /// Someone knocks on the call that this device is in.

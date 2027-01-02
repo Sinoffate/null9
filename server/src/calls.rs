@@ -63,6 +63,9 @@ pub struct Call {
     /// Whether this server knows the line on a voice channel. Missing in the same cases.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_line: bool,
+    /// Whether people here can step aside. Missing in the same cases.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_aside: bool,
     /// Whether this server can split a call into teams. Missing in the same cases.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_teams: bool,
@@ -143,6 +146,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     call.has_signs = true;
     call.rounds = rounds::KINDS;
     call.has_line = true;
+    call.has_aside = true;
     call.has_teams = true;
     call.has_timer = true;
     Ok(Json(call))
@@ -185,6 +189,7 @@ pub fn let_in(
         has_signs: false,
         rounds: &[],
         has_line: false,
+        has_aside: false,
         has_teams: false,
         has_timer: false,
     })

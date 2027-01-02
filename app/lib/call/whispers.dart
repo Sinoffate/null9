@@ -156,3 +156,37 @@ class WhisperToMe {
   final List<WhisperDevice> others;
   final String code;
 }
+
+/// This person talks with a few others, and the rest of the call does not hear them.
+@immutable
+class CallAside {
+  const CallAside({
+    required this.people,
+    this.hearing = const {},
+    this.talking = const {},
+    this.isReady = false,
+    this.isOpen = false,
+    this.problem,
+  });
+
+  /// The [WhisperTarget.keyId] of what this person says there.
+  static const keyId = 'aside';
+
+  /// The user ids of everyone whom this person agreed to talk with and who is there.
+  final Set<String> people;
+
+  /// Those of [people] who have the keys to hear this person, from the keys themselves.
+  final Set<String> hearing;
+
+  /// Those of [people] who talk there now.
+  final Set<String> talking;
+
+  /// Whether someone would hear this person at once.
+  final bool isReady;
+
+  /// Whether someone hears this person now. Nobody else does then.
+  final bool isOpen;
+
+  /// Why it does not work, and will not start again by itself.
+  final WhisperProblem? problem;
+}
