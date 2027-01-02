@@ -3,7 +3,6 @@
 
 #include <flutter/plugin_registrar_windows.h>
 
-#include <cstdio>
 #include <memory>
 #include <utility>
 
@@ -22,11 +21,9 @@ class CardVideoRenderer : public FlutterVideoRenderer {
 
   void OnFrame(scoped_refptr<RTCVideoFrame> frame) override {
     newest_.Put([frame](hw_show::Picture& picture) {
-      const auto drawn = picture.Draw({frame->width(), frame->height(), frame->DataY(), frame->DataU(),
+      return picture.Draw({frame->width(), frame->height(), frame->DataY(), frame->DataU(),
                            frame->DataV(), frame->StrideY(), frame->StrideU(), frame->StrideV()},
                           frame->rotation());
-      std::fprintf(stderr, "DIAG draw %dx%d %d\n", frame->width(), frame->height(), (int)drawn.has_value()); std::fflush(stderr);
-      return drawn;
     });
     // Tells the app about it, and Flutter that there is something new.
     FlutterVideoRenderer::OnFrame(frame);
@@ -34,7 +31,6 @@ class CardVideoRenderer : public FlutterVideoRenderer {
 
   const FlutterDesktopGpuSurfaceDescriptor* Obtain() {
     const hw_show::Shown shown = newest_.Take();
-    std::fprintf(stderr, "DIAG take %p %d\n", (void*)shown.handle, shown.width); std::fflush(stderr);
     if (!shown.handle) return nullptr;
     descriptor_ = {};
     descriptor_.struct_size = sizeof(descriptor_);

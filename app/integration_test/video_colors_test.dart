@@ -72,7 +72,7 @@ void main() {
     final onCard = DynamicLibrary.open(
       'flutter_webrtc_plugin.dll',
     ).lookupFunction<Int32 Function(), int Function()>('null9_shows_on_card')();
-    debugPrint('on card: $onCard');
+    expect(onCard, 1, reason: 'the old way showed it');
 
     // The picture shows itself, smaller and smaller, and needs some time for that.
     late Uint8List wanted, got;
@@ -104,10 +104,9 @@ void main() {
         ),
       );
       difference = _difference(wanted, got);
-      debugPrint('$i: $difference ${renderer.value} ${boundary.size}');
     }
-    debugPrint('before: ${await _png(wanted)}');
-    debugPrint('now: ${await _png(got)}');
+    printOnFailure('before: ${await _png(wanted)}');
+    printOnFailure('now: ${await _png(got)}');
     expect(difference, lessThanOrEqualTo(4));
     // Two empty pictures would be alike, too.
     expect(_difference(wanted, _turnedOver(wanted)), greaterThan(20));
