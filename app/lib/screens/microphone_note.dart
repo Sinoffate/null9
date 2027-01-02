@@ -42,6 +42,11 @@ class MicrophoneNote extends StatelessWidget {
         'Connect one, and then unmute.',
         null,
       ),
+      MicrophoneProblem.listens => (
+        'You only listen',
+        'The big screen on a TV uses no microphone.',
+        null,
+      ),
     };
     final listening = isDeafened
         ? 'Nobody can hear you.'

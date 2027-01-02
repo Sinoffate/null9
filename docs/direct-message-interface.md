@@ -296,6 +296,7 @@ The plain text of an MLS message is JSON in UTF-8, up to 40,000 bytes:
 | `device_revoked` | `device_keys`: a list of the author's person's devices that nobody should trust any more. In the own conversation and in every other one | yes |
 | `backup` | `key`: the backup key, or `null` when it was turned off or waits for a new code. Only in the own conversation, from an approved device | yes |
 | `history` | `session_id`: the device it is for, `file`. Only in the own conversation, from an approved device | yes |
+| `history_files` | `session_id`: the device they are for, `files`: up to 10 of `{ "id", "sent_as" }`. Only in the own conversation, from an approved device | yes |
 
 An app shows "This needs a newer version of Null9" for an unknown `kind` that isn't `quiet`, and also for
 a higher `v`. Something about a message that the app doesn't have is kept for when it arrives.
@@ -351,6 +352,14 @@ a higher `v`, and says that it needs a newer version. Then each conversation has
 - The new device takes `news` only for entries that it said were missing, and ignores any other word there.
 - The new device skips ids and numbers that it has. It ignores a line without `kind`, `message` and `news`. Anything else
   that doesn't fit makes the whole file unusable.
+
+**Files of older messages** follow the history file, if the person wants that. The old device uploads the sealed file that it
+keeps once more, byte for byte, as a file of the own conversation. A `history_files` entry then says which one it is: `id` is the
+file's id in the older message, and `sent_as` the new one, which is also in `file_ids`. It holds no key.
+
+- The new device first takes every `history` that waits. It then keeps a file only if a message that it has names `id`, and
+  the key in that message opens all of it. Anything else it drops. Either way it then deletes `sent_as` from the server.
+- The old device has at most 500 MB waiting there at once. It learns with `HEAD /files/{file}` which ones are gone.
 
 ## The locked backup
 

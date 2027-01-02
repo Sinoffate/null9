@@ -2,8 +2,7 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. [Link previews](#link-previews) can still change, because their security design
-is not done. A few points of [direct messages](#still-open-for-direct-messages) are open too.
+yet. A few points of [direct messages](#still-open-for-direct-messages) are open too.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -592,6 +591,10 @@ itself:
   came. The question stays until it is answered. After "Not now", "Copy your messages to it" is
   still there under "Your devices". If a copy is damaged or gone, the new device says so and what
   to do. A lost connection needs nobody: loading begins again, and sending brings the question back.
+- **Their files** come along if the person wants that. If there are any, "Copy your files too?" says how many and
+  how large, with "Only messages" and "Messages and files". Then the old device counts them, as in "3 of 12 files", with
+  "Stop". It says so when the rest waits for the new device. A file that didn't come says in its message that the
+  server has it no longer.
 - **"A device that you don't know can read this conversation"** is about a device under the person's
   own name. It stands in place of the message box in each conversation it is in, and a note at the top
   of every page leads there with "Look". Nothing is sent before "Remove it", or before both
@@ -781,30 +784,31 @@ address. Two people are friends once both agreed.
 
 ## Link previews
 
-For [#480](https://github.com/Sinoffate/null9/issues/480). Who fetches them, and whether they
-start turned on, is decided in [#471](https://github.com/Sinoffate/null9/issues/471).
+For [#480](https://github.com/Sinoffate/null9/issues/480). The sender's app fetches
+them, and they start turned on, as [decision 0029](../decisions/0029-the-senders-app-fetches-link-previews.md) says.
 
 ![A link with a title, a text and a picture, and one without a picture](desktop-link-preview.png)
 
 - **The card** stands below the message, with the site, the title, up to three lines of text and
   a picture of at most 420 by 240. The site comes first, because the rest is what a stranger
-  wrote. It is plain text, with nothing to press but the card.
+  wrote. It is never cut, because the end says where the link leads. It is plain text, with nothing to press but the card.
 - **The link** itself stays as it was typed. The card opens it with the same question as the link.
 - **At most three** cards for each message. Several links to one page are one card.
-- **The author** can remove a card, with the cross on it. It is gone for everyone and does not come
-  back when the message is edited. Whoever may delete the message can do it too.
+- **The author** can remove a card, with the cross on it. The app asks first. The card is then gone
+  for everyone and does not come back when the message is edited. Whoever may delete the message can do it too.
 - **While it loads** nothing shows, so that a card never pushes away what someone reads. It
   appears when it is complete, and the list keeps its place.
 - **If there is none,** the link stays alone, without an error.
 - **Turning them off** is in the settings for the look, with a sentence on who learns what. The
   host's switch is in the settings of the server.
-- With "Load pictures by themselves" turned off, the picture waits for a press here too.
+- With "Load pictures by themselves" turned off, the picture waits for a press here too. Links that this person sends
+  get a card without a picture.
 - A screen reader reads "Preview from maps.example: Snow peaks, a map for 24 players", once.
-- In direct messages there are none, unless #471 finds a safe way.
+- In direct messages there are none yet. Decision 0029 says how they could.
 - On Android the card is as wide as the messages.
 
 | From | What |
 | --- | --- |
-| The server or the app, as #471 decides | Site, title, text and picture of a link, already checked |
+| The app of whoever sends the link, through the server | Site, title, text and picture of a link, already checked |
 | | That a card was removed |
 | | Whether the host allows previews |

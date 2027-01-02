@@ -9,8 +9,12 @@ import '../theme/look.dart';
 import 'theme_attachment.dart';
 
 /// The channels where the person may post a file, on the server on screen.
-List<Channel> channelsForThemes(Session session) => [
-  if (session.server case final server? when server.maxFileBytes != null)
+List<Channel> channelsForThemes(Session session) =>
+    channelsForFiles(session.server);
+
+/// The channels of [server] where the person may post a file.
+List<Channel> channelsForFiles(ServerDetails? server) => [
+  if (server != null && server.maxFileBytes != null)
     for (final channel in server.channels)
       if (channel.kind == ChannelKind.text &&
           channel.may('send_messages') &&
@@ -18,18 +22,18 @@ List<Channel> channelsForThemes(Session session) => [
         channel,
 ];
 
-/// Posts [file] in [channel], and says how that went. [what] is what it is called.
+/// Posts [words], [file] or both in [channel], and says how that went. [what] is what it is called.
 void postInChannel(
   ScaffoldMessengerState messenger,
   Session session,
   Channel channel,
-  OutgoingFile file, {
+  OutgoingFile? file, {
   required String what,
   String words = '',
 }) {
   final timeline = session.timelineOf(channel);
   final before = timeline.pending.toSet();
-  final sending = timeline.send(words, files: [file]);
+  final sending = timeline.send(words, files: [?file]);
   final message = timeline.pending.firstWhere((m) => !before.contains(m));
   final name = channel.name;
   unawaited(

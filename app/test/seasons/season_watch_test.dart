@@ -152,7 +152,7 @@ void main() {
   testWidgets('other interfaces have none', (tester) async {
     final watch = SeasonWatch(settings, calls, clock: () => onTheDay);
     addTearDown(watch.dispose);
-    settings.interface = offeredInterfaces.first.id;
+    settings.interface = offeredInterfaces(settings).first.id;
     expect(watch.season, isNull);
     settings.interface = null;
     expect(watch.season, Season.snow);

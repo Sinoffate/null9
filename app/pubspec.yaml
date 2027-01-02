@@ -16,6 +16,7 @@ workspace:
   - packages/voice_cleaner
   - packages/voice_effects
   - packages/voice_messages
+  - packages/screenshot
 
 dependencies:
   flutter:
@@ -44,6 +45,8 @@ dependencies:
     path: packages/speech
   voice_cleaner:
     path: packages/voice_cleaner
+  screenshot:
+    path: packages/screenshot
   voice_messages:
     path: packages/voice_messages
   connectivity_plus_platform_interface: 2.1.0
@@ -86,6 +89,9 @@ flutter:
     - CHANGELOG.md
     # The keys that updates must be signed with.
     - release-keys/
+    # The page with YouTube's player.
+    - youtube/page.html
+    - youtube/WebView2-LICENSE.txt
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
     # The font for people who choose it, read only then. Its licence asks for unchanged files.

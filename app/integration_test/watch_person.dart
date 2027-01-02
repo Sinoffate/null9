@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart'
@@ -27,8 +28,9 @@ Future<void> until(
   String what,
   bool Function() isTrue, [
   String Function()? seen,
+  Duration patience = const Duration(seconds: 25),
 ]) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 25));
+  final deadline = DateTime.now().add(patience);
   while (!isTrue()) {
     if (DateTime.now().isAfter(deadline)) {
       fail('Timed out waiting until $what. ${seen?.call() ?? ''}');
@@ -144,6 +146,7 @@ class WatchPerson {
     String? onCard,
     WatchingShares? watching,
     CallCameras? cameras,
+    VoiceSettings settings = const VoiceSettings(threshold: 0),
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
@@ -182,7 +185,7 @@ class WatchPerson {
           await connectLive(address, made.token),
         );
       },
-      voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
+      voice: voiceFor(service, settings: settings),
       onEnded: (end) => fail('$end'),
     );
     person = WatchPerson(session, service);
@@ -260,6 +263,8 @@ class WatchPerson {
   }
 
   Future<void> sees(WatchPerson sharer) async {
+    // No screen shows it here, and a picture that nobody sees stops coming in after a while.
+    watching.place(watched.id, this, const Size(1920, 1080));
     await until('there is a picture', () => watched.hasPicture, describe);
     await expectPictures();
   }

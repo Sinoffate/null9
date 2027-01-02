@@ -18,6 +18,7 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import '../times/moment.dart';
 import '../whispers/whisper_windows.dart' show keepWhisperChoice;
 import 'models.dart';
 
@@ -325,7 +326,9 @@ class _ReportWindowState extends State<_ReportWindow> {
   Widget _about(BuildContext context) => switch (widget.subject) {
     ReportedMessage(:final message) => _Quote(
       title: '$_name, ${momentText(context, message.createdAt)}',
-      text: message.body.isEmpty ? 'A message with files' : message.body,
+      text: message.body.isEmpty
+          ? 'A message with files'
+          : withoutMomentMarks(message.body),
       note: message.body.isEmpty ? _dontPass : null,
     ),
     // Never the picture itself.
@@ -414,7 +417,7 @@ class _ReportWindowState extends State<_ReportWindow> {
               visualDensity: VisualDensity.compact,
               value: _chosen.contains(text.id),
               title: Text(
-                StreamerScope.safeText(context, text.body),
+                StreamerScope.safeText(context, withoutMomentMarks(text.body)),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
               ),

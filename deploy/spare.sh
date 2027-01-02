@@ -84,8 +84,8 @@ prepare() {
 }
 is_name() { printf %s "$1" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+'; }
 is_key() { printf %s "$1" | grep -Eqx '[0-9a-f]{64}'; }
-# The login service chose this one, so it can look like anything on one line.
-is_client_secret() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
+# Another program chose these, so they can look like anything on one line.
+is_foreign_key() { printf %s "$1" | LC_ALL=C grep -Eqx '[ -~]{1,500}'; }
 
 # Whether the machine in charge is one that move.sh took this server to.
 has_moved() { [ -n "$number" ] && [ -z "$(setting NULL9_MACHINE_ADDRESS)" ] && [ "$(in_charge)" != "$number" ]; }
@@ -320,7 +320,7 @@ renew() {
 # already.
 finish_new_key() {
     if [ ! -s secrets/new-two-factor-key ] && [ ! -s secrets/new-spare-key ]; then return 0; fi
-    dc stop server > /dev/null 2>&1
+    stop server || fail "the server did not stop"
     for key in two-factor-key:reseal-two-factor spare-key:sign-record-again; do
         new=secrets/new-${key%:*}
         [ -s "$new" ] || continue
@@ -360,6 +360,10 @@ remove() {
         echo "- The spare can still ask your login service as Null9. Once this is done, make a new"
         echo "  client secret there, end all sign-ins of Null9, and take out the spare's address."
         echo "  docs/self-hosting.md says how."
+    fi
+    if [ -s secrets/ai-key ]; then
+        echo "- The spare also has the key of your own AI. Make a new one there, and put it in"
+        echo "  secrets/ai-key."
     fi
     is_yes || fail "nothing was changed"
     echo "$1" > spare/removing
@@ -484,7 +488,7 @@ same. Update this machine, or run setup.sh with the main's address. The code sti
         value=$(given "$key")
         [ -n "$value" ] || continue
         check=is_key
-        [ "$key" != login-client-secret ] || check=is_client_secret
+        case $key in login-client-secret | ai-key) check=is_foreign_key ;; esac
         "$check" "$value" || fail "the main machine gave a $key that is not one"
         printf %s "$value" > secrets/new-key
         give secrets/new-key

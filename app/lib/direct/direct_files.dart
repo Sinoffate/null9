@@ -26,12 +26,20 @@ class DirectFiles {
   /// A day more than the server keeps files, because clocks differ.
   static const _longest = Duration(days: 31);
 
+  /// How long a file may take to get to the server after its message.
+  static var mayBeLate = const Duration(hours: 1);
+
   /// What is on this device.
   final _here = <String>{};
 
-  /// Until when a file has to be saved. Null if it is here, or still comes by itself.
+  /// Until when a file has to be saved. Null if it is here, or still comes by itself. In the
+  /// past if the server has it no more.
   DateTime? loadBy(SealedFile file, DateTime sentAt) {
     if (_here.contains(file.id)) return null;
+    if (_absent.contains(file.id) &&
+        !DateTime.now().isBefore(sentAt.add(mayBeLate))) {
+      return sentAt;
+    }
     final end = sentAt.add(_keptFor);
     return file.size <= largest && end.isAfter(DateTime.now()) ? null : end;
   }
@@ -220,17 +228,28 @@ class DirectFiles {
       },
     );
     _here.add(id);
+    final wasAbsent = _absent.remove(id);
     if (!isNew) return;
     links?.tellHave(id);
     _checkOpen();
     // It no longer has to say until when it is there.
-    if (file.size > largest) _direct.showAgain(place?.conversation);
+    if (wasAbsent || file.size > largest) {
+      _direct.showAgain(place?.conversation);
+    }
     _had.add(id);
     await _write(_hadNote, _had);
     _direct.run(_tell);
   }
 
-  /// The same for a file that the person waits for. If the server has it no more, this looks
+  /// Takes [file] from another device of this person, which sent it again as [sentAs].
+  Future<void> bringCopied(SealedFile file, String sentAs) async {
+    await _files.bring(file, sentAs: sentAs, onProgress: (_) => _checkOpen());
+    _here.add(file.id);
+    _absent.remove(file.id);
+    _direct.showAgain(_places[file.id]?.conversation);
+  }
+
+  /// Makes sure that a file is here that the person waits for. If the server has it no more, this looks
   /// for another device that does.
   Future<void> bringNow(
     SealedFile file, {
@@ -341,6 +360,7 @@ class DirectFiles {
           _looksAgain = true;
         } else {
           _absent.add(file.id);
+          _direct.showAgain(one.conversationId);
         }
       } on FileSystemException {
         // The disk may be full. The server keeps it for now.

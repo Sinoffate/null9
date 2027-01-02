@@ -90,6 +90,19 @@ void main() {
     expect(readable.isReadable('t'), isFalse);
   });
 
+  test('counts how long nothing can be read', () {
+    sound(100, 96000);
+    for (var i = 1; i <= 3; i++) {
+      sound(100 + i * 100, 96000);
+      expect(readable.timesStalled('t'), i);
+    }
+    // Nothing came, which says nothing.
+    sound(400, 96000);
+    expect(readable.timesStalled('t'), 3);
+    sound(500, 97000);
+    expect(readable.timesStalled('t'), 0);
+  });
+
   test('a stream that starts again counts from its new start', () {
     sound(1000, 96000);
     expect(sound(10, 0), isTrue);

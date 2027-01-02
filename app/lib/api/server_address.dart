@@ -49,7 +49,14 @@ class ServerAddress {
   /// What the link of an invite opens in a browser.
   Uri get invitePage => _base.replace(path: '/invite');
 
+  /// The same for the link of a guest pass.
+  Uri get guestPage => _base.replace(path: '/guest');
+
   Uri get live => _socket('/live');
+  Uri get liveGuest => _socket('/guest/live');
+  Uri guestTerminal(String groupId) =>
+      _socket('/guest/terminals/$groupId/live');
+  Uri terminal(String groupId) => _socket('/terminals/$groupId/live');
   Uri liveNotifications({required bool withStreams}) =>
       _socket('/me/notifications/live')
           .replace(query: withStreams ? 'streams=true' : null);

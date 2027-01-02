@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../certificates/card_order.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
@@ -223,9 +224,11 @@ class RestsSoon extends StatelessWidget {
         "Your login service can't confirm your sign-in. "
         '${isInCall ? 'Your call ends then too. ' : ''}'
         'If it works again before, this goes away.',
-    action: OutlinedButton(
-      onPressed: onDismiss,
-      child: const Text('All right'),
+    action: Careful(
+      child: OutlinedButton(
+        onPressed: onDismiss,
+        child: const Text('All right'),
+      ),
     ),
   );
 }

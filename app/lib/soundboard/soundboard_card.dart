@@ -135,6 +135,7 @@ class SoundboardCard extends StatelessWidget {
               child: _SoundButton(
                 sound: sound,
                 position: board.playing?.id == sound.id ? board.position : null,
+                isHeld: board.playing?.id == sound.id && board.isHeld,
                 hotkey: hotkeys?.choices[SoundHotkey(sound.id)]?.label,
                 onPress: whyNot == null ? () => onPress(sound) : null,
               ),
@@ -149,6 +150,7 @@ class _SoundButton extends StatelessWidget {
   const _SoundButton({
     required this.sound,
     required this.position,
+    required this.isHeld,
     required this.hotkey,
     required this.onPress,
   });
@@ -157,6 +159,9 @@ class _SoundButton extends StatelessWidget {
 
   /// How much of it has played, or null while it does not.
   final Duration? position;
+
+  /// Whether it waits for the typed line that is read now.
+  final bool isHeld;
   final String? hotkey;
   final VoidCallback? onPress;
 
@@ -177,7 +182,7 @@ class _SoundButton extends StatelessWidget {
       // The seconds would be read out one after the other.
       label: [
         isPlaying ? 'Stop ${sound.name}' : 'Play ${sound.name}',
-        length,
+        isHeld ? 'comes after your line' : length,
         if (hotkey case final key?) 'key $key',
       ].join(', '),
       excludeSemantics: true,
@@ -211,7 +216,9 @@ class _SoundButton extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    isPlaying
+                    isHeld
+                        ? 'Comes after your line'
+                        : isPlaying
                         ? 'Playing, ${position.inSeconds} of $length'
                         : length,
                     style: TextStyle(

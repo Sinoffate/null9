@@ -45,7 +45,7 @@ class InterfacePicker extends StatelessWidget {
                   isChosen: chosen == null,
                   onTap: () => settings.interface = null,
                 ),
-                for (final one in offeredInterfaces)
+                for (final one in offeredInterfaces(settings))
                   _Card(
                     name: one.name,
                     about: one.about,

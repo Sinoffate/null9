@@ -8,6 +8,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+import 'terminals.dart';
+
 // These functions are ignored because they are not marked as `pub`: `channel`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ListenerGroup>>
@@ -62,11 +64,35 @@ abstract class ListenerGroup implements RustOpaqueInterface {
     welcome: welcome,
   );
 
+  /// The same for a terminal that `sharer` shares.
+  static ListenerGroup joinTerminal({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+    required String sharer,
+    required PlatformInt64 epoch,
+    required List<int> confirmationTag,
+    required List<int> welcome,
+  }) => RustLib.instance.api.crateWhispersListenerGroupJoinTerminal(
+    device: device,
+    groupId: groupId,
+    serverKey: serverKey,
+    channelId: channelId,
+    sharer: sharer,
+    epoch: epoch,
+    confirmationTag: confirmationTag,
+    welcome: welcome,
+  );
+
   /// The key to decrypt the whisper with in this epoch. Overwrite it after use.
   Uint8List mediaKey();
 
   /// The speaker, and then everyone who hears it in this channel.
   List<CallMember> members();
+
+  /// Opens a message of the terminal, and checks every value in it.
+  TerminalNews open({required List<int> message});
 
   /// Twelve groups of five digits that only this device and `other` can compare.
   Uint32List personCode({required String other});
@@ -126,6 +152,20 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
     channelId: channelId,
   );
 
+  /// The same for a terminal that this device shares in that channel. It has no keys, only
+  /// messages.
+  static SpeakerGroup createForTerminal({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+  }) => RustLib.instance.api.crateWhispersSpeakerGroupCreateForTerminal(
+    device: device,
+    groupId: groupId,
+    serverKey: serverKey,
+    channelId: channelId,
+  );
+
   PlatformInt64 epoch();
 
   /// Whether the last list removes someone. Send nothing until that commit is accepted, and
@@ -151,6 +191,14 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
     required PlatformInt64 epoch,
     required List<int> commit,
   });
+
+  /// Tells everyone who watches the terminal that there is a pause.
+  Uint8List sealPause();
+
+  /// Seals a picture from the program of the terminal for everyone who watches. Nothing
+  /// that a viewer would refuse can be sealed, and nothing while someone is about to come
+  /// or go.
+  Uint8List sealPicture({required List<int> picture});
 
   void setProposals({
     required PlatformInt64 epoch,

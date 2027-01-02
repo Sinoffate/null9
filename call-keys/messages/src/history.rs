@@ -116,17 +116,14 @@ impl<'a> Kept<'a> {
             None if opened.quiet => ("other", None),
             None => ("newer", None),
         };
-        let is_for = match &opened.content {
-            Some(Content::History { session_id, .. }) => Some(*session_id),
-            _ => None,
-        };
+        let is_for = opened.content.as_ref().and_then(Content::is_for);
         Self { id: opened.id, kind, about, content: Some(text), is_for }
     }
 
     /// Whether it belongs into a copy for another device: what people see, and what changes
     /// that. Not what is about devices.
     pub fn goes_along(&self) -> bool {
-        !matches!(self.kind, "other" | "history" | "backup")
+        !matches!(self.kind, "other" | "history" | "history_files" | "backup")
     }
 }
 
@@ -208,7 +205,7 @@ impl Change<'_> {
             // Only a group has a name, and copies and the key of the backup come only from the
             // person's own devices.
             ("name", Kind::Own(_) | Kind::Pair(..)) => "other",
-            ("history" | "backup", Kind::Pair(..) | Kind::Group) => "other",
+            ("history" | "history_files" | "backup", Kind::Pair(..) | Kind::Group) => "other",
             (kind, _) => kind,
         };
         // The key of a copy is only of use to the device that it is for.

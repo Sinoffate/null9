@@ -101,11 +101,13 @@ extension SeasonChoices on Settings {
       setChoice(_to(season), day.code);
 
   /// The days of [season]. Null while it is off, or one of the two is not chosen.
-  SeasonDays? daysOf(Season season) =>
-      switch ((firstDayOf(season), lastDayOf(season))) {
-        (final from?, final to?) when hasSeason(season) => SeasonDays(from, to),
-        _ => null,
-      };
+  SeasonDays? daysOf(Season season) {
+    if (!hasSeason(season)) return null;
+    return switch ((firstDayOf(season), lastDayOf(season))) {
+      (final from?, final to?) => SeasonDays(from, to),
+      _ => null,
+    };
+  }
 
   /// What shows on [day]. Of several, the one with the fewest days, or nobody would ever see
   /// fireworks in winter.

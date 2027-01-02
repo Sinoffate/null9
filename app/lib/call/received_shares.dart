@@ -21,6 +21,9 @@ abstract interface class ShareReceiver {
   /// The picture of a share, once it can be shown.
   VideoTrack? trackOf(Watch watch);
 
+  /// Whether the sharer stopped the picture for now, as the media server says.
+  bool isPaused(Watch watch);
+
   /// Whether a share comes with sound that can be heard, or with the sharer's voice.
   bool hasSound(Watch watch);
 
@@ -79,6 +82,13 @@ class ReceivedShares implements ShareReceiver {
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
+    }
+    for (final MapEntry(key: (watch, track), value: received)
+        in _open.entries) {
+      final publication = received.publication;
+      // The kit takes this only once the picture is there.
+      if (track != WatchTrack.picture || publication.track == null) continue;
+      (watch.isResting ? publication.disable() : publication.enable()).ignore();
     }
     // It can arrive after we no longer want it.
     final kept = {...publications};
@@ -148,14 +158,18 @@ class ReceivedShares implements ShareReceiver {
 
   /// Someone who can't play a newer format gets H.264 instead, with everyone else who
   /// watches.
-  void _unreadable(TrackPublication publication, String? codec) {
-    final format = ShareFormat.newer
-        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
-        .firstOrNull;
+  void _unreadable(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  }) {
+    final format = ShareFormat.ofCodec(codec);
     if (format == null) return;
     for (final MapEntry(key: (watch, _), value: received)
         in _open.entries.toList()) {
-      if (received.publication == publication) watch.cannotPlay(format);
+      if (received.publication == publication) {
+        watch.cannotPlay(format, hasPlayed: hasPlayed);
+      }
     }
   }
 
@@ -177,9 +191,10 @@ class ReceivedShares implements ShareReceiver {
   }
 
   /// Keeps only what is shown now. Its sound is kept as it came, however loud it is here.
+  /// Whoever pauses their share can mean to take back what they just showed.
   void _keep() => _kept.keep({
     for (final (watch, track) in _open.keys)
-      if (track == WatchTrack.picture && watch.isKept)
+      if (track == WatchTrack.picture && watch.isKept && !isPaused(watch))
         if (_trackToKeep(watch, track) case final picture?)
           watch: (
             picture: picture,
@@ -202,6 +217,10 @@ class ReceivedShares implements ShareReceiver {
   KeptNow? keptOf(Watch watch) => _kept.read(watch);
 
   bool hasPicture(Watch watch) => trackOf(watch) != null;
+
+  @override
+  bool isPaused(Watch watch) =>
+      _open[(watch, WatchTrack.picture)]?.publication.muted ?? false;
 
   @override
   VideoTrack? trackOf(Watch watch) {

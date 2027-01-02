@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,7 @@ import 'package:livekit_client/livekit_client.dart'
         TrackSource,
         TrackType;
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
@@ -38,6 +40,36 @@ String _inWords(StreamDetails one) =>
     '${one.roundTrip}, held ${one.held}, lost ${one.lost}, skipped '
     '${one.skipped}, ${one.codec}, hardware ${one.usesHardware}, '
     '${one.trouble}';
+
+/// Waits until the whole picture that [viewer] gets has this color, about.
+Future<void> _untilAllIs(WatchPerson viewer, (int, int, int) color) async {
+  final (red, green, blue) = color;
+  var seen = '';
+  for (var i = 0; i < 50; i++) {
+    final track = viewer.watching.trackOf(viewer.watched)!.mediaStreamTrack;
+    final bytes = (await track.captureFrame()).asUint8List();
+    final image = (await (await ui.instantiateImageCodec(
+      bytes,
+    )).getNextFrame()).image;
+    final pixels = (await image.toByteData())!.buffer.asUint8List();
+    image.dispose();
+    var isRight = true;
+    for (var at = 0; at < pixels.length; at += 4 * 97) {
+      final off = [
+        (pixels[at] - red).abs(),
+        (pixels[at + 1] - green).abs(),
+        (pixels[at + 2] - blue).abs(),
+      ];
+      if (off.every((one) => one < 24)) continue;
+      isRight = false;
+      seen = '${pixels.sublist(at, at + 3)} at ${at ~/ 4}';
+      break;
+    }
+    if (isRight) return;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  fail('There is something else: $seen');
+}
 
 /// The voice that a test makes up.
 class _Heard {
@@ -184,6 +216,74 @@ void main() {
           expect(sharer.own, isNull);
         });
 
+        testWidgets('the pause card covers it, also for who comes later', (
+          tester,
+        ) async {
+          final sharer = await inCall(withSharePart: withSharePart);
+          final inside = await inCall();
+          final outside = await person();
+          await sharer.share();
+          for (final viewer in [inside, outside]) {
+            await viewer.watch(sharer, call.channel);
+            expect(viewer.watched.isPausedBySharer, isFalse);
+          }
+          Covering covering() => sharer.service.state.value.covering;
+
+          sharer.service.cover(const Cover(color: CoverColor(200, 30, 90)));
+          await until('it is covered', () => covering().isDone);
+          expect(covering(), withSharePart ? Covering.shown : Covering.stopped);
+          final late = await person();
+          if (withSharePart) await late.watch(sharer, call.channel);
+          for (final viewer in [inside, outside, if (withSharePart) late]) {
+            if (withSharePart) {
+              expect(viewer.watched.isPausedBySharer, isFalse);
+              await _untilAllIs(viewer, (200, 30, 90));
+            } else {
+              await until(
+                'they see that it is paused',
+                () => viewer.watched.isPausedBySharer,
+              );
+              // Only blank pictures were left.
+              await Future<void>.delayed(const Duration(seconds: 1));
+              final before = await viewer.pictures();
+              await Future<void>.delayed(const Duration(seconds: 2));
+              expect(await viewer.pictures(), lessThan(before + 3));
+            }
+          }
+          if (!withSharePart) {
+            late.watching.watch(call.channel, sharer.id);
+            await until('they are told', () => late.watched.isPausedBySharer);
+          }
+
+          // New keys for everyone change nothing.
+          await late.join(call.channel);
+          await until(
+            'they are in the call',
+            () => late.service.state.value.isPrivate,
+          );
+          expect(covering().isDone, isTrue);
+
+          sharer.service.cover(null);
+          expect(covering(), Covering.off);
+          for (final viewer in [inside, outside, late]) {
+            await until(
+              'it is back',
+              () => !viewer.watched.isPausedBySharer,
+              viewer.describe,
+            );
+            await viewer.sees(sharer);
+          }
+
+          // The next share starts without the card.
+          sharer.service.cover(const Cover(color: CoverColor(200, 30, 90)));
+          await sharer.service.stopShare();
+          await until('it is over', () => inside.watched.end == WatchEnd.over);
+          await sharer.share();
+          expect(covering(), Covering.off);
+          await inside.watch(sharer, call.channel);
+          expect(inside.watched.isPausedBySharer, isFalse);
+        });
+
         testWidgets('a viewer comes into the call and leaves it again', (
           tester,
         ) async {
@@ -294,6 +394,21 @@ void main() {
       await outside.incoming('keyFramesDecoded'),
       greaterThan(keyFrames + 2),
     );
+
+    // Whoever pauses a share takes back what was kept of it.
+    sharer.service.cover(const Cover(color: CoverColor(200, 30, 90)));
+    for (final one in [inside, outside]) {
+      await until('it is paused', () => one.watched.isPausedBySharer);
+      expect(keptBy(one), isNull);
+    }
+    sharer.service.cover(null);
+    for (final one in [inside, outside]) {
+      await until(
+        'twelve seconds are kept again',
+        () => (keptBy(one)?.length ?? Duration.zero).inSeconds >= 12,
+        () => '${keptBy(one)}',
+      );
+    }
 
     // Coming into the call, the picture moves to another connection, and starts anew.
     final before = keptBy(outside)!.length;
@@ -416,6 +531,27 @@ void main() {
           // Neither the microphone nor the call, which this app plays, is in it.
           expect(tones[440]!.$1, lessThan(5));
           expect(tones[440]!.$2, lessThan(5));
+        }
+        // Under the pause card, the computer is silent unless the person keeps its sound.
+        const color = CoverColor(200, 30, 90);
+        for (final (cover, isHeard) in [
+          (const Cover(color: color), false),
+          (const Cover(color: color, keepsSound: true), true),
+          (const Cover(color: color), false),
+          (null, true),
+        ]) {
+          sharer.service.cover(cover);
+          await until(
+            'the card is as asked',
+            () => sharer.service.state.value.covering.isDone == (cover != null),
+          );
+          await Future<void>.delayed(const Duration(seconds: 2));
+          final tones = await tonesOf(
+            inside.soundOf(inside.service.room, isShare: true)!,
+          );
+          debugPrint('share, covered by $cover: $tones');
+          expect(tones[1000]!.$1, isHeard ? greaterThan(3000) : lessThan(5));
+          expect(inside.watched.end, isNull);
         }
         // All of them are in one app here. What it plays confuses its echo removal, so
         // it has to be quiet before the voice is worth looking at.
@@ -779,7 +915,7 @@ void main() {
 
       // As an older app, or one on Android.
       final older = await person();
-      older.watching.playableFormats = const {};
+      ShareFormat.playedHere.forEach(older.watching.cannotPlay);
       await older.watch(sharer, call.channel);
       await comesAs(older, 'H264');
       await comesAs(viewer, 'H264');

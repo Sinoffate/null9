@@ -134,7 +134,7 @@ void main() {
   });
 
   testWidgets('says that other interfaces have none', (tester) async {
-    final other = offeredInterfaces.first;
+    final other = offeredInterfaces(settings).first;
     settings.interface = other.id;
     await open(tester);
     await findOnLook(tester, find.text('Not in ${other.name}'));

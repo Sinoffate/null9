@@ -222,6 +222,15 @@ HWND MakeWindow(const POINT& corner) {
   return window;
 }
 
+void InvertWindow(HWND window) {
+  RECT area;
+  GetClientRect(window, &area);
+  const HDC dc = GetDC(window);
+  InvertRect(dc, &area);
+  GdiFlush();
+  ReleaseDC(window, dc);
+}
+
 void Wait(int milliseconds) {
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
   while (std::chrono::steady_clock::now() < end) {
@@ -355,6 +364,25 @@ void TestScreen(int number, const hdr_share::Display& display) {
   has_picture = Capture(*share, of_screen) == hdr_share::Answer::kNew;
   Check(has_picture, "The screen gives a picture" + Reason(*share));
   CheckPatches("Screen", of_screen, 100, 100, display.is_hdr);
+
+  share = hdr_share::ForWindow(id, {false, 80});
+  Capture(*share, ignored);
+  // It can still wake up for pictures that are gone already.
+  for (int i = 0; i < 20 && share->WaitForNew(std::chrono::milliseconds(100)); i++) {
+    share->Next([&](const hdr_share::Planes& planes) { ignored.Take(planes); });
+  }
+  auto start = std::chrono::steady_clock::now();
+  const bool came = share->WaitForNew(std::chrono::milliseconds(300));
+  const auto waited = std::chrono::steady_clock::now() - start;
+  Check(!came && waited >= std::chrono::milliseconds(280), "No picture of a still window comes");
+  InvertWindow(window);
+  start = std::chrono::steady_clock::now();
+  const bool is_new =
+      share->WaitForNew(std::chrono::seconds(2)) &&
+      share->Next([&](const hdr_share::Planes& planes) { ignored.Take(planes); }) ==
+          hdr_share::Answer::kNew;
+  const std::chrono::duration<double, std::milli> after = std::chrono::steady_clock::now() - start;
+  Check(is_new, "A change wakes up whoever waits, after " + std::to_string(after.count()) + " ms");
 
   DrawLikeAGame(window, white);
 

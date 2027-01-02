@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/reading.dart';
 import '../title_trims.dart';
 import '../../api/models.dart';
+import '../../quick_switcher/call_spots.dart';
 import '../../recording/recording_parts.dart';
 import '../../screens/call_bar.dart';
 import '../../state/closed.dart';
@@ -439,7 +440,10 @@ class _RadioInterfaceState extends State<RadioInterface> {
                   ],
                 ),
               ),
-            if (call != null) _Keys(host: host, channel: call),
+            if (call != null)
+              CallSpot(
+                child: _Keys(host: host, channel: call),
+              ),
           ],
         );
       },
@@ -464,7 +468,7 @@ class _RadioInterfaceState extends State<RadioInterface> {
     final recorders = recordersInWords(host, room, callers);
     final names = [
       for (final caller in callers)
-        if (!caller.isMe) caller.name,
+        if (!caller.isMe) caller.nameInWords,
     ];
     final call = session.callChannel;
     return Column(

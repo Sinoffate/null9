@@ -60,6 +60,9 @@ class RunTimer extends ChangeNotifier {
   bool get isNewBest =>
       _phase == RunPhase.finished && _isFaster(_times.length - 1);
 
+  /// Whether the best times of this try are on the device already.
+  bool get isKept => _kept != _run;
+
   /// The splits that were done earlier than ever before.
   List<int> get fasterSplits => [
     for (var i = 0; i < _times.length; i++)

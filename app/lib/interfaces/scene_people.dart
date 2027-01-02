@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
 import '../recording/recording_parts.dart';
 import '../screens/caller_menu.dart';
 import '../screens/caller_sign.dart';
@@ -18,6 +20,7 @@ class SceneCaller {
   SceneCaller._(InterfaceHost host, this.channel, this.id, Caller caller)
     : name = host.session.nameIn(channel.id, id),
       isMe = id == host.session.account.id,
+      guest = host.session.guestSignOf(id),
       isInMyCall = channel.id == host.session.callChannel?.id,
       isTalking = host.session.isTalkingIn(channel.id, id),
       closed = host.session.closedIn(channel.id, id),
@@ -50,6 +53,12 @@ class SceneCaller {
   final Channel channel;
   final String id;
   final String name;
+
+  /// Whose guest they are. Null for everyone else.
+  final GuestSign? guest;
+
+  /// [name] for a sentence.
+  String get nameInWords => guest == null ? name : '$name (${guest!.inText})';
   final bool isMe;
 
   /// Whether this device can hear them.
@@ -81,6 +90,7 @@ class SceneCaller {
   /// Everything about them, for a screen reader and whoever points at them.
   String get inWords => [
     isMe ? '$name (you)' : name,
+    ?guest?.text,
     if (isRecording) 'Recording this call',
     if (isPriority) 'Priority speaker',
     if (isSharing) 'Sharing a screen',
@@ -185,14 +195,35 @@ class Places {
 
 /// The app's usual signs about someone: a warning, recording, muted and deafened.
 class CallerSigns extends StatelessWidget {
-  const CallerSigns(this.caller, {super.key});
+  const CallerSigns(this.caller, {super.key, this.isNarrow = false});
 
   final SceneCaller caller;
+
+  /// Whether there is only room for icons.
+  final bool isNarrow;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final guest = guestColour(palette, isOnList: true);
     final signs = [
+      if (caller.guest != null)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(guestIcon, size: 16, color: guest),
+            if (!isNarrow)
+              Text(
+                'Guest',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: guest,
+                ),
+              ),
+          ],
+        ),
       if (caller.sign case (:final trust, :final isBlocked, :final words)?
           when isBlocked || trust != null)
         Tooltip(

@@ -167,7 +167,13 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   List<DirectCopy> copies = const [];
 
   @override
-  Future<void> copyTo(OwnDevice device) => did('copy to ${device.sessionId}');
+  Future<({int files, int size})> filesToCopy() async => files;
+
+  ({int files, int size}) files = (files: 0, size: 0);
+
+  @override
+  Future<void> copyTo(OwnDevice device, {bool withFiles = false}) =>
+      did('copy to ${device.sessionId}${withFiles ? ' with files' : ''}');
 
   @override
   Future<void> closeCopy(DirectCopy copy) async {

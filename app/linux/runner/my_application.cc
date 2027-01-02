@@ -5,10 +5,12 @@
 #include "edge_window.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "links.h"
+#include "screenshots.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "window_frame.h"
 #include "window_memory.h"
+#include "youtube_window.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -86,7 +88,11 @@ static void my_application_activate(GApplication* application) {
   gdk_rgba_parse(&background_color, "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
-  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  // A web view can lie over a part of it.
+  GtkWidget* over = gtk_overlay_new();
+  gtk_widget_show(over);
+  gtk_container_add(GTK_CONTAINER(over), GTK_WIDGET(view));
+  gtk_container_add(GTK_CONTAINER(window), over);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
@@ -107,7 +113,10 @@ static void my_application_activate(GApplication* application) {
   links_start(window,
               fl_engine_get_binary_messenger(fl_view_get_engine(view)));
   stream_windows_start(window, view);
+  screenshots_start(window, view);
   window_frame_start(window, view);
+  youtube_window_start(window, GTK_OVERLAY(over),
+                       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

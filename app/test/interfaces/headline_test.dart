@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/interfaces/front_page/headline.dart';
+import 'package:null9/times/moment.dart';
 
 Message _message(
   String body, {
@@ -36,6 +37,18 @@ void main() {
       expect(_quote(words), words);
     }
     expect(_quote('two\n  lines'), 'two lines');
+  });
+
+  test('a headline says a time in the words it is given', () {
+    final message = _message(
+      'at ${writeMoment(DateTime.utc(2027, 1, 2, 17))}!',
+    );
+    String name(String id) => id;
+    expect(headlineOf(message, name), 'at 2 January 2027, 17:00 UTC!');
+    expect(
+      headlineOf(message, name, timeInWords: (moment) => 'day ${moment.day}'),
+      'at day 2!',
+    );
   });
 
   test('a poll is quoted by its question', () {

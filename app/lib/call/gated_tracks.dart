@@ -502,6 +502,22 @@ class GatedScreen extends LocalVideoTrack with _Gated {
   /// They can be inside each other.
   int _keeping = 0;
 
+  /// Whether viewers hear from the media server that there is no picture now, so that their
+  /// apps say "Paused". It only tells them: what goes out is up to [isAllowed]. The capture
+  /// goes on.
+  bool get isPaused => _isPaused;
+  var _isPaused = false;
+  set isPaused(bool isPaused) {
+    if (isPaused == _isPaused) return;
+    _isPaused = isPaused;
+    // One after the other, or the kit would leave out the second.
+    _pausing = _pausing
+        .then((_) => isPaused ? muteByPerson() : unmuteByPerson())
+        .onError((_, _) {});
+  }
+
+  Future<void> _pausing = Future.value();
+
   @override
   Future<bool> dispose() async => _keeping == 0 && await super.dispose();
 

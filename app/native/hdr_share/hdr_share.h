@@ -6,6 +6,7 @@
 // and converts it itself.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -38,6 +39,9 @@ class HdrShare {
   virtual Answer NextOnCard(const std::function<void(const OnCard&)>& take) = 0;
   // Gives the last picture once more. False if it is gone, or there was none yet.
   virtual bool Again(const std::function<void(const Planes&)>& take) = 0;
+  // After kSame, waits until there may be a newer picture. False if none came for so long, which
+  // is counted in whole milliseconds.
+  virtual bool WaitForNew(std::chrono::microseconds patience) = 0;
 
   // Windows' code for why it last failed, or 0.
   virtual int32_t failure() const = 0;

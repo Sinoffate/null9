@@ -104,12 +104,22 @@ void main() {
         Permit.sounds: false,
         Permit.unmute: false,
         Permit.joinOpen: false,
+        Permit.cover: true,
+        Permit.uncover: false,
       },
     );
     await tapOn(tester, switchOf('Unmute me'));
     await tapOn(tester, switchOf('Join a channel, muted'));
-    expect(programs.all.first.permits, {Permit.close, Permit.unmute});
-    expect(programs.all.last.permits, {Permit.close, Permit.join});
+    expect(programs.all.first.permits, {
+      Permit.close,
+      Permit.unmute,
+      Permit.cover,
+    });
+    expect(programs.all.last.permits, {
+      Permit.close,
+      Permit.join,
+      Permit.cover,
+    });
 
     final before = programs.all.first.keyHash;
     await tapOn(tester, find.text('Make a new key'));

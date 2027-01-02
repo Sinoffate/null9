@@ -25,7 +25,7 @@ constexpr size_t kLongestKeyFile = 1024;
 constexpr char kUsage[] =
     "Usage: null9 [--key-file FILE] COMMAND\n"
     "Commands: mute, unmute, deafen, undeafen, leave, join NAME, join-open NAME,\n"
-    "sound NAME, sound stop, state\n"
+    "sound NAME, sound stop, cover, uncover, state\n"
     "FILE holds the key of this program, from Null9 settings, under Control pad.\n"
     "\"-\" reads it from the input. NULL9_KEY_FILE can name the file instead.\n";
 
@@ -36,7 +36,8 @@ struct Word {
 constexpr Word kWords[] = {
     {"mute", false},     {"unmute", false}, {"deafen", false},
     {"undeafen", false}, {"leave", false},  {"join", true},
-    {"join-open", true}, {"sound", true},   {"state", false},
+    {"join-open", true}, {"sound", true},   {"cover", false},
+    {"uncover", false},  {"state", false},
 };
 constexpr char kKeyFile[] = "--key-file";
 

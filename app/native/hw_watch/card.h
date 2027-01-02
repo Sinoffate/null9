@@ -12,8 +12,8 @@ namespace hw_watch {
 void AllowCard(bool is_allowed);
 
 // Has a stream decoded by the program at this path. nullptr if that is not allowed or doesn't
-// work. After a few failures it stays nullptr, until somebody allows it anew: a driver that
-// can't do it would only delay every stream.
+// work. After a few failures it stays nullptr for that format, until somebody allows it anew: a
+// driver that can't do it would only delay every stream.
 std::unique_ptr<Stream> OpenOnCard(const std::wstring& path, const std::wstring& mode = L"card");
 
 }  // namespace hw_watch
