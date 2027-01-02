@@ -12,6 +12,7 @@ import 'package:null9/interfaces/game/game_interface.dart';
 import 'package:null9/interfaces/game/game_parts.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/profiles/person_picture.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/screens/timeline_view.dart';
 
 import '../interfaces/fake_edge.dart';
@@ -532,6 +533,35 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       }
     });
+  });
+
+  testDesktop('streamer mode hides invites in answers and server lines', (
+    tester,
+  ) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    final question = it.api.post('netcode', '@ai how do I join?', by: 'ann');
+    await it.open(tester);
+    await _hear(
+      tester,
+      Message(
+        id: 'line',
+        channelId: 'netcode',
+        seq: ++_seq,
+        authorId: deletedAccountId,
+        authorName: 'Null9',
+        body: 'Someone wrote null9.example.org/#SECRET1.',
+        nonce: 'line',
+        createdAt: DateTime.now(),
+        kind: MessageKind.server,
+      ),
+    );
+    await _openThread(tester, question);
+    await _hear(
+      tester,
+      _answer(question, 'Open null9.example.org/#SECRET2 now.'),
+    );
+    expect(find.textContaining('SECRET'), findsNothing);
+    expect(find.textContaining('(invite hidden)'), findsNWidgets(2));
   });
 
   // A television shows no text channels.

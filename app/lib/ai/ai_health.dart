@@ -11,7 +11,9 @@ import '../health/machine_health.dart';
 import '../message_body/message_body.dart' show openInBrowser;
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
+import '../short_commands/short_commands.dart' show hiddenText;
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'ai_machine.dart';
 
@@ -159,11 +161,13 @@ class _AiHealthState extends State<AiHealth> {
             ],
           ),
           if (advice != null) _said(advice.title, advice.text),
-          if (ai.model != null) ..._facts(ai),
+          if (ai.model != null) ..._facts(context, ai),
           if (test?.text case final text? when !isTesting)
             _said(
               'It answers',
-              text.isEmpty ? 'But without any text.' : '“$text”',
+              text.isEmpty
+                  ? 'But without any text.'
+                  : '“${StreamerScope.safeText(context, text)}”',
             ),
           if (ai.model == null)
             OutlinedButton.icon(
@@ -193,11 +197,14 @@ class _AiHealthState extends State<AiHealth> {
     ],
   );
 
-  List<Widget> _facts(AiMachine ai) => [
+  List<Widget> _facts(BuildContext context, AiMachine ai) => [
     for (final (name, value) in [
       ('Model', ai.model!),
       ('Members read', ai.words ?? ''),
-      ('Address', ai.address ?? ''),
+      (
+        'Address',
+        StreamerScope.hidesDetails(context) ? hiddenText : ai.address ?? '',
+      ),
       (
         'Where that is',
         switch (ai.place) {
@@ -251,12 +258,13 @@ class _AiHealthState extends State<AiHealth> {
         state: HealthState.fine,
       );
     }
+    final hides = StreamerScope.hidesDetails(context);
     if (ai.problem case (:final kind, :final since)) {
       final (title, text) = switch (kind) {
         AiProblem.noAnswer => (
           "The model doesn't answer",
-          'Since ${dateText(context, since)}. Is the program at ${ai.address} '
-              'running? Questions get "No answer came".',
+          'Since ${dateText(context, since)}. Is the program'
+              '${hides ? '' : ' at ${ai.address}'} running? Questions get "No answer came".',
         ),
         AiProblem.wrongModel => (
           'There is no model with this name',
@@ -283,7 +291,7 @@ class _AiHealthState extends State<AiHealth> {
       return (
         title: 'Others in your network could read along',
         text:
-            "The way to ${ai.address} isn't encrypted. Use https, Tailscale, or "
+            "The way to ${hides ? 'the model' : ai.address} isn't encrypted. Use https, Tailscale, or "
             'run the model on this machine.',
         state: HealthState.watch,
       );

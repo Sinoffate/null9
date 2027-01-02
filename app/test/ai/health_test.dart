@@ -5,6 +5,7 @@ import 'package:null9/ai/ai_machine.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/health/machine_health.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../health/health_samples.dart';
 import '../permissions/open_app.dart';
@@ -108,6 +109,23 @@ void main() {
         reason: title,
       );
     }
+  });
+
+  testDesktop('streamer mode hides the address of the model', (tester) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await it.openSettings(tester, 'Health');
+    expect(find.text('small:8b'), findsOneWidget);
+    for (final changes in [
+      const <String, Object?>{},
+      _problem('no_answer'),
+      const {'others_could_read': true, 'place': 'home_network'},
+    ]) {
+      it.api.ai.machine = _ai(changes);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      expect(find.textContaining('127.0.0.1'), findsNothing);
+    }
+    expect(find.textContaining('The way to the model'), findsOneWidget);
   });
 
   testDesktop('a server without such a thing shows nothing of it', (

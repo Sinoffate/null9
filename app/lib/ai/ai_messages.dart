@@ -12,6 +12,7 @@ import '../screens/message_tile.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'ai_frame.dart';
 import 'models.dart';
@@ -45,7 +46,7 @@ class ServerLine extends StatelessWidget {
             TextSpan(
               text: message.isDeleted
                   ? 'This message was deleted.'
-                  : message.body,
+                  : StreamerScope.safeText(context, message.body),
               children: [
                 TextSpan(
                   text: '  ${timeOf(context, message.createdAt)}',
@@ -232,7 +233,7 @@ class AiAnswerTile extends StatelessWidget {
                   children: [
                     // Never through the formatting of messages.
                     Text(
-                      answer.text,
+                      StreamerScope.safeText(context, answer.text),
                       style: const TextStyle(fontSize: 16, height: 1.5),
                     ),
                     if (answer.changed case final changed?)
@@ -311,7 +312,6 @@ class _AiQuestionStateState extends State<AiQuestionState> {
     try {
       await action(widget.question.id);
     } on ApiException catch (error) {
-      if (!mounted) return;
       if (!mounted) return;
       final problem = aiProblem(context, error);
       messenger.showSnackBar(
