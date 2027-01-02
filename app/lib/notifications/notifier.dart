@@ -495,6 +495,22 @@ class Notifier {
     _others[id]?.call(action);
   }
 
+  static const _timerId = -5;
+
+  /// Says that the timer of the call has ended.
+  Future<void> timeIsUp() async {
+    if (_settings.value.doNotDisturb) return;
+    await _inOrder(
+      () => _system.show(
+        const Notice(
+          id: _timerId,
+          title: 'Time is up',
+          body: 'The timer in your call has ended.',
+        ),
+      ),
+    );
+  }
+
   static const _turnId = -9;
 
   /// Says that it is this person's turn at the table of their call.

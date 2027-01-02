@@ -49,6 +49,7 @@ void main() {
       // Nothing closes or opens with these.
       if (tone == Tone.stillThere || tone == Tone.hand) continue;
       if (ToneSettings.joining.single.contains(tone)) continue;
+      if (ToneSettings.timer.single.contains(tone)) continue;
       final rises = const {
         Tone.unmute,
         Tone.undeafen,

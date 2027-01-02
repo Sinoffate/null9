@@ -35,7 +35,14 @@ enum Tone {
   counted('A hotkey counted', [659, 880], minVolume: 0),
 
   /// It did not, for example without a connection.
-  notCounted('A hotkey did not count', [392, 330], minVolume: 0);
+  notCounted('A hotkey did not count', [392, 330], minVolume: 0),
+
+  /// A round of a timer is over, or all of it. It climbs a whole octave and stays there,
+  /// and is the longest of all.
+  timeUp('Time is up', [523, 784, 1047, 1047], minVolume: 0),
+
+  /// The break between two rounds is over.
+  breakOver('Break is over', [784, 523, 523, 784], minVolume: 0);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 

@@ -144,6 +144,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new

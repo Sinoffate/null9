@@ -40,6 +40,7 @@ import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/in_reach.dart';
+import '../timer/timer_sign.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -816,6 +817,7 @@ class CallBar extends StatelessWidget {
         sleepTimer,
         starter,
         settings,
+        session.timer,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -941,6 +943,11 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        // A phone has less room, and the page of the call has the timer itself.
+        final timer =
+            isIn && session.timer.timer != null && !(isPhone && isCallOpen)
+            ? opens(TimerLine(timers: session.timer))
+            : null;
         final started = isIn && (starter?.hasJustJoined ?? false)
             ? const StartSign()
             : null;
@@ -1025,6 +1032,7 @@ class CallBar extends StatelessWidget {
             if (!isTitleAbove) ?started,
             ?seen,
             ?reading,
+            if (!isTitleAbove) ?timer,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
@@ -1163,6 +1171,7 @@ class CallBar extends StatelessWidget {
                       ?night,
                       ?ownSigns,
                       ?sleeps,
+                      ?timer,
                       ?started,
                       ?trouble,
                       ?music,
@@ -1265,7 +1274,13 @@ class CallBar extends StatelessWidget {
             if (!isTyping)
               Wrap(
                 spacing: 16,
-                children: [?started, ?music, ?whisperReady, ?prioritySign],
+                children: [
+                  ?started,
+                  ?music,
+                  ?whisperReady,
+                  ?prioritySign,
+                  ?timer,
+                ],
               ),
           ];
           // Above the keyboard, the rest shares a small part of the screen.
@@ -1383,6 +1398,7 @@ class CallBar extends StatelessWidget {
                     ?trouble,
                     Column(
                       children: [
+                        ?timer,
                         Row(
                           spacing: 8,
                           children: [

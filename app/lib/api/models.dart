@@ -2011,13 +2011,15 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTimer = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
-      hasSigns = json['has_signs'] as bool? ?? false;
+      hasSigns = json['has_signs'] as bool? ?? false,
+      hasTimer = json['has_timer'] as bool? ?? false;
 
   final String url;
   final String token;
@@ -2025,6 +2027,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can run a timer in a call.
+  final bool hasTimer;
 }
 
 /// Whose whispers this person accepts, on every server and device of theirs.

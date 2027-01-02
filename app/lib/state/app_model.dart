@@ -15,6 +15,7 @@ import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../stream_log/stream_log.dart';
+import '../sounds/tones.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -79,6 +80,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playTimerSound,
     this.games,
     this.screenCamera,
     this._steamKey,
@@ -173,6 +175,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
+
+  /// Plays a sound of a timer to this person alone.
+  final void Function(Tone tone)? playTimerSound;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;

@@ -125,6 +125,9 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
 import 'bar_tab.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../timer/call_timers.dart';
+import '../timer/timer_sign.dart';
 import 'beside.dart';
 import 'call_bar.dart';
 import '../voice_widgets/voice_widgets.dart';
@@ -269,6 +272,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<TimerNews> _fromTimer;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final OfferedBadges _offers;
@@ -411,6 +415,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
+    _fromTimer = _session.timer.news.listen(_onTimer);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
       ..isHeldBack = widget.app.streamerMode.holdsBack
@@ -695,6 +700,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _normally(() => _openStream(running));
   }
 
+  void _onTimer(TimerNews news) {
+    final timers = _session.timer;
+    final plan = timers.timer!.plan;
+    _say(switch (news) {
+      TimerNews.started =>
+        '${timers.starter} started a timer, ${minutesText(plan.round.inMinutes)}'
+            '${plan.rounds == 1 ? '' : ', ${plan.rounds} rounds'}',
+      TimerNews.tenSecondsLeft => '10 seconds left',
+      TimerNews.roundOver when plan.pause > Duration.zero => 'Break',
+      TimerNews.roundOver ||
+      TimerNews.pauseOver => plan.titleOf(timers.moment.value!.number),
+      TimerNews.timeUp => 'Time is up',
+      TimerNews.stopped => '${timers.stopper} stopped the timer',
+    });
+    final tone = switch (news) {
+      TimerNews.roundOver || TimerNews.timeUp => Tone.timeUp,
+      TimerNews.pauseOver => Tone.breakOver,
+      _ => null,
+    };
+    if (tone != null && playsTimerSound(widget.settings)) {
+      widget.app.playTimerSound?.call(tone);
+    }
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -898,6 +927,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromTimer.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _starter.removeListener(_onStarter);
     _pokes.dispose();
@@ -1019,6 +1049,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.events && !_session.hasEventsPage) {
       setState(() => _pane = _Pane.channel);
     }
+    // The switch for it can change at any time.
+    _session.timer.refresh();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
