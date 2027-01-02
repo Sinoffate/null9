@@ -86,6 +86,7 @@ fn build_card(native: &Path) {
         "runtimeobject",
         "strmiids",
         "user32",
+        "winmm",
     ] {
         println!("cargo::rustc-link-lib={library}");
     }
