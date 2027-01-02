@@ -1,4 +1,4 @@
-// What the filters and decoders of both formats have in common.
+// What the filters and decoders of all formats have in common.
 #pragma once
 
 #include <cstdint>

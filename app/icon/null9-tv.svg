@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#153f45"/>
+  <g transform="translate(82 90) scale(2.5) translate(-21 -13)" fill="none" stroke="#ffd24d" stroke-width="4.2" stroke-linecap="round">
+    <path d="M3 11a8 8 0 0 1 16 0v4a8 8 0 0 1-16 0z"/>
+    <path d="M7 18 15 8"/>
+    <path d="M25 10a7 7 0 1 1 14 0a7 7 0 1 1-14 0z"/>
+    <path d="M39 10c0 7-3 11-8 13"/>
+  </g>
+  <text x="152" y="107" font-family="Atkinson Hyperlegible Next" font-size="48" font-weight="700" fill="#ffffff">Null9</text>
+</svg>

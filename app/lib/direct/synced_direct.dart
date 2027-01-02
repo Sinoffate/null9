@@ -13,6 +13,7 @@ import '../call/keys/api.dart';
 import '../call/keys/messages.dart';
 import '../direct_connection/direct_way.dart' show DirectWays;
 import '../state/known_devices.dart';
+import '../own_login/models.dart';
 import '../two_factor/models.dart';
 import 'direct_api.dart';
 import 'direct_files.dart';
@@ -429,7 +430,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     return result;
   }
 
-  Future<void> _startOwn({String? password, Proof? proof}) => alone(() async {
+  Future<void> _startOwn({Identity? who, Proof? proof}) => alone(() async {
     final group = await store.start(
       kind: ConversationKind.own,
       devices: const [],
@@ -437,12 +438,12 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     );
     await store.setNote(name: startingNote(group.nonce), text: _own);
     try {
-      await _finishOwn(group, password: password, proof: proof);
+      await _finishOwn(group, who: who, proof: proof);
     } on ApiException catch (error) {
       if (!isRefusal(error)) rethrow;
       await _forgetStart(group);
       // Another device was faster, and now has to let this one in.
-      if (error.problem == ApiProblem.conflict && password == null) return;
+      if (error.problem == ApiProblem.conflict && who == null) return;
       rethrow;
     }
   });
@@ -451,10 +452,10 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
 
   Future<void> _finishOwn(
     StartedGroup group, {
-    String? password,
+    Identity? who,
     Proof? proof,
   }) async {
-    final made = await api.start(group, password: password, proof: proof);
+    final made = await api.start(group, who: who, proof: proof);
     await store.started(
       nonce: group.nonce,
       conversation: made.id,
@@ -1386,14 +1387,13 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   }
 
   @override
-  Future<void> startOver({required String password, Proof? proof}) =>
-      act(() async {
-        await _startOwn(password: password, proof: proof);
-        await _backup.startOver();
-        _letInBy = null;
-        await store.setNote(name: _letInByNote);
-        refresh();
-      });
+  Future<void> startOver(Identity who, {Proof? proof}) => act(() async {
+    await _startOwn(who: who, proof: proof);
+    await _backup.startOver();
+    _letInBy = null;
+    await store.setNote(name: _letInByNote);
+    refresh();
+  });
 
   @override
   WhoMayWrite get whoMayWrite => switch (_settings?.whoMayWrite) {

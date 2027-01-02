@@ -41,6 +41,14 @@ class SystemSecret implements SecretStore {
         note: 'stream_password.saved',
       );
 
+  /// The key that someone made on Steam to read their list of games.
+  SystemSecret.steamKey(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('steam_key'),
+        note: 'steam_key.saved',
+      );
+
   /// The sign-in to Plex.
   SystemSecret.plex(Settings settings)
     : this(settings, const SystemKeyEntry('plex'), note: 'plex.saved');
@@ -48,6 +56,18 @@ class SystemSecret implements SecretStore {
   /// The sign-ins to the Seerr of each server.
   SystemSecret.seerr(Settings settings)
     : this(settings, const SystemKeyEntry('seerr'), note: 'seerr.saved');
+
+  /// The pass that this person is a guest with, until it ends.
+  SystemSecret.guest(Settings settings)
+    : this(settings, const SystemKeyEntry('guest'), note: 'guest.saved');
+
+  /// Texts for a game shelf that are not saved yet.
+  SystemSecret.sectionDrafts(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('section_drafts'),
+        note: 'section_drafts.saved',
+      );
 
   final Settings _settings;
   final SystemKeyEntry _entry;

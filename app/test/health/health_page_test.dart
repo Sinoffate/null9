@@ -1,6 +1,8 @@
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show OutlinedButton;
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/health/health_chart.dart';
@@ -98,6 +100,48 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testDesktop('says that news of games is off, and how to turn it on', (
+    tester,
+  ) async {
+    it.api.serverList = [serverWith(hasGameNews: true)];
+    it.api.gameNews.isOn = false;
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await it.openSettings(tester, 'Health');
+    expect(find.text("Your server doesn't contact Steam"), findsOneWidget);
+    expect(
+      find.textContaining('api.steampowered.com', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('NULL9_GAME_NEWS=on'), findsOneWidget);
+    await tapOn(tester, find.widgetWithText(OutlinedButton, 'Copy'));
+    expect(copied, 'NULL9_GAME_NEWS=on');
+  });
+
+  testDesktop('says what the server asks Steam once it is on', (tester) async {
+    it.api.serverList = [
+      // Hosts see this without managing the server.
+      serverWith(held: {'view_channel'}, hasGameNews: true),
+    ];
+    await it.openSettings(tester, 'Health');
+    expect(find.text('Your server asks Steam'), findsOneWidget);
+    expect(find.textContaining('NULL9_GAME_NEWS=off'), findsOneWidget);
+    expect(find.text('NULL9_GAME_NEWS=on'), findsNothing);
+  });
+
+  testDesktop('says nothing of it on an older server', (tester) async {
+    await it.openSettings(tester, 'Health');
+    expect(find.text('News of games'), findsNothing);
   });
 
   testDesktop('names what is almost full, and what helps', (tester) async {

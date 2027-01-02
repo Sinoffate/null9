@@ -9,8 +9,10 @@ import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/theme_files.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/half_of_day.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/reading.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_settings_store.dart';
@@ -49,11 +51,17 @@ class _FakePicker implements FilePicker {
 }
 
 void main() {
+  // The page "Look" shows it, and it must not arrive in the middle of a test.
+  setUpAll(Reading.loadFont);
+
   late Settings settings;
   late FakeSettingsStore store;
   late _FakeFiles files;
   late _FakePicker picker;
   final ember = Look.readyMade[2];
+
+  // The page shows a sample of it.
+  setUpAll(Reading.loadFont);
 
   setUp(() {
     store = FakeSettingsStore();
@@ -64,7 +72,7 @@ void main() {
 
   Future<void> open(WidgetTester tester) async {
     tester.view
-      ..physicalSize = const Size(1200, 2600)
+      ..physicalSize = const Size(1200, 4000)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -115,6 +123,187 @@ void main() {
     expect(settings.themes, [mine]);
     expect(settings.look, mine);
     expect(find.text('Lava'), findsOneWidget);
+  });
+
+  group('a theme for the day and one for the night', () {
+    final place = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          (widget.properties.label ?? '').startsWith(RegExp('Day, |Night, ')),
+    );
+    List<String> places() => [
+      for (final one in place.evaluate())
+        (one.widget as Semantics).properties.label!,
+    ];
+    Finder placeOf(String half) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          (widget.properties.label ?? '').startsWith('$half, '),
+    );
+    const turnOn = 'One theme for the day, one for the night';
+    setUp(
+      () => settings
+        ..isTestVersion = true
+        ..triesLater = true
+        ..half = HalfOfDay.night,
+    );
+
+    testWidgets('are only offered with the switch for what comes later', (
+      tester,
+    ) async {
+      settings.triesLater = false;
+      await open(tester);
+      expect(find.text(turnOn), findsNothing);
+      settings.triesLater = true;
+      await tester.pump();
+      expect(find.text(turnOn), findsOne);
+      expect(place, findsNothing);
+    });
+
+    testWidgets('are changed one at a time', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.text(turnOn));
+      expect(places(), [
+        'Day, Daylight. When the phone is light',
+        'Night, Null9 dark. Now',
+      ]);
+      expect(find.text('How the day looks'), findsOne);
+      await tapOn(tester, find.text('Nostalgia'));
+      expect(settings.themeFor(HalfOfDay.day).name, 'Nostalgia');
+      expect(settings.shownLook, Look.standard);
+
+      await tapOn(tester, placeOf('Night'));
+      expect(find.text('Choose for the night'), findsOne);
+      expect(find.text('How the night looks'), findsOne);
+      await tapOn(tester, find.text('Ember'));
+      expect(settings.themeFor(HalfOfDay.night), ember);
+      expect(settings.themeFor(HalfOfDay.day).name, 'Nostalgia');
+      expect(settings.look, Look.standard);
+
+      // The corners are of one, and the text size of both.
+      await tapOn(tester, find.text('Square'));
+      await tapOn(tester, find.text('Large'));
+      expect(settings.themeFor(HalfOfDay.night).corners, Corners.square);
+      expect(settings.themeFor(HalfOfDay.day).corners, isNot(Corners.square));
+      expect(settings.themeFor(HalfOfDay.day).textSize, TextSize.large);
+      expect(settings.shownLook.textSize, TextSize.large);
+
+      await tapOn(tester, find.text(turnOn));
+      expect(settings.shownLook, Look.standard);
+      expect(place, findsNothing);
+    });
+
+    testWidgets('change at times that are not the same', (tester) async {
+      settings.followsDay = true;
+      await open(tester);
+      expect(find.text('Day from'), findsNothing);
+      await tapOn(tester, find.text('At set times'));
+      expect(places().first, 'Day, Daylight. From 8:00 AM');
+
+      Future<void> pick(String from, String hour) async {
+        // The day's comes first if both are the same.
+        await tapOn(tester, find.text(from).first);
+        await tester.tap(find.byIcon(Icons.keyboard_outlined));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, hour);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      await pick('8:00 AM', '7');
+      expect(settings.dayFrom, 7 * 60);
+      await pick('8:00 PM', '9');
+      expect(settings.nightFrom, 21 * 60);
+      settings.setDayTimes(day: 7 * 60, night: 9 * 60);
+      await tester.pump();
+      await pick('9:00 AM', '7');
+      expect(find.textContaining('Choose two different times'), findsOne);
+      expect((settings.dayFrom, settings.nightFrom), (7 * 60, 9 * 60));
+      await pick('7:00 AM', '6');
+      expect(find.textContaining('Choose two different times'), findsNothing);
+      expect((settings.dayFrom, settings.nightFrom), (6 * 60, 7 * 60));
+    });
+
+    testWidgets('say when the system does not', (tester) async {
+      settings.followsDay = true;
+      await open(tester);
+      settings.systemSaysLightOrDark = false;
+      await tester.pump();
+      expect(find.textContaining('This system does not say it'), findsOne);
+      expect(find.text('Day from'), findsOne);
+      expect(places().first, 'Day, Daylight. From 8:00 AM');
+    });
+
+    testWidgets('lose one that is deleted, until it is back', (tester) async {
+      final mine = ember.copyWith(name: 'Lava');
+      settings
+        ..followsDay = true
+        ..saveTheme(mine)
+        ..setThemeFor(HalfOfDay.night, mine);
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Delete Lava'));
+      expect(
+        find.text('Lava is deleted, so the night uses Null9 dark.'),
+        findsOne,
+      );
+      expect(settings.themeFor(HalfOfDay.night).name, 'Null9 dark');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(settings.themeFor(HalfOfDay.night), mine);
+      expect(settings.themes, [mine]);
+    });
+
+    testWidgets('get one back also while they are off', (tester) async {
+      final mine = ember.copyWith(name: 'Lava');
+      settings
+        ..saveTheme(mine)
+        ..setThemeFor(HalfOfDay.night, mine);
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Delete Lava'));
+      expect(find.text('Lava is deleted.'), findsOne);
+      expect(settings.themeFor(HalfOfDay.night).name, 'Null9 dark');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(settings.themeFor(HalfOfDay.night), mine);
+    });
+
+    testWidgets('say that an interface goes along', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      settings
+        ..followsDay = true
+        ..interface = 'front_page';
+      await open(tester);
+      expect(find.textContaining('and an evening paper'), findsOne);
+      settings.interface = 'dive';
+      await tester.pumpAndSettle();
+      expect(find.textContaining('at the same times'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    for (final (size, text) in [
+      (const Size(1200, 2600), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(360, 844), 2.0),
+    ]) {
+      testWidgets('are read and pressed easily at $size, text $text', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        settings
+          ..followsDay = true
+          ..dayFollowsSystem = false;
+        await open(tester);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await findOnLook(tester, find.text('At set times'));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
+    }
   });
 
   testWidgets(
@@ -170,6 +359,32 @@ void main() {
     await tapOn(tester, find.text('Background'));
     await tapOn(tester, find.text('Cancel'));
     expect(settings.look, Look.standard);
+  });
+
+  testWidgets('turns off what others may show', (tester) async {
+    await open(tester);
+    expect(find.text('What others may show you'), findsNothing);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await findOnLook(tester, find.text('Banners'));
+    await tapOn(tester, find.text('Name effects and frames'));
+    await tapOn(tester, find.text('Banners'));
+    expect((settings.showsLooks, settings.showsBanners), (false, false));
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Your system asks for more contrast, so names have plain colors.',
+      ),
+      findsOneWidget,
+    );
+    await tapOn(tester, find.text('Name effects and frames'));
+    expect(settings.showsLooks, isFalse);
   });
 
   testWidgets(

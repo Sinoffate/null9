@@ -29,18 +29,60 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-4
+  WEBRTC_RELEASE: webrtc-m150.7871.10-6
+  # Where the build hooks and the parts next to the app compile their Rust.
+  COMPILED: |
+    call-keys/target
+    app/packages/*/rust/target
+    app/words_part/target
+  COMPILED_SHARE: app/share_part/target
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  # Says which of the jobs below a pull request needs. Releases and test versions need them all.
+  changes:
+    name: What changed
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      bridge: ${{ steps.compare.outputs.bridge }}
+      signing: ${{ steps.compare.outputs.signing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request merged into its base, and that base to compare with.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: See which files changed
+        run: |
+          needed() {
+            # Pointing a pull request at another base starts no new run, so only a comparison
+            # with main may leave something out.
+            if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ "$GITHUB_BASE_REF" != main ]; then
+              echo true
+              return
+            fi
+            changed=$(git diff --name-only HEAD^1 HEAD -- "$@") || exit 1
+            if [ -n "$changed" ]; then echo true; else echo false; fi
+          }
+          bridge=$(needed call-keys app/lib/call/keys app/flutter_rust_bridge.yaml app/pubspec.yaml \
+            app/pubspec.lock app/analysis_options.yaml .github/workflows/app-builds.yml)
+          signing=$(needed release app/release-keys app/android app/CHANGELOG.md app/pubspec.yaml \
+            app/pubspec.lock server/Dockerfile .dockerignore scripts/opus_notice.sh \
+            .github/workflows/app-builds.yml)
+          printf 'bridge=%s\nsigning=%s\n' "$bridge" "$signing" | tee -a "$GITHUB_OUTPUT"
+
   # A generated file that was edited by hand, or not made again, could give the app other
   # calls than the ones that were reviewed. Not for releases: the generator has no place there.
   bridge:
     name: Call key bridge
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.bridge == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -96,17 +138,19 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127
+            webrtc_sha256: 9fd4b56e08cca71834899d44f26b06af01226ce0dbf85fcb407e5d53aabcaa15
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: 673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845
+            webrtc_sha256: e297231f45d8f38930147ada6bbd2635b8d2d64679310f7435236a7bc846f4a9
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
-            output: app/build/app/outputs/flutter-apk/app-release.apk
+            output: |
+              app/build/app/outputs/flutter-apk/app-release.apk
+              app/build/app/outputs/flutter-apk/null9-android-arm64.apk
     runs-on: ${{ matrix.os }}
     # Windows takes about 45 minutes with all its tests.
     timeout-minutes: 60
@@ -119,7 +163,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev \
-            libsecret-1-dev desktop-file-utils opensc softhsm2 xdotool xvfb
+            libsecret-1-dev libwebkit2gtk-4.1-dev desktop-file-utils opensc softhsm2 xdotool xvfb
       - name: Install Flutter
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
@@ -138,18 +182,64 @@ jobs:
       - name: Get packages
         working-directory: app
         run: flutter pub get --enforce-lockfile
+      # Most of the time here goes into compiling Rust, which few pull requests change. So they
+      # take what main compiled from the very same files. Test versions and releases never do:
+      # their event is "push", and they compile everything themselves.
+      # docs/decisions/0032 says why, and scripts/check_caches.py holds every workflow to it.
+      # The share part is kept by itself, because it changes more often. This file isn't in the
+      # names: Cargo sees other flags, features and compilers by itself, and compiles again.
+      # Raise the 1 in both after a change here that it can't see, such as another library of
+      # the system.
+      - name: Name the compiled Rust after everything it is made of
+        if: matrix.name != 'Android'
+        id: compiled
+        env:
+          KEY: compiled-1-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock') }}
+          SHARE: compiled-share-1-${{ matrix.os }}-${{ hashFiles('app/share_part/**', 'app/native/av1_frames/**', 'app/native/hdr_share/**', 'app/native/hw_share/**', 'app/native/share_sound/**') }}
+        run: printf 'key=%s\nshare=%s\n' "$KEY" "$SHARE" | tee -a "$GITHUB_OUTPUT"
+      - name: Take the Rust that main compiled
+        if: matrix.name != 'Android' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
+      - name: Take the share part that main compiled
+        if: matrix.name != 'Android' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
+      - name: Get the foreign parts of the share part
+        if: matrix.name != 'Android'
+        working-directory: app/share_part
+        run: python3 -I prepare_kit.py
+      # Cargo compiles again what is newer than its last build, and a fresh checkout is. The key
+      # says that the files are the same. So only folders that a key above covers belong here:
+      # a source that was forgotten there keeps its new date and gets compiled.
+      - name: Date the Rust sources before what main compiled
+        if: matrix.name != 'Android'
+        run: |
+          find call-keys app/packages/*/rust app/packages/*/native app/words_part app/terminal_part/picture \
+            app/share_part app/native/{av1_frames,hdr_share,hw_share,share_sound} \
+            -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
         if: matrix.name == 'Linux'
         working-directory: app
         run: |
           dart format --output=none --set-exit-if-changed .
           flutter analyze
-          flutter test
+          # By itself it uses only half of the cores.
+          flutter test --concurrency="$(nproc)"
       - name: Test where the window goes
         if: matrix.name == 'Linux'
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how voices are placed
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/placed_voice_test.cpp -o "$RUNNER_TEMP/placed_voice_test"
+          "$RUNNER_TEMP/placed_voice_test"
       - name: Test how the command for scripts reads its arguments
         if: matrix.name == 'Linux'
         run: |
@@ -169,6 +259,11 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      # It asks for no real screen.
+      - name: Test the cutting and covering of screenshots
+        if: matrix.name == 'Linux'
+        working-directory: app/packages/screenshot
+        run: dart test
       # The build checks its hash. Without it, the build downloads it.
       - name: Keep the noise model
         if: matrix.name != 'Android'
@@ -180,6 +275,17 @@ jobs:
       - name: Test the voice cleaner
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_cleaner
+        run: flutter test
+      - name: Keep the models that find a person
+        if: matrix.name != 'Android'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/camera_background/rust/effect/model
+          key: person-models-${{ hashFiles('app/packages/camera_background/rust/effect/build.rs') }}
+          enableCrossOsArchive: true
+      - name: Test what stands before the camera
+        if: matrix.name != 'Android'
+        working-directory: app/packages/camera_background
         run: flutter test
       - name: Test the reading of sound files
         if: matrix.name != 'Android'
@@ -262,8 +368,12 @@ jobs:
             ./install_build_tools.sh
             export CC=clang-21 CXX=clang++-21
           fi
-          python3 -I prepare_kit.py
           cargo build --release --locked
+      # The build puts it next to the app too.
+      - name: Build the terminal part
+        if: matrix.name != 'Android'
+        working-directory: app/terminal_part
+        run: cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
         if: matrix.name != 'Android'
@@ -302,6 +412,12 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      - name: Make the small file for most phones
+        if: matrix.name == 'Android'
+        run: |
+          cd app/build/app/outputs/flutter-apk
+          python3 -I "$GITHUB_WORKSPACE/release/small_android.py" app-release.apk null9-android-arm64.apk
+          ls -l app-release.apk null9-android-arm64.apk
       # With the app as people get it, because its size decides how long a command takes.
       - name: Test the command for scripts
         if: matrix.name != 'Android'
@@ -330,6 +446,7 @@ jobs:
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
           test -x app/build/linux/x64/release/bundle/null9-words
+          test -x app/build/linux/x64/release/bundle/null9-terminal
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -344,7 +461,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words null9-terminal lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -371,6 +488,7 @@ jobs:
         run: |
           app=app/build/windows/x64/runner/Release
           test -f "$app/null9-share.exe"
+          test -f "$app/null9-terminal.exe"
           test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
@@ -387,11 +505,43 @@ jobs:
           name: null9-${{ matrix.name }}
           path: ${{ matrix.output }}
           if-no-files-found: error
-          retention-days: 14
+          # Those of a pull request are only for the signing script below.
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
+      - name: See if what main compiled is there already
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
+          lookup-only: true
+      - name: Keep the compiled Rust for pull requests
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.key }}
+          path: ${{ env.COMPILED }}
+      - name: See if the share part that main compiled is there already
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: kept-share
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
+          lookup-only: true
+      - name: Keep the compiled share part for pull requests
+        if: matrix.name != 'Android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kept-share.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.compiled.outputs.share }}
+          path: ${{ env.COMPILED_SHARE }}
 
-  # For updates from the app, which docs/decisions/0012 describes.
+  # For updates from the app, which docs/decisions/0012 describes. "Server package" packs every
+  # change of the server the same way, so pull requests need this only for the signing script.
   server:
     name: Server
+    needs: changes
+    if: needs.changes.outputs.signing == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -415,7 +565,8 @@ jobs:
 
   signing:
     name: Signing script
-    needs: [build, server]
+    needs: [changes, build, server]
+    if: needs.changes.outputs.signing == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -430,7 +581,7 @@ jobs:
       - name: Install the signing tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y minisign apksigner
+          sudo apt-get install -y minisign apksigner aapt
       # Makes throwaway keys and signs the files that were just built.
       - name: Test
         run: python3 -I release/test_release.py built

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../notifications/notice_text.dart';
 import '../notifications/notification_settings.dart';
 import '../notifications/notifier.dart';
@@ -87,7 +88,9 @@ class ReadyMatchNote extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         spacing: 8,
         children: [
-          TextButton(onPressed: onLater, child: const Text('Later')),
+          Careful(
+            child: TextButton(onPressed: onLater, child: const Text('Later')),
+          ),
           FilledButton(onPressed: onShow, child: const Text('Show')),
         ],
       ),

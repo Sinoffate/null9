@@ -63,7 +63,7 @@ class _InviteQuestionState extends State<InviteQuestion> {
 
   /// One at a time. The newest of those that came in between is next.
   Future<void> _ask({bool lookNow = false}) async {
-    if (_isAsking || !mounted) return;
+    if (_isAsking || !mounted || !widget.links.hasInvite) return;
     // A window over a call would be in the way of its buttons.
     if (_isInCall && !lookNow) {
       final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
@@ -193,9 +193,14 @@ class _InviteDialogState extends State<_InviteDialog> {
 /// The address from a link, with a neutral sign, because nothing is known about that server
 /// before the person goes on.
 class InviteAddress extends StatelessWidget {
-  const InviteAddress(this.address, {super.key});
+  const InviteAddress(
+    this.address, {
+    super.key,
+    this.about = 'The address in the invite',
+  });
 
   final String address;
+  final String about;
 
   @override
   Widget build(BuildContext context) {
@@ -223,10 +228,7 @@ class InviteAddress extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(
-                'The address in the invite',
-                style: TextStyle(color: palette.muted),
-              ),
+              Text(about, style: TextStyle(color: palette.muted)),
             ],
           ),
         ),

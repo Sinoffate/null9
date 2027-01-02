@@ -2,8 +2,7 @@
 
 **Status:** Proposals for release 0.5.0
 ([#472](https://github.com/Sinoffate/null9/issues/472)). The project owner has not seen them
-yet. [Link previews](#link-previews) can still change, because their security design
-is not done. A few points of [direct messages](#still-open-for-direct-messages) are open too.
+yet. A few points of [direct messages](#still-open-for-direct-messages) are open too.
 
 The rules from [main screens](main-screens.md) and
 [encryption status](verify-screens.md) hold here too. Until 0.4.0 is out, all of this is
@@ -397,7 +396,7 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 
 ![Adding an emoji in the settings of a server](desktop-emoji-settings.png)
 
-- "Emoji" is a page in the settings of the server, for whoever may add and remove them. It says
+- "Emoji and GIFs" is a page in the settings of the server, for whoever may add and remove them. It says
   how many there are and how much of the space they use: "7 emoji, 1.2 of 50 MB".
 - **Adding** takes PNG, JPEG, GIF or WebP. The app draws it again and shows it as large as in a
   message, on a dark and on a light background, before it is sent.
@@ -420,8 +419,10 @@ For [#478](https://github.com/Sinoffate/null9/issues/478).
 
 - **"GIFs"** in the window of the emoji button opens the GIFs of the server, with a field to
   search their names. Pressing one sends it at once, and leaves what was being written.
-- "GIFs" is a page in the settings of the server, with the same rules as "Emoji". The name comes from
-  the file's name. **Removing** asks first and says that it also goes from messages.
+- They are on the page "Emoji and GIFs" in the settings of the server too, with the same rules. The
+  name comes from the file's name. **Removing** asks first and says that it also goes from messages.
+- **In private messages** the emoji button has the emoji that everyone has, without those of a
+  server. "GIFs" there has those of every server the person is on, one server at a time.
 - **In a message** a GIF moves. A button on it holds it still or lets it move. All hold still while
   the person is in another app, and start still for people who want less motion.
 - **Pictures don't load by themselves** if the person chose that. The window then shows names.
@@ -783,30 +784,31 @@ address. Two people are friends once both agreed.
 
 ## Link previews
 
-For [#480](https://github.com/Sinoffate/null9/issues/480). Who fetches them, and whether they
-start turned on, is decided in [#471](https://github.com/Sinoffate/null9/issues/471).
+For [#480](https://github.com/Sinoffate/null9/issues/480). The sender's app fetches
+them, and they start turned on, as [decision 0029](../decisions/0029-the-senders-app-fetches-link-previews.md) says.
 
 ![A link with a title, a text and a picture, and one without a picture](desktop-link-preview.png)
 
 - **The card** stands below the message, with the site, the title, up to three lines of text and
   a picture of at most 420 by 240. The site comes first, because the rest is what a stranger
-  wrote. It is plain text, with nothing to press but the card.
+  wrote. It is never cut, because the end says where the link leads. It is plain text, with nothing to press but the card.
 - **The link** itself stays as it was typed. The card opens it with the same question as the link.
 - **At most three** cards for each message. Several links to one page are one card.
-- **The author** can remove a card, with the cross on it. It is gone for everyone and does not come
-  back when the message is edited. Whoever may delete the message can do it too.
+- **The author** can remove a card, with the cross on it. The app asks first. The card is then gone
+  for everyone and does not come back when the message is edited. Whoever may delete the message can do it too.
 - **While it loads** nothing shows, so that a card never pushes away what someone reads. It
   appears when it is complete, and the list keeps its place.
 - **If there is none,** the link stays alone, without an error.
 - **Turning them off** is in the settings for the look, with a sentence on who learns what. The
   host's switch is in the settings of the server.
-- With "Load pictures by themselves" turned off, the picture waits for a press here too.
+- With "Load pictures by themselves" turned off, the picture waits for a press here too. Links that this person sends
+  get a card without a picture.
 - A screen reader reads "Preview from maps.example: Snow peaks, a map for 24 players", once.
-- In direct messages there are none, unless #471 finds a safe way.
+- In direct messages there are none yet. Decision 0029 says how they could.
 - On Android the card is as wide as the messages.
 
 | From | What |
 | --- | --- |
-| The server or the app, as #471 decides | Site, title, text and picture of a link, already checked |
+| The app of whoever sends the link, through the server | Site, title, text and picture of a link, already checked |
 | | That a card was removed |
 | | Whether the host allows previews |

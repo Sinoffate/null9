@@ -1,14 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../call/card_decoding.dart';
+import '../files/file_picker.dart';
+import '../pause_card/card_settings.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 
-/// The page of the settings about watching streams.
+/// The page of the settings about sharing and watching streams.
 class StreamsPage extends StatelessWidget {
-  const StreamsPage({super.key, required this.settings});
+  const StreamsPage({
+    super.key,
+    required this.settings,
+    this.hasCardDecoding = true,
+    this.hasPauseCard = false,
+    this.picker = const SystemFilePicker(),
+  });
 
   final Settings settings;
+  final bool hasCardDecoding;
+  final bool hasPauseCard;
+
+  /// For the picture on the pause card.
+  final FilePicker picker;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -22,22 +35,30 @@ class StreamsPage extends StatelessWidget {
           child: ListView(
             padding: context.palette.page(top: 12),
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Decode streams on the graphics card',
-                  style: TextStyle(fontSize: 16),
+              if (hasPauseCard) ...[
+                CardSettings(settings: settings, picker: picker),
+                if (hasCardDecoding) const Divider(height: 33),
+              ],
+              if (hasCardDecoding)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Decode streams on the graphics card',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                  subtitle: Text(
+                    'Watching takes less of the processor this way. It works for '
+                    'streams that were also encoded on a graphics card, or in OBS. '
+                    'The processor does the others. Turn it off if streams flicker '
+                    'or show wrong colors.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: context.palette.muted,
+                    ),
+                  ),
+                  value: CardDecoding.isWanted(settings),
+                  onChanged: (value) => CardDecoding.want(settings, value),
                 ),
-                subtitle: Text(
-                  'Watching takes less of the processor this way. It works for '
-                  'streams that were also encoded on a graphics card, or in OBS. '
-                  'The processor does the others. Turn it off if streams flicker '
-                  'or show wrong colors.',
-                  style: TextStyle(fontSize: 14, color: context.palette.muted),
-                ),
-                value: CardDecoding.isWanted(settings),
-                onChanged: (value) => CardDecoding.want(settings, value),
-              ),
             ],
           ),
         ),

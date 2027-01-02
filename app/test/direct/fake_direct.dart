@@ -6,8 +6,11 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/voice_messages/voice_draft.dart';
+
+import '../fake_null9_api.dart' show said;
 
 const tess = DirectPerson(id: 'tess', name: 'Tess', username: 'tess');
 const mako = DirectPerson(id: 'mako', name: 'Mako', username: 'mako');
@@ -219,8 +222,8 @@ class FakeDirect extends ChangeNotifier implements DirectMessages {
   Future<void> putOffBackup() => did('put off backup');
 
   @override
-  Future<void> startOver({required String password, Proof? proof}) =>
-      did('start over with $password');
+  Future<void> startOver(Identity who, {Proof? proof}) =>
+      did('start over with ${said(who)}');
 
   @override
   Future<void> close({required bool erases}) async {

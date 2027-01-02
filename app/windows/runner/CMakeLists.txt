@@ -18,6 +18,7 @@ add_executable(${BINARY_NAME} WIN32
   "win32_window.cpp"
   "window_frame.cpp"
   "window_memory.cpp"
+  "youtube_window.cpp"
   "${CMAKE_SOURCE_DIR}/../native/control_command/control_command.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
@@ -46,6 +47,20 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "comctl32.lib" "dwmapi.lib" "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# The description of WebView2, and Microsoft's code that finds the one on the computer. Only
+# that code is in the app. Windows brings WebView2 itself.
+set(webview2 "${CMAKE_BINARY_DIR}/webview2")
+file(DOWNLOAD
+  "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg"
+  "${webview2}.zip"
+  EXPECTED_HASH SHA256=a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b)
+file(ARCHIVE_EXTRACT INPUT "${webview2}.zip" DESTINATION "${webview2}"
+  PATTERNS "build/native/*")
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE
+  "${webview2}/build/native/include")
+target_link_libraries(${BINARY_NAME} PRIVATE "shlwapi.lib" "version.lib"
+  "${webview2}/build/native/x64/WebView2LoaderStatic.lib")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

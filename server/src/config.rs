@@ -2,6 +2,8 @@ use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf, sync::Arc};
 
 use crate::{
     about::About,
+    ai,
+    game_news::Steam,
     health::Machine,
     own_login::service::Settings,
     setup::Code,
@@ -27,6 +29,8 @@ pub struct Config {
     pub two_factor_key: Option<[u8; 32]>,
     /// The folder that the helper for updates shares with this server.
     pub update_dir: Option<PathBuf>,
+    /// The folder that the program for game servers shares with this server.
+    pub games_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
     /// Whether members can let in people without an account.
@@ -34,6 +38,10 @@ pub struct Config {
     /// The host's own login service. It stays off until it went through a test.
     pub own_login: Option<Settings>,
     pub machine: Machine,
+    /// The host's own AI. Empty without a model.
+    pub ai: Option<ai::Setup>,
+    /// Asks Steam for the news of games. Empty unless the host turned that on.
+    pub steam: Option<Steam>,
     /// The other machines with a copy, or that this one has a copy of.
     pub spare: Option<Arc<Spare>>,
     /// Whose clock says when a day begins, as PostgreSQL knows it.
@@ -117,6 +125,7 @@ impl Config {
         let about = About::read(setting)?;
         let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
+        let games_dir = setting("NULL9_GAMES_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
         let guests = match setting("NULL9_GUESTS")?.as_deref() {
             None | Some("on") => true,
@@ -144,13 +153,39 @@ impl Config {
             setup_code,
             two_factor_key,
             update_dir,
+            games_dir,
             domain,
             guests,
             own_login,
             machine,
+            ai: ai_setup()?,
+            steam: steam()?,
             spare,
             time_zone: setting("NULL9_TIME_ZONE")?.unwrap_or_else(|| "UTC".into()),
         })
+    }
+}
+
+fn ai_setup() -> Result<Option<ai::Setup>> {
+    let is_on = match setting("NULL9_AI")?.as_deref() {
+        None | Some("on") => true,
+        Some("off") => false,
+        Some(_) => return Err("NULL9_AI must be on or off".into()),
+    };
+    let (words, key) = (setting("NULL9_AI_NAME")?, setting("NULL9_AI_KEY")?);
+    match (setting("NULL9_AI_URL")?, setting("NULL9_AI_MODEL")?) {
+        (Some(url), Some(model)) => ai::Setup::new(&url, &model, words, key, is_on).map(Some),
+        (None, None) => Ok(None),
+        _ => Err("Set both or none of NULL9_AI_URL and NULL9_AI_MODEL".into()),
+    }
+}
+
+/// Only whether to ask. Where Steam is, is fixed in the program.
+fn steam() -> Result<Option<Steam>> {
+    match setting("NULL9_GAME_NEWS")?.as_deref() {
+        None | Some("off") => Ok(None),
+        Some("on") => Ok(Some(Steam::real())),
+        Some(_) => Err("NULL9_GAME_NEWS must be on or off".into()),
     }
 }
 
