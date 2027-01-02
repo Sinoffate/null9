@@ -909,6 +909,17 @@ class Watch {
   /// How loud its sound is on this device, and the sharer's voice with it. 1 is normal.
   double volume = 1;
 
+  /// Whether its last seconds are kept in memory, for instant clips. Off at first, and
+  /// nothing may turn it on for people before the host can say who may.
+  bool get isKept => _isKept;
+  set isKept(bool isKept) {
+    if (isKept == _isKept) return;
+    _isKept = isKept;
+    _all._onChanged();
+  }
+
+  bool _isKept = false;
+
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 

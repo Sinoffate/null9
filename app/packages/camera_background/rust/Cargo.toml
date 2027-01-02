@@ -1,0 +1,20 @@
+[package]
+name = "null9-camera-background"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+null9-background-effect = { version = "0.1.0", path = "effect" }
+
+# A crate that Rust code can use as well gets no whole-program optimization, and the model
+# then takes half as long again. So the effect is a crate of its own.
+[workspace]
+members = ["effect"]
+
+[profile.release]
+lto = "thin"
+strip = true

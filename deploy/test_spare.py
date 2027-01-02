@@ -367,15 +367,37 @@ def same_programs():
     check("all parts use the same versions", len(found) == 3 and all(len(seen) == 1 for seen in found.values()), found)
 
 
+def make_image(name):
+    """The image that compose.yaml would build, or the one in a package of `test_updates.py --pack`."""
+    package = os.environ.get("NULL9_TEST_PACKAGE")
+    if package:
+        with tempfile.TemporaryDirectory() as folder:
+            unpack(package, folder)
+            # One that compose.yaml builds says no version.
+            text = f'FROM {load_image(folder)}\nLABEL org.opencontainers.image.version=""\n'
+        run("docker", "build", "-q", "-t", name, "-", input=text)
+    elif not run("docker", "image", "inspect", "null9-server:trial", ok=False).returncode and "NULL9_TEST_TRIAL" in os.environ:
+        run("docker", "tag", "null9-server:trial", name)
+    else:
+        run("docker", "build", "-t", name, "-f", "server/Dockerfile", ".", cwd=DEPLOY.parent, timeout=1200,
+            capture_output=False)
+
+
+def unpack(package, folder):
+    run("tar", "-C", folder, "-xzf", package)
+    for file in (Path(folder) / "null9-server/deploy").iterdir():
+        if file.read_bytes() != (DEPLOY / file.name).read_bytes():
+            sys.exit(f"FAIL: the package was made from another {file.name}")
+
+
+def load_image(folder):
+    return run("docker", "load", "-q", "-i", Path(folder) / "null9-server/image.tar").stdout.split("Loaded image: ")[1].strip()
+
+
 def main_test(work):
     same_programs()
     main = Machine(DEPLOY, MAIN)
-    # The images of this test are the ones that compose.yaml would build.
-    if not run("docker", "image", "inspect", "null9-server:trial", ok=False).returncode and "NULL9_TEST_TRIAL" in os.environ:
-        run("docker", "tag", "null9-server:trial", f"{MAIN}-server")
-    else:
-        run("docker", "build", "-t", f"{MAIN}-server", "-f", "server/Dockerfile", ".", cwd=DEPLOY.parent, timeout=1200,
-            capture_output=False)
+    make_image(f"{MAIN}-server")
 
     spare = Machine.another(work / "deploy", SPARE, 2)
     other = Machine.another(work / "again", AGAIN, 3)
@@ -556,6 +578,10 @@ def away(main, spare, ann):
     time.sleep(3)
     done = spare("./spare.sh", "status", ok=False)
     check("a copy that lost its place doesn't look fine", "does NOT follow" in done.stdout, done.stdout + done.stderr)
+    # It tries again every 5 seconds, and looks like one that follows until the main refuses it.
+    looks = spare("sh", "-c", "timeout 12 yes \"SELECT follows() FROM pg_stat_wal_receiver WHERE status = 'streaming';\" | "
+                  "docker compose exec -T database psql -qAtX -U postgres -d spares | sort | uniq -c").stdout
+    check("not even while it tries again", " t\n" not in looks, looks)
     spare("./spare.sh", "copy")
     check("the spare copies everything again", spare("./spare.sh", "status").returncode == 0)
     wait_for("and the main knows", lambda: "Spare 4 (spare2.example.org): follows" in main("./spare.sh", "status").stdout)

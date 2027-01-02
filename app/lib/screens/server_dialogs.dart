@@ -13,6 +13,7 @@ import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/limits.dart';
 import '../permissions/parts.dart' show problemText;
+import '../ready_made/make_server_page.dart';
 import '../state/session.dart';
 import '../streamer_mode/covered.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -39,10 +40,18 @@ Future<void> showInviteDialog(BuildContext context, Session session) =>
 
 /// Makes an invite to the server on screen.
 class InviteMaker extends StatefulWidget {
-  const InviteMaker({super.key, required this.session, this.onMade});
+  const InviteMaker({
+    super.key,
+    required this.session,
+    this.onMade,
+    this.roleId,
+  });
 
   final Session session;
   final VoidCallback? onMade;
+
+  /// The role that an invite gives at first. Null for none.
+  final String? roleId;
 
   @override
   State<InviteMaker> createState() => _InviteMakerState();
@@ -51,7 +60,7 @@ class InviteMaker extends StatefulWidget {
 class _InviteMakerState extends State<InviteMaker> {
   int _people = 1;
   late int _hours = widget.session.triesLater ? 24 : 7 * 24;
-  String? _roleId;
+  late String? _roleId = widget.roleId;
   bool _isBusy = false;
   String? _invite;
 
@@ -152,6 +161,7 @@ class _InviteMakerState extends State<InviteMaker> {
           ),
           InviteRolePicker(
             session: widget.session,
+            roleId: widget.roleId,
             onChanged: (roleId) => _roleId = roleId,
           ),
         ],
@@ -290,6 +300,12 @@ class _ServerAdderState extends State<ServerAdder> {
     );
   }
 
+  void _makeReady() {
+    unawaited(
+      showMakeServer(context, widget.session, replaces: widget.onDone != null),
+    );
+  }
+
   Future<void> _make() => _do(() async {
     final name = _name.text.trim();
     if (name.isEmpty) throw const FormatException('Give the server a name.');
@@ -315,16 +331,23 @@ class _ServerAdderState extends State<ServerAdder> {
         child: const Text('Use invite'),
       ),
       if (widget.session.account.isAdmin) ...[
-        LabelledField(
-          label: 'Name of a new server',
-          controller: _name,
-          isEnabled: !_isBusy,
-          onSubmitted: _make,
-        ),
-        OutlinedButton(
-          onPressed: _isBusy ? null : _make,
-          child: const Text('Make server'),
-        ),
+        if (widget.session.triesLater && widget.session.account.knowsReadyMade)
+          OutlinedButton(
+            onPressed: _isBusy ? null : _makeReady,
+            child: const Text('Make a server'),
+          )
+        else ...[
+          LabelledField(
+            label: 'Name of a new server',
+            controller: _name,
+            isEnabled: !_isBusy,
+            onSubmitted: _make,
+          ),
+          OutlinedButton(
+            onPressed: _isBusy ? null : _make,
+            child: const Text('Make server'),
+          ),
+        ],
         if (widget.session.triesLater && widget.session.account.knowsMovingIn)
           TextButton.icon(
             onPressed: _isBusy ? null : _moveIn,

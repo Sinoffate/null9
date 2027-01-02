@@ -351,8 +351,12 @@ async fn only_the_sharer_gets_a_token_for_their_voice(db: PgPool) {
     s.bob.post(&path, Value::Null).await.ok(409);
     s.server.sign_in("ann").await.post(&path, Value::Null).await.ok(409);
     s.server.admin("eve").await.post(&path, Value::Null).await.ok(404);
+    // Nor once the share is over.
+    s.sharer.say("watch_leave", json!({})).await;
+    assert_eq!(s.viewer.ended().await, "over");
+    s.ann.post(&path, Value::Null).await.ok(409);
 
-    // Bob shares too, until he may not speak or share.
+    // Bob is in the call too, until he may not speak or share.
     let mut phone = Phone::new(&s.bob, &s.lounge).await;
     phone.join().await;
     s.bob.post(&path, Value::Null).await.ok(409);
@@ -360,9 +364,6 @@ async fn only_the_sharer_gets_a_token_for_their_voice(db: PgPool) {
         s.deny(json!([denied])).await;
         s.bob.post(&path, Value::Null).await.ok(403);
     }
-    s.sharer.say("watch_leave", json!({})).await;
-    assert_eq!(s.viewer.ended().await, "over");
-    s.ann.post(&path, Value::Null).await.ok(409);
 }
 
 #[sqlx::test]
