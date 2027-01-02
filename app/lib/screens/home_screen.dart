@@ -16,6 +16,7 @@ import '../api/null9_api.dart';
 import '../big_screen/big_parts.dart';
 import '../big_screen/big_screen.dart';
 import '../big_screen/pick.dart';
+import '../big_screen/big_watch.dart' show isPlaying;
 import '../call/card_decoding.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
@@ -113,6 +114,7 @@ import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import '../ui/phone_sheet.dart';
 import '../ui/tray.dart';
+import '../ui/tv.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_choices.dart';
 import '../cameras/camera_signs.dart';
@@ -246,6 +248,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
+
+  var _keepsOn = false;
+
+  /// A TV stays on for a stream, in every view. A call alone lets it go dark, because nobody
+  /// looks at it.
+  void _keepScreenOn() {
+    final settings = widget.settings;
+    if (!settings.isTv || !settings.triesLater) return;
+    final isOn = _watching.state.value.watched.any(isPlaying);
+    if (isOn == _keepsOn) return;
+    _keepsOn = isOn;
+    unawaited(keepScreenOn(isOn));
+  }
+
   Hotkeys? get _hotkeys => widget.app.hotkeys;
   late final Starter _starter = widget.app.starter;
 
@@ -426,6 +442,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
+    _keepScreenOn();
     _volumes = CallVolumes(
       _session.calls,
       widget.settings,
@@ -918,6 +935,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
+    if (_keepsOn) unawaited(keepScreenOn(false));
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     if (widget.app.headset case final headset?
@@ -1074,6 +1092,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The last share is closed, so there is something else to look at again.
   void _onWatching() {
     if (_session.isCallElsewhere) return;
+    _keepScreenOn();
     final hasSome = _watching.state.value.watched.isNotEmpty;
     if (_pane == _Pane.watching) {
       setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);
