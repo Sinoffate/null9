@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../big_screen/pick.dart';
+import '../call_battery/call_battery.dart';
 import '../guests/other_call.dart';
 import '../places/people_places.dart';
 import '../recording/recordings.dart';
@@ -27,6 +28,7 @@ class CallPlaces extends InheritedWidget {
     required this.whispers,
     required this.settings,
     this.people,
+    this.battery,
     required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
@@ -53,6 +55,9 @@ class CallPlaces extends InheritedWidget {
   /// Where this person hears the others from. Null where they can't choose it, such as for
   /// a guest.
   final PeoplePlaces? people;
+
+  /// What the call takes from the battery. Null on a computer, and for a guest.
+  final CallBattery? battery;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -115,6 +120,7 @@ class CallPlaces extends InheritedWidget {
     whispers: whispers,
     settings: settings,
     people: people,
+    battery: battery,
     sleepTimer: sleepTimer,
     table: table,
     guestCall: guestCall,

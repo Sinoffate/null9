@@ -24,6 +24,8 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../call_battery/battery_system.dart';
+import '../call_battery/call_battery.dart';
 import '../call/network_changes.dart';
 import '../counters/kept_counters.dart';
 import '../games_in_common/my_games.dart';
@@ -71,6 +73,7 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.headset,
     this.makingWay,
+    BatterySystem? batterySystem,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
     this.speechMaker,
@@ -109,6 +112,15 @@ class AppModel extends ChangeNotifier {
        _steam = steam ?? HttpSteam(),
        _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
+    battery = switch (batterySystem) {
+      null => null,
+      final system => CallBattery(
+        calls: voice.calls.state,
+        system: system,
+        settings: settings,
+        channelOf: () => session?.callChannel?.id,
+      ),
+    };
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
         _eraseLeftBehind(ServerAddress.parse(server), accountId);
   }
@@ -144,6 +156,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a computer.
   final MakingWay? makingWay;
+
+  /// What calls take from the battery. Null on a computer.
+  late final CallBattery? battery;
 
   /// The sounds that this person can play into a call.
   final SoundFiles soundFiles;
@@ -844,6 +859,7 @@ class AppModel extends ChangeNotifier {
     _isDisposed = true;
     newVisit?.dispose();
     visit?.dispose();
+    battery?.dispose();
     _settingsSync?.dispose();
     starter.dispose();
     session?.dispose();

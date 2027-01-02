@@ -1058,6 +1058,15 @@ until the phone is free again. It is on at first, and can be turned off.
   the app.
 - **Calls in other apps** don't count, because Android doesn't tell them apart from ours.
 
+## What a call takes from the battery
+
+On Android, Null9 notes how full the battery is when a call begins and ends, when a charger comes or goes,
+and while the person looks at the numbers.
+
+- **Android tells that to every app without a permission.** It says nothing about which app used how much.
+- **It stays in memory on this device** until the next call, or until Null9 closes. It is never sent, saved or
+  written to the debug log, because how full a phone is can help to recognize a person.
+
 ## Words in pictures
 
 The app can read the words in a picture that someone is about to send, so that people find it
