@@ -906,13 +906,24 @@ void main() {
         notPrivate: null,
         isSharingSound: true,
         shareEncoder: ShareEncoder.nvenc,
+        shareFormat: (
+          now: ShareFormat.h264,
+          wish: ShareFormat.h265,
+          isForViewers: true,
+        ),
         shares: [
           CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
         ],
       );
       await tester.pumpAndSettle();
       expect(find.text('You share your screen and sound'), findsOneWidget);
-      expect(find.text('Encoder: NVIDIA NVENC'), findsOneWidget);
+      expect(
+        find.text(
+          'Encoder: NVIDIA NVENC. It sends H.264 while someone watches who '
+          'cannot play H.265.',
+        ),
+        findsOneWidget,
+      );
     });
 
     _testDesktop('finds the encoder and the preset as they were', (
@@ -926,7 +937,7 @@ void main() {
       }
 
       await open(tester);
-      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      calls.encoders = {ShareEncoder.nvenc: {}, ShareEncoder.card: {}};
       await join(tester);
       await tapOn(tester, button('Share'));
       await pick(DropdownButtonFormField<ShareEncoder>, 'NVIDIA NVENC');

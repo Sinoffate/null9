@@ -37,10 +37,9 @@ class _InviteRolePickerState extends State<InviteRolePicker> {
     final server = session.server;
     final roles = [
       for (final role in server?.roles ?? const <Role>[])
-        if (!role.isEveryone && session.outranks(Subject.role(role.id))) role,
+        if (session.mayGive(role)) role,
     ];
-    final mayGive = server?.permissions.contains('give_roles') ?? false;
-    if (!mayGive || roles.isEmpty) return const SizedBox.shrink();
+    if (roles.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       width: 240,
       child: DropdownButtonFormField<String?>(

@@ -8,6 +8,7 @@ import '../streamer_mode/streamer_mode.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'names.dart';
+import 'protection.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
@@ -40,6 +41,9 @@ const _labels = {
   'permissions': 'Allows',
   'always': 'Always allows',
   'never': 'Never',
+  'own_only': 'Not to give to others',
+  'givers': 'Roles that may give it',
+  'protection': 'Who can act on them',
   'limits': 'Limits',
   'allow': 'Allowed here',
   'deny': 'Denied here',
@@ -85,7 +89,7 @@ const _times = {
   'expires_at',
   'starts_at',
 };
-const _ofRole = {'permissions', 'always', 'never'};
+const _ofRole = {'permissions', 'always', 'never', 'own_only'};
 const _permissionLists = {..._ofRole, 'allow', 'deny'};
 
 /// Everything that is known about [entry], each with a label. What only a newer server knows
@@ -210,6 +214,8 @@ String _value(
     final int hours when name == 'expires_in_hours' => minutesText(hours * 60),
     final Json limits when name == 'limits' =>
       limits.isEmpty ? 'None' : limitsText(limits).join('; '),
+    final Json acts when name == 'protection' =>
+      acts.isEmpty ? 'Anyone above' : protectionTexts(acts).join('; '),
     final List<Object?> names when _permissionLists.contains(name) =>
       names
           .map((name) => _permission(session, '$name', isHere: isHere))

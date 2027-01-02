@@ -596,6 +596,14 @@ pub(super) async fn bring_back(
     .fetch_all(&mut *db)
     .await?;
     let all: Vec<Uuid> = files.iter().map(|(id, _)| *id).collect();
+    // Whoever added the GIF may have deleted their account, and it could tell about them.
+    sqlx::query(
+        "UPDATE files f SET name = 'GIF.gif' WHERE id = ANY($1) AND gif_id IS NOT NULL
+             AND NOT EXISTS (SELECT FROM gifs g WHERE g.id = f.gif_id)",
+    )
+    .bind(&all)
+    .execute(&mut *db)
+    .await?;
     picture_words::bring_back(db, &all, &kept.files).await?;
     if let Some(store) = &app.files {
         // A GIF of the server is still in its own place, unless someone removed it.

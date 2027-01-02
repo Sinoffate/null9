@@ -88,6 +88,8 @@ The first start gets a free certificate from Let's Encrypt, which can take a
 minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
+To see whether all is well, [check your setup](#check-your-setup).
+
 Now make the first account, which can create servers and invite people. Open the
 [Null9 app](installing.md), enter your server's address with the username and password you
 want, and press "Join server". The app sees that the server is new and asks for the setup
@@ -106,6 +108,33 @@ characters, which shows on the screen, press Enter, then Ctrl+D:
 ```sh
 docker compose exec -T server /null9-server create-admin yourname
 ```
+
+## Check your setup
+
+Run this in `deploy/`, before the first start, a minute after it, or whenever something doesn't work:
+
+```sh
+./check.sh
+```
+
+It looks at Docker, the disks and memory, the parts of Null9, the ports, where the name leads and the certificate.
+Each line is **fine**, **worth a look** or **broken**, and the last two say what to do and where this guide has more.
+
+- **It changes nothing,** and asks no outside company. It only looks up your server's name and opens its address.
+- **It can't see your router or a firewall.** Try a call with a phone that has Wi-Fi turned off, to be sure of the
+  [ports](#what-you-need).
+- **To ask for help,** run `./check.sh --for-help` and post what it says. It leaves out names and addresses. It never
+  shows a key, code or token.
+- **With a web proxy in front,** it also tries whether the proxy passes on live connections.
+- **It needs `curl`** to look at the certificate. The rest works without.
+
+These are common, and it names them:
+
+| What it says | Why |
+| --- | --- |
+| Internet providers share such addresses between customers | You have no public address of your own, so nobody outside can reach you. Ask your provider for one, or use [Tailscale](#reach-it-over-tailscale) |
+| The proxy doesn't pass on live connections | WebSockets are off in your [web proxy](#if-the-machine-already-has-a-web-proxy) |
+| This machine can't reach itself by its name | Many home routers can't send you back to your own network. Then apps in your home can't connect by the name either. Look for "NAT loopback" or "hairpin NAT" in the router |
 
 ## If the machine already has a web proxy
 
@@ -421,6 +450,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 
 | To | Run in `deploy/` |
 | --- | --- |
+| Find out what is wrong | `./check.sh`. See [Check your setup](#check-your-setup) |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |
@@ -620,8 +650,8 @@ NULL9_GUESTS=off
 ### Sign in with your own login service
 
 If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
-[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **The app doesn't have this yet,** so until
-[it does](https://github.com/Sinoffate/null9/issues/760), setting it up changes nothing for anyone. [The design](own-login.md) says how it works.
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+Everyone else doesn't see it yet. [The design](own-login.md) says how it works.
 
 **Before you start:**
 
@@ -1169,6 +1199,8 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 ## Test a change to the packaging
 
 `deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
+
+`deploy/test_check.py` tries `check.sh` on made-up machines, each with something else wrong. It needs no Docker.
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports

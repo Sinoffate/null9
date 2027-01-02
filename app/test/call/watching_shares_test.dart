@@ -9,6 +9,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
+import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
@@ -114,8 +115,15 @@ class _Receiver implements ShareConnection {
   bool isClosed = false;
   VideoTrack? picture;
 
+  /// Which shares rested at the last update, because only that reaches the media server.
+  List<bool> resting = const [];
+
   @override
-  void update(Iterable<Watch> watches) => this.watches = [...watches];
+  void update(Iterable<Watch> watches) {
+    this.watches = [...watches];
+    resting = [for (final one in watches) one.isResting];
+  }
+
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
@@ -127,6 +135,10 @@ class _Receiver implements ShareConnection {
   List<double> volumes = const [];
   @override
   void applyVolumes() => volumes = [for (final one in watches) one.volume];
+  @override
+  KeptNow? keptOf(Watch watch) => watch.isKept
+      ? (bytes: 5, pictures: 1, length: Duration.zero, samples: 0)
+      : null;
   @override
   Future<void> close() async => isClosed = true;
 }
@@ -236,6 +248,25 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('keeps the last seconds of a share only when asked', (
+    tester,
+  ) async {
+    await open(tester);
+    bool isKept() => alone['here']!.watches.single.isKept;
+    expect(isKept(), isFalse);
+    watching.keep(shown(), isKept: true);
+    expect(isKept(), isTrue);
+    expect(watching.keptOf(shown()), (
+      bytes: 5,
+      pictures: 1,
+      length: Duration.zero,
+      samples: 0,
+    ));
+    watching.keep(shown(), isKept: false);
+    expect(isKept(), isFalse);
+    expect(watching.keptOf(shown()), isNull);
   });
 
   testWatching('watches a stream of someone who is not in the call', (
@@ -524,6 +555,22 @@ void main() {
     expect(watching.state.value.watched.last.hasPicture, isTrue);
     watching.place(third.id, tile, const Size(320, 180));
     expect(resting(), [true, false, false]);
+  });
+
+  testWatching('a share that is kept for clips never rests', (tester) async {
+    await open(tester);
+    final here = alone['here']!..picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+    final share = watching.state.value.watched.single;
+    watching.keep(share, isKept: true);
+    expect(here.resting, [false]);
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [false]);
+    watching.keep(share, isKept: false);
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
   });
 
   testWatching('a resting share that lost its picture comes in again', (

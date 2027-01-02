@@ -7,6 +7,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/widgets.dart' hide ConnectionState;
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -18,14 +19,17 @@ import 'load_numbers.dart';
 import 'test_server.dart';
 import 'watch_person.dart';
 
-Future<GatedCamera> _screenAsCamera(CameraCaptureOptions options) async {
+Future<GatedCamera> _screenAsCamera(
+  CameraCaptureOptions options,
+  Behind behind,
+) async {
   final sources = await rtc.desktopCapturer.getSources(
     types: [rtc.SourceType.Screen],
   );
   final stream = await LocalTrack.createStream(
     ScreenShareCaptureOptions(sourceId: sources.first.id, maxFrameRate: 30),
   );
-  return GatedCamera(stream, stream.getVideoTracks().first, options);
+  return GatedCamera.guard(stream, options, behind: behind);
 }
 
 Future<WatchPerson> _join(TestCall call) async {

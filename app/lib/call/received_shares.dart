@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'call_encryption.dart';
 import 'incoming_tracks.dart';
+import 'kept_streams.dart';
 import 'received_cameras.dart';
 import 'share_connection.dart';
+import 'share_support.dart';
+import 'stream_speaker.dart';
 import 'watch_agreement.dart';
 
 /// Receives shares.
@@ -22,6 +26,9 @@ abstract interface class ShareReceiver {
 
   /// Plays the sound of each share, and the voice, as loud as its [Watch.volume] says now.
   void applyVolumes();
+
+  /// What is kept of a share with [Watch.isKept]. Null while there is nothing.
+  KeptNow? keptOf(Watch watch);
 }
 
 /// A connection that only receives shares.
@@ -33,7 +40,16 @@ abstract interface class ShareConnection implements ShareReceiver {
 /// for: not a share that nobody opened, and not the voices.
 class ReceivedShares implements ShareReceiver {
   /// Sound stays off while [_isDeafened].
-  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never});
+  ReceivedShares(
+    this._room,
+    this._encryption, {
+    this._isDeafened = _never,
+    @visibleForTesting KeepLibrary? keepLibrary,
+  }) : _keepLibrary = keepLibrary ?? WebRtcKeepLibrary.here {
+    _encryption
+      ..onClosed = _kept.trackClosed
+      ..onUnreadable = _unreadable;
+  }
 
   static bool _never() => false;
 
@@ -41,6 +57,8 @@ class ReceivedShares implements ShareReceiver {
   final CallEncryption _encryption;
   final bool Function() _isDeafened;
   final _open = <(Watch, WatchTrack), _Received>{};
+  final KeepLibrary? _keepLibrary;
+  late final _kept = KeptStreams(_keepLibrary, show);
 
   /// Call this also when the media server has something else.
   @override
@@ -57,6 +75,7 @@ class ReceivedShares implements ShareReceiver {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
       _open.remove(key);
       _encryption.stopReceiving(received.name);
+      received.forgetPlayed();
     }
     for (final (watch, track) in wanted) {
       _ask(watch, track);
@@ -115,6 +134,7 @@ class ReceivedShares implements ShareReceiver {
         track,
       );
     }
+    before?.forgetPlayed();
     _open[(watch, track)] = _Received(group, name, person, publication);
     unawaited(publication.subscribe());
   }
@@ -133,9 +153,23 @@ class ReceivedShares implements ShareReceiver {
     }
   }
 
+  /// Someone who can't play a newer format gets H.264 instead, with everyone else who
+  /// watches.
+  void _unreadable(TrackPublication publication, String? codec) {
+    final format = ShareFormat.newer
+        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
+        .firstOrNull;
+    if (format == null) return;
+    for (final MapEntry(key: (watch, _), value: received)
+        in _open.entries.toList()) {
+      if (received.publication == publication) watch.cannotPlay(format);
+    }
+  }
+
   /// Shows and plays each share for as long as its encryption works, and hides it
   /// otherwise.
   void show() {
+    _keep();
     applyVolumes();
     for (final MapEntry(key: (watch, track), value: received)
         in _open.entries) {
@@ -148,6 +182,31 @@ class ReceivedShares implements ShareReceiver {
       };
     }
   }
+
+  /// Keeps only what is shown now. Its sound is kept as it came, however loud it is here.
+  void _keep() => _kept.keep({
+    for (final (watch, track) in _open.keys)
+      if (track == WatchTrack.picture && watch.isKept)
+        if (_trackToKeep(watch, track) case final picture?)
+          watch: (
+            picture: picture,
+            sound: _trackToKeep(watch, WatchTrack.sound),
+          ),
+  });
+
+  KeptTrack? _trackToKeep(Watch watch, WatchTrack kind) {
+    final track = _workingTrack(watch, kind);
+    final received = _open[(watch, kind)];
+    if (track == null || received == null) return null;
+    final keyName = _encryption.ownerOf(received.publication);
+    final id = track.mediaStreamTrack.id;
+    return keyName == received.name && id != null
+        ? KeptTrack(kind, keyName: keyName!, id: id, track: track)
+        : null;
+  }
+
+  @override
+  KeptNow? keptOf(Watch watch) => _kept.read(watch);
 
   bool hasPicture(Watch watch) => trackOf(watch) != null;
 
@@ -182,11 +241,23 @@ class ReceivedShares implements ShareReceiver {
       if (track == WatchTrack.picture || media == null) continue;
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
+      if (media.id != received.played?.$1) received.forgetPlayed();
       received.played = played;
-      rtc.Helper.setVolume(watch.volume, media).onError((_, _) {
-        // It is too new, or gone. The next look tries again.
-        if (received.played == played) received.played = null;
-      });
+      // The sharer's voice stays with the other voices.
+      (track == WatchTrack.sound
+              ? StreamSpeaker.shared.play(media, watch.volume)
+              : rtc.Helper.setVolume(watch.volume, media))
+          .onError((_, _) {
+            // It is too new, or gone. The next look tries again.
+            if (received.played == played) received.played = null;
+          });
+    }
+  }
+
+  /// Call this when the connection closes. The speaker for streams would keep the tracks.
+  void forgetPlayed() {
+    for (final received in _open.values) {
+      received.forgetPlayed();
     }
   }
 
@@ -252,4 +323,9 @@ class _Received {
 
   /// The track that has its volume, and which.
   (String?, double)? played;
+
+  /// It has ended, or another track takes its place.
+  void forgetPlayed() {
+    if (played?.$1 case final id?) StreamSpeaker.shared.forget(id).ignore();
+  }
 }

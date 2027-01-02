@@ -273,6 +273,11 @@ void main() {
       calls.setMuted(true);
       time.elapse(const Duration(seconds: 1));
       expect(player.played, [(Tone.mute, 'headphones')]);
+      player.played.clear();
+      voice.change(voice.settings.withSoundsSpeaker('s1'));
+      calls.setMuted(false);
+      time.elapse(const Duration(seconds: 1));
+      expect(player.played, [(Tone.unmute, 's1')]);
     });
   });
 

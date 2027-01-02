@@ -538,7 +538,7 @@ if __name__ == "__main__":
     kept_files = {
         path: path.read_bytes()
         for path in (ROOT / "app/CHANGELOG.md", *(DEPLOY / name for name in (
-            "Caddyfile", "backup.sh", "backups.sh", "clear-files.sh", "compose.yaml", "compose.machine.yaml",
+            "Caddyfile", "backup.sh", "backups.sh", "check.sh", "clear-files.sh", "compose.yaml", "compose.machine.yaml",
             "compose.spare.yaml", "database-setup.sh", "invite.html", "livekit.yaml", "machine.sh", "move.sh", "restore.sh", "setup.sh",
             "spare-parts.sh", "spare.sh", "spares.sql", "try-update.sh") if (DEPLOY / name).exists()))
     }
