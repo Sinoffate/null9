@@ -24,6 +24,8 @@ import '../games_in_common/my_games.dart';
 import '../games_in_common/steam.dart';
 import '../games_in_common/steam_link.dart';
 import '../direct/direct_messages.dart';
+import '../guests/guest_visit.dart';
+import '../guests/models.dart';
 import '../headset/headset_buttons.dart';
 import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
@@ -44,6 +46,7 @@ import 'known_devices.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
+import 'settings_sync.dart';
 
 const perhapsDeleted =
     'The server did not answer, so your account may already be deleted. Sign in '
@@ -83,6 +86,8 @@ class AppModel extends ChangeNotifier {
     this.loginBrowser,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
+    this.connectGuest = _noGuests,
+    this.guestStore,
     DebugLog? log,
   }) : copyPlaces = copyPlaces ?? CopyPlaces.forThisSystem(),
        _log = log ?? debugLog,
@@ -150,7 +155,7 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
-  /// The time of the day, for the sleep timer.
+  /// The time of the day, for the sleep timer and for guest passes.
   final DateTime Function() now;
 
   /// Plays the sound for someone else who raised a hand in the call.
@@ -185,6 +190,16 @@ class AppModel extends ChangeNotifier {
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
 
+  /// The same for the live connection of a guest.
+  final Future<LiveSocket> Function(ServerAddress address, String token)
+  connectGuest;
+
+  static Future<LiveSocket> _noGuests(ServerAddress address, String token) =>
+      Future.error(ApiException.offline);
+
+  /// Keeps the pass that this person is a guest with. Null keeps it in memory only.
+  final SecretStore? guestStore;
+
   /// What this device keeps, some of it about people.
   final Settings settings;
 
@@ -215,6 +230,7 @@ class AppModel extends ChangeNotifier {
   /// Whether the key store holds a session.
   bool _isSaved = false;
   Session? session;
+  SettingsSync? _settingsSync;
 
   /// Something to tell the person, such as why they were signed out.
   String? notice;
@@ -234,6 +250,117 @@ class AppModel extends ChangeNotifier {
     }
     isStarting = false;
     starter.use(session);
+    notifyListeners();
+    await _findVisit();
+  }
+
+  /// The pass that this person is a guest with, or was until a moment ago.
+  GuestVisit? visit;
+
+  /// A pass that they look at, and have not used yet.
+  GuestVisit? newVisit;
+
+  /// Whether the page for guests takes the place of everything else. It can be put away for
+  /// the servers of this person, while the call goes on.
+  bool get isVisitOpen => _isVisitOpen && shownVisit != null;
+  bool _isVisitOpen = false;
+
+  void showVisit({bool isOpen = true}) {
+    _isVisitOpen = isOpen;
+    notifyListeners();
+  }
+
+  /// What the page for guests shows. Null if there is nothing.
+  GuestVisit? get shownVisit => newVisit ?? visit;
+
+  late final _visitTools = VisitTools(
+    makeApi: makeApi,
+    connect: connectGuest,
+    voice: voice,
+    store: guestStore,
+    makeRoom: _makeRoom,
+    now: now,
+  );
+
+  /// Shows the pass that [link] is for. The person says whether to contact the server.
+  void openGuestLink(GuestLink link) {
+    for (final open in [?newVisit, ?visit]) {
+      if (open.link == link && !open.isOver) return showVisit();
+    }
+    _isVisitOpen = true;
+    newVisit?.dispose();
+    newVisit = GuestVisit(link, _visitTools)..addListener(_onVisit);
+    notifyListeners();
+  }
+
+  /// Leaves the call of this device, and what it streams, for that of [newVisit].
+  Future<void> _makeRoom() async {
+    if (newVisit case final next? when next.stay != null) {
+      final old = visit;
+      visit = next;
+      newVisit = null;
+      if (old != null) {
+        _putAway(old);
+        await old.callEnded;
+      }
+    }
+    if (voice.calls.streaming.state.value.isOn) {
+      await voice.calls.streaming.stop();
+    }
+    await session?.leaveCall();
+  }
+
+  Future<void> _findVisit() async {
+    final found = await GuestVisit.lastOne(_visitTools);
+    if (found == null || visit != null) return;
+    visit = found..addListener(_onVisit);
+    // It is the first thing to ask someone without a session. Others see it below theirs.
+    _isVisitOpen = !_isSaved && session == null;
+    notifyListeners();
+  }
+
+  bool _wasElsewhere = false;
+  bool _isDisposed = false;
+
+  /// Those that were put away while their call still ends.
+  final _ending = <GuestVisit>{};
+
+  bool get _isGuestInCall =>
+      (visit?.holdsCall ?? false) || _ending.any((one) => one.holdsCall);
+
+  /// Waits for a call that is ending. One that goes on is not waited for.
+  Future<void> _untilGuestLeft() => Future.wait([
+    ?visit?.callEnded,
+    for (final one in _ending) ?one.callEnded,
+  ]);
+
+  void _putAway(GuestVisit closing) {
+    closing.dispose();
+    if (!closing.holdsCall) return;
+    _ending.add(closing);
+    unawaited(
+      closing.callEnded!.then((_) {
+        _ending.remove(closing);
+        if (!_isDisposed) _onVisit();
+      }),
+    );
+  }
+
+  void _onVisit() {
+    final isElsewhere = _isGuestInCall;
+    // The call of a guest took it.
+    if (_wasElsewhere && !isElsewhere) session?.takeCalls();
+    _wasElsewhere = isElsewhere;
+    notifyListeners();
+  }
+
+  /// Puts away what [shownVisit] shows. Whoever is still a guest leaves.
+  void closeVisit() {
+    final closing = shownVisit;
+    if (closing == null) return;
+    closing == newVisit ? newVisit = null : visit = null;
+    _putAway(closing);
+    if (session != null) _isVisitOpen = false;
     notifyListeners();
   }
 
@@ -403,6 +530,8 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      isCallElsewhere: () => _isGuestInCall,
+      untilCallIsFree: _untilGuestLeft,
       wantsLinkPreviews: () => settings.showsLinkPreviews,
       findPreview: findPreview,
       settings: settings,
@@ -425,6 +554,7 @@ class AppModel extends ChangeNotifier {
         null => null,
       },
     );
+    _settingsSync = SettingsSync(opened, settings);
     opened.start();
     streamLog.open(
       '$address ${account.id}',
@@ -528,6 +658,7 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    _settingsSync?.dispose();
     starter.use(null);
     notice = reason;
     notifyListeners();
@@ -641,6 +772,10 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
+    newVisit?.dispose();
+    visit?.dispose();
+    _settingsSync?.dispose();
     starter.dispose();
     session?.dispose();
     gameSwitcher?.dispose();

@@ -11,6 +11,7 @@ import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -216,6 +217,7 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasDice = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
@@ -265,6 +267,7 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasDice = json['has_dice'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
@@ -403,6 +406,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether the server is new enough to roll dice and keep a list of turns.
+  final bool hasDice;
+
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
 
@@ -484,6 +490,7 @@ class ServerDetails extends ServerSummary {
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    hasDice: hasDice,
   );
 }
 
@@ -1224,6 +1231,7 @@ class Message {
     this.freeTimes,
     this.form,
     this.emoji = const {},
+    this.roll,
     this.previews = const [],
   });
 
@@ -1248,6 +1256,14 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      roll = switch (json['roll']) {
+        final Json roll => DiceRoll.fromJson(
+          roll,
+          id: json['id'] as String,
+          userId: json['author_id'] as String,
+        ),
+        _ => null,
+      },
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
         _ => const {},
@@ -1334,6 +1350,9 @@ class Message {
   /// when this was sent.
   final Map<String, String> emoji;
 
+  /// The dice that the server rolled for it. [body] says the same in words.
+  final DiceRoll? roll;
+
   /// What the author's app found behind links in [body]. Show them through
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
@@ -1370,6 +1389,7 @@ class Message {
       freeTimes: freeTimes,
       form: form,
       emoji: emoji,
+      roll: roll,
       previews: previews,
     );
   }

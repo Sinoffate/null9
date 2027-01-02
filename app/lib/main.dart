@@ -196,6 +196,8 @@ Future<void> main(List<String> arguments) async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,

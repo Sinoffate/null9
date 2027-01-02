@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../emoji/emoji_page.dart';
-import '../gifs/gifs_page.dart';
+import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
@@ -26,8 +25,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     'Server',
     [
       ('Server', Icons.dns_outlined, OverviewPlace()),
-      ('Emoji', Icons.emoji_emotions_outlined, EmojiPlace()),
-      ('GIFs', Icons.gif_box_outlined, GifsPlace()),
+      ('Emoji and GIFs', Icons.emoji_emotions_outlined, EmojiPlace()),
     ],
   ),
   (
@@ -193,8 +191,7 @@ class ServerSettingsView extends StatelessWidget {
                 heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
-              EmojiPlace() => EmojiPage(session: session),
-              GifsPlace() => GifsPage(session: session),
+              EmojiPlace() => EmojiAndGifsPage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),

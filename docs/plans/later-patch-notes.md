@@ -29,6 +29,11 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Blur what is behind you.** On Windows and Linux, the window "Your camera" has the choice "Behind
+  you": your room as it is, blurred, or one plain color. It happens on your computer, before anything
+  is sent. It is no promise of privacy. Parts of your room, people behind you and what you hold can
+  still show clearly. The plain color hides the most. If your computer can't keep up, others see
+  nothing instead of your room, and Null9 tells you.
 - **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
   settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
   Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
@@ -147,6 +152,16 @@ without the switch "Try what comes after 0.5.0", which
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
   connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
 
+## At the table
+
+- **Dice in a call.** "Activities" has "Dice and turns". Type dice such as `2d6+3 climbing`, or press them
+  together, and everyone in the call sees what falls. The server rolls, so nobody can cheat with
+  a changed app.
+- **A list of turns.** Put everyone in the call on it, or add any name. The call shows whose turn it is, and
+  tells you when it is yours, also on other pages.
+- **A game master.** One person can keep the turns and roll dice that only they see. Everyone reads who it is.
+- **Dice in text channels.** `/roll 2d6+3` sends what fell as a message.
+
 ## New people
 
 - **Invites as links.** The page of an invite opens Null9 with the invite filled in. Null9 says
@@ -155,6 +170,11 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+- **Guests.** Let a friend into one call without an account. Pick "Invite a guest" in the menu of a voice channel, or "To one
+  call, as a guest" when you invite people, and send the link. Your friend opens it in Null9, types a name and is in the call, muted at first.
+  Everyone sees "Guest of" and your name next to theirs. The pass ends when you say, after a day at most, or once you end it.
+- Guests hear the call and see shares and cameras. They can't see your other channels, messages or members. Making passes is a
+  permission of its own, "Invite guests", which only the owner and administrators have at first.
 - Move in from Discord or TeamSpeak. Null9 copies the channels, their order and topics, and the
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server

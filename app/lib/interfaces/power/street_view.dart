@@ -544,6 +544,7 @@ class _OnWire extends StatelessWidget {
         31 +
         (caller.isTalking ? 26 : 0) +
         (caller.mustShow ? 28 : 0) +
+        (caller.guest != null ? 62 : 0) +
         switch (caller.closed) {
           Closed.nothing => 0,
           Closed.microphone => 28,

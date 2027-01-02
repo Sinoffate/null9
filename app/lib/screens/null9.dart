@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
+import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_fonts.dart';
@@ -99,6 +100,8 @@ class _Null9State extends State<Null9> {
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
+    Widget guests(Widget child) =>
+        GuestLayer(app: app, settings: settings, links: links, child: child);
     final reading = settings.reading;
     if (reading.hasFont) unawaited(Reading.loadFont());
     if (SceneFont.standIn != reading.appFont) {
@@ -156,7 +159,7 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: WelcomeScreen(app: app, links: links),
+              child: guests(WelcomeScreen(app: app, links: links)),
             );
           }
           final home = SoundPackScope(
@@ -181,14 +184,16 @@ class _Null9State extends State<Null9> {
           );
           return UpdateQuestion(
             checks: updates,
-            child: links == null
-                ? home
-                : InviteQuestion(
-                    key: ObjectKey(session),
-                    links: links,
-                    session: session,
-                    child: home,
-                  ),
+            child: guests(
+              links == null
+                  ? home
+                  : InviteQuestion(
+                      key: ObjectKey(session),
+                      links: links,
+                      session: session,
+                      child: home,
+                    ),
+            ),
           );
         },
       ),

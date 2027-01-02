@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../guests/passes.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
@@ -57,10 +58,6 @@ class PeoplePlace extends ServerPlace {
 
 class EmojiPlace extends ServerPlace {
   const EmojiPlace();
-}
-
-class GifsPlace extends ServerPlace {
-  const GifsPlace();
 }
 
 class InvitesPlace extends ServerPlace {
@@ -173,18 +170,20 @@ extension Openable on Session {
     }),
     RolesPlace() => _mayAny(const {'manage_roles'}),
     PreviewPlace() => _mayAny(const {'explain_access'}),
-    PeoplePlace() => _mayAny(const {
-      'give_roles',
-      'time_out_members',
-      'kick_members',
-      'ban_members',
-      'view_bans',
-    }),
+    PeoplePlace() =>
+      _mayAny(const {
+            'give_roles',
+            'time_out_members',
+            'kick_members',
+            'ban_members',
+            'view_bans',
+          }) ||
+          (server?.roles.any(mayGive) ?? false),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
-    GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
-    InvitesPlace() => _mayAny(const {'create_invites'}),
+    InvitesPlace() =>
+      _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
@@ -201,8 +200,7 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
-    EmojiPlace() => 'Emoji',
-    GifsPlace() => 'GIFs',
+    EmojiPlace() => 'Emoji and GIFs',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
@@ -222,11 +220,9 @@ extension Openable on Session {
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
     EmojiPlace() =>
-      'Pictures for messages and reactions on this server. The limit is about '
-          'space on its disk, and whoever runs the server can change it.',
-    GifsPlace() =>
-      'Moving pictures for everyone on this server to send. The limit is about space '
-          'on its disk, and whoever runs the server can change it.',
+      'Pictures for messages and reactions, and GIFs for everyone here to send. '
+          'The limits are about space on the disk of the server, and whoever '
+          'runs it can change them.',
     InvitesPlace() => 'Ways to join that still work.',
     ReportsPlace() => "You don't see who sent a report.",
     HealthPlace() ||

@@ -6,6 +6,7 @@ on:
     paths: &paths
       - "call-keys/**"
       - "app/packages/call_recorder/rust/**"
+      - "app/packages/camera_background/rust/**"
       - "app/packages/soundboard/rust/**"
       - "app/packages/speech/rust/**"
       - "app/packages/voice_cleaner/rust/**"

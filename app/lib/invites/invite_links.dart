@@ -4,14 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../api/server_address.dart';
+import '../guests/models.dart';
 import '../state/settings.dart';
 
 /// What the browser brings back after a sign-in at the login service of [server].
 typedef LoginTicket = ({ServerAddress server, String ticket});
 
-/// Invites that the system hands over, because someone pressed "I have Null9 already" on
+/// Invites and guest passes that the system hands over, because someone pressed "I have Null9 already" on
 /// the page of a server. Any page or program can do the same, so a link only ever leads to a
-/// question, and one that is not exactly an invite does nothing.
+/// question, and one that is not exactly one of them does nothing.
 ///
 /// On Android, the browser also comes back here after a sign-in at a login service. That counts
 /// only while the app waits for it.
@@ -31,12 +32,22 @@ class InviteLinks extends ChangeNotifier {
 
   final Settings _settings;
   Invitation? _waiting;
+  GuestLink? _waitingPass;
+
+  bool get hasInvite => _waiting != null;
 
   /// The newest invite that nobody has shown yet, once.
   Invitation? take() {
     final invite = _waiting;
     _waiting = null;
     return invite;
+  }
+
+  /// The same for the newest guest pass.
+  GuestLink? takePass() {
+    final pass = _waitingPass;
+    _waitingPass = null;
+    return pass;
   }
 
   final _tickets = StreamController<LoginTicket>.broadcast();
@@ -58,6 +69,10 @@ class InviteLinks extends ChangeNotifier {
       return;
     }
     if (!_settings.triesLater) return;
+    if (GuestLink.read(link) case final pass?) {
+      _waitingPass = pass;
+      return notifyListeners();
+    }
     final invite = Invitation.fromLink(link);
     if (invite == null) return;
     _waiting = invite;

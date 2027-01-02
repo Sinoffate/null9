@@ -11,6 +11,7 @@ import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/times/moment.dart';
 
 import '../permissions/open_app.dart';
+import '../tabletop/table_parts.dart';
 import '../voice_input/fake_watcher.dart';
 
 final line = find.descendant(
@@ -70,6 +71,21 @@ void main() {
     expect(it.api.posted.single.body, 'hello <@mako>');
     expect(written(tester), isEmpty);
     expect(find.text('Sent to netcode.'), findsOneWidget);
+  });
+
+  testDesktop('Dice are rolled in the open channel', (tester) async {
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    it.api.nextRoll = rollOf('2d6+3', [5, 6], total: 14);
+    await it.open(tester);
+    await run(tester, '/roll 2d6+3 climbing');
+    expect(it.api.log, contains('send roll 2d6+3 climbing'));
+    expect(written(tester), isEmpty);
+    expect(find.text('Rolled in netcode.'), findsOneWidget);
+    it.api.failure = const ApiException(ApiProblem.refused, 'Too many dice.');
+    await run(tester, '/roll 999d6');
+    expect(find.text('Too many dice.'), findsOneWidget);
   });
 
   testDesktop('A command is never sent, also when there is none like it', (

@@ -353,7 +353,8 @@ impl Phone {
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;

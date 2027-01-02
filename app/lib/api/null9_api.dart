@@ -9,6 +9,7 @@ import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../files/file_source.dart';
+import '../guests/models.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -23,6 +24,8 @@ import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -43,6 +46,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Private messages.
   DirectApi get direct;
+
+  /// What a guest may ask, with [token] for the one that they got for their pass.
+  GuestApi get guests;
 
   /// Called when the server no longer accepts [token], with [ApiProblem.signedOut] or a more
   /// exact reason. With [ApiProblem.resting], it may accept it again later.
@@ -402,6 +408,14 @@ abstract interface class Null9Api implements FileSource {
     List<AskedDay>? freeTimes,
   });
 
+  /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  });
+
   /// The question of a message with what everyone answered.
   Future<FreeTimes> freeTimes(String messageId);
 
@@ -587,6 +601,23 @@ abstract interface class Null9Api implements FileSource {
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
 
+  /// The dice, the game master and the list of turns of the call that this device is in.
+  Future<TableDetails> table(String channelId);
+
+  /// The server rolls. With [hidden], only this person sees it, who has to be the game master.
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  });
+
+  /// Makes this person the game master, or ends the part of whoever is.
+  Future<void> setGameMaster(String channelId, {required bool on});
+
+  /// Fails with [ApiProblem.conflict] if the list is not a change of the newest one.
+  Future<TurnList> setTurns(String channelId, TurnList turns);
+  Future<TurnList> nextTurn(String channelId, {required int revision});
+
   /// Raises or lowers this person's hand in the call that this device is in.
   Future<void> setHand(String channelId, {required bool isUp});
 
@@ -637,6 +668,13 @@ abstract interface class Null9Api implements FileSource {
   Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
   Future<void> muteServer(String serverId, bool on);
   Future<void> muteChannel(String channelId, bool on);
+
+  /// What the person's devices have in common, by name. Null for a setting that is as in a new
+  /// app. It is what the server says, so check it.
+  Future<Map<String, Object?>> sharedSettings();
+
+  /// Changes those in [settings], and leaves the others.
+  Future<void> changeSharedSettings(Map<String, Object?> settings);
 
   /// Whether to be told when [userId] starts to stream. They never hear of it.
   Future<void> followStreams(String userId, bool on);
@@ -716,6 +754,20 @@ enum ApiProblem {
   /// The server can't answer yet, such as right after it started.
   notReady,
 
+  /// The code of a guest pass is wrong, or the pass was used up or has ended.
+  passNotValid,
+
+  /// Whoever runs the server lets no guests in.
+  guestsOff,
+
+  /// A guest can't come in, because no member is in the call.
+  nobodyThere,
+
+  /// The call has as many guests as it can have.
+  tooManyGuests,
+
+  /// The name that a guest typed looks like that of someone there.
+  nameInUse,
   // These are only about private messages.
 
   /// The person has not approved this device yet.

@@ -135,6 +135,22 @@ class _AccountPageState extends State<AccountPage> {
                 onChanged: (isOn) => widget.settings.sharesTyping = isOn,
               ),
             ),
+            const SizedBox(height: 8),
+            ListenableBuilder(
+              listenable: widget.settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Use the same settings on all your devices'),
+                subtitle: const Text(
+                  'Your look, your themes, closed channel groups and the like '
+                  'follow your account, and whoever runs the server could read '
+                  'them. Microphone, hotkeys and privacy choices stay on each '
+                  'device. Turn this off to leave this device out.',
+                ),
+                value: widget.settings.sharesSettings,
+                onChanged: (isOn) => widget.settings.sharesSettings = isOn,
+              ),
+            ),
             const SizedBox(height: 24),
             Align(
               alignment: AlignmentDirectional.centerStart,

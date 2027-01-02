@@ -1,7 +1,7 @@
 //! What the effect does with pictures that are easy to make. Real ones are in `score/`.
 
-use blur::effect::{Effect, Instead, Picture, Turn};
-use blur::model::Kind;
+use background_effect::effect::{Effect, Instead, Picture, Turn};
+use background_effect::model::Kind;
 
 /// A picture whose parts are all 128, but for the brightness.
 fn picture(width: usize, height: usize, bright: impl Fn(usize, usize) -> u8) -> Vec<u8> {
@@ -22,7 +22,7 @@ fn wipes_out_a_room_without_a_person() {
     let checks = |x: usize, y: usize| if (x / 16 + y / 60).is_multiple_of(2) { 60 } else { 200 };
     for (width, height) in [(1280, 720), (641, 361)] {
         let clear = picture(width, height, checks);
-        for kind in [Kind::Wide, Kind::Square] {
+        for &kind in Kind::ALL {
             let mut effect = Effect::load(kind).unwrap();
             let mut out = vec![0; clear.len()];
             let seen = Picture::packed(width, height, &clear);

@@ -3,21 +3,30 @@
 use tract_tflite::internal::*;
 use tract_tflite::tflite as format;
 
+#[cfg(feature = "square")]
 static SQUARE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/selfie_segmenter.tflite"));
 static WIDE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/selfie_segmenter_landscape.tflite"));
 
-/// Which of the two models.
+/// Which of the two models. The app has only the wide one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Looks at 256 by 256 dots.
+    #[cfg(feature = "square")]
     Square,
     /// Looks at 256 by 144 dots, the shape of most cameras.
     Wide,
 }
 
 impl Kind {
+    pub const ALL: &[Self] = &[
+        Self::Wide,
+        #[cfg(feature = "square")]
+        Self::Square,
+    ];
+
     pub fn size(self) -> (usize, usize) {
         match self {
+            #[cfg(feature = "square")]
             Kind::Square => (256, 256),
             Kind::Wide => (256, 144),
         }
@@ -44,6 +53,7 @@ struct LastStep {
 impl Model {
     pub fn load(kind: Kind) -> TractResult<Self> {
         let file = match kind {
+            #[cfg(feature = "square")]
             Kind::Square => SQUARE,
             Kind::Wide => WIDE,
         };

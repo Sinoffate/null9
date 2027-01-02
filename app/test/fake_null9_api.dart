@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/tabletop/dice.dart';
+import 'package:null9/tabletop/turns.dart';
 import 'package:null9/files/file_source.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
@@ -29,6 +31,7 @@ import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
+import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
 import 'tournaments/fake_tournament_api.dart';
@@ -104,6 +107,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakePermissionApi permissions = FakePermissionApi(this);
+  @override
+  late final FakeGuestApi guests = FakeGuestApi(this);
 
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
@@ -156,6 +161,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       name: 'nullHybrid',
       seq: 100,
       permissions: {'create_invites'},
+      hasDice: true,
       hasStreamReactions: true,
       hasPredictions: true,
       channels: [
@@ -244,6 +250,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? nonce,
     String? root,
     List<SharedFile> files = const [],
+    DiceRoll? roll,
     NewPoll? poll,
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
@@ -271,6 +278,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
       files: files,
+      roll: roll,
       previews: previews,
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
@@ -1823,6 +1831,29 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return closePoll(messageId);
   }
 
+  final List<String> rollNonces = [];
+
+  @override
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  }) async {
+    rollNonces.add(nonce);
+    _check('send roll $dice');
+    final roll = nextRoll!;
+    final words = [roll.dice, if (roll.whatFor.isNotEmpty) roll.whatFor];
+    return post(
+      channelId,
+      'Rolled ${words.join(' ')}: ${roll.total}',
+      by: account.id,
+      nonce: nonce,
+      root: threadRootId,
+      roll: roll,
+    );
+  }
+
   /// Who reacted with what to each message.
   final Map<String, Map<String, List<Member>>> _reacted = {};
 
@@ -2314,6 +2345,84 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
 
+  /// What there is of the table of any call.
+  TableDetails tableNow = (
+    gameMaster: null,
+    turns: const TurnList(),
+    rolls: const [],
+  );
+
+  /// How often the table can't be loaded.
+  int tableFailures = 0;
+
+  /// Holds back the table until it completes.
+  Completer<void>? holdTable;
+
+  /// What the server rolls next.
+  DiceRoll? nextRoll;
+
+  /// Whether someone else changed the list of turns meanwhile.
+  bool turnsClash = false;
+
+  @override
+  Future<TableDetails> table(String channelId) async {
+    _check('table $channelId');
+    if (tableFailures > 0) {
+      tableFailures--;
+      throw ApiException.offline;
+    }
+    final now = tableNow;
+    await holdTable?.future;
+    return now;
+  }
+
+  @override
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  }) async {
+    _check('roll $channelId $dice${hidden ? ' hidden' : ''}');
+    return nextRoll!;
+  }
+
+  @override
+  Future<void> setGameMaster(String channelId, {required bool on}) async =>
+      _check('game master $channelId $on');
+
+  @override
+  Future<TurnList> setTurns(String channelId, TurnList turns) async {
+    // A star is for whoever has the turn.
+    final names = [
+      for (final turn in turns.turns)
+        '${turn.name}${turn.id == turns.currentId ? '*' : ''}',
+    ].join(', ');
+    _check('turns $channelId ${turns.revision} $names');
+    if (turnsClash) throw _clash;
+    return TurnList.fromJson({
+      ...turns.toJson(),
+      'revision': turns.revision + 1,
+    });
+  }
+
+  static const _clash = ApiException(
+    ApiProblem.conflict,
+    'Someone else just changed the turns. Look at them again.',
+  );
+
+  /// What [nextTurn] answers with.
+  TurnList turnsAfter = const TurnList();
+
+  @override
+  Future<TurnList> nextTurn(String channelId, {required int revision}) async {
+    _check('next $channelId $revision');
+    if (turnsClash) throw _clash;
+    return TurnList.fromJson({
+      ...turnsAfter.toJson(),
+      'revision': revision + 1,
+    });
+  }
+
   @override
   Future<void> setHand(String channelId, {required bool isUp}) async =>
       _check('hand $channelId $isUp');
@@ -2597,6 +2706,28 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     final answer = notifications;
     await holdNotifications?.future;
     return answer;
+  }
+
+  /// What the person's devices have in common, as JSON.
+  Map<String, Object?> shared = {};
+
+  /// What was sent, one for each time.
+  final sharedChanges = <Map<String, Object?>>[];
+
+  /// Thrown instead of keeping or giving any of it.
+  ApiException? sharedFailure;
+
+  @override
+  Future<Map<String, Object?>> sharedSettings() async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    return jsonDecode(jsonEncode(shared)) as Map<String, Object?>;
+  }
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) async {
+    if (sharedFailure ?? failure case final failure?) throw failure;
+    sharedChanges.add(settings);
+    shared = {...shared, ...settings};
   }
 
   @override

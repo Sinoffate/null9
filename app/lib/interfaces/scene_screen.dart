@@ -96,6 +96,7 @@ class WatchesHere extends StatelessWidget {
       recordings: places.recordings,
       whispers: places.whispers,
       sleepTimer: places.sleepTimer,
+      table: places.table,
       settings: places.settings,
       openCall: places.openCall,
       openVerified: places.openVerified,
@@ -105,7 +106,9 @@ class WatchesHere extends StatelessWidget {
       openStream: places.openStream,
       openSummary: places.openSummary,
       openEvent: places.openEvent,
+      openTable: places.openTable,
       sheet: places.sheet,
+      guestCall: places.guestCall,
       child: child,
     );
   }

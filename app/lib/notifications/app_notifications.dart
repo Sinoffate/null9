@@ -541,6 +541,27 @@ class AppNotifications {
     }
   }
 
+  /// Tells someone who is looking at another app that it is their turn in the call, until
+  /// it is not.
+  Future<void> myTurn({required bool isIt}) async {
+    _isMyTurn = isIt;
+    if (!isIt) return _notifier?.clearYourTurn();
+    final session = _session;
+    await _store.current;
+    if (!_isMyTurn ||
+        session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    await _notifier?.yourTurn();
+  }
+
+  /// It may have ended while the settings were loading.
+  bool _isMyTurn = false;
+
   /// Tells someone who is looking at another app. The window about it waits in Null9.
   Future<void> _onPoke(LivePoke poke) async {
     final session = _session;

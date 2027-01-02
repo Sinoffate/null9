@@ -145,6 +145,7 @@ class PermissionGroup {
     if (const {
       _poke,
       _camera,
+      _guests,
       makeEvents,
       _copies,
       handleReports,
@@ -202,6 +203,7 @@ class PermissionGroup {
 /// Permissions that everyone had before there was a name for them.
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
+const _guests = 'invite_guests';
 const makeEvents = 'make_events';
 const _camera = 'use_camera';
 const _copies = 'save_copies';
@@ -447,6 +449,15 @@ const _groups = [
       _Reach.serverOnly,
       'Invite people',
       alsoFor: 'create link',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Invite guests', [
+    PermissionInfo._(
+      _guests,
+      _Reach.voice,
+      'Invite guests',
+      detail: 'Into one call, without an account, for a day at most',
+      alsoFor: 'guest pass visitor link',
     ),
   ]),
   PermissionGroup._(_people, 'Give and end timeouts', [

@@ -837,6 +837,6 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
   # Only for integration_test/card_decoding_test.dart. Never set it for a build that people use.
   if(DEFINED ENV{NULL9_TEST_DECODE_ON_PROCESSOR})
     target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
-    target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+    target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
   endif()
 endif()

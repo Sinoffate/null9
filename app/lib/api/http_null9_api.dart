@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import '../files/file_source.dart';
 import '../friends/friends.dart';
+import '../guests/http_guest_api.dart';
+import '../guests/models.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../games_in_common/models.dart';
@@ -31,6 +33,8 @@ import '../tournaments/tournament_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -71,6 +75,12 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
+
+  @override
+  late final GuestApi guests = HttpGuestApi(
+    _ask,
+    (path) => _readAll(path, maxPictureBytes),
+  );
 
   @override
   void Function(ApiProblem why)? onSignedOut;
@@ -259,6 +269,11 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'login_service_down' => ApiProblem.loginDown,
         'someone_else' => ApiProblem.someoneElse,
         'fresh_sign_in_needed' => ApiProblem.loginNeeded,
+        'guest_pass_not_valid' => ApiProblem.passNotValid,
+        'guests_off' => ApiProblem.guestsOff,
+        'nobody_there' => ApiProblem.nobodyThere,
+        'too_many_guests' => ApiProblem.tooManyGuests,
+        'name_in_use' => ApiProblem.nameInUse,
         _ => ApiProblem.refused,
       };
       if (sent != null &&
@@ -1173,6 +1188,21 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/messages',
+      body: {'roll': dice, 'nonce': nonce, 'thread_root_id': ?threadRootId},
+    ),
+    Message.fromJson,
+  );
+
+  @override
   Future<FreeTimes> freeTimes(String messageId) => readAnswer(
     _ask('GET', '/messages/$messageId/free-times'),
     FreeTimes.fromJson,
@@ -1598,6 +1628,45 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
   @override
+  Future<TableDetails> table(String channelId) =>
+      readAnswer(_ask('GET', '/channels/$channelId/table'), readTable);
+
+  @override
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/table/rolls',
+      body: {'dice': dice, if (hidden) 'hidden': true},
+    ),
+    DiceRoll.fromJson,
+  );
+
+  @override
+  Future<void> setGameMaster(String channelId, {required bool on}) =>
+      _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/table/game-master');
+
+  @override
+  Future<TurnList> setTurns(String channelId, TurnList turns) => readAnswer(
+    _ask('PUT', '/channels/$channelId/table/turns', body: turns.toJson()),
+    TurnList.fromJson,
+  );
+
+  @override
+  Future<TurnList> nextTurn(String channelId, {required int revision}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/channels/$channelId/table/turns/next',
+          body: {'revision': revision},
+        ),
+        TurnList.fromJson,
+      );
+
+  @override
   Future<void> setHand(String channelId, {required bool isUp}) =>
       _ask(isUp ? 'PUT' : 'DELETE', '/channels/$channelId/call/hand');
 
@@ -1852,6 +1921,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         '/channels/$channelId/notifications',
         body: {'level': level?.name},
       );
+
+  @override
+  Future<Map<String, Object?>> sharedSettings() => readAnswer(
+    _ask('GET', '/me/settings'),
+    (json) => json['settings'] as Json,
+  );
+
+  @override
+  Future<void> changeSharedSettings(Map<String, Object?> settings) =>
+      _ask('PATCH', '/me/settings', body: {'settings': settings});
 
   @override
   Future<void> muteServer(String serverId, bool on) =>

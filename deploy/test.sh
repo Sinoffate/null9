@@ -168,6 +168,24 @@ until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/
 done
 echo "ok: starts with HTTPS, also when two network interfaces have the same address"
 
+# Whether check.sh finds all in order. The machine of this test may have little room, which it says too.
+check_setup() {
+    checked=$(CURL_CA_BUNDLE="$work/ca.crt" ./check.sh) ||
+        { echo "FAIL: check.sh finds something broken: $checked" >&2; exit 1; }
+    for line in "All parts of Null9 run" "Null9 listens on the ports $1, 7881, 7882, 3478, 7880 and 7879."; do
+        echo "$checked" | grep -qF "$line" || { echo "FAIL: check.sh does not say '$line': $checked" >&2; exit 1; }
+    done
+    if echo "$checked" | grep -qF -f secrets/livekit-api-key -f secrets/livekit-api-secret -f secrets/setup-code \
+        -f secrets/call-signing-key -f secrets/two-factor-key; then
+        echo "FAIL: check.sh shows a key" >&2
+        exit 1
+    fi
+}
+check_setup "$NULL9_HTTP_PORT, $NULL9_HTTPS_PORT"
+echo "$checked" | grep -q 'The certificate ends in less than a day' ||
+    { echo "FAIL: check.sh does not see the certificate: $checked" >&2; exit 1; }
+echo "ok: check.sh finds a new server in order"
+
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
@@ -179,6 +197,7 @@ echo "ok: people can see who runs the server, exactly as typed"
 
 expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomService/ListRooms"
 expect "an invite has a page to open" 200 "https://$site/invite"
+expect "a guest pass has a page to open" 200 "https://$site/guest"
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
 
 keys_before=$(cat secrets/livekit-keys.yaml)
@@ -560,6 +579,15 @@ until curl -s -o /dev/null "http://127.0.0.1:$proxy_port/"; do
     [ "$tries" -lt 30 ] || { echo "FAIL: nothing answers another web proxy" >&2; exit 1; }
     sleep 1
 done
+check_setup "$proxy_port"
+# What check.sh asks through that proxy.
+live=$(curl -s "http://127.0.0.1:$proxy_port/live-check" -H 'Connection: keep-alive, Upgrade' -H 'Upgrade: websocket')
+not_live=$(curl -s "http://127.0.0.1:$proxy_port/live-check")
+if [ "$live, $not_live" != "live: yes, live: no" ]; then
+    echo "FAIL: the server does not see what another web proxy passes on: $live, $not_live" >&2
+    exit 1
+fi
+echo "ok: check.sh finds a server behind another web proxy in order"
 # Fails to sign in, as another web proxy would pass it on for a caller.
 wrong_sign_in() {
     curl -s -o /dev/null -w '%{http_code}' \
