@@ -42,6 +42,7 @@ import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -64,6 +65,8 @@ import 'counters.dart';
 import 'known_devices.dart';
 import 'settings.dart';
 import 'slow_wait.dart';
+import '../timer/call_timer.dart';
+import '../timer/call_timers.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -156,6 +159,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this._connectTerminal,
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
@@ -243,10 +247,12 @@ class Session extends ChangeNotifier {
     if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    timer = CallTimers(this);
     teams.addListener(notifyListeners);
     knocks = Knocks(this);
   }
 
+  final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
   final ServerAddress address;
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
@@ -465,6 +471,9 @@ class Session extends ChangeNotifier {
   );
   late final tournaments = Tournaments(api.tournaments);
   late final decisions = Decisions(api);
+
+  /// The timer of the call that this device is in.
+  late final CallTimers timer;
   late final _talking = TalkingNews(_live.send);
   late final _closedNews = ClosedNews(_live.send);
   late final _connections = ConnectionNews(_live.send);
@@ -1649,6 +1658,7 @@ class Session extends ChangeNotifier {
         :final splits,
         :final shownTeams,
         :final guests,
+        :final timers,
       ):
         if (!_cursors.containsKey(serverId)) return;
         final wasOnline = _online[serverId];
@@ -1669,12 +1679,15 @@ class Session extends ChangeNotifier {
         }
         final areGuestsSame = _areEqual(hadGuests, guests);
         if (!areGuestsSame) _nameChanges.add(null);
+        final timed = _timers[serverId];
+        _timers[serverId] = timers;
         final isSame =
             !hasTeamNews &&
             old != null &&
             areGuestsSame &&
             setEquals(wasIdle, idle) &&
             mapEquals(played, activities) &&
+            mapEquals(timed, timers) &&
             setEquals(wasOnline, online) &&
             before != null &&
             _areEqual(old, calls) &&
@@ -2094,6 +2107,16 @@ class Session extends ChangeNotifier {
   /// loaded one has it.
   String nameIn(String channelId, String userId) =>
       nameOf(userId, serverId: _serverOf(channelId));
+
+  /// By server, and then by channel.
+  final Map<String, Map<String, CallTimer>> _timers = {};
+
+  /// The timer of the call that this device is in, as the server described it last.
+  CallTimer? get timerInCall => _timers[_callServerId]?[_callChannelId];
+
+  /// Whether the server can run a timer in the call that this device is in.
+  bool get callHasTimer => _callChannelId != null && _callHasTimer;
+  bool _callHasTimer = false;
 
   /// Changes with [isTalkingIn], which is far more often than the rest of this.
   Listenable get talking => Listenable.merge([_talking, calls.state]);
@@ -2538,6 +2561,7 @@ class Session extends ChangeNotifier {
     _activities.remove(serverId);
     _idle.remove(serverId);
     _guests.remove(serverId);
+    _timers.remove(serverId);
     streams.forget(serverId);
     events.forget(serverId);
     _talking.hear(serverId, const {});
@@ -3493,6 +3517,7 @@ class Session extends ChangeNotifier {
     final closed = _closed;
     _callServerId = serverId;
     _callChannelId = channel.id;
+    _callHasTimer = grant.hasTimer;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
     teams.isKnown = grant.hasTeams;
@@ -3884,6 +3909,7 @@ class Session extends ChangeNotifier {
     calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
+    timer.dispose();
     codeChecks.dispose();
     _ownCall.dispose();
     _secondTry?.cancel();
@@ -4073,6 +4099,12 @@ class _WatchServer implements WatchServer {
         if (stream.userId == userId) stream.watchGroup,
     },
   ];
+  @override
+  List<String> terminalsOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.terminals ?? const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async =>
+      _session._connectTerminal?.call(groupId);
   @override
   Map<String, String> streamsIn(String channelId) => {
     for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)

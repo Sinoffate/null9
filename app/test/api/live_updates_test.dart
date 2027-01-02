@@ -158,6 +158,7 @@ void main() {
           'ann': {
             'sharing_screen': true,
             'watch_groups': ['g', 'h'],
+            'terminals': ['t'],
           },
           'ben': <String, Object?>{},
         },
@@ -167,14 +168,28 @@ void main() {
           'm1': {'user_id': 'cleo', 'watch_group': 'i'},
         },
       },
+      'timers': {
+        'c': {
+          'by': 'ben',
+          'started_at': 1767000000000,
+          'round_seconds': 900,
+          'break_seconds': 0,
+          'rounds': 1,
+        },
+      },
     });
     await tester.pump();
+    final timer = (updates.last as LivePresence).timers['c']!;
+    expect((timer.by, timer.plan.round), ('ben', const Duration(minutes: 15)));
+    expect(timer.isStopped, isFalse);
     expect((updates.last as LivePresence).streams, {
       'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ann']!.terminals, ['t']);
     expect(calls['ben']!.watchGroups, isEmpty);
+    expect(calls['ben']!.terminals, isEmpty);
     // So that the app notices another share by the same person.
     expect(calls['ann'], isNot(const Caller(isSharing: true)));
     live.stop();

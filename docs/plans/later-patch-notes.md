@@ -89,6 +89,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
   in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
   each one may do. It does not protect you from a bad program.
+- **Show the others a terminal.** On Windows and Linux, the share window has a tab "Terminal", and there is
+  the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
+  Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
+  anything, and you can pause it at any time.
 - **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
   arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
   send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
@@ -164,6 +168,11 @@ without the switch "Try what comes after 0.5.0", which
   and "Bring everyone back" ends it. This needs the permission to move people.
 - Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
 - Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new

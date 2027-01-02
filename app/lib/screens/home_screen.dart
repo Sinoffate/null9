@@ -103,6 +103,8 @@ import '../teams/move_question.dart';
 import '../teams/team_notes.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
+import '../terminal/terminals.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -130,6 +132,9 @@ import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
 import 'bar_tab.dart';
+import '../permissions/timeouts.dart' show minutesText;
+import '../timer/call_timers.dart';
+import '../timer/timer_sign.dart';
 import 'beside.dart';
 import 'call_bar.dart';
 import '../voice_widgets/voice_widgets.dart';
@@ -180,6 +185,7 @@ enum _Pane {
   settings,
   server,
   watching,
+  terminal,
   direct,
   friends,
 }
@@ -274,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
   late final StreamSubscription<String> _toChannels;
   final _pokes = ReceivedPokes();
@@ -422,6 +429,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
+    _fromTimer = _session.timer.news.listen(_onTimer);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
       ..isHeldBack = widget.app.streamerMode.holdsBack
@@ -434,6 +442,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
+    _watching.terminals.addListener(_onTerminals);
     _volumes = CallVolumes(
       _session.calls,
       widget.settings,
@@ -747,6 +756,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _open(channel);
   }
 
+  void _onTimer(TimerNews news) {
+    final timers = _session.timer;
+    final plan = timers.timer!.plan;
+    final mode = widget.app.streamerMode;
+    // Others may hear a screen reader too.
+    String safe(String text) =>
+        mode.hidesDetails ? mode.withoutInvites(text) : text;
+    _say(switch (news) {
+      TimerNews.started =>
+        '${timers.starter} started a timer, ${minutesText(plan.round.inMinutes)}'
+            '${plan.rounds == 1 ? '' : ', ${plan.rounds} rounds'}',
+      TimerNews.tenSecondsLeft => '10 seconds left',
+      TimerNews.roundOver when plan.pause > Duration.zero => 'Break',
+      TimerNews.roundOver ||
+      TimerNews.pauseOver => safe(plan.titleOf(timers.moment.value!.number)),
+      TimerNews.timeUp => 'Time is up',
+      TimerNews.stopped => '${timers.stopper} stopped the timer',
+    });
+    final tone = switch (news) {
+      TimerNews.roundOver || TimerNews.timeUp => Tone.timeUp,
+      TimerNews.pauseOver => Tone.breakOver,
+      _ => null,
+    };
+    if (tone != null && playsTimerSound(widget.settings)) {
+      widget.app.playTimerSound?.call(tone);
+    }
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -950,6 +987,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.settings.removeListener(_onSettings);
     _session.removeListener(_onTeams);
     _watching.state.removeListener(_onWatching);
+    _watching.terminals.removeListener(_onTerminals);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     if (widget.app.headset case final headset?
@@ -973,6 +1011,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromTimer.cancel());
     unawaited(_fromKnocks.cancel());
     unawaited(_toChannels.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
@@ -1096,6 +1135,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_pane == _Pane.events && !_session.hasEventsPage) {
       setState(() => _pane = _Pane.channel);
     }
+    // The switch for it can change at any time.
+    _session.timer.refresh();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
     _interfaceBefore = chosen;
@@ -1137,7 +1178,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Before the text field that has the focus, or it would take the key.
   KeyEventResult _onKey(KeyEvent event) {
     final held = HardwareKeyboard.instance.physicalKeysPressed;
-    return _hotkeys?.pressInWindow(event, held) ?? false
+    final onlyInCall = _watching.terminals.own?.hasKeyboard ?? false;
+    return _hotkeys?.pressInWindow(event, held, onlyInCall: onlyInCall) ?? false
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
@@ -1163,7 +1205,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onHotkey(HotkeyUse use) {
     // The call is on the page for guests, which has the buttons for it.
     if (_session.isCallElsewhere && !_worksWithoutCall.contains(use)) return;
-    final call = CallActions(context, _session, widget.settings, _priority);
+    final call = CallActions(
+      _inside.currentContext ?? context,
+      _session,
+      widget.settings,
+      _priority,
+    );
     if (use case SoundHotkey(:final soundId)) {
       final sound = _board?.find(soundId);
       if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
@@ -1197,6 +1244,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (call.camera case final camera?) {
           unawaited(_pick(camera));
         }
+      case HotkeyAction.terminal:
+        // It never goes on with it, because that takes a look at what others would see.
+        _watching.terminals.own?.pause();
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
       case HotkeyAction.screenshot:
@@ -1558,6 +1608,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else {
       _watching.watch(channelId, userId, streamId: streamId);
     }
+  }
+
+  /// Whose terminal is on screen, by the ids of the channel and the person.
+  (String, String)? _terminalOf;
+
+  /// Also one that ended, until the person puts it away.
+  OpenTerminal? get _shownTerminal => _watching.terminals.watched
+      .where((one) => (one.channelId, one.userId) == _terminalOf)
+      .firstOrNull;
+
+  void _watchTerminal(String channelId, String userId) {
+    _watching.terminals.watch(channelId, userId);
+    _terminalOf = (channelId, userId);
+    _show(_Pane.terminal);
+  }
+
+  void _onTerminals() {
+    if (_pane != _Pane.terminal) return;
+    setState(() {
+      if (_shownTerminal == null) _pane = _Pane.channel;
+    });
   }
 
   void _openWatched() {
@@ -2050,6 +2121,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _normally(() => open(() => _openSummary(summary))),
       watch: (channelId, userId) => open(() => _watch(channelId, userId)),
       openWatched: () => open(_openWatched),
+      watchTerminal: (channelId, userId) =>
+          open(() => _watchTerminal(channelId, userId)),
       openStream: (id) {
         if (_session.streams.find(id) case final stream?) {
           _normally(() => open(() => _openStream(stream)));
@@ -2804,6 +2877,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onLarge: _enlarge,
         onBack: isPhone ? _back : null,
       );
+    }
+    if (_pane == _Pane.terminal) {
+      if (_shownTerminal case final opened?) {
+        return WatchedTerminalView(
+          key: ObjectKey(opened),
+          session: _session,
+          opened: opened,
+          onBack: isPhone ? _back : null,
+        );
+      }
     }
     if (_pane == _Pane.direct) {
       final direct = _session.direct;

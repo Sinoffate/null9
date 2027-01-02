@@ -16,6 +16,7 @@ import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
 import '../times/moment.dart';
+import '../timer/call_timer.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -188,6 +189,7 @@ class CommandPlaces {
     required this.share,
     required this.stopSharing,
     required this.check,
+    this.terminal,
     required this.leave,
     required this.inviteGuest,
     required this.openCall,
@@ -229,6 +231,7 @@ class CommandPlaces {
 
   /// Finds out why a call sounds bad.
   final void Function() check;
+  final Future<void> Function()? terminal;
   final Future<void> Function() leave;
 
   /// Makes a guest pass, for [channel] at first.
@@ -543,6 +546,47 @@ List<Command> commandsFor(
     };
   }
 
+  final timers = session.timer;
+  Future<Said> startTimer(int minutes) async {
+    if (timers.isRunning) {
+      return _cannot(
+        timers.isMine
+            ? 'Your timer is still running.'
+            : "${timers.starter}'s timer is still running.",
+      );
+    }
+    final plan = TimerPlan(round: Duration(minutes: minutes));
+    final problem = await timers.start(plan);
+    return problem == null
+        ? _did('You started a timer, ${minutesText(minutes)}.')
+        : _cannot(problem);
+  }
+
+  List<Suggestion> timerLengths(String typed) {
+    final digits = typed.trim();
+    final number = int.tryParse(digits);
+    if (digits.isNotEmpty && number == null) return const [];
+    final least = TimerPlan.shortestRound.inMinutes;
+    final most = TimerPlan.longestRound.inMinutes;
+    if (number != null && (number < least || number > most)) {
+      return [
+        Suggestion(
+          '/timer $digits',
+          'It can take $least to $most minutes',
+          null,
+        ),
+      ];
+    }
+    return [
+      for (final minutes in number == null ? const [15, 5, 25, 45] : [number])
+        Suggestion(
+          '/timer $minutes',
+          '${minutesText(minutes)}, for everyone in the call',
+          () => startTimer(minutes),
+        ),
+    ];
+  }
+
   /// Its page then says how it goes on, and has the button to join.
   Future<Said> knock(Channel channel) async {
     final knocks = session.knocks;
@@ -731,6 +775,19 @@ List<Command> commandsFor(
       await share();
       return _did('');
     }, isOffered: to.share != null),
+    Command(
+      'terminal',
+      'Open a terminal that you can show to the call',
+      () async {
+        final open = to.terminal;
+        if (open == null) {
+          return _cannot('You have a terminal open, or are not in a call.');
+        }
+        await open();
+        return _did('Only you see it until you show it.');
+      },
+      isOffered: to.terminal != null,
+    ),
     Command('stop', 'Stop sharing your screen', () async {
       final stop = to.stopSharing;
       if (stop == null) return _cannot('You are not sharing a screen.');
@@ -768,6 +825,13 @@ List<Command> commandsFor(
           ),
           '',
         ),
+      ),
+    if (timers.isOffered)
+      Command.about(
+        'timer',
+        'minutes',
+        'Start a timer that everyone in the call sees',
+        timerLengths,
       ),
     if (to.soundboard case final soundboard?)
       Command(

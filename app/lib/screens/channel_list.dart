@@ -1767,6 +1767,8 @@ class _CallerRow extends StatelessWidget {
         for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
           words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
+        if (session.triesLater && caller.terminals.isNotEmpty)
+          'showing a terminal',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
             'muted by a moderator and deafened',

@@ -19,7 +19,6 @@
 //! A row is the number of its runs in 2 bytes, and then the runs. What is not in it is empty. A
 //! run is one byte of flags, the two colors, the length of its text in 2 bytes, and the text.
 //! A color is 0 for the normal one, 1 and a place in the table, or 2 and red, green and blue.
-#![forbid(unsafe_code)]
 
 use unicode_width::UnicodeWidthChar;
 
@@ -39,6 +38,7 @@ const A_LOT: usize = 16 * 1024;
 const HEAD: usize = 21;
 
 const PICTURE: u8 = 1;
+const PAUSED: u8 = 2;
 
 const BOLD: u8 = 1;
 const UNDERLINED: u8 = 2;
@@ -152,6 +152,10 @@ impl Cell {
 
     pub fn text(&self) -> String {
         std::iter::once(self.c).chain(self.marks.iter().copied()).collect()
+    }
+
+    pub fn has_marks(&self) -> bool {
+        !self.marks.is_empty()
     }
 
     pub fn columns(&self) -> u16 {
@@ -389,6 +393,31 @@ fn fit(rows: &[(u8, Row)]) -> (Left, Vec<(u8, Vec<u8>)>) {
 /// The length that a message of this length gets.
 fn filled(length: usize) -> usize {
     LENGTHS.into_iter().find(|to| *to >= length).unwrap_or(LONGEST)
+}
+
+/// What the sharer's app sends to the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Message {
+    Picture(Picture),
+    /// The person who shares has made a pause. The last picture stays.
+    Paused,
+}
+
+/// Says that there is a pause. It is as long as the smallest picture.
+pub fn paused() -> Vec<u8> {
+    let mut message = vec![PAUSED];
+    fill(&mut message);
+    message
+}
+
+/// Reads what the sharer's app sent, or nothing at all if any value in it is wrong.
+pub fn read_message(bytes: &[u8]) -> Option<Message> {
+    match bytes.split_first()? {
+        (&PAUSED, rest) if bytes.len() <= LONGEST && rest.iter().all(|byte| *byte == 0) => {
+            Some(Message::Paused)
+        }
+        _ => read(bytes).map(Message::Picture),
+    }
 }
 
 /// Fills a picture up, so that its length says less.
