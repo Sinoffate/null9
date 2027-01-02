@@ -1,7 +1,6 @@
 import unittest
 
 import load
-import microphone
 
 
 def said(uptime, app, thread, other, waits, packets):
@@ -39,13 +38,6 @@ class LoadTest(unittest.TestCase):
         before = said(100, 200, 50, 10, 1000, 10).replace("@thread 51", "@thread 99")
         found = load.between(load.read(before), load.read(said(110, 300, 70, 60, 2000, 10)), 50)
         self.assertEqual(found["threads"]["Worker"], 70)
-
-
-class MicrophoneTest(unittest.TestCase):
-    def test_writes_a_packet(self):
-        sound = bytes(300)
-        self.assertEqual(microphone.packet(sound)[:11], bytes.fromhex("0a06 0880f702 1801 1aac02"))
-        self.assertEqual(len(microphone.packet(sound)), 311)
 
 
 if __name__ == "__main__":

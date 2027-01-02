@@ -11,7 +11,56 @@ There are two halves, because neither is enough alone:
 
 ## Result
 
-**Not measured yet.**
+Measured on 2027-01-02 on an emulator with Android 15, on a machine of GitHub. Three rounds of one
+minute for each row, and the middle one counts. The screen is off unless the row says otherwise. All
+numbers are for each second.
+
+| The phone is | Work of Null9 | Work of the rest | Wake-ups | Packets | Data | Pictures drawn |
+| --- | --- | --- | --- | --- | --- | --- |
+| Not in a call | 0 ms | 17 ms | 1 | 0 | 0 kB | 0 |
+| Muted, and nobody talks | 139 ms | 84 ms | 663 | 14 | 2 kB | 0 |
+| Muted, and someone talks | 163 ms | 95 ms | 932 | 67 | 19 kB | 0 |
+| The same, watching a stream | **503 ms** | 174 ms | 1966 | 101 | 42 kB | **29** |
+| Muted, someone talks, screen on | 193 ms | 128 ms | 939 | 67 | 19 kB | 1 |
+| The same, watching a stream | 674 ms | 365 ms | 1440 | 102 | 41 kB | 9 |
+
+- **A stream that nobody can see still costs its full price.** With the screen off, all of it is still
+  received, decoded and drawn. That is three times the work of the same call without it.
+- **A muted call keeps the microphone open.** Recording and preparing that sound is about 42 of the
+  163 ms.
+- **Asking who is talking** happens every 150 ms, also with the screen off. In a trial that asked every
+  2 seconds instead, Null9 did 14 % less work while someone talked and 17 % less while nobody did, and
+  woke up 10 to 14 % less often. (Two turns of two rounds each, on another machine.) But even voices and
+  priority speakers need those answers, so this can't be slower while one of them is in use.
+
+An earlier run on a faster machine had other numbers, but the same picture: 118 ms without the stream
+and 367 ms with it. So compare only numbers from one run.
+
+### What this does not say
+
+- **How much battery it is.** Only a real phone can say that, and nobody has tried one yet.
+- **Anything about talking.** The microphone of the emulator gave only silence, whichever way we fed it.
+  Removing noise from an open microphone is work too, so expect more than in the table.
+- **What the radio of a phone costs**, on Wi-Fi or on mobile data.
+- **What decoding costs on a real phone.** There a part of the chip does it, and here the processor.
+- **A busy stream.** Ours is a bar that moves over a black picture, 1280x720. A game sends far more data.
+- **Cameras.** They were not tried.
+
+The "rest" holds work of the emulator itself: its sound driver writes so many lines into Android's log
+that they alone are about 25 ms. With the screen on, a question of Null9 about new versions covered a part of it.
+
+## Goal
+
+For [#1102](https://github.com/Sinoffate/null9/issues/1102), measured with `work.py` in one run, with the
+screen off:
+
+1. No packets of streams or cameras arrive, and no picture is decoded or drawn.
+2. A call with an open stream is at most 10 % more work for Null9 than the same call without one. Today it is
+   about 210 % more.
+3. A muted call is at least 10 % less work for Null9 than today, when neither even voices nor a priority
+   speaker needs to know who is talking.
+
+How much battery that saves is no goal yet. It follows from the tries on a real phone.
 
 ## Trying it with a real phone
 
@@ -52,10 +101,10 @@ a picture that moves.
 
 `work.py` puts the phone into one scene after the other, turns the screen off, waits, and reads the
 counters of Android's kernel before and after a minute. In between it asks the phone nothing, because
-each question wakes it up. Afterwards it checks that the phone really was in that scene.
+each question wakes it up. Afterwards it checks that the phone really was in that scene, and heard what it
+should. The phone is muted in all of them, because the emulator's microphone hears nothing.
 
 - `load.py` works out the differences between two readings.
-- `microphone.py` talks into the microphone of the emulator, or gives it the noise of a quiet room.
 - `phone.py` reads Android's own battery statistics of a real phone.
 
 It uses the servers and the voices of [tests/networks](../networks/README.md).
@@ -63,13 +112,7 @@ It uses the servers and the voices of [tests/networks](../networks/README.md).
 ## Run it
 
 It needs Linux with `/dev/kvm`, root, `openssl`, `xvfb`, PulseAudio, and a PostgreSQL server. First set up
-[tests/media](../media/README.md), and add what the microphone needs:
-
-```sh
-tests/media/.venv/bin/pip install --require-hashes -r tests/battery/requirements.txt
-```
-
-Then build the programs:
+[tests/media](../media/README.md). Then build the programs:
 
 ```sh
 (cd server && cargo build --locked)
@@ -77,7 +120,7 @@ Then build the programs:
 (cd app && flutter build apk --release --target-platform android-x64 -t integration_test/battery.dart)
 ```
 
-Start an emulator with `-grpc 8554` and without `-allow-host-audio`, and install the apk. Then, as root, with
+Start an emulator and install the apk. Then, as root, with
 `XDG_RUNTIME_DIR` naming where PulseAudio runs for root, `DATABASE_URL` naming an empty database, and no
 proxy set:
 
@@ -87,7 +130,7 @@ cd tests/battery
   ../../app/build/linux/x64/release/bundle/null9 ../../server/target/debug/null9-server
 ```
 
-`ADDRESS` is where the emulator reaches this computer, and not 127.0.0.1. All scenes take about 35 minutes.
+`ADDRESS` is where the emulator reaches this computer, and not 127.0.0.1. All scenes take about 30 minutes.
 `--scene` picks some of them, and `--help` lists the rest. Use a new database each time, and an emulator with
 no other Null9 on it: the test signs in there and ends the app.
 
