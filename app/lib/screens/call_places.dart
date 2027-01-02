@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../guests/other_call.dart';
 import '../places/people_places.dart';
 import '../recording/recordings.dart';
@@ -91,14 +92,47 @@ class CallPlaces extends InheritedWidget {
   /// The call that this person is in as a guest somewhere else, for the bottom of a phone.
   final CallLine? guestCall;
 
+  static CallPlaces of(BuildContext context) => maybeOf(context)!;
+
   static CallPlaces? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>();
 
-  static CallPlaces of(BuildContext context) => maybeOf(context)!;
+  /// The same places for [child] on a page above the app, which [leave] closes before it
+  /// opens one of them.
+  CallPlaces above({
+    required PhoneSheet sheet,
+    required void Function(VoidCallback open) leave,
+    required Widget child,
+  }) => CallPlaces(
+    sheet: sheet,
+    session: session,
+    priority: priority,
+    recordings: recordings,
+    whispers: whispers,
+    settings: settings,
+    people: people,
+    sleepTimer: sleepTimer,
+    table: table,
+    guestCall: guestCall,
+    openCall: () => leave(openCall),
+    openTable: () => leave(openTable),
+    openSound: () => leave(openSound),
+    openVerified: () => leave(openVerified),
+    watch: (channelId, userId) => leave(() => watch(channelId, userId)),
+    openWatched: () => leave(openWatched),
+    openStream: (id) => leave(() => openStream(id)),
+    openEvent: (id) => leave(() => openEvent(id)),
+    openSummary: (summary) => leave(() => openSummary(summary)),
+    child: child,
+  );
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;
 }
+
+/// A page with work that is lost when it closes. It gives [CallPlaces.above] a way to leave
+/// that asks.
+abstract interface class KeepsWork {}
 
 /// Opens a window that can use [CallPlaces], in place of the open one if [replaces]. Answers with
 /// what it closes with.
@@ -117,35 +151,14 @@ Future<T?> showCallWindow<T>(
   final places = CallPlaces.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   void leave(VoidCallback open) {
-    navigator.popUntil((route) => route.isFirst);
+    // What is on such a page asks first, before it closes.
+    navigator.popUntil((route) => route.isFirst || route is KeepsWork);
     open();
   }
 
   if (replaces) navigator.pop();
   Widget build(BuildContext _) => _WindowSheet(
-    builder: (sheet) => CallPlaces(
-      sheet: sheet,
-      session: places.session,
-      priority: places.priority,
-      recordings: places.recordings,
-      whispers: places.whispers,
-      settings: places.settings,
-      people: places.people,
-      sleepTimer: places.sleepTimer,
-      table: places.table,
-      openCall: () => leave(places.openCall),
-      openVerified: () => leave(places.openVerified),
-      openSound: () => leave(places.openSound),
-      watch: (channelId, userId) =>
-          leave(() => places.watch(channelId, userId)),
-      openWatched: () => leave(places.openWatched),
-      openStream: (id) => leave(() => places.openStream(id)),
-      guestCall: places.guestCall,
-      openTable: () => leave(places.openTable),
-      openEvent: (id) => leave(() => places.openEvent(id)),
-      openSummary: (summary) => leave(() => places.openSummary(summary)),
-      child: window,
-    ),
+    builder: (sheet) => places.above(sheet: sheet, leave: leave, child: window),
   );
   if (keepsCall) {
     return navigator.push(
@@ -301,13 +314,16 @@ class CallWindow extends StatelessWidget {
     }
     final right = [
       if (close case final close?)
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(close),
+        Careful(
+          child: OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(close),
+          ),
         ),
       ...actions,
     ];
     // Behind another window, its edges would look like part of that one.
+    final width = LargeForm.of(context) ? 700.0 : this.width;
     return Visibility.maintain(
       visible: ModalRoute.isCurrentOf(context) ?? true,
       child: AlertDialog(
@@ -316,11 +332,11 @@ class CallWindow extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(child: heading),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close),
-            ),
+            if (close == null || !LargeForm.of(context))
+              CloseButtonOf(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context),
+              ),
           ],
         ),
         content: SizedBox(
@@ -369,6 +385,7 @@ class CallBarBelow extends StatelessWidget {
         priority: places.priority,
         recordings: places.recordings,
         settings: places.settings,
+        whispers: places.whispers,
         onOpen: places.openCall,
         onWatch: places.openWatched,
         isPhone: true,

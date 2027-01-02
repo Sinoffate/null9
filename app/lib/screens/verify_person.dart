@@ -7,6 +7,7 @@ import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../state/known_devices.dart';
 import '../state/session.dart';
+import '../big_screen/pick.dart';
 import '../theme/palette.dart';
 import 'call_code.dart';
 import 'call_places.dart';
@@ -345,32 +346,40 @@ class _VerifyPersonState extends State<_VerifyPerson> {
     ],
   );
 
-  List<Widget> _comparison(BuildContext context, PersonCheck shown) => [
-    _who(context),
-    MixedText([
+  List<Widget> _comparison(BuildContext context, PersonCheck shown) {
+    final ask = MixedText([
       'Ask $_name to press ',
       const Strong('Encrypted'),
       ' in the call, then ',
       const Strong('Compare codes'),
       ' beside your name. Then read the code to each other, all twelve groups.',
-    ]),
-    Container(
+    ]);
+    final code = Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: context.palette.code,
         borderRadius: context.palette.corners,
       ),
       child: CodeText(shown.code, readsGroups: true),
-    ),
-    Text(
-      shown.canRemember
-          ? 'Best over something other than Null9, or by voice if you know how '
-                "$_name sounds. You each confirm for yourselves, because your app "
-                "can't speak for $_name."
-          : 'Best over something other than Null9, or by voice if you know how '
-                "$_name sounds. If the codes differ, don't say anything private in "
-                'this call.',
-      style: TextStyle(fontSize: 14, height: 1.5, color: context.palette.muted),
-    ),
-  ];
+    );
+    return [
+      _who(context),
+      // On the big screen, all of the code has to be there without scrolling.
+      ...LargeForm.of(context) ? [code, ask] : [ask, code],
+      Text(
+        shown.canRemember
+            ? 'Best over something other than Null9, or by voice if you know how '
+                  "$_name sounds. You each confirm for yourselves, because your app "
+                  "can't speak for $_name."
+            : 'Best over something other than Null9, or by voice if you know how '
+                  "$_name sounds. If the codes differ, don't say anything private in "
+                  'this call.',
+        style: TextStyle(
+          fontSize: 14,
+          height: 1.5,
+          color: context.palette.muted,
+        ),
+      ),
+    ];
+  }
 }

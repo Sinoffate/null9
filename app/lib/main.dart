@@ -11,6 +11,8 @@ import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'big_screen/big_start.dart';
+import 'big_screen/pads.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
@@ -23,6 +25,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
@@ -67,6 +70,7 @@ import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'theme/reading.dart';
 import 'updates/make_updater.dart';
+import 'screenshots/screen_camera.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
 import 'ui/window_frame.dart';
@@ -108,6 +112,10 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  final asksForBigScreen = startBigScreen(
+    settings,
+    isGamingMode: isSteamGamingMode(),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -130,6 +138,16 @@ Future<void> main(List<String> arguments) async {
                 .firstOrNull
                 ?.name ??
             sound.title,
+      final CounterHotkey counter => switch (settings.nameOfCounter(
+        counter.counterId,
+      )) {
+        final name? => CounterHotkey(
+          counter.counterId,
+          counter.step,
+          name: name,
+        ).title,
+        null => counter.title,
+      },
       final use => use?.title ?? id,
     },
   );
@@ -169,6 +187,7 @@ Future<void> main(List<String> arguments) async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final pads = Pads.forThisSystem();
   final hotkeys = keys == null
       ? null
       : Hotkeys(
@@ -203,6 +222,7 @@ Future<void> main(List<String> arguments) async {
     makeDirect: messages.open,
     eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
+    speechMaker: SpeechMaker.forThisSystem(),
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
         ? playToEndOnPhone(recordingSound())
@@ -214,9 +234,10 @@ Future<void> main(List<String> arguments) async {
               )
               .done,
     idleTime: phone == null
-        ? KeySystem.current.idleTime
+        ? Pads.withThem(KeySystem.current.idleTime, pads)
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    counted: sounds.counted,
     makingWay: switch (PhoneSystem.forThisSystem()) {
       null => null,
       final system => MakingWay(
@@ -240,6 +261,7 @@ Future<void> main(List<String> arguments) async {
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    screenCamera: ScreenCamera.forThisSystem(),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(
@@ -288,6 +310,8 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      pads: pads,
+      asksForBigScreen: asksForBigScreen,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {

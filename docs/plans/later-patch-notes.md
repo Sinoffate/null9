@@ -6,6 +6,16 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Screenshots
+
+- Take a screenshot with a key of your choice, also while a game is in front. Pick a part, draw
+  on it, and send it to a channel or save it. Choose the key under Hotkeys, or use the
+  plus beside a message.
+- Cover what nobody should see. It is painted over, so nothing of it is in the picture you send.
+- Mark up any picture before you send it, on Android too.
+- Null9's own windows can be left out of your screenshots, on Windows and on most Linux desktops
+  with X11.
+
 ## Every day
 
 - Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
@@ -21,6 +31,9 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Type to talk.** Type a line in a call, and a computer's voice reads it out to everyone. It works
+  while you are muted. Open it under "More" in the call panel, or set a key for it under Hotkeys. The
+  voice is made on your device, and the text is not sent or kept. You can send from Windows and Linux.
 - **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
   the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
   Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
@@ -63,6 +76,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
   in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
   each one may do. It does not protect you from a bad program.
+- **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
+  arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
+  send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
+  game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
 
 ## Streams
 
@@ -192,6 +209,12 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Make it yours
 
+- Choose a color for your name and a frame around your picture. In the settings, open
+  "Profile". Where a role gives your name a color, people see that color.
+- Put a banner at the top of your profile, and pick which part of a picture it shows.
+- If you would rather not see the effects, frames or banners of others, turn them off on the
+  page "Look", under "What others may show you".
+- Moderators can turn off someone's banner on their server, from the menu of that person.
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
@@ -205,6 +228,12 @@ without the switch "Try what comes after 0.5.0", which
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
   A notification, a link or an update joins nothing.
+- **Settings for each game:** give a game its own talk key, its own way to open your microphone, and
+  its own volumes. Null9 switches when the game starts, and back when it ends. Turn it on under
+  "Games" in the settings, on Windows and Linux. If a switch would let your voice open the
+  microphone, you are muted first and Null9 says why. On Linux with Wayland, only volumes switch.
+- One theme for the day, one for the night. Null9 changes with your system, or at two times that you
+  set, and never while you type or have a menu open. You find it under Look, in the settings.
 
 ## For hosts
 

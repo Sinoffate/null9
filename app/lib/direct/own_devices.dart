@@ -536,6 +536,19 @@ class DirectNotes extends StatelessWidget {
   final DirectChat? open;
   final void Function(DirectChat chat) onChat;
 
+  /// Changes when there is something else to say.
+  static Object? newsOf(Session session) => switch (session.direct) {
+    final direct? => [
+      for (final chat in direct.chats)
+        if (chat.hold is HoldOwnDevice) chat.key,
+      for (final OwnDevice(:sessionId, :state) in direct.ownDevices)
+        (sessionId, state),
+      for (final copy in direct.copies) (copy.sessionId, copy.state),
+      direct.backup.state,
+    ].join(),
+    null => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final direct = session.direct;

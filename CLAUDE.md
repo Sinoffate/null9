@@ -136,4 +136,6 @@ flutter test
 (cd packages/voice_effects && flutter test)
 # After a change in packages/voice_messages/.
 (cd packages/voice_messages && flutter test)
+# After a change in packages/screenshot/.
+(cd packages/screenshot && dart test)
 ```

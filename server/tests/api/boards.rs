@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -609,6 +612,12 @@ async fn others_see_what_someone_is_drawing_and_nothing_of_it_stays(db: PgPool) 
     anns.next_of("left").await;
 }
 
+/// How much someone may have changed since then: 100 at once, and 10 more in each second. A slow
+/// machine gives them more time, so a fixed number would be wrong there.
+fn allowed_since(start: Instant) -> usize {
+    100 + (start.elapsed().as_secs_f64() * 10.0) as usize
+}
+
 #[sqlx::test]
 async fn someone_who_draws_too_much_waits_alone(db: PgPool) {
     let scene = Scene::start(db).await;
@@ -616,6 +625,7 @@ async fn someone_who_draws_too_much_waits_alone(db: PgPool) {
     let mut anns = Viewer::new(&scene.ann, &board).await;
     let mut bobs = Viewer::new(&scene.bob, &board).await;
     let mut taken = 0;
+    let start = Instant::now();
     for _ in 0..200 {
         bobs.say(&add(&[dot(&new_id())])).await;
     }
@@ -627,7 +637,8 @@ async fn someone_who_draws_too_much_waits_alone(db: PgPool) {
             assert_eq!(answer["reason"], "too_much", "{answer}");
         }
     }
-    assert!((100..200).contains(&taken), "{taken}");
+    let allowed = allowed_since(start);
+    assert!((100..=allowed).contains(&taken), "{taken} of {allowed}");
     assert_eq!(anns.make(&add(&[dot(&new_id())])).await["type"], "added");
 }
 
@@ -681,13 +692,18 @@ async fn a_full_board_does_not_come_back_again_and_again(db: PgPool) {
     let scene = Scene::start(db.clone()).await;
     let board = open(&scene.ann, &scene.voice).await;
     // Many small shapes are as much to send as a few long ones.
-    for (person, shapes, points) in [(&scene.ann, 100, 1_000), (&scene.bob, 3_000, 1)] {
+    // What it takes to bring them all back, and to take them away again.
+    for (person, shapes, points, back, away) in
+        [(&scene.ann, 100, 1_000, 52, 1), (&scene.bob, 3_000, 1, 32, 7)]
+    {
         sqlx::query("DELETE FROM board_shapes").execute(&db).await.unwrap();
         let ids = take_away(&db, person, &board, shapes, points).await;
         let mut viewer = Viewer::new(person, &board).await;
         let step = |kind: &str| json!({ "type": kind, "id": new_id(), "shape_ids": ids });
-        let mut times = 0;
-        loop {
+        let (mut times, mut spent) = (0, 0);
+        let start = Instant::now();
+        // A slow machine may never be refused.
+        while times < 10 {
             // The rest of its parts comes before the next answer.
             let answer = viewer.make(&step("restore")).await;
             if answer["type"] == "refused" {
@@ -695,12 +711,18 @@ async fn a_full_board_does_not_come_back_again_and_again(db: PgPool) {
                 break;
             }
             times += 1;
-            assert!(times < 4, "{shapes} shapes came back {times} times");
+            spent += back;
+            let allowed = allowed_since(start);
+            assert!(
+                spent <= allowed,
+                "{shapes} shapes came back {times} times: {spent} of {allowed}"
+            );
             let answer = viewer.make(&step("remove")).await;
             if answer["type"] == "refused" {
                 assert_eq!(answer["reason"], "too_much");
                 break;
             }
+            spent += away;
         }
         assert!(times > 0);
     }

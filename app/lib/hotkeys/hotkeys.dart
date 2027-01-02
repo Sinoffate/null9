@@ -40,6 +40,8 @@ class Hotkeys extends ChangeNotifier {
   final _holds = StreamController<(HotkeyUse, HeldSign)>.broadcast(sync: true);
   var _results = const <String, StartResult>{};
   var _isInCall = false;
+  var _isSignedIn = false;
+  var _takesScreenshots = false;
   var _isDisposed = false;
 
   /// Counts starts, so that an older one still in progress gives way.
@@ -69,6 +71,54 @@ class Hotkeys extends ChangeNotifier {
   (HotkeyUse, Hotkey)? get refused => _refused;
   (HotkeyUse, Hotkey)? _refused;
 
+  /// Without this, the hotkeys that need someone signed in only work in a call.
+  set isSignedIn(bool isSignedIn) =>
+      _switchKeys(() => _isSignedIn = isSignedIn);
+
+  /// Whether [HotkeyAction.screenshot] does anything. Until it is set, its key is nobody's.
+  bool get takesScreenshots => _takesScreenshots;
+  set takesScreenshots(bool takes) {
+    if (_isDisposed || takes == _takesScreenshots) return;
+    _switchKeys(() => _takesScreenshots = takes);
+    _tellSystem();
+    notifyListeners();
+  }
+
+  /// Does [change], and watches again if it makes other keys work now.
+  void _switchKeys(VoidCallback change) {
+    final old = _wantedNow;
+    change();
+    if (!mapEquals(old, _wantedNow)) unawaited(_watch());
+  }
+
+  /// What the system is asked about during a call.
+  Map<String, Hotkey> _wantedOf(HotkeyChoices choices) =>
+      {...choices.duringCall}..removeWhere(
+        (id, _) => id == HotkeyAction.screenshot.id && !_takesScreenshots,
+      );
+
+  Map<String, Hotkey> get _wantedNow =>
+      _isInCall ? _wantedOf(_choices) : _outsideCall;
+
+  bool _worksOutsideCall(HotkeyUse use) => switch (use.reach) {
+    HotkeyReach.always => use != HotkeyAction.screenshot || _takesScreenshots,
+    HotkeyReach.signedIn => _isSignedIn,
+    HotkeyReach.call || HotkeyReach.app => false,
+  };
+
+  /// What the system watches without a call: only what works then, so that other apps keep
+  /// the rest. A desktop on Wayland has to be asked for all keys at once, forgets what a
+  /// request leaves out, and keeps every key from other apps. So there it is all of them
+  /// for the key for screenshots, and otherwise nothing.
+  Map<String, Hotkey> get _outsideCall {
+    if (_watchers.asksForAllAtOnce) {
+      final wanted = _wantedOf(_choices);
+      return wanted.containsKey(HotkeyAction.screenshot.id) ? wanted : const {};
+    }
+    return {..._choices.outsideCall}
+      ..removeWhere((id, _) => !_worksOutsideCall(HotkeyUse.fromId(id)!));
+  }
+
   Future<void> change(HotkeyChoices choices) async {
     final old = _choices;
     _set(choices);
@@ -77,13 +127,13 @@ class Hotkeys extends ChangeNotifier {
         voice.giveUpKey(choices[use]!.trigger);
       }
     }
-    if (mapEquals(old.duringCall, choices.duringCall) &&
+    if (mapEquals(_wantedOf(old), _wantedOf(choices)) &&
         mapEquals(old.held, choices.held)) {
       return;
     }
     // Desktops on Wayland ask for permission the first time. Ask while the person is in
     // the settings, not in the middle of their next call.
-    await _watch();
+    await _watch(triesAll: true);
     if (_choices != choices) return;
     for (final action in choices.uses) {
       final hotkey = choices[action]!;
@@ -92,7 +142,7 @@ class Hotkeys extends ChangeNotifier {
       _set(choices.having(action, old[action]));
       _refused = (action, hotkey);
       notifyListeners();
-      return _watch();
+      return _watch(triesAll: true);
     }
   }
 
@@ -143,10 +193,18 @@ class Hotkeys extends ChangeNotifier {
       // Nothing tells for certain that the window hears about the release.
       if (action.isHeld || _choices[action] != pressed) continue;
       // The system reports this press as well, so it must not count here too.
-      if (action.reach == HotkeyReach.call &&
-          (!_isInCall || _results[action.id] is Watching)) {
-        return false;
-      }
+      final works = switch (action.reach) {
+        HotkeyReach.app => true,
+        HotkeyReach.call => _isInCall,
+        HotkeyReach.signedIn => _isInCall || _isSignedIn,
+        HotkeyReach.always => _worksOutsideCall(action),
+      };
+      final isWatched =
+          _results[action.id] is Watching &&
+          (_isInCall
+              ? action.reach != HotkeyReach.app
+              : _outsideCall.containsKey(action.id));
+      if (!works || isWatched) return false;
       _presses.add(action);
       return true;
     }
@@ -158,7 +216,7 @@ class Hotkeys extends ChangeNotifier {
     if (action == null) return;
     if (_isQuiet) {
       _onTaken?.call(action);
-    } else if (_isInCall) {
+    } else if (_isInCall || _worksOutsideCall(action)) {
       _presses.add(action);
     }
   }
@@ -179,7 +237,7 @@ class Hotkeys extends ChangeNotifier {
         ? voice.settings.talkKey
         : null,
     held: _choices.held,
-    hotkeys: _choices.duringCall,
+    hotkeys: _wantedOf(_choices),
   );
 
   void _onCall() {
@@ -189,29 +247,41 @@ class Hotkeys extends ChangeNotifier {
     };
     if (isInCall == _isInCall) return;
     _isInCall = isInCall;
-    if (isInCall) {
-      unawaited(_watch());
-    } else {
-      _turn++;
-      unawaited(_stop());
-    }
+    unawaited(_watch());
   }
 
   Future<void> _stop() =>
       Future.wait([_watchers.hotkeys.stop(), _watchers.held.stop()]);
 
-  /// Watches the chosen hotkeys, or only tries them when there is no call.
-  Future<void> _watch() async {
+  /// Watches the hotkeys that work now. [triesAll] also tries the others for a moment, to
+  /// find out whether they will work.
+  Future<void> _watch({bool triesAll = false}) async {
     final turn = ++_turn;
-    final [pressed, held] = await Future.wait([
-      _watchers.hotkeys.start(_choices.duringCall),
-      _watchers.held.start(_choices.held),
-    ]);
-    if (turn != _turn || _isDisposed) return;
-    if (!_isInCall) await _stop();
-    if (_isDisposed) return;
-    _results = {...pressed, ...held};
-    notifyListeners();
+    final wanted = _wantedOf(_choices);
+    if (_isInCall || triesAll) {
+      final [pressed, held] = await Future.wait([
+        _watchers.hotkeys.start(wanted),
+        _watchers.held.start(_choices.held),
+      ]);
+      if (turn != _turn || _isDisposed) return;
+      _results = {...pressed, ...held};
+    }
+    if (!_isInCall) {
+      final outside = _outsideCall;
+      if (outside.isEmpty) {
+        await _stop();
+      } else if (triesAll && mapEquals(outside, wanted)) {
+        await _watchers.held.stop();
+      } else {
+        final (results, _) = await (
+          _watchers.hotkeys.start(outside),
+          _watchers.held.stop(),
+        ).wait;
+        if (turn != _turn) return;
+        _results = {..._results, ...results};
+      }
+    }
+    if (!_isDisposed) notifyListeners();
   }
 
   @override

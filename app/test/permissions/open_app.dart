@@ -7,6 +7,8 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/channel_copy/copy_places.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/big_screen/pads.dart';
+import 'package:null9/game_settings/game_switcher.dart';
 import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
@@ -19,12 +21,15 @@ import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/ui/window_frame.dart';
+import 'package:speech/speech.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
@@ -222,6 +227,7 @@ class OpenApp {
   MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+  void Function({required bool worked})? counted;
 
   /// The clock of the sleep timer. Null for the real one.
   DateTime Function()? now;
@@ -241,6 +247,11 @@ class OpenApp {
   /// Looks at the pages behind links. Null finds none.
   FindPreview? findPreview;
 
+  /// Null as on a phone, unless a test sets them before it opens the app.
+  ScreenCamera? screenCamera;
+  StreamWindows? streamWindows;
+  GameSwitcher? gameSwitcher;
+
   /// The same.
   Programs? programs;
   SoundFiles soundFiles = const SystemSoundFiles();
@@ -248,6 +259,12 @@ class OpenApp {
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
   SeerrAccounts? seerr;
+
+  /// Gamepads, if a test sets them before it opens the app.
+  Pads? pads;
+
+  /// Whether the app asks if this device should start in big screen mode.
+  bool asksForBigScreen = false;
 
   /// Private conversations. Null as in an app that has none, unless a test sets it before it
   /// opens the app.
@@ -267,6 +284,8 @@ class OpenApp {
   /// Says whether it was really played.
   Future<bool> Function()? recordingSound;
 
+  late UpdateChecks updates;
+
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
 
@@ -282,6 +301,9 @@ class OpenApp {
 
   final store = FakeSettingsStore();
   late final settings = Settings(store);
+
+  /// Null where typed lines can't be read out.
+  SpeechMaker? speech;
 
   /// The server says who is online.
   void presence(
@@ -317,13 +339,17 @@ class OpenApp {
             : null,
       voice: voice,
       voiceOutput: voiceOutput,
+      speechMaker: speech,
       hotkeys: hotkeys,
       headset: headset,
       makingWay: makingWay,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      counted: counted,
       sayHandUp: () => handSounds++,
       games: games,
+      screenCamera: screenCamera,
+      gameSwitcher: gameSwitcher,
       steamKey: steamKey,
       steam: steam,
       programs: programs,
@@ -357,7 +383,11 @@ class OpenApp {
         app: app,
         settings: settings,
         notifications: notifications,
-        updates: UpdateChecks(settings, source: releases)..isOn = false,
+        streamWindows: streamWindows,
+        updates: updates = UpdateChecks(settings, source: releases)
+          ..isOn = false,
+        pads: pads,
+        asksForBigScreen: asksForBigScreen,
         frame: frame,
         links: links,
       ),

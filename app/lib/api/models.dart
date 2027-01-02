@@ -34,6 +34,10 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.hasLooks = true,
     this.sharesGames = false,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
@@ -51,6 +55,10 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      hasLooks = json.containsKey('name_effect'),
       sharesGames = json['shares_games'] as bool?,
       knowsMovingIn = json['moves_in'] == true,
       movesInTogether = json['moves_in_inner_groups'] == true,
@@ -81,6 +89,17 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// The words for the color of their name and the frame around their picture. They can be
+  /// from a newer app, so ask `NameEffect.named` and `PictureFrame.named` what they mean.
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of the wide picture at the top of their profile.
+  final String? banner;
+
+  /// False for a server that is too old for the three above.
+  final bool hasLooks;
+
   /// Whether the person lets others compare their games. Null from a server that is too old
   /// for that.
   final bool? sharesGames;
@@ -105,6 +124,10 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    nameEffect: nameEffect,
+    frame: frame,
+    banner: banner,
+    hasLooks: hasLooks,
     sharesGames: sharesGames,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
@@ -223,6 +246,7 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasCounters = false,
     this.hasDice = false,
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
@@ -273,6 +297,7 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasCounters = json['has_counters'] as bool? ?? false,
       hasDice = json['has_dice'] as bool? ?? false,
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
@@ -412,6 +437,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
 
+  /// Whether its channels can have a [Counter].
+  final bool hasCounters;
+
   /// Whether the server is new enough to roll dice and keep a list of turns.
   final bool hasDice;
 
@@ -491,6 +519,7 @@ class ServerDetails extends ServerSummary {
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
+    hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
@@ -955,6 +984,10 @@ class Member {
     this.joinSound,
     this.isJoinSoundOff = false,
     this.status = const PersonStatus(),
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.isBannerOff = false,
   });
 
   Member.fromJson(Json json)
@@ -964,6 +997,10 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      isBannerOff = json['banner_off'] == true,
       status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
@@ -985,6 +1022,16 @@ class Member {
   final bool isJoinSoundOff;
 
   final PersonStatus status;
+
+  /// As in [Account].
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of their banner. Null too while a moderator of this server has turned it off.
+  final String? banner;
+
+  /// Told to the same people as [isJoinSoundOff].
+  final bool isBannerOff;
 }
 
 /// One kind of reaction to a message.
@@ -1059,6 +1106,105 @@ class SharedFile {
 
   /// Whether nobody can give it to this device any more.
   final bool isGone;
+}
+
+/// How a person can count.
+enum CounterStep { more, less, undo }
+
+/// A number that the people in a channel count together.
+@immutable
+class Counter {
+  const Counter({
+    required this.id,
+    required this.name,
+    required this.number,
+    this.changedBy,
+    this.changedByName,
+    this.canUndo = false,
+  });
+
+  Counter.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      number = json['number'] as int,
+      changedBy = json['changed_by'] as String?,
+      changedByName = json['changed_by_name'] as String?,
+      canUndo = json['can_undo'] as bool;
+
+  /// The largest [number]. The smallest is 0.
+  static const most = 999999;
+
+  /// How many characters a [name] can have.
+  static const longestName = 40;
+
+  /// How many a channel can have.
+  static const mostInChannel = 20;
+
+  final String id;
+
+  /// As typed by whoever added it, so never trusted.
+  final String name;
+  final int number;
+
+  /// Who changed it last. Null if they deleted their account.
+  final String? changedBy;
+  final String? changedByName;
+
+  /// Whether the last change can still be taken back, by whoever made it.
+  final bool canUndo;
+
+  bool canBeUndoneBy(String userId) => canUndo && changedBy == userId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Counter &&
+      other.id == id &&
+      other.name == name &&
+      other.number == number &&
+      other.changedBy == changedBy &&
+      other.changedByName == changedByName &&
+      other.canUndo == canUndo;
+
+  @override
+  int get hashCode => Object.hash(id, name, number, changedBy, canUndo);
+}
+
+/// Where a counter stands on a stream.
+enum CounterCorner {
+  topLeft('top_left'),
+  topRight('top_right'),
+  bottomLeft('bottom_left'),
+  bottomRight('bottom_right');
+
+  const CounterCorner(this.id);
+
+  /// What the server calls it.
+  final String id;
+}
+
+/// The counter that everyone who watches a stream sees.
+@immutable
+class StreamCounter {
+  const StreamCounter(this.counterId, this.corner);
+
+  StreamCounter.fromJson(Json json)
+    : counterId = json['counter_id'] as String,
+      corner = CounterCorner.values.firstWhere(
+        (corner) => corner.id == json['corner'],
+        orElse: () => CounterCorner.topLeft,
+      );
+
+  final String counterId;
+  final CounterCorner corner;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StreamCounter &&
+      other.counterId == counterId &&
+      other.corner == corner;
+
+  @override
+  int get hashCode => Object.hash(counterId, corner);
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1230,6 +1376,7 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.streamCounter,
     this.isPinned = false,
     this.isSavedCopy = false,
     this.decision,
@@ -1262,6 +1409,10 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      streamCounter = switch (json['stream_counter']) {
+        final Json counter => StreamCounter.fromJson(counter),
+        _ => null,
+      },
       roll = switch (json['roll']) {
         final Json roll => DiceRoll.fromJson(
           roll,
@@ -1331,6 +1482,9 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// What the person who streams put on it.
+  final StreamCounter? streamCounter;
+
   /// Whether it is in the list of pins of its channel.
   final bool isPinned;
 
@@ -1388,6 +1542,7 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      streamCounter: streamCounter,
       isPinned: isPinned,
       isSavedCopy: isSavedCopy,
       decision: decision,

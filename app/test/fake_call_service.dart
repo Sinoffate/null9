@@ -561,9 +561,14 @@ class FakeCallService implements CallService {
   CallException? soundError;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     if (soundError case final error?) throw error;
     playedSound = sound;
+    _use = use;
     soundVolume = volume;
     soundPosition = Duration.zero;
     _change();
@@ -577,6 +582,10 @@ class FakeCallService implements CallService {
 
   @override
   Duration? soundPosition;
+
+  SentSound? _use;
+  @override
+  SentSound? get sentSound => soundPosition == null ? null : _use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async =>

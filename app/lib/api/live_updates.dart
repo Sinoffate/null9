@@ -193,6 +193,11 @@ sealed class LiveUpdate {
             userId: ConnectionNews.read(numbers as Json),
         },
     }),
+    'counters' => LiveCounters(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      counters: listOf(json['counters'], Counter.fromJson),
+    ),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -496,6 +501,19 @@ class LiveChannelRead extends LiveUpdate {
   const LiveChannelRead(this.channelId, this.seq);
   final String channelId;
   final int seq;
+}
+
+/// All counters that a channel has now. The newest one always comes last.
+class LiveCounters extends LiveUpdate {
+  const LiveCounters({
+    required this.serverId,
+    required this.channelId,
+    required this.counters,
+  });
+
+  final String serverId;
+  final String channelId;
+  final List<Counter> counters;
 }
 
 /// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.

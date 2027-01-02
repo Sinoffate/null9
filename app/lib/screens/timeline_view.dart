@@ -1306,6 +1306,7 @@ class Composer extends StatelessWidget {
             if (files.value.isNotEmpty)
               AttachedFiles(
                 files: files,
+                maxFileBytes: maxFileBytes,
                 asText: pastes.asText,
                 wordsFor: switch (channelId) {
                   final id? =>
@@ -1366,6 +1367,7 @@ class Composer extends StatelessWidget {
                               onMakePoll: onMakePoll,
                               onFindTime: onFindTime,
                               onAddTask: onAddTask,
+                              takesScreenshots: channelId != null,
                               onAddTime: session.triesLater
                                   ? () => unawaited(
                                       addMoment(context, controller, focusNode),

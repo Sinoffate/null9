@@ -9,6 +9,7 @@ import '../call_signs/call_signs.dart';
 import '../call_signs/sign_parts.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_name.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -18,6 +19,7 @@ import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
+import '../type_to_talk/reading_sign.dart';
 import 'call_bar.dart' show MicrophoneSign;
 import 'closed_sign.dart';
 import 'priority_parts.dart';
@@ -175,12 +177,12 @@ class PersonInCall {
         ? MainAxisAlignment.center
         : MainAxisAlignment.start;
     final align = isCentered ? TextAlign.center : TextAlign.start;
-    final title = Text(
+    final title = PersonName(
       name,
-      style: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.bold,
-        color: palette.roleOnMain(session.colourRoleOf(person.userId)?.color),
+      id: person.userId,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      roleColour: palette.roleOnMain(
+        session.colourRoleOf(person.userId)?.color,
       ),
     );
     final until = switch (guest?.until) {
@@ -255,7 +257,13 @@ class PersonInCall {
           mainAxisAlignment: along,
           children: [
             Flexible(
-              child: SoundSign('Playing a sound', colour: palette.warning),
+              child: SoundSign(
+                person.isReadingOut ? 'Reads out' : 'Playing a sound',
+                icon: person.isReadingOut
+                    ? readsOutIcon
+                    : Icons.play_arrow_outlined,
+                colour: palette.warning,
+              ),
             ),
           ],
         ),

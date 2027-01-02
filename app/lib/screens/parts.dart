@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../big_screen/pick.dart';
 import '../theme/palette.dart';
 import '../times/moment.dart';
 import '../theme/people_look.dart';
@@ -255,7 +256,9 @@ class Note extends StatelessWidget {
     final colour = isError ? palette.danger : palette.warning;
     // Beside a button, such words could get one letter to a line.
     final isBelow =
-        this.isBelow || ReadingScope.isRoomy(context) && hasLargeText(context);
+        this.isBelow ||
+        LargeForm.of(context) ||
+        ReadingScope.isRoomy(context) && hasLargeText(context);
     return Semantics(
       container: true,
       liveRegion: true,

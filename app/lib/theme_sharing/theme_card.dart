@@ -1,27 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
+import '../screens/day_themes.dart';
 import '../screens/look_preview.dart';
+import '../screens/menu_parts.dart';
 import '../state/settings.dart';
+import '../theme/half_of_day.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 
-/// Makes [theme] the person's own look, and lets them take that back.
-void useTheme(BuildContext context, Settings settings, Look theme) {
-  final before = settings.look;
+/// Makes [theme] the person's own look, and lets them take that back. [half] says which of
+/// their two themes it becomes, if they have one for the day and one for the night.
+void useTheme(
+  BuildContext context,
+  Settings settings,
+  Look theme, [
+  HalfOfDay? half,
+]) {
+  final before = half == null ? settings.look : settings.themeFor(half);
   final known = settings.themes;
   final kept = settings.keepTheme(theme);
-  settings.look = kept;
+  void use(Look look) =>
+      half == null ? settings.look = look : settings.setThemeFor(half, look);
+  use(kept);
+  final isNow = half == null || half == settings.half;
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
     ..showSnackBar(
       SnackBar(
-        content: Text('You now use ${kept.name}. It is in your themes.'),
+        content: Text(
+          isNow
+              ? 'You now use ${kept.name}. It is in your themes.'
+              : '${kept.name} comes ${comingOf(context, settings, half)}.',
+        ),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () {
-            settings.look = before;
+            use(before);
             if (!known.contains(kept)) settings.deleteTheme(kept);
           },
         ),
@@ -51,9 +67,6 @@ class ThemeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final settings = FileSettings.of(context);
-    final isUsed =
-        settings != null && settings.look.copyWith(name: theme.name) == theme;
     return Container(
       width: width,
       clipBehavior: Clip.antiAlias,
@@ -92,12 +105,7 @@ class ThemeCard extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: FilledButton(
-                      onPressed: isUsed || settings == null
-                          ? null
-                          : () => useTheme(context, settings, theme),
-                      child: Text(isUsed ? 'In use' : 'Use this theme'),
-                    ),
+                    child: _UseButton(theme),
                   ),
                 ),
                 ...actions,
@@ -105,6 +113,50 @@ class ThemeCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Asks for the day or the night first, if the person has a theme for each.
+class _UseButton extends StatelessWidget {
+  const _UseButton(this.theme);
+
+  final Look theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = FileSettings.of(context);
+    // It can be here under another name.
+    bool isThis(Look look) => look.copyWith(name: theme.name) == theme;
+    Widget button({required bool isUsed, VoidCallback? onPressed}) =>
+        FilledButton(
+          onPressed: isUsed ? null : onPressed,
+          child: Text(isUsed ? 'In use' : 'Use this theme'),
+        );
+    if (settings == null) return button(isUsed: false);
+    if (!settings.followsDay) {
+      return button(
+        isUsed: isThis(settings.look),
+        onPressed: () => useTheme(context, settings, theme),
+      );
+    }
+    bool isFor(HalfOfDay half) => isThis(settings.themeFor(half));
+    return MenuAnchor(
+      menuChildren: [
+        MenuHeading(theme.name),
+        for (final half in HalfOfDay.values)
+          MenuRow(
+            icon: iconOfHalf(half),
+            text: 'For the ${half.name}',
+            onPressed: isFor(half)
+                ? null
+                : () => useTheme(context, settings, theme, half),
+          ),
+      ],
+      builder: (_, menu, _) => button(
+        isUsed: HalfOfDay.values.every(isFor),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
       ),
     );
   }

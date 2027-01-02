@@ -730,6 +730,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return _changeMe(picture: account.picture, joinSound: () => null);
   }
 
+  /// The files behind the ids of banners.
+  final Map<String, Uint8List> banners = {};
+
+  @override
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  }) async {
+    _check('set look $nameEffect, $frame');
+    return _changeMe(picture: account.picture, look: () => (nameEffect, frame));
+  }
+
+  @override
+  Future<Account> setBanner(Uint8List banner) async {
+    _check('set banner');
+    final id = 'banner-${banners.length}';
+    banners[id] = banner;
+    return _changeMe(picture: account.picture, banner: () => id);
+  }
+
+  @override
+  Future<Account> removeBanner() async {
+    _check('remove banner');
+    return _changeMe(picture: account.picture, banner: () => null);
+  }
+
+  @override
+  Future<Uint8List> readBanner(String bannerId) async {
+    _check('banner $bannerId');
+    return banners[bannerId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
   @override
   Future<Uint8List> readJoinSound(String soundId) async {
     _check('join sound $soundId');
@@ -743,6 +776,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? picture,
     String? Function()? joinSound,
     PersonStatus? status,
+    (String?, String?) Function()? look,
+    String? Function()? banner,
     bool? sharesGames,
   }) => account = Account(
     id: account.id,
@@ -755,6 +790,10 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     hasJoinSounds: account.hasJoinSounds,
     status: status ?? account.status,
     hasStatuses: account.hasStatuses,
+    nameEffect: look == null ? account.nameEffect : look().$1,
+    frame: look == null ? account.frame : look().$2,
+    banner: banner == null ? account.banner : banner(),
+    hasLooks: account.hasLooks,
     sharesGames: sharesGames ?? account.sharesGames,
   );
 
@@ -1401,6 +1440,61 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
+
+  /// By channel.
+  final counterLists = <String, List<Counter>>{};
+
+  /// Holds the answer to the next questions for counters back.
+  Completer<void>? countersWait;
+
+  @override
+  Future<List<Counter>> counters(String channelId) async {
+    _check('counters $channelId');
+    final answer = counterLists[channelId] ?? const [];
+    await countersWait?.future;
+    return answer;
+  }
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) async {
+    _check('add counter $name $number in $channelId');
+    return Counter(id: 'counter-$name', name: name, number: number);
+  }
+
+  @override
+  Future<void> count(String counterId, CounterStep step) async =>
+      _check('count $counterId ${step.name}');
+
+  @override
+  Future<void> changeCounter(
+    String counterId, {
+    String? name,
+    int? number,
+  }) async => _check('change counter $counterId $name $number');
+
+  @override
+  Future<void> removeCounter(String counterId) async =>
+      _check('remove counter $counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) async {
+    _check('show $counterId on $streamId ${corner.name}');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
+
+  @override
+  Future<Message> hideCounter(String streamId) async {
+    _check('hide the counter on $streamId');
+    return posted.firstWhere((m) => m.id == streamId);
+  }
 
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
