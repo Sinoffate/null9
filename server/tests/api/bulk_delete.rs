@@ -266,21 +266,24 @@ async fn nothing_that_hung_on_them_stays(db: PgPool) {
         send(json!({ "body": "Where?", "poll": { "answers": ["zanzibar", "home"], "several": false, "minutes": 60 } })).await,
         send(json!({ "form": answers })).await,
         free_times::ask(&s.dan, &s.channel).await,
+        send(json!({ "body": "See https://zanzibar.example" })).await,
     ];
+    let preview = json!({ "url": "https://zanzibar.example", "title": "zanzibar" });
+    s.dan.post(&format!("/messages/{}/previews", all[5]), preview).await.ok(201);
     let task = json!({ "title": "the zanzibar plan", "message_id": words });
     let task = s.ann.post(&format!("/channels/{}/tasks", s.channel), task).await.ok(201);
     s.ann.put(&format!("/messages/{words}/decision"), json!({})).await.ok(200);
 
     let mut live = s.ann.live_with(json!({ "knows_messages_deleted": true })).await;
     live.next_of("ready").await;
-    assert_eq!(counts(&s.clear(&s.mo, &s.dan, 1).await.ok(200)).0, 5);
+    assert_eq!(counts(&s.clear(&s.mo, &s.dan, 1).await.ok(200)).0, 6);
     let changed = live.next().await;
     assert_eq!((&changed["kind"], &changed["task_id"]), (&json!("task_changed"), &task["id"]));
     assert_eq!(live.next().await["kind"], "decisions_changed");
     assert_eq!(live.next().await["kind"], "messages_deleted");
     for id in &all {
         let left = s.ann.get(&format!("/messages/{id}")).await.ok(200);
-        for part in ["poll", "roll", "form", "free_times"] {
+        for part in ["poll", "roll", "form", "free_times", "previews"] {
             assert!(left.get(part).is_none_or(Value::is_null), "{part}: {left}");
         }
     }
@@ -291,7 +294,7 @@ async fn nothing_that_hung_on_them_stays(db: PgPool) {
         assert!(!left.contains("zanzibar"), "{left}");
     }
     // Nothing is left in the database either.
-    for table in ["polls", "free_times"] {
+    for table in ["polls", "free_times", "link_previews"] {
         let sql = format!("SELECT count(*) FROM {table}");
         let left: i64 =
             sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&s.server.db).await.unwrap();

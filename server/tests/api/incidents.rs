@@ -562,6 +562,30 @@ async fn the_timeline_holds_messages_and_typed_lines_in_order(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_many_at_once_changes_the_timeline_too(db: PgPool) {
+    let s = Scene::start(db).await;
+    let it = s.open(&s.cat).await;
+    let mut messages = Vec::new();
+    for words in ["it stopped at eight", "it runs again"] {
+        let message = text(&s.cat.say(&it.text, words).await["id"]);
+        it.add(&s.cat, json!({ "message_id": message })).await.ok(201);
+        messages.push(message);
+    }
+    let mut live = s.bob.live_with(json!({ "knows_messages_deleted": true })).await;
+    live.next_of("ready").await;
+    let selected = json!({ "id": Uuid::now_v7(), "message_ids": messages });
+    s.ann.post(&format!("/channels/{}/messages/delete", it.text), selected).await.ok(200);
+    let changed = live.next().await;
+    assert_eq!(
+        (&changed["kind"], &changed["incident_id"]),
+        (&json!("incident_changed"), &json!(it.id))
+    );
+    assert_eq!(live.next().await["kind"], "messages_deleted");
+    let shown = it.show(&s.bob).await.to_string();
+    assert!(!shown.contains("it stopped") && !shown.contains("it runs"), "{shown}");
+}
+
+#[sqlx::test]
 async fn entries_can_be_taken_out_but_not_those_of_the_server(db: PgPool) {
     let s = Scene::start(db).await;
     let it = s.open(&s.cat).await;
