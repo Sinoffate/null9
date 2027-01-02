@@ -73,7 +73,7 @@ const EVENTS_ARE_NEEDED: &str = "
             ['place_roles', 'INSERT OR UPDATE OR DELETE'],
             ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, always, never,
                 own_only, givers, protect_remove, protect_time_out, protect_mute, protect_move,
-                protect_whisper, position,
+                protect_whisper, position, self_pick,
                 limit_timeout_minutes, limit_ban_minutes, limit_file_bytes, limit_all_files_bytes,
                 limit_temporary_channels, limit_invite_uses, limit_invite_hours,
                 limit_share_height, limit_share_fps, limit_share_kbps'],

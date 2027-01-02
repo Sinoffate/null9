@@ -420,6 +420,7 @@ impl Phone {
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
+            | Personal::LaterChanged
             | Personal::PlayersNotice { .. }
             | Personal::SpotNotice { .. }
             | Personal::GameVoteNotice { .. }
@@ -501,7 +502,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
         "WITH wanted AS (
              SELECT s.id AS server_id, s.name AS server_name, c.id AS channel_id,
                  c.name AS channel_name, c.kind, coalesce(n.level, m.notify) AS level,
-                 coalesce(r.seq, 0) AS read_seq
+                 -- Nothing is told again because it was marked as unread.
+                 coalesce(greatest(r.seq, r.seen_seq), 0) AS read_seq
              FROM members m
              JOIN users u ON u.id = m.user_id AND NOT u.do_not_disturb
              JOIN servers s ON s.id = m.server_id
@@ -532,7 +534,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              JOIN wanted w ON w.channel_id = root.channel_id
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
-                 WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
+                 WHERE msg.thread_root_id = f.root_id AND msg.seq > greatest(f.seq, f.seen_seq)
                      AND msg.deleted_at IS NULL
                      AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found

@@ -13,7 +13,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
-    game_votes, incidents,
+    game_votes, incidents, later,
     log::Entry,
     looks::{Frame, NameEffect},
     newcomers, overrides,
@@ -299,6 +299,8 @@ pub struct Had {
     joined_at: OffsetDateTime,
     /// Names, the highest first.
     roles: Vec<String>,
+    /// The role that says how high they ranked. Roles that people pick themselves don't count, so
+    /// it is everyone's for someone who had only those.
     highest_role: Option<Uuid>,
     /// How many roles they held in one channel or group. Not which, because the place may be
     /// hidden from whoever reads the log.
@@ -327,13 +329,22 @@ pub async fn remove_member(
     why: Going,
 ) -> Result<Option<Had>> {
     stand_ins::member_goes(db, server_id, user_id, why).await?;
-    let roles: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.id, r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
+    let roles = sqlx::query_scalar(
+        "SELECT r.name FROM member_roles m JOIN roles r ON r.id = m.role_id
          WHERE m.server_id = $1 AND m.user_id = $2 ORDER BY r.position DESC",
     )
     .bind(server_id)
     .bind(user_id)
     .fetch_all(&mut *db)
+    .await?;
+    let highest_role = sqlx::query_scalar(
+        "SELECT r.id FROM roles r WHERE r.server_id = $1 AND (r.position = 0 OR NOT r.self_pick
+             AND r.id IN (SELECT role_id FROM member_roles WHERE server_id = $1 AND user_id = $2))
+         ORDER BY r.position DESC LIMIT 1",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .fetch_optional(&mut *db)
     .await?;
     // While they are still among those who are in.
     players::forget_member(db, server_id, user_id).await?;
@@ -363,14 +374,13 @@ pub async fn remove_member(
         .await?;
     newcomers::maker_left(db, server_id, user_id).await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    later::forget_member(db, server_id, user_id).await?;
     costs::forget_member(db, server_id, user_id).await?;
     quotes::forget_member(db, server_id, user_id).await?;
     incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
-    let highest_role = roles.first().map(|(id, _)| *id);
-    let roles = roles.into_iter().map(|(_, name)| name).collect();
     let invites = invites.rows_affected();
     Ok(Some(Had { joined_at, roles, highest_role, held_in_places, invites }))
 }

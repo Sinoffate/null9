@@ -87,6 +87,7 @@ mod invites;
 mod join_sounds;
 mod keys;
 mod knocks;
+mod later;
 mod layers;
 mod limits;
 mod link_previews;
@@ -137,6 +138,7 @@ mod rounds;
 mod secret_roles;
 mod security_keys;
 mod seerr;
+mod self_roles;
 mod servers;
 mod settings;
 pub mod setup;
@@ -616,6 +618,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/welcome", get(welcome::show).put(welcome::set))
         .route("/servers/{server}/welcome/done", put(welcome::done))
+        .route("/servers/{server}/welcome/roles", get(self_roles::list).put(self_roles::mark))
+        .route("/servers/{server}/welcome/choice", put(self_roles::choose))
         .route(
             "/servers/{server}/daily-message",
             put(welcome::set_message).delete(welcome::remove_message),
@@ -893,6 +897,10 @@ fn router(app: App) -> Router {
         .route("/incidents/{incident}/open-again", post(incidents::open_again))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
+        .route("/messages/{message}/unread", put(messages::mark_unread))
+        .route("/messages/{message}/later", put(later::keep).delete(later::done))
+        .route("/me/later", get(later::list))
+        .route("/me/later/gone", delete(later::saw_gone))
         .route("/servers/{server}/threads", get(threads::list))
         .route("/servers/{server}/stats", get(stats::show))
         .route("/servers/{server}/stats/me", put(stats::join).delete(stats::leave))

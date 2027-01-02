@@ -105,6 +105,8 @@ pub struct Limits {
     statuses: Bucket<Uuid>,
     /// Counts pictures.
     shows_me: Bucket<Uuid>,
+    /// Finishing a welcome page. Everyone in the server hears of new roles.
+    picks: Bucket<Uuid>,
     idle: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
@@ -212,6 +214,7 @@ impl Default for Limits {
             statuses: Bucket::new(10.0, 1.0 / 20.0),
             // Nobody has to prove it, so without this one person could empty the wall.
             shows_me: Bucket::new(20.0, 20.0 / 86_400.0),
+            picks: Bucket::new(10.0, 1.0 / 20.0),
             idle: Bucket::new(5.0, 0.1),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
@@ -506,6 +509,10 @@ impl Limits {
     /// Every app that shares a server with this person hears of it.
     pub fn activity(&self, session: Uuid) -> Result<()> {
         self.activity.take(session)
+    }
+
+    pub fn pick(&self, user: Uuid) -> Result<()> {
+        self.picks.take(user)
     }
 
     /// Every app that shares a server with this person loads the members again.

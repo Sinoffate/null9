@@ -223,6 +223,24 @@ async fn deleting_the_role_of_someone_who_left_opens_nothing(db: PgPool) {
     }
 }
 
+/// Roles that people pick themselves count for nothing here either.
+#[sqlx::test]
+async fn a_picked_role_hides_no_history(db: PgPool) {
+    let s = Scene::start(db).await;
+    let cat = s.server.join(&s.ann, &s.id, "cat").await;
+    let game = s.rank(&s.bob, json!([]), 3).await;
+    s.ann.put(&s.path("welcome/roles"), json!({ "role_ids": [game] })).await.ok(200);
+    s.ann.put(&s.path(&format!("members/{}/roles/{game}", cat.id)), Value::Null).await.ok(204);
+    s.rank(&cat, json!([]), 2).await;
+    for who in [&s.bob, &cat] {
+        s.time_out(&s.ann, who, "").await;
+        s.leave(who).await;
+    }
+    assert_eq!(kinds(&s.page(&s.mo, &s.bob, "").await), ["timeout_given"]);
+    // Cat had another one above Mo.
+    s.refused(&s.mo, &cat.id, 404).await;
+}
+
 #[sqlx::test]
 async fn someone_who_left_is_there_only_with_something_to_see(db: PgPool) {
     let s = Scene::start(db).await;

@@ -31,7 +31,8 @@ pub struct Access {
     pub server_id: Uuid,
     pub user_id: Uuid,
     pub is_owner: bool,
-    /// Position of the person's highest role. The owner is above every role.
+    /// Position of the person's highest role, without those that people give themselves. The
+    /// owner is above every role.
     pub highest_role: i32,
     /// What they may do in the server as a whole.
     pub server: Permissions,
@@ -77,8 +78,17 @@ struct Held {
     never: Permissions,
     /// Those of `permissions` that its people may not give to others.
     own_only: Permissions,
+    /// Whether people may give it to themselves. Then it gives no rank.
+    self_pick: bool,
     #[sqlx(flatten)]
     limits: Limits,
+}
+
+impl Held {
+    /// What counts for the rank of whoever has it.
+    fn rank(&self) -> i32 {
+        if self.self_pick { 0 } else { self.position }
+    }
 }
 
 /// A role of the server, and who of the people asked about has it.
@@ -147,7 +157,7 @@ impl Access {
         }
 
         let roles: Vec<WithHolders> = sqlx::query_as(concat!(
-            "SELECT r.id, r.position, r.permissions, r.always, r.never, r.own_only, ",
+            "SELECT r.id, r.position, r.permissions, r.always, r.never, r.own_only, r.self_pick, ",
             limit_columns!(),
             ", ARRAY(SELECT mr.user_id FROM member_roles mr WHERE mr.server_id = r.server_id
                        AND mr.role_id = r.id AND mr.user_id = ANY($2)) AS holders
@@ -192,7 +202,7 @@ impl Access {
         role_ids: &[Uuid],
     ) -> Result<Self> {
         let roles: Vec<Held> = sqlx::query_as(concat!(
-            "SELECT id, position, permissions, always, never, own_only, ",
+            "SELECT id, position, permissions, always, never, own_only, self_pick, ",
             limit_columns!(),
             " FROM roles WHERE server_id = $1 AND (position = 0 OR id = ANY($2))",
         ))
@@ -217,7 +227,7 @@ impl Access {
         role_id: Uuid,
     ) -> Result<Self> {
         let role: Held = sqlx::query_as(concat!(
-            "SELECT id, position, permissions, always, never, own_only, ",
+            "SELECT id, position, permissions, always, never, own_only, self_pick, ",
             limit_columns!(),
             " FROM roles WHERE server_id = $1 AND id = $2",
         ))
@@ -314,7 +324,7 @@ impl Access {
         let (always, never) = (all(|r| r.always), all(|r| r.never));
         let (server, no_overrides) = everywhere(is_owner, all(|r| r.permissions), always, never);
         let highest_role =
-            if is_owner { i32::MAX } else { roles.iter().map(|r| r.position).max().unwrap_or(0) };
+            if is_owner { i32::MAX } else { roles.iter().map(Held::rank).max().unwrap_or(0) };
         let limits = if server == Permissions::ALL {
             Limits::NONE
         } else {
@@ -356,7 +366,8 @@ impl Access {
     }
 
     /// What they have from roles that all say not to give it to others. One role that lets them
-    /// is enough. Nothing for the owner and administrators.
+    /// is enough, but not one that they can give themselves: picking it would free them from what
+    /// the others say. Nothing for the owner and administrators.
     fn kept(&self, place: Option<Uuid>) -> Permissions {
         if self.from_roles == Permissions::ALL {
             return Permissions::NONE;
@@ -365,7 +376,9 @@ impl Access {
         let (mut kept, mut free) = (Permissions::NONE, Permissions::NONE);
         for role in self.roles.iter().chain(here.into_iter().flatten()) {
             kept = kept | role.own_only;
-            free = free | (role.permissions & !role.own_only);
+            if !role.self_pick {
+                free = free | (role.permissions & !role.own_only);
+            }
         }
         kept & !free
     }
@@ -411,7 +424,7 @@ impl Access {
 
     /// The position of the highest role that they hold in the server or in this place.
     pub fn rank_in(&self, place: Uuid) -> i32 {
-        let here = self.held_in.get(&place).into_iter().flatten().map(|r| r.position);
+        let here = self.held_in.get(&place).into_iter().flatten().map(Held::rank);
         here.max().unwrap_or(0).max(self.highest_role)
     }
 
@@ -1126,7 +1139,7 @@ mod tests {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.
-        let read = [44, 49, 79, 83, 85, 105, 109, 124];
+        let read = [44, 49, 79, 83, 85, 105, 109, 121, 122, 124];
         let later = crate::MIGRATOR.iter().filter(|m| read.contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();

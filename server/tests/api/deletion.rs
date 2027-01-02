@@ -136,6 +136,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("help_topics.words", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("later.user_id", "goes with the row"),
     ("link_previews.description", "goes with the message"),
     ("link_previews.title", "goes with the message"),
     ("link_previews.url", "goes with the message"),
@@ -377,6 +378,7 @@ const OTHERS: &str = "
     invites: id code server_id created_at expires_at max_uses uses role_id
         skips_approval
     join_sounds: id samples
+    later: message_id number
     link_previews: id message_id server_id picture width height
     lockdowns: server_id until read_only
     locked_backups: version index updated_at
@@ -420,7 +422,7 @@ const OTHERS: &str = "
     reactions: message_id emoji created_at custom_id
     quote_questions: id server_id said_at asked_at
     quotes: id server_id message_id said_at saved_at seen
-    read_markers: channel_id seq
+    read_markers: channel_id seq seen_seq
     recovery_codes: code_hash
     refused_quotes: message_id
     removed_files: id
@@ -434,6 +436,7 @@ const OTHERS: &str = "
         limit_timeout_minutes
         limit_ban_minutes limit_file_bytes limit_all_files_bytes limit_temporary_channels
         limit_invite_uses limit_invite_hours limit_share_height limit_share_fps limit_share_kbps
+        self_pick
     security_keys: id credential_id credential counter created_at last_used_at
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
@@ -473,7 +476,7 @@ const OTHERS: &str = "
     teams: channel_id split_from is_ending
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
-    thread_follows: root_id seq
+    thread_follows: root_id seq seen_seq
     tie_codes: code_hash expires_at
     timeouts: server_id created_at until
     timers: channel_id started_at round_seconds break_seconds rounds ends_at stopped_at
@@ -487,7 +490,9 @@ const OTHERS: &str = "
     videos: message_id youtube_id viewers_control playing position_ms moved_at revision
     wall: file_id for_good put_at stays_off seen
     welcome: server_id is_on words
+    welcome_answers: server_id question position words role_id
     welcome_channels: server_id channel_id position
+    welcome_questions: server_id position words
     world_releases: world_id released_at is_seen
     world_saves: id world_id file_id is_copy file_count unpacked_size builds_on made_at newest_since
     world_takes: id world_id session_id base taken_at reminded_at reminder_seen
@@ -692,6 +697,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    zan.put(&format!("/messages/{theirs}/later"), Value::Null).await.ok(204);
     // One that they marked, and one from their message.
     for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
         let body = json!({ "line": line });

@@ -689,7 +689,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_later`, for those that know [for later](#for-later), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), `has_shared_list`, for those with the
 [list of files and links](#files-and-links-of-a-channel), and `has_clearing`, for those where
@@ -1093,8 +1093,11 @@ announcement that each person sees once. Neither shows a notification.
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /servers/{server}/welcome` | | Membership |
-| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids` | `edit_welcome` |
+| `PUT /servers/{server}/welcome` | `is_on`, `text`, `channel_ids`, `questions`? | `edit_welcome` |
 | `PUT /servers/{server}/welcome/done` | | Membership |
+| `PUT /servers/{server}/welcome/choice` | `pick`?, `drop`?: role ids | Membership |
+| `GET /servers/{server}/welcome/roles` | | `edit_welcome` |
+| `PUT /servers/{server}/welcome/roles` | `role_ids`, `expected_role_ids`? | `edit_welcome`, and the right to give each role that changes |
 | `PUT /servers/{server}/daily-message` | `heading`, `text`?, `ends_at`? | `edit_welcome` |
 | `DELETE /servers/{server}/daily-message` | | `edit_welcome` |
 | `PUT /servers/{server}/daily-message/seen` | `id` | Membership |
@@ -1107,8 +1110,12 @@ announcement that each person sees once. Neither shows a notification.
 - **Hidden channels** are left out of the answer, and naming one is refused like a missing
   channel. When someone saves the page, those that are hidden from them stay on it, at the end.
 - **`is_due`** says whether the app should open the page by itself. That is so for someone who
-  joined while the page was on, until one of their devices sends `done`. The app sends that when
-  they finish the page or skip it. Everyone can still open the page later.
+  joined while the page was on, until one of their devices sends `done` or `choice`. The app
+  sends the first when they skip the page. Everyone can still open the page later.
+- **`questions`** are up to 5, each with `text` (up to 100 characters) and 1 to 10 `answers`.
+  An answer has `text` (up to 60 characters) and `role_id`: a
+  [marked role](#roles-that-people-pick-themselves), or `null`. Leaving `questions` out keeps
+  them, and an empty list removes them all.
 - **`message`** has `id`, `heading` (up to 100 characters), `text` (up to 2000 characters and 40
   lines), `author_id`, `author_name`, `created_at`, `ends_at` and `is_new`, or is `null`. It is
   gone after `ends_at`. Without one it stays until someone replaces or deletes it.
@@ -1117,9 +1124,50 @@ announcement that each person sees once. Neither shows a notification.
 - Another heading or text makes a new message, which everyone sees again. Another `ends_at` alone
   does not.
 - `welcome_changed` announces every change. `welcome_seen` tells a person's devices that one of
-  them sent `done` or `seen`. Load both again.
+  them sent `done`, `choice` or `seen`. Load both again.
 - The server keeps the last message that each member saw, and whether the page is due. It forgets
   both when they leave. The message goes with its author's account.
+
+#### Roles that people pick themselves
+
+An answer on the welcome page can give a role. Only a role that was marked for this can be
+picked, and `PUT …/welcome/roles` sets which ones are. With `expected_role_ids`, the marks that the
+app knew, it answers `409` if someone else changed them meanwhile. A server whose roles have a
+`self_pick` knows all of this, and the questions of the page.
+
+- **A marked role only lets people take part.** It may allow `view_channel`, `send_messages`,
+  `add_reactions`, `attach_files`, `connect`, `speak`, `use_camera`, `share_screen` and
+  `share_sound`, and nothing else. It denies nothing, never says "always" or "never", has no
+  `own_only` and no limits, and doesn't say who may act on its people. This goes for the role
+  itself and for all its channel and group overrides. No other role names it in its `givers` or
+  its `protection`.
+- **The server checks this** when a role is marked, when a marked role or one of its overrides
+  changes, and again when someone picks it. A change that breaks it is refused with `403`, and
+  so is moving a marked role to another position. Take the mark away first.
+- **A marked role gives no rank.** Otherwise, picking one could protect someone from the
+  moderators below it.
+- **`GET …/welcome/roles`** lists every role but everyone's, with `role_id`, `is_marked` and
+  `may_change`: whether the caller may give it to others. Being named in its `givers` is not
+  enough for that, because those people can't give it to themselves. Then `permissions`,
+  `denies` (also "never"), `always`, `own_only`, `limits`, `protects` (who may act on its people)
+  and `named` (by another role) say what keeps it from being marked. When `may_change` is
+  `false` those are always empty, because they could tell about a hidden channel.
+- **`choice`** gives the caller the roles in `pick` and takes those in `drop`. It answers with
+  `picked`, `dropped` and `refused`. The first two hold what changed. Refused are roles that the
+  page doesn't offer, or not any more, and the others still count. Only the page's roles can be
+  picked, and only while it is on. Any marked role can be dropped. During a timeout, the answer
+  is `403`, and in a [lockdown](#lockdown) that leaves writing to moderators it is `read_only`.
+  Someone who [can only read at first](#checks-for-new-members) can pick roles already, and can only
+  read in the channels that those open. Who still waits to be let in is no member, so they can't.
+  A role that someone holds in one place only is not touched.
+- **The [game shelf](#game-shelf)** can limit games, sections and [shared worlds](#shared-worlds) to
+  roles. With a marked role, they open to whoever picks it, as channels do.
+- **The answers are not kept,** only the roles. The app sees from those what someone chose.
+- **Taking the mark away** takes the role's answers off the page. People who have the role keep
+  it, and it counts for their rank again.
+- **Taking a marked role from someone does not keep them out: they can pick it again.** To keep
+  a person out of a channel, add an exception for that person there. It wins over every role
+  that can be picked. What another role denies in a channel doesn't win over one that allows it.
 
 ### The log
 
@@ -1207,13 +1255,15 @@ or name of a person.
 | `sound_pack_removed` | None. Only when someone takes out another person's sound pack |
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
-| `welcome_updated` | Changed: `is_on`, `text`, `channels`. The last two only say that it happened |
+| `welcome_updated` | Changed: `is_on`, `text`, `channels`, `questions`. The last three only say that it happened |
 | `daily_message_set`, `daily_message_removed` | `ends_at` if it has one. Never the words |
 | `gif_added`, `gif_renamed`, `gif_removed` | None |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite. For a role in one place, the entry names the channel or group. `by_server` is true for the role that comes with a temporary channel |
+| `role_marked`, `role_unmarked` | `name`. Whether people can [pick the role themselves](#roles-that-people-pick-themselves) |
+| `role_picked`, `role_dropped` | `name`. The person did it on the welcome page, so `actor_id` and `user_id` are the same |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
@@ -1703,6 +1753,8 @@ A few reach further than their name says:
 These hold for all of them:
 
 - Every member has the role at position 0. A higher position outranks a lower one.
+- `self_pick` says whether [people can pick the role themselves](#roles-that-people-pick-themselves).
+  Such a role gives no rank.
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
@@ -1823,7 +1875,9 @@ empty list means nobody.
 
 - Wherever a change takes having a permission, it also takes being allowed to give it: in a role, in a
   channel, and when giving, taking or deleting a role that has it.
-- With several roles, one that allows the permission without it in `own_only` is enough.
+- With several roles, one that allows the permission without it in `own_only` is enough. A [role that
+  people pick themselves](#roles-that-people-pick-themselves) doesn't count for that. Otherwise, picking
+  one would free someone from what their other roles say.
 - It changes nothing for the owner and administrators, so it can't hold `administrator`.
 - It can only hold what the role allows. What leaves `permissions` leaves this list too.
 
@@ -2329,6 +2383,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
+| `PUT /messages/{message}/unread` | | `view_channel` |
 | `GET /servers/{server}/streams?before=&limit=` | | Membership |
 | `POST /channels/{channel}/streams` | `title`?, `nonce`, `tell_followers`?, `is_planned`? | `connect`, `share_screen` and `start_streams` |
 | `POST /streams/{stream}/end` | | Being the one who streams. For a video, also `take_out_members` and ranking above that person |
@@ -2440,7 +2495,15 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
-- **Reading** never moves backwards, and is shared by all of a person's devices.
+- **Reading** is shared by all of a person's devices. `read` never moves backwards, so that a slow
+  device can't undo what a faster one has read.
+- **Marking as unread** sets how far the person has read back to just before a message. For a reply,
+  that is in its thread, which they then follow if they did not. Otherwise it is in the channel. It never
+  moves forwards: if the message is unread already, nothing changes. Messages of their own and those from before they
+  joined still don't count. Their devices get `channel_read` or `thread_read` with a lower `seq`, or `thread_followed`. An
+  app that has the channel open must not send `read` again because of that, only once the person
+  has left it and comes back. Phones don't tell of the same messages again.
+  A deleted message answers `404`, and the message of a stream `409`.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
   It also looks at the [words in pictures](#words-in-pictures). The text and each picture are searched
@@ -2928,6 +2991,39 @@ Each text channel keeps a list of what was decided. Every decision is a message 
 - **Live.** Each change arrives as `decisions_changed`, and as `message_updated` for every message whose
   `decision` is different now. That leaves `edited_at` alone, makes nothing unread and notifies
   nobody.
+
+### For later
+
+Messages that someone wants to answer or read again later. The list is theirs alone: nobody else
+can ask for it or is told, also not whoever wrote the message. It works in all
+servers that the person is in, and not for [private messages](#private-messages), which apps
+keep on the device.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/later?before=&limit=` | | |
+| `PUT /messages/{message}/later` | | `view_channel` |
+| `DELETE /messages/{message}/later` | | |
+| `DELETE /me/later/gone` | | |
+
+- **The list** has the `entries`, the last one kept first, and `has_more`. Each has its `number`, `server_id` and the
+  `message` as it is now. Page with the `number` of the last one as `before`. `message_ids` has the ids of
+  all entries, also of those on other pages, so that an app knows which messages are kept.
+- **Keeping** a message again changes nothing, also not its place. Replies can be kept too.
+- **Full.** The list holds 200 messages, and another one answers `409`. Nothing is thrown away to make room.
+- **Done** is `DELETE`. It answers `204`, also for a message that is not on the list.
+- **What leaves by itself:** a message that is deleted, or hidden because of a [report](#reports), and everything in a
+  server that the person leaves. What is in a channel that they can't see any more, or in a
+  [talk of a game club](#the-talks) that closed again, goes the next time that the list is loaded or full.
+  None of it comes back. `gone` in the list says how many left it this way, never which ones. Once the
+  person has seen the number, send `DELETE /me/later/gone`, and it starts at 0 again.
+- **Closed talks.** What is in a [talk](#the-talks) that is closed for the person can't be kept or marked as unread.
+  Both answer `409`, except for their own messages.
+- **Live.** Their own devices get `later_changed` when they keep a message or take one off, when one is deleted, when they
+  leave a server, and when `gone` starts again. Load the list again then, and also after `resync`, `channels_changed`,
+  `access_changed`, `club_marked` and `club_changed`.
+- The server stores only the ids of the messages and their order, no words and no times. Of those that are `gone`, it keeps only
+  that there was one.
 
 ### Something broke
 
@@ -3930,6 +4026,8 @@ closed for a person until they have finished that part.
   only there. Otherwise looking for a part of a file's name would tell what is in it.
 - **No [quote](#quotes)** comes from a talk, because everyone sees those: `quotable` is `false`, and trying answers `409`.
 - **[A saved copy](#saving-a-copy)** has no talks. The size leaves them out, and so does the app.
+- **Keeping a message [for later](#for-later)** and marking it as unread take an open talk, and answer `409` otherwise. A talk that
+  closes again takes its messages off that list.
 - **Reporting** a message takes an open talk, and answers `409` otherwise. Whoever handles the report reads the
   message, also if the talk is closed for them. The message that starts a talk can't be reported.
 - **It is open** for whoever finished the part, or opened it anyway. Everyone can read their own messages.
@@ -5726,7 +5824,7 @@ a `resync` instead. The server then sends:
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `stream_reactions` | People reacted to a stream that this device watches or sends | See [Reactions to a stream](#reactions-to-a-stream) |
-| `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
+| `channel_read` | Another device read `channel_id` up to `seq`, or [marked something as unread](#messages) there. Then `seq` is lower than before | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
 | `call_camera_stopped`, `call_camera_allowed` | The same for their camera | Say who did it. Keep the camera off |
@@ -5743,10 +5841,11 @@ a `resync` instead. The server then sends:
 | `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
+| `later_changed` | The messages that the person keeps [for later](#for-later) changed, on any device | Load `GET /me/later` again |
 | `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
 | `world_notices_changed` | There is something new about a [world](#shared-worlds) that the person has or had, or they saw it on any device | Load `GET /me/world-notices` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
-| `welcome_seen` | The person saw the message of the day in `server_id`, or finished its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
+| `welcome_seen` | The person saw the message of the day in `server_id`, or finished or skipped its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
@@ -6220,6 +6319,7 @@ nobody else, not even the person themselves:
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |
 | Lines on voice channels written by one person | 5, then 1 every 10 seconds |
 | Knocks by one person | 3, then 1 a minute |
+| Choices on welcome pages by one person | 10, then 3 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |

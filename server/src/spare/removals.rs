@@ -28,7 +28,7 @@ const LONGEST: Duration = Duration::from_secs(5);
 
 /// Everything that takes something away from someone, as `docs/spare-server.md` lists it. Some
 /// of these can also give something, which does no harm.
-const REMOVALS: [(Method, &str); 51] = [
+const REMOVALS: [(Method, &str); 53] = [
     (Method::DELETE, "/servers/{server}/members/{user}"),
     (Method::PUT, "/servers/{server}/bans/{user}"),
     (Method::PUT, "/servers/{server}/timeouts/{user}"),
@@ -66,6 +66,9 @@ const REMOVALS: [(Method, &str); 51] = [
     (Method::PUT, "/servers/{server}/groups/{group}/overrides/{role}"),
     (Method::PUT, "/servers/{server}/groups/{group}/overrides/members/{user}"),
     (Method::DELETE, "/servers/{server}/invites/{invite}"),
+    // These can take a role off the welcome page, where new people could pick it.
+    (Method::PUT, "/servers/{server}/welcome"),
+    (Method::PUT, "/servers/{server}/welcome/roles"),
     // Someone who stopped sharing games would otherwise share them again.
     (Method::DELETE, "/me/games"),
     (Method::PATCH, "/me/games"),
