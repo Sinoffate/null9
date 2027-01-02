@@ -52,6 +52,11 @@ struct Null9Wanted {
   const uint8_t* cover;
   int32_t cover_width;
   int32_t cover_height;
+  // Encode every picture in a second size too, with at most so many lines, unless this is 0. If
+  // the card can't do both, only the larger one goes on.
+  int32_t light_height;
+  int32_t light_kbps;
+  bool light_key_frame;
 };
 
 struct Null9Picture {
@@ -74,6 +79,8 @@ struct Null9Picture {
   // The turn that was wanted when the picture went into the encoder, and whether it is the cover.
   uint64_t turn;
   bool is_cover;
+  // Whether it is the smaller of two sizes.
+  bool is_light;
 };
 
 enum Null9State : int32_t {

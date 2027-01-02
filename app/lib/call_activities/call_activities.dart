@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../permissions/parts.dart' show attempt;
 import '../predictions/prediction_card.dart' show predictionIcon;
 import '../predictions/prediction_places.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
+import '../teams/split_window.dart';
 import '../theme/palette.dart';
+import '../timer/start_timer.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -61,6 +64,7 @@ Listenable _changesOf(Session session) => Listenable.merge([
   session.calls.state,
   session.calls.watching.state,
   session.predictions,
+  session.timer,
 ]);
 
 /// What someone can do with those who watch their stream, while they are in no call. In a
@@ -75,6 +79,60 @@ List<ActivityGroup> _besideStream(Session session) {
   ];
 }
 
+/// Null if the server of the call has no timers.
+CallActivity? _timingOf(Session session) {
+  final timers = session.timer;
+  if (!timers.isOffered) return null;
+  return (
+    icon: Icons.timer_outlined,
+    text: 'Start a timer',
+    whyNot: timers.whyNotStart,
+    start: (context) => unawaited(showStartTimer(context)),
+  );
+}
+
+/// Opens the window for teams. Null if the server of the call has none.
+CallActivity? splittingOf(Session session) {
+  final teams = session.teams;
+  if (!_hasActivities(session) || !teams.isKnown) return null;
+  final channel = session.callChannel!;
+  final around = teams.around(channel);
+  final calls = session.peopleInCalls(session.callServerId!);
+  final people = {
+    ...?calls[(around?.channel ?? channel).id],
+    if (around != null)
+      for (final team in around.split.teams) ...?calls[team],
+  };
+  return (
+    icon: Icons.people_outline,
+    text: 'Split into teams',
+    whyNot: people.length < 2
+        ? 'You are the only one here'
+        : people.where(teams.canBeIn).length < 2
+        ? 'Guests can be in no team'
+        : null,
+    start: (context) => unawaited(showSplitWindow(context, session)),
+  );
+}
+
+/// Null if there is nobody to bring back, or this person may not.
+CallActivity? _endingOf(Session session) {
+  final around = session.teams.around(session.callChannel!);
+  if (around == null ||
+      around.split.isEnding ||
+      !around.channel.may('move_members')) {
+    return null;
+  }
+  return (
+    icon: Icons.home_outlined,
+    text: 'Bring everyone back',
+    whyNot: null,
+    start: (context) => unawaited(
+      attempt(context, session, () => session.teams.bringBack(around.channel)),
+    ),
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
@@ -86,6 +144,14 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
             activities: [
               ?_tableOf(session),
               ?_predictionIn(session, session.callChannel!.id, isInCall: true),
+            ],
+          ),
+          (
+            title: 'For the evening',
+            activities: [
+              ?splittingOf(session),
+              ?_endingOf(session),
+              ?_timingOf(session),
             ],
           ),
         ])

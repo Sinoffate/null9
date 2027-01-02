@@ -64,7 +64,7 @@ impl<C: Card + Send + 'static> Taker<C> {
     /// Returns how many pictures to capture in a second from now on.
     fn take(&mut self, picture: Captured) -> u32 {
         let asked = self.wanted.clone();
-        self.wanted.key_frame = false;
+        self.wanted.clear_key_frames();
         let mark = asked.mark();
         let shown = match &asked.cover {
             Some(cover) => {
@@ -81,9 +81,7 @@ impl<C: Card + Send + 'static> Taker<C> {
         };
         let (show, wanted) = (&mut self.show, &mut self.wanted);
         let mut give = |picture| {
-            let now = show(Some(picture));
-            // There can be more than one before the encoder hears of it.
-            *wanted = Wanted { key_frame: now.key_frame || wanted.key_frame, ..now };
+            *wanted = wanted.then(show(Some(picture)));
         };
         if self.encoding.encode(shown, mark, &asked, &mut give) {
             if let Some(most) = self.previews.is_due(Instant::now()) {

@@ -1,0 +1,70 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/files/shared_filter.dart';
+import 'package:null9/message_body/markup.dart';
+
+void main() {
+  SharedFile file(String name) => SharedFile(id: name, name: name, size: 5);
+
+  test('tells kinds apart by the name alone, as the server does', () {
+    for (final (name, kind) in [
+      ('a.PNG', SharedKind.pictures),
+      ('a.jpeg', SharedKind.pictures),
+      ('png', SharedKind.files),
+      ('a.png.zip', SharedKind.files),
+      ('voice-message-0m07s.ogg', SharedKind.voiceMessages),
+      ('my-voice-message-0m07s.ogg', SharedKind.files),
+      ('voice-message-0m77s.ogg', SharedKind.files),
+    ]) {
+      expect(kindOf(file(name)), kind, reason: name);
+    }
+  });
+
+  test('finds what passes in a new message', () {
+    final message = Message(
+      id: 'm1',
+      channelId: 'c1',
+      seq: 1,
+      authorId: 'tess',
+      authorName: 'Tess',
+      body: 'see https://a.example/route',
+      nonce: 'n',
+      createdAt: DateTime(2026),
+      files: [file('Route.png'), file('notes.pdf')],
+    );
+    void passes(SharedFilter filter, Set<String>? files, {bool links = false}) {
+      final entry = filter.entryOf(message);
+      expect(entry?.fileIds, files);
+      expect(entry?.hasLinks ?? false, links);
+    }
+
+    passes(const SharedFilter(), {'Route.png', 'notes.pdf'}, links: true);
+    passes(const SharedFilter(kind: SharedKind.pictures), {'Route.png'});
+    passes(const SharedFilter(kind: SharedKind.links), {}, links: true);
+    passes(const SharedFilter(kind: SharedKind.voiceMessages), null);
+    passes(const SharedFilter(authorId: 'mako'), null);
+    passes(const SharedFilter(name: 'ROUTE'), {'Route.png'}, links: true);
+  });
+
+  test('finds the links of a message, and none in code', () {
+    final links = linksIn(
+      parseMessage(
+        'https://a.example and [**the** plan](https://b.example/x)\n'
+        '> - https://a.example\n\n'
+        '`https://c.example`\n```\nhttps://d.example\n```',
+      ),
+    );
+    expect(
+      [for (final (:link, :text) in links) (text, '${link.uri}')],
+      [
+        ('https://a.example', 'https://a.example'),
+        ('the plan', 'https://b.example/x'),
+        ('https://a.example', 'https://a.example'),
+      ],
+    );
+    expect(
+      [for (final one in links) one.link.showsAddress],
+      [true, false, true],
+    );
+  });
+}

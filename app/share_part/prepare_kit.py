@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gets the foreign parts of the share part into kit/, and checks their hashes.
 
-- LiveKit's Rust kit, its connection to WebRTC, and the encryption for the connection from
-  OBS, each with our small patch from patches/.
+- LiveKit's Rust kit, its two connections to WebRTC, and the encryption for the connection
+  from OBS, each with our small patch from patches/.
 - NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 - For Linux, the headers of VA-API, which come with that library.
@@ -30,6 +30,7 @@ KIT = HERE / "kit"
 # The version and hash of each patched crate. The hash is from the crates.io index, and
 # Cargo.lock would hold it if we did not patch the crate.
 CRATES = {
+    "libwebrtc": ("0.5.2", "d5b5ed20500bf16a6b0574153de34bc487f5c50a54a0d8ac84d44c7e8a8f4cea"),
     "livekit": ("0.15.0", "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"),
     "str0m-rust-crypto": ("0.7.0", "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340"),
     "webrtc-sys": ("0.4.2", "1b84005da1a0089470a5f3ff18b99ac1166f8feee5bd5d6e802059697befba09"),

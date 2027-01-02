@@ -15,6 +15,7 @@ import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../stream_log/stream_log.dart';
+import '../sounds/tones.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -39,6 +40,7 @@ import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
 import '../start/start_choice.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_socket.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -79,6 +81,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playTimerSound,
     this.sayKnock,
     this.games,
     this.screenCamera,
@@ -174,6 +177,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
+
+  /// Plays a sound of a timer to this person alone.
+  final void Function(Tone tone)? playTimerSound;
 
   /// Plays the sound for someone who knocks on the call.
   final void Function()? sayKnock;
@@ -299,6 +305,8 @@ class AppModel extends ChangeNotifier {
   late final _visitTools = VisitTools(
     makeApi: makeApi,
     connect: connectGuest,
+    connectTerminal: (address, token, groupId) =>
+        connectTerminal(address, token, groupId, isGuest: true),
     voice: voice,
     store: guestStore,
     makeRoom: _makeRoom,
@@ -534,6 +542,8 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectTerminal: (groupId) =>
+          connectTerminal(address, api.token!, groupId),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),

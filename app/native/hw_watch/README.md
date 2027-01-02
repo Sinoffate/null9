@@ -1,12 +1,11 @@
 # Decoding streams on the graphics card
 
-Decodes the H.264 of watched streams on the viewer's graphics card, on Windows. The processor
-takes over whenever that doesn't work. Streams in VP8, which come from the processor of whoever
-shares, always stay on the processor.
+Decodes the H.264 and AV1 of watched streams on the viewer's graphics card, on Windows. The
+processor takes over whenever that doesn't work. Streams in VP8, which come from the processor of
+whoever shares, always stay on the processor.
 
 It can decode H.265 too, but nothing sends or asks for that yet
-([#508](https://github.com/Sinoffate/null9/issues/508)). And it can decode AV1, which the app
-still decodes on the processor ([#1149](https://github.com/Sinoffate/null9/issues/1149)).
+([#508](https://github.com/Sinoffate/null9/issues/508)).
 
 ## Why it is a program of its own
 
@@ -53,13 +52,13 @@ out every message beside the picture. It also refuses a frame whose first slice 
 
 [av1_filter.h](av1_filter.h) goes further. The driver gets no header of AV1 at all, only values that
 the filter read and checked, and the compressed tiles. It lets through the Main profile with 8 bits
-and 4:2:0, in one layer, where each frame is shown at once in the size of the video. A new header
-of the video only counts with a key frame. It refuses what our encoders have no use for and what
-makes a decoder do more: film grain, pictures that are made larger, copies from within the picture,
-movement of the whole picture, tables of their own, lossless parts, more than 16 tiles, and the
-short form that names references. Segments with their own quality, and the filters after decoding,
-may pass, each value within the limits of the specification. It refuses a frame with any other unit
-in it, and never just leaves the unit out.
+and 4:2:0, in one layer, where each frame is shown at once in the size of the video. A new header of
+the video only counts with a key frame. It refuses what our encoders have no use for and what makes
+a decoder do more: film grain, pictures that are made larger, copies from within the picture,
+movement of the whole picture, tables of their own, pictures without any loss, more than 16 tiles,
+and the short form that names references. Segments with their own quality, and the filters after
+decoding, may pass, each value within the limits of the specification. It refuses a frame with any
+other unit in it, and never just leaves the unit out.
 
 Windows has a decoder for H.265 and AV1 only on some computers. So `h265_decoder.h` and
 `av1_decoder.h` give the slices or tiles to the driver themselves, together with the values that the
@@ -123,11 +122,16 @@ which is 0.13 seconds later.
 GitHub's machines have no graphics card, so there Windows' decoder on the processor stands in for
 it. Run it on a computer with a real card after a change to `decoder.cc`, `h265_decoder.cc`,
 `av1_decoder.cc`, `av1_values.h`, `driver.cc`, `on_card.cc` or `stream.cc`. Only such a run tries
-H.265 and AV1. Error 0x800700E1 means that Windows'
-virus protection blocked the program. In the app, the processor then decodes. The workflow has
-Microsoft Defender scan both files, but Defender on people's computers can judge more strictly.
-The run of "Hardware watch" on a pull request has the finished test: put both of its files into one
-folder.
+H.265 and AV1. Error 0x800700E1 means that Windows' virus protection blocked the program. In the
+app, the processor then decodes. The workflow has Microsoft Defender scan both files, but Defender
+on people's computers can judge more strictly. The run of "Hardware watch" on a pull request has the
+finished test: put both of its files into one folder.
+
+On an RTX 4090, AV1 from NVENC decodes without an error, and keeps up with 60 pictures a second in
+2560x1440 and 3840x2160. AV1 from the same card through Media Foundation numbers its frames, which
+neither the filter nor the gate in front of the decoder on the processor takes. The app that shares
+goes back to H.264 then, so the test leaves it out. Nobody has tried AV1 from AMD's and Intel's
+encoders yet, nor decoded it on their cards.
 
 The filters are tested on Linux, with clang, ffmpeg and Python:
 
