@@ -16,11 +16,14 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use livekit::track::VideoQuality;
 use livekit::webrtc::prelude::*;
 use serde_json::json;
 use tokio::time::sleep;
 
-use common::{App, FIRST, SECOND, Viewer, example, hex, limits, room, share_token, to_server};
+use common::{
+    App, FIRST, SECOND, Viewer, example, hex, limits, room, share_token, to_server, two_sizes,
+};
 use judge::{Covered, Given, Leak, Seen, delays, leaks, read};
 use pattern::draw;
 
@@ -30,9 +33,11 @@ enum Way {
     Processor,
     /// A made-up graphics card. It goes on giving pictures of the screen whatever happens.
     Card,
+    /// The same with two sizes, for someone who watches the smaller one.
+    Small,
 }
 
-const WAYS: [Way; 2] = [Way::Processor, Way::Card];
+const WAYS: [Way; 3] = [Way::Processor, Way::Card, Way::Small];
 
 /// On top of the longest time that a picture took before.
 const MARGIN: Duration = Duration::from_millis(50);
@@ -83,11 +88,14 @@ impl Watcher {
 /// Someone who shares the made-up screen.
 struct Sharer {
     app: App,
+    way: Way,
     room: String,
     /// Where the made-up screen writes down what it gave.
     log: PathBuf,
     /// How many pictures of the card everyone must get while the share is covered.
     least_cards: usize,
+    /// Set once the smaller of two sizes is gone.
+    has_one_size: bool,
 }
 
 impl Sharer {
@@ -105,7 +113,7 @@ impl Sharer {
         let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("given-{room}"));
         let mut part = example("made_up_screen");
         part.env("GIVEN", &log);
-        if way == Way::Card {
+        if way != Way::Processor {
             part.env("ENCODED_FOR", "600");
         }
         let mut app = App::run(set(&mut part));
@@ -115,10 +123,11 @@ impl Sharer {
                 app.join(&room);
             }
             Way::Card => app.join_with_card(&room),
+            Way::Small => app.join_with_limits(&room, two_sizes()),
         }
         app.say(json!({ "use": { "slot": 0 } }));
         app.expect(json!({ "is": "encrypted" }));
-        let mut sharer = Self { app, room, log, least_cards: 20 };
+        let mut sharer = Self { app, way, room, log, least_cards: 20, has_one_size: false };
         sharer.is_seen_by(&watcher).await;
         (sharer, watcher)
     }
@@ -130,6 +139,9 @@ impl Sharer {
     /// Makes sure that this test would find the screen, and lets the connection settle.
     async fn is_seen_by(&mut self, watcher: &Watcher) {
         watcher.viewer.sees_more().await;
+        if self.way == Way::Small && !self.has_one_size {
+            watcher.viewer.wants(VideoQuality::Low, 180).await;
+        }
         let from = now();
         self.app.wait(2).await;
         let mut seen = watcher.seen();
@@ -249,6 +261,11 @@ async fn shows_nothing_in_another_size() {
         let (mut sharer, watcher) = Sharer::start(way).await;
         let covered = sharer.cover(&watcher).await;
         sharer.app.say(json!({ "limit": limits(90) }));
+        sharer.has_one_size = true;
+        if way == Way::Small {
+            // The media server takes a while to see that the smaller size is gone.
+            sharer.app.wait(4).await;
+        }
         assert_none(&sharer.uncover_later(covered, &[&watcher]).await, way);
     }
 }

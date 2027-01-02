@@ -45,6 +45,9 @@ struct RawWanted {
     cover: *const u8,
     cover_width: i32,
     cover_height: i32,
+    light_height: i32,
+    light_kbps: i32,
+    light_key_frame: bool,
 }
 
 #[repr(C)]
@@ -62,6 +65,7 @@ struct RawPicture {
     encoded_height: i32,
     turn: u64,
     is_cover: bool,
+    is_light: bool,
 }
 
 #[repr(C)]
@@ -141,6 +145,9 @@ impl Capture {
             cover: cover.map_or(null(), |cover| cover.data.as_ptr()),
             cover_width: cover.map_or(0, |cover| number(cover.size.0)),
             cover_height: cover.map_or(0, |cover| number(cover.size.1)),
+            light_height: wanted.light.map_or(0, |light| number(light.height)),
+            light_kbps: wanted.light.map_or(0, |light| number(light.kbps)),
+            light_key_frame: wanted.light.is_some_and(|light| light.key_frame),
         };
         let context = std::ptr::from_mut(taker).cast();
         // SAFETY: the capture is open, `take` gets the taker only while this runs, and the cover has
@@ -181,6 +188,8 @@ struct Taker<'a> {
     previews: &'a Previews,
     /// For the format of the last picture.
     rebuilder: (Format, Rebuilder),
+    /// The same for the smaller of two sizes.
+    light_rebuilder: (Format, Rebuilder),
     /// What the encoder made of these can't go on.
     ruled: Ruled,
     wanted: Wanted,
@@ -216,10 +225,7 @@ extern "C" fn take(taker: *mut c_void, picture: *const RawPicture) {
 impl Taker<'_> {
     /// Gives a picture if there is one, and hears what the share wants from now on.
     fn show(&mut self, picture: Option<Picture>) {
-        let wanted = (self.show)(picture);
-        // There can be more than one before the encoder hears of it.
-        let key_frame = wanted.key_frame || self.wanted.key_frame;
-        self.wanted = Wanted { key_frame, ..wanted };
+        self.wanted = self.wanted.then((self.show)(picture));
     }
 
     /// # Safety
@@ -236,20 +242,30 @@ impl Taker<'_> {
         let format = [Format::H264, Format::H265, Format::Av1]
             .into_iter()
             .find(|format| number_of(*format) == raw.format)?;
-        if self.rebuilder.0 != format {
-            self.rebuilder = (format, Rebuilder::new(format));
+        let rebuilder = if raw.is_light { &mut self.light_rebuilder } else { &mut self.rebuilder };
+        if rebuilder.0 != format {
+            *rebuilder = (format, Rebuilder::new(format));
         }
         // SAFETY: there are that many bytes.
         let data = unsafe { slice::from_raw_parts(raw.data, raw.length) };
         // It leaves out what would not be encrypted, such as the name of the encoder.
-        let frame = self.rebuilder.1.rebuild(data).ok().flatten();
+        let frame = rebuilder.1.rebuild(data).ok().flatten();
         if frame.is_none() && format != Format::H264 {
             self.ruled.out(format);
         }
         let size = (raw.encoded_width.try_into().ok()?, raw.encoded_height.try_into().ok()?);
         let mark = Mark { turn: raw.turn, is_cover: raw.is_cover };
         let time = raw.time;
-        Some(Picture::Encoded { encoder, format, frame: frame?, size, captured, time, mark })
+        Some(Picture::Encoded {
+            encoder,
+            format,
+            frame: frame?,
+            size,
+            captured,
+            time,
+            mark,
+            is_light: raw.is_light,
+        })
     }
 }
 
@@ -301,6 +317,7 @@ impl super::Source for super::Desktop {
             show,
             previews,
             rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
+            light_rebuilder: (Format::H264, Rebuilder::new(Format::H264)),
             ruled: Ruled::default(),
             wanted: Wanted::first(settings),
             has_started: false,
@@ -313,7 +330,7 @@ impl super::Source for super::Desktop {
         loop {
             let mut wanted = taker.wanted.clone();
             wanted.format = taker.ruled.instead_of(wanted.format);
-            taker.wanted.key_frame = false;
+            taker.wanted.clear_key_frames();
             // The caller makes them from plain pictures.
             let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
             drawn = Drawn::next(drawn, &wanted, taker.captured);

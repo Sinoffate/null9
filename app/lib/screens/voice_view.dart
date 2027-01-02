@@ -30,12 +30,14 @@ import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../tabletop/call_table.dart';
 import '../tabletop/table_parts.dart';
+import '../teams/team_notes.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
 import 'call_places.dart';
+import 'sign_row.dart';
 import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
@@ -88,6 +90,7 @@ class VoiceView extends StatelessWidget {
       session.knocks,
       recordings,
       table,
+      SignRow.changesOf(session),
     ]),
     builder: (context, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,6 +162,8 @@ class _Join extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
+              if (SplitStrip.isShown(session, channel))
+                SplitStrip(session: session, channel: channel),
               if (session.server?.timedOutUntil case final until?)
                 TimeoutNote(until: until)
               else if (channel.isTakenOut)
@@ -212,14 +217,17 @@ class _Join extends StatelessWidget {
               ],
               for (final MapEntry(key: id, value: caller)
                   in session.callers(channel.id).entries)
-                if (caller.isSharing || caller.watchGroups.isNotEmpty)
+                if (caller.isSharing ||
+                    caller.watchGroups.isNotEmpty ||
+                    session.triesLater && caller.terminals.isNotEmpty)
                   Row(
                     spacing: 11,
                     children: [
                       Avatar(id: id, name: session.nameOf(id)),
                       Expanded(
                         child: Text(
-                          '${session.nameInWords(id)} shares a screen',
+                          '${session.nameInWords(id)} shares '
+                          '${caller.isSharing || caller.watchGroups.isNotEmpty ? 'a screen' : 'a terminal'}',
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
@@ -600,6 +608,8 @@ class _InCallState extends State<_InCall> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 12,
                 children: [
+                  if (SplitStrip.isShown(session, channel))
+                    SplitStrip(session: session, channel: channel),
                   if (state.isForMusic) const _ForMusic(),
                   if (isJoining)
                     const CallMessage(
@@ -625,6 +635,8 @@ class _InCallState extends State<_InCall> {
                           '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                           '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
                     ),
+                  if (!isJoining && SignRow.hasAny(session))
+                    SignRow(session: session),
                   if (!isJoining && session.knocks.hasNews)
                     KnocksInCall(session: session, channel: channel),
                   if (!isJoining && session.signs.hands.isNotEmpty)

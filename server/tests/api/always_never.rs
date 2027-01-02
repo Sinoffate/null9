@@ -134,6 +134,44 @@ async fn never_seeing_channels_hides_all_of_them(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn never_seeing_channels_hides_deleted_ones_in_the_log_too(db: PgPool) {
+    let s = Scene::start(db).await;
+    let reader = s.new_role(json!({ "permissions": ["view_log"] })).await;
+    for who in [&s.bob, &s.dan] {
+        s.give(who, &reader).await;
+    }
+    let blind = s.new_role(json!({ "never": ["view_channel"] })).await;
+    let inner = async |name: &str| {
+        let group = json!({ "name": name });
+        let group = s.ann.post(&format!("/servers/{}/groups", s.id), group).await.ok(201);
+        let body = json!({ "name": name, "kind": "text", "group_id": group["id"] });
+        let channel = s.ann.post(&format!("/servers/{}/channels", s.id), body).await.ok(201);
+        (text(&group["id"]), text(&channel["id"]))
+    };
+    let seen = async |who: &Client, channel: &str| {
+        let log = who.get(&format!("/servers/{}/log", s.id)).await.ok(200);
+        log.to_string().contains(channel)
+    };
+
+    // Everyone could see the first. Of the second, a role held only in its group kept Cat out.
+    let (_, open) = inner("open").await;
+    let (group, closed) = inner("closed").await;
+    let cat = s.server.join(&s.ann, &s.id, "cat").await;
+    s.give(&cat, &reader).await;
+    let held = format!("/servers/{}/groups/{group}/members/{}/roles/{blind}", s.id, cat.id);
+    s.ann.put(&held, Value::Null).await.ok(204);
+    assert!(!seen(&cat, &closed).await && seen(&cat, &open).await);
+    s.give(&s.dan, &blind).await;
+    for channel in [&open, &closed] {
+        s.ann.delete(&format!("/channels/{channel}")).await.ok(204);
+    }
+    assert!(seen(&s.ann, &open).await && seen(&s.ann, &closed).await);
+    assert!(seen(&s.bob, &open).await && seen(&cat, &open).await);
+    assert!(!seen(&s.dan, &open).await && !seen(&s.dan, &closed).await);
+    assert!(!seen(&cat, &closed).await);
+}
+
+#[sqlx::test]
 async fn no_channel_can_deny_what_a_role_always_allows(db: PgPool) {
     let s = Scene::start(db).await;
     let role = json!({ "permissions": ["view_channel"], "always": ["view_channel"] });

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/mods/mod_list.dart';
 import 'package:null9/mods/terraria_mods.dart';
 
+import 'locked_folders.dart';
+
 /// Writes texts and numbers as C# does.
 class _Writer {
   final _out = BytesBuilder();
@@ -163,7 +165,9 @@ void main() {
   test('needs no workshop', () {
     put('Mods/A.tmod', _tmod('A'));
     turnOn(['A']);
-    expect(lines(read()), hasLength(1));
+    final list = read();
+    expect(list.mods, hasLength(1));
+    expect(list.isComplete, isTrue);
   });
 
   test('leaves out mods that matter only on one side', () {
@@ -254,6 +258,17 @@ void main() {
     final list = read(const ModLimits(mods: 2));
     expect(list.mods, hasLength(2));
     expect(list.isComplete, isFalse);
+  });
+
+  test('says if a folder of the workshop can not be read', () {
+    put('Mods/A.tmod', _tmod('A'));
+    put('workshop/1/B.tmod', _tmod('B'));
+    turnOn(['A', 'B']);
+    for (final locked in [workshop, '$workshop/1']) {
+      final list = withLockedFolder(locked, read);
+      expect(lines(list), ['A|A|1.0']);
+      expect(list.isComplete, isFalse);
+    }
   });
 
   test('says if the folder is not there', () {

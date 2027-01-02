@@ -2,7 +2,7 @@
 
 How someone can show a terminal to the people in a call as real text, while nobody can type into it and nothing that a program prints can harm those who watch. This is the security
 design for "Share a terminal" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**Built so far are [the program of its own](#a-program-of-its-own),** in [app/terminal_part](../app/terminal_part/README.md), **and the [server's half](#on-the-server).** The app doesn't use them yet. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
+**It is built, and off** unless someone turns on what comes after 0.5.0, in the settings of a test version. The parts are [the program of its own](#a-program-of-its-own) in [app/terminal_part](../app/terminal_part/README.md), the [server's half](#on-the-server), and the app's in `app/lib/terminal/`. A [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) on Linux and Windows tried its parts, and this design follows what it found. It builds on [watch keys](watch-keys.md), so read those first.
 
 ## The idea
 
@@ -49,12 +49,12 @@ Its setting for the clipboard has to be turned off, because by default programs 
 ## Showing it
 
 1. "Share a terminal" opens the window. **Nothing is sent yet.** The person can move to a folder and clear up first.
-2. They press "Show it to the call". The app says: "Everyone in the call sees all that this terminal prints from now on, also passwords and keys that a program shows. They can copy it."
+2. They press "Show it to the call". The app says: "Everyone in the call sees all that this terminal prints from now on, also passwords and keys that a program shows. They can copy it." The answer counts only for the call that they were asked in. If they leave it, or a moderator moves them, before the first picture goes out, the question is taken back and nothing is sent.
 3. While it is live, the window has a wide colored edge with "Live: 3 people watch", and the call shows who shares a terminal. The app draws the edge outside the terminal, where no program can.
 4. **Pause** stops it with one press or a key of the person's choice. Viewers see "Paused" over the last picture.
-5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, and asks: "Show this", or "Start with an empty screen". If anything on the screen changes before they answer, they are asked again with the new picture. Lines that went by during the pause are never sent.
+5. **Going on is never blind.** What came during the pause may still be on the screen. So the window shows exactly what the others are about to see, all of it at once and smaller if it has to be, and asks: "Show this", or "Start with an empty screen". If anything on the screen changes before they answer, they are asked again with the new picture. Lines that went by during the pause are never sent.
    - **Text under a program that uses the whole screen** can't be shown before that program ends. If one was running when the person said "Show this", the end of it is a pause too, and they are asked again. Text from the pause would come back otherwise.
-   - **On Windows,** the system keeps a screen of its own, which we can't empty. After "Start with an empty screen", it may draw the old text again when the size changes or a program gives the whole screen back. So both are a pause too.
+   - **On Windows,** the system keeps a screen of its own, which we can't empty. After "Start with an empty screen", it may draw the old text again when the size changes or a program gives the whole screen back. So both are a pause too. The app changes the size only with the window, never for a note or a question of its own.
    - **Windows doesn't always say that it draws old text again.** Windows 10 and Server 2022 never do, and no version does for programs that use the older functions of Windows. So the program remembers the rows from a pause, and when Windows draws rows from the top again, one of those makes it a pause.
 6. **During a pause, nothing of the screen goes out, for any reason:** not for a new viewer, not for one who comes back, not after a change of the group, and not every few seconds. Someone who starts to watch then sees only "Paused". The whole screen follows once the person who shares has answered.
 
@@ -122,7 +122,7 @@ Its setting for the clipboard has to be turned off, because by default programs 
 
 ## What this does not stop
 
-- **Showing a secret by accident.** What was live was seen, and could be copied. The app says so if someone stops in a hurry, and advises to change that password or key.
+- **Showing a secret by accident.** What was live was seen, and could be copied. The app says so if someone pauses or stops within 10 seconds of something new, and advises to change that password or key.
 - **A changed app** can keep everything it was shown.
 - **The server sees** who shows a terminal, who watches, when something changes, to a tenth of a second, and roughly how much. While someone types, the rhythm can say a little about what. It can hold messages back or end the share.
 - **Commands copied from a stranger's terminal** are as risky as from a website.
@@ -130,8 +130,18 @@ Its setting for the clipboard has to be turned off, because by default programs 
 
 ## How it is tested
 
-The [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) found that voice keeps its targets beside a terminal that prints as fast as it can, with 10 viewers on the same machine, and that 31 harmful sequences gave viewers nothing but rows of characters. It didn't try the real app, the program of its own, Windows 10
-and 11, a change of keys in the call meanwhile, or longer runs. So those come first:
+The [trial](https://github.com/Sinoffate/null9/issues/618#issuecomment-8223067321) found that voice keeps its targets beside a terminal that prints as fast as it can, with 10 viewers on the same machine, and that 31 harmful sequences gave viewers nothing but rows of characters.
+It didn't try the real app, the program of its own, a change of keys in the call meanwhile, or longer runs. Those were tried on 31 December 2026, on one Linux machine with 4 cores that ran everything:
+
+| | Alone | Beside 10 minutes of printing, with 4 viewers |
+| --- | --- | --- |
+| Voice, delay in the middle and at 95% | 105 and 114 ms | 109 to 115 and 128 to 137 ms |
+| Voice, longest gap | 0 ms | 0 ms |
+| New keys for everyone when someone leaves the call, in the middle and the longest | 61 and 66 ms | 66 and 100 ms |
+
+Each viewer got 8.7 pictures and 10 KB a second, and the app's memory stopped growing within two minutes. After 5 minutes without a connection, a viewer had the picture back in 6 seconds. **Windows 10 and 11 were not tried yet,** only Windows Server.
+
+`app/integration_test/terminal_test.dart` has 1, 5, 6, 9 and 14 with a real shell and server, and `terminal_window_test.dart` the app's own screens. The rest is in the tests of `app/terminal_part`, `call-keys`, `server` and `app/test/terminal`. For 10, only the server has a test. The app writes nothing about terminals to its log.
 
 1. A program that prints as fast as it can for 10 minutes. The voice keeps its targets for delay and gaps, and a change of keys in the call takes no longer.
 2. Known harmful sequences, from the tests of other terminals: the sharer's clipboard and title stay as they are, no answer gets typed into the shell but the ones allowed, and viewers get only rows of characters. Each kind of event of the library is tried by name.

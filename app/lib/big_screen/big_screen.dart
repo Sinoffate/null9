@@ -47,6 +47,9 @@ abstract interface class BigView {
   /// One step back. On the first page, this opens "More".
   void back();
 
+  /// Whether a step back stays on the big screen. On the first page it doesn't.
+  bool get canGoBack;
+
   /// Takes a press for itself, such as the one that only shows the controls of a stream.
   bool takes(PadButton button);
 
@@ -114,6 +117,16 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
     tell();
   }
 
+  /// The pages belong to a session that is over. They go in the next frame, and until then
+  /// nothing may ask them.
+  void forget() {
+    if (_view == null) return;
+    _view = null;
+    _letGo();
+    notifyListeners();
+    tell();
+  }
+
   var _isTelling = false;
 
   /// Has what stands around the pages drawn again, once this frame is done.
@@ -125,7 +138,7 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
         _isTelling = false;
         if (_isDisposed) return;
         // Here the selection always shows, also when a mouse was used last.
-        final shows = isShown
+        final shows = isShown || settings.isTv
             ? FocusHighlightStrategy.alwaysTraditional
             : FocusHighlightStrategy.automatic;
         if (FocusManager.instance.highlightStrategy != shows) {
@@ -156,7 +169,13 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
   // Which device
 
   BigDevice get device => _device;
-  BigDevice _device = BigDevice.mouse;
+  late BigDevice _device = _usual;
+
+  /// Nobody has a mouse at a TV.
+  BigDevice get _usual => settings.isTv ? BigDevice.keys : BigDevice.mouse;
+
+  /// Whether the signs are those of a remote.
+  bool get hasRemote => settings.isTv && device != BigDevice.pad;
 
   /// What is printed on the gamepad that was used last.
   PadSigns get signs => _signs;
@@ -203,7 +222,7 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!isChosen) {
       _isPadGone = false;
-      _device = BigDevice.mouse;
+      _device = _usual;
     }
   }
 
@@ -292,6 +311,11 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
     if (_talking != null) return;
     _talking = button;
     home?.hold(true);
+  }
+
+  /// Android asks for a step back by itself, in place of a key.
+  void stepBack() {
+    if (_pausing == null) _do(PadButton.back);
   }
 
   void _do(PadButton button) {
@@ -472,6 +496,13 @@ class BigScreen extends ChangeNotifier with WidgetsBindingObserver {
     final key = event.logicalKey;
     final button = _keys[key] ?? _padKeys[key];
     if (button == null) return KeyEventResult.ignored;
+    // From the first page on a TV, Android leads to the TV's own menu.
+    if (button == PadButton.back &&
+        settings.isTv &&
+        !hasWindow &&
+        !_view!.canGoBack) {
+      return KeyEventResult.ignored;
+    }
     if (_isWriting &&
         !const {
           PadButton.up,
