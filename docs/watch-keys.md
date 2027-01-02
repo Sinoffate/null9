@@ -254,8 +254,10 @@ Someone who is not in the call connects to the channel's room as
   back: on another page, or scrolled out of sight. Its sound goes on, and the viewer stays in
   the group and on the list. Coming back takes one key frame from the sharer.
   A share whose last seconds are kept for clips goes on coming in.
-- On a phone, the same goes for every picture while the app can't be seen: with the screen off, or behind
-  another app. A small picture over other apps is still seen.
+- The same goes for every picture while the app can't be seen. On a phone, that is with the screen off, or
+  behind another app. A small picture over other apps is still seen. On a computer, it is while the window is
+  minimized or beside the clock, and no stream has a window of its own. Wayland doesn't tell the app that it
+  is minimized, so there the pictures go on.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.

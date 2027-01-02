@@ -132,10 +132,10 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
-      // It can also start behind a dark screen.
-      _onLifecycle(WidgetsBinding.instance.lifecycleState);
-      AppLifecycleListener(onStateChange: _onLifecycle);
     }
+    // It can also start behind a dark screen, or beside the clock.
+    _onLifecycle(WidgetsBinding.instance.lifecycleState);
+    AppLifecycleListener(onStateChange: _onLifecycle);
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -144,8 +144,11 @@ class LiveKitCallService implements CallService {
     }
   }
 
-  void _onLifecycle(AppLifecycleState? state) =>
-      watching.isOffScreen = _isOffScreen = isOffScreen(state);
+  void _onLifecycle(AppLifecycleState? state) {
+    watching.isOffScreen = isOffScreen(state);
+    // On a computer, the overlay in a game still shows who is talking.
+    _isOffScreen = shareSupport.isPhone && isOffScreen(state);
+  }
 
   /// Whether this is a phone that shows nothing of the app now.
   bool _isOffScreen = false;

@@ -66,18 +66,24 @@ gboolean main_focus_cb(GtkWidget* window, GdkEventFocus* event, gpointer data) {
   return FALSE;
 }
 
+bool is_hidden(GdkWindowState state) {
+  return (state & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN)) !=
+         0;
+}
+
+void tell_lifecycle(StreamWindows* self, const char* name) {
+  g_autoptr(FlValue) state = fl_value_new_string(name);
+  fl_basic_message_channel_send(self->lifecycle, state, nullptr, nullptr,
+                                nullptr);
+}
+
 // Flutter looks only at the main window. While that is hidden, it would draw
 // nothing in the others either.
 gboolean main_window_state_cb(GtkWidget* window, GdkEventWindowState* event,
                               gpointer data) {
   auto* self = static_cast<StreamWindows*>(data);
-  constexpr int kHidden =
-      GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN;
-  if ((event->new_window_state & kHidden) != 0 && !self->open.empty()) {
-    g_autoptr(FlValue) state =
-        fl_value_new_string("AppLifecycleState.inactive");
-    fl_basic_message_channel_send(self->lifecycle, state, nullptr, nullptr,
-                                  nullptr);
+  if (is_hidden(event->new_window_state) && !self->open.empty()) {
+    tell_lifecycle(self, "AppLifecycleState.inactive");
   }
   return FALSE;
 }
@@ -208,6 +214,12 @@ void call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer data) {
       // It never lost the keyboard, as far as the system knows.
       if (was_over_all && gtk_window_is_active(main_window)) {
         main_focus_cb(GTK_WIDGET(main_window), nullptr, self);
+      }
+      // Now nothing of the app can be seen any more.
+      GdkWindow* main_surface = gtk_widget_get_window(GTK_WIDGET(main_window));
+      if (self->open.empty() && main_surface != nullptr &&
+          is_hidden(gdk_window_get_state(main_surface))) {
+        tell_lifecycle(self, "AppLifecycleState.hidden");
       }
     } else if (strcmp(method, "setFullScreen") == 0) {
       if (fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen"))) {
