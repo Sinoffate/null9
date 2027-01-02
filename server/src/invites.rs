@@ -295,6 +295,7 @@ pub async fn delete(
     .bind(caller.user_id)
     .fetch_one(&mut *tx)
     .await?;
+    newcomers::invite_deleted(&mut tx, invite_id).await?;
     Entry::new("invite_deleted")
         .person(gone.created_by)
         .role(gone.role_id)

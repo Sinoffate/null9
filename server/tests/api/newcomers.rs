@@ -642,3 +642,115 @@ async fn settings_have_limits(db: PgPool) {
     // Answering is up to them.
     assert_eq!(ask(&eve, &id, "").await["step"], "waiting");
 }
+
+/// Fills the server with this many people on their way in.
+async fn crowd(db: &PgPool, id: &str, name: &str, count: i32, asked: bool) {
+    sqlx::query(
+        "WITH made AS (INSERT INTO users (id, username, display_name, password_hash)
+             SELECT gen_random_uuid(), $2 || n, $2 || n, 'x' FROM generate_series(1, $3) n
+             RETURNING id)
+         INSERT INTO newcomers (server_id, user_id, skips_approval, asked_at, expires_at)
+         SELECT $1, id, false, CASE WHEN $4 THEN now() END, now() + interval '1 day' FROM made",
+    )
+    .bind(id.parse::<uuid::Uuid>().unwrap())
+    .bind(name)
+    .bind(count)
+    .bind(asked)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test]
+async fn people_who_never_ask_do_not_close_the_door(db: PgPool) {
+    let Setup { server, ann, eve, id, .. } = setup(db.clone()).await;
+    set(&ann, &id, approval()).await.ok(204);
+    crowd(&db, &id, "silent", 1999, false).await;
+    // Those whom moderators can't see don't keep out someone who asks.
+    come(&ann, &eve, &id).await;
+    let silent = server.admin("silent").await;
+    use_invite(&silent, &ann.invite(&id).await).await.ok(200);
+    let bob = server.admin("bob").await;
+    let code = ann.invite(&id).await;
+    use_invite(&bob, &code).await.ok(409);
+    // They have a day to ask, and then make room.
+    pass(&db, 1).await;
+    assert_eq!(joining(&silent).await, json!([]));
+    assert_eq!(waiting(&ann, &id).await["count"], 1);
+
+    // Too many who ask are in the list, where a moderator can refuse them.
+    crowd(&db, &id, "asks", 499, true).await;
+    assert_eq!(use_invite(&bob, &code).await.ok(200)["step"], "ask");
+    let request = format!("/servers/{id}/joining/request");
+    bob.post(&request, json!({})).await.ok(409);
+    // An older app would ask at once. Its invite is not used up.
+    let dan = server.admin("dan").await;
+    let older = json!({ "code": ann.invite(&id).await });
+    dan.post("/invites/accept", older.clone()).await.ok(409);
+    refuse(&ann, &id, &eve).await.ok(204);
+    fails(dan.post("/invites/accept", older).await, 403, "approval_needed");
+    bob.post(&request, json!({})).await.ok(409);
+    let_in(&ann, &id, &dan).await.ok(204);
+    assert_eq!(ask(&bob, &id, "").await["step"], "waiting");
+}
+
+#[sqlx::test]
+async fn a_deleted_invite_vouches_for_nobody(db: PgPool) {
+    let Setup { server, ann, eve, id, .. } = setup(db).await;
+    let helper = server.join(&ann, &id, "helper").await;
+    ann.give_role(&id, &helper, json!(["create_invites", "let_in_members"])).await;
+    let mut all = rules();
+    all.as_object_mut().unwrap().extend(approval().as_object().unwrap().clone());
+    set(&ann, &id, all).await.ok(204);
+    let bob = server.admin("bob").await;
+    let invites = format!("/servers/{id}/invites");
+    for (maker, who) in [(&ann, &eve), (&helper, &bob)] {
+        let made = maker.post(&invites, json!({ "skips_approval": true })).await.ok(201);
+        assert_eq!(use_invite(who, &text(&made["code"])).await.ok(200)["step"], "rules");
+        if maker.id == ann.id {
+            ann.delete(&format!("{invites}/{}", text(&made["id"]))).await.ok(204);
+        }
+    }
+    // Coming back with the same right doesn't bring back the invites.
+    helper.delete(&format!("/servers/{id}/members/{}", helper.id)).await.ok(204);
+    let vouching = ann.post(&invites, json!({ "skips_approval": true })).await.ok(201);
+    use_invite(&helper, &text(&vouching["code"])).await.ok(200);
+    let read = joining(&helper).await[0]["rules"]["id"].clone();
+    assert_eq!(accept_rules(&helper, &id, &read).await.ok(200)["step"], "in");
+    ann.give_role(&id, &helper, json!(["create_invites", "let_in_members"])).await;
+    for who in [&eve, &bob] {
+        assert_eq!(accept_rules(who, &id, &read).await.ok(200)["step"], "ask");
+        assert!(!is_member(who, &id).await);
+    }
+}
+
+#[sqlx::test]
+async fn letting_everyone_in_by_a_setting_takes_the_right_to_let_people_in(db: PgPool) {
+    let Setup { server, ann, eve, id, .. } = setup(db).await;
+    let editor = server.join(&ann, &id, "editor").await;
+    let give = async |permissions: Value| {
+        let body = json!({ "name": "R", "permissions": permissions, "knows_parts": true });
+        let role = ann.post(&format!("/servers/{id}/roles"), body).await.ok(201);
+        let role = text(&role["id"]);
+        let held = format!("/servers/{id}/members/{}/roles/{role}", editor.id);
+        ann.put(&held, Value::Null).await.ok(204);
+    };
+    give(json!(["edit_welcome"])).await;
+    // Without anyone on the way, that is enough, also to turn it off.
+    for on in [approval(), json!({}), approval()] {
+        set(&editor, &id, on).await.ok(204);
+    }
+    // Someone who has not even asked yet would get in too.
+    use_invite(&eve, &ann.invite(&id).await).await.ok(200);
+    fails(set(&editor, &id, json!({})).await, 403, "forbidden");
+    ask(&eve, &id, "").await;
+    fails(set(&editor, &id, json!({})).await, 403, "forbidden");
+    assert_eq!(waiting(&ann, &id).await["count"], 1);
+    assert!(!is_member(&eve, &id).await);
+    // What lets nobody in is still theirs to change.
+    let other = json!({ "needs_approval": true, "question": "Why?", "wait_minutes": 5 });
+    set(&editor, &id, other).await.ok(204);
+    give(json!(["let_in_members"])).await;
+    set(&editor, &id, json!({})).await.ok(204);
+    assert!(is_member(&eve, &id).await);
+}

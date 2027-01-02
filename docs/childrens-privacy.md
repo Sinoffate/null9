@@ -60,6 +60,7 @@ before opening a server to the public.
 | That they owned a server before or after someone else, if a stand-in stepped in or the host gave it away. Everyone on that server can see it | 30 days in which the server ran, the server gets another owner, or either account is deleted. If a stand-in stepped in, it also goes when the old owner leaves |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | That they [ask to be let in](server-api.md#checks-for-new-members) to a server: when, with whose invite, and what they answered to its question. Only people there who may let others in can see it, with their name and picture | They are let in, refused or banned, they take it back, 14 days pass, or their account is deleted. A lockdown doesn't count towards the 14 days |
+| That they used an invite of a server that asks something first, with whose invite, before they ask to be let in. Nobody there can see it | They ask or get in, they are banned, they give up, a day passes, or their account is deleted. A lockdown doesn't count towards the day |
 | That a server didn't let them in, without what they wrote | 7 days, or their account is deleted |
 | When they accepted a server's rules, until when they could only read there at first, and for a day that a moderator let them in | They leave the server, or their account is deleted |
 | That they started a lockdown | It ends, or the account is deleted |

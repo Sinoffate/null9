@@ -35,6 +35,7 @@ CREATE TABLE newcomers (
     PRIMARY KEY (server_id, user_id)
 );
 CREATE INDEX ON newcomers (user_id);
+CREATE INDEX ON newcomers (invite_id);
 CREATE INDEX ON newcomers (invited_by);
 CREATE INDEX ON newcomers (role_id);
 CREATE INDEX ON newcomers (expires_at);

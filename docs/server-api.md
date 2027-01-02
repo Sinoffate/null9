@@ -892,12 +892,15 @@ most. Each has `user_id`, `username`, `display_name`, `picture`, `asked_at`, `un
 
 - Of two moderators who decide at once, the second gets `409` with `already_let_in` or `already_refused`.
 - Someone who was refused can ask again after 7 days, and only that it happened is kept until then. A request that nobody
-  answers is deleted after 14 days. A lockdown doesn't count towards those 14 days.
+  answers is deleted after 14 days. Someone who used an invite has a day to accept the rules and ask, and needs
+  an invite again after that. A lockdown doesn't count towards either.
 - Someone who waits can be banned like anyone else. To them it reads like any other ban.
-- At most 500 people can be on their way into one server. After that an invite answers `409`, and isn't used up.
+- At most 500 people can wait for a moderator at one time. After that asking answers `409`, and so does an invite from an older app, which isn't used up.
+  Up to 2,000 more can have used an invite without asking yet. They take no place from those who ask. After them any new person's invite answers `409`.
 
 **An invite with `skips_approval`** lets people in without a moderator. They still accept the rules. It counts only as long
-as whoever made it has `let_in_members`, and helps someone who is waiting already. In the list of
+as whoever made it has `let_in_members`, and helps someone who is waiting already. Once it is deleted, or its maker leaves, it
+no longer counts for those who used it and are not in yet. In the list of
 invites, its `code` is `null` for anyone who can't let people in.
 
 **The time before writing.** For `wait_minutes` after they get in, people can only read, as in a [timeout](#timeouts). What is
@@ -910,6 +913,7 @@ and not for [private messages](#private-messages).
 people with `edit_welcome` are shown.
 
 - Turning a check off lets in whoever waited only for that one, and answers `409` during a lockdown if there is anyone.
+  If it would let anyone in, it takes `let_in_members` too, and answers `403` without it.
   For people with `let_in_members`, `waiting` in `GET …/newcomer-checks` says how many have asked.
 - Without `wait_minutes`, everyone who still waited can write at once. Another time counts for those who get in from then on.
 - New rules ask nothing of those who have accepted the old ones.
@@ -1236,8 +1240,8 @@ A few reach further than their name says:
   moderators does. See [lockdown](#lockdown).
 - `let_in_members` is for deciding who gets in where [a moderator has to let people in](#checks-for-new-members). At first
   only the owner and administrators have it, and the ready-made "Moderator".
-- `edit_welcome` is for the [checks for new members](#checks-for-new-members). Turning the approval off lets in everyone who
-  waits for it, so it reaches as far as `let_in_members` there.
+- `edit_welcome` is for the [checks for new members](#checks-for-new-members). Turning one off while
+  that would let people in takes `let_in_members` too.
 - `handle_reports` shows what was [reported](#reports), but not a report about oneself, about
   someone who doesn't rank below, or from a channel that the person can't see.
   [Roles held in one channel or group](#roles-in-one-channel-or-group) count neither for who has it

@@ -38,9 +38,14 @@ const ANSWER_LINES: usize = 10;
 const MAX_WAIT: i32 = 24 * 60;
 /// How long a request stays, and then that someone was refused.
 const REQUEST_DAYS: i32 = 14;
+/// How long someone who used an invite has to accept the rules and ask.
+const SILENT_DAYS: i32 = 1;
 const REFUSED_DAYS: i32 = 7;
-/// The most people on their way into one server. Letting them all in at once has to work.
+/// The most people who ask to be let in to one server, and the most who used an invite and did not
+/// ask yet. Moderators can't see those, so they never take the place of someone who asks. Letting
+/// them all in at once has to work.
 const MOST: i64 = 500;
+const MOST_SILENT: i64 = 2000;
 const PAGE: i64 = 100;
 
 const RULES_NEEDED: Error = Error::Refused(
@@ -268,14 +273,14 @@ pub async fn arrive(
         None => {
             // One that has run out is still there for up to an hour.
             forget(db, server_id, user_id).await?;
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM newcomers WHERE server_id = $1 AND refused_at IS NULL
-                     AND expires_at > clock_timestamp()",
+            let silent: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM newcomers WHERE server_id = $1 AND asked_at IS NULL
+                     AND refused_at IS NULL AND expires_at > clock_timestamp()",
             )
             .bind(server_id)
             .fetch_one(&mut *db)
             .await?;
-            if waiting >= MOST {
+            if silent >= MOST_SILENT {
                 return Err(FULL);
             }
             use_invite(db, server_id, user_id, code).await?
@@ -314,7 +319,7 @@ async fn use_invite(
          VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(days => $7))
          ON CONFLICT (server_id, user_id) DO UPDATE SET invite_id = excluded.invite_id,
              invited_by = excluded.invited_by, role_id = excluded.role_id,
-             skips_approval = excluded.skips_approval, asked_at = NULL, question = '',
+             skips_approval = excluded.skips_approval, expires_at = excluded.expires_at, asked_at = NULL, question = '',
              answer = ''
          RETURNING user_id, invite_id, invited_by, role_id, skips_approval, rules_accepted_at,
              asked_at, refused_at, expires_at",
@@ -325,7 +330,7 @@ async fn use_invite(
     .bind(used.created_by)
     .bind(used.role_id)
     .bind(used.skips_approval)
-    .bind(REQUEST_DAYS)
+    .bind(SILENT_DAYS)
     .fetch_one(db)
     .await?;
     Ok(newcomer)
@@ -554,6 +559,9 @@ async fn ask_for(
     question: &str,
     answer: &str,
 ) -> Result<()> {
+    if waiting(db, server_id).await? >= MOST {
+        return Err(FULL);
+    }
     sqlx::query(
         "UPDATE newcomers SET asked_at = now(), question = $3, answer = $4,
              expires_at = clock_timestamp() + make_interval(days => $5)
@@ -624,6 +632,27 @@ async fn forget(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result
         .execute(db)
         .await?;
     Ok(gone.rows_affected() > 0)
+}
+
+/// For an invite that was just deleted: whoever used it and is not in yet needs a moderator now.
+pub async fn invite_deleted(db: &mut PgConnection, invite_id: Uuid) -> Result<()> {
+    sqlx::query("UPDATE newcomers SET skips_approval = false WHERE invite_id = $1")
+        .bind(invite_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The same for all invites of someone who left the server.
+pub async fn maker_left(db: &mut PgConnection, server_id: Uuid, maker: Uuid) -> Result<()> {
+    sqlx::query(
+        "UPDATE newcomers SET skips_approval = false WHERE server_id = $1 AND invited_by = $2",
+    )
+    .bind(server_id)
+    .bind(maker)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// For someone who was just banned. Returns whether they were on their way in.
@@ -938,6 +967,11 @@ pub async fn change_settings(
         if newcomer.step(&new, is_vouched) == Step::In {
             free.push(newcomer);
         }
+    }
+    if !free.is_empty() && !access.server.contains(Permissions::LET_IN_MEMBERS) {
+        return Err(Error::Forbidden(
+            "That would let people in who are on their way. Only someone who may let people in can do that.",
+        ));
     }
     if !free.is_empty() && lockdown::is_on(&mut tx, server_id).await? {
         return Err(Error::Conflict(
