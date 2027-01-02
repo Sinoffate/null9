@@ -29,7 +29,9 @@ jobs:
         run: |
           curl -fsSLo webview2.zip "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$VERSION/microsoft.web.webview2.$VERSION.nupkg"
           echo "$SHA256  webview2.zip" | sha256sum -c
-          unzip -q webview2.zip -d webview2
+          mkdir webview2
+          # This machine has no unzip, and the tar of Git opens no zip file.
+          "$SYSTEMROOT/System32/tar.exe" -xf webview2.zip -C webview2
       - name: Build
         shell: cmd
         run: |
