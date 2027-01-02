@@ -11,6 +11,7 @@ import 'package:null9/theme/palette.dart';
 
 import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
+import '../help/no_help.dart';
 
 /// The headings in [list] with the pages below each, from the top.
 Map<String, List<String>> _pages(WidgetTester tester, Type list) {
@@ -26,6 +27,9 @@ Map<String, List<String>> _pages(WidgetTester tester, Type list) {
     switch (widget) {
       case SectionHeading(:final text):
         pages[text] = [];
+      // It stands below all of them.
+      case ListButton(text: 'Help'):
+        break;
       case ListButton(:final text):
         (pages.values.lastOrNull ?? (pages['no heading'] = [])).add(text);
     }
@@ -51,6 +55,7 @@ Future<void> _pump(
           onSelected: (_, [_]) {},
           onClose: () {},
           finding: Finding(),
+          help: noHelp,
           settings: Settings(FakeSettingsStore()),
           serverName: null,
           hasHotkeys: has,

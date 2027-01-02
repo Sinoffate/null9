@@ -104,20 +104,13 @@ void _expectNone(List<String> unknown, String file) => expect(
       'other words that people use for it.',
 );
 
-bool _isHere(On on) => switch (on) {
-  On.everything => true,
-  On.computers => defaultTargetPlatform != TargetPlatform.android,
-  On.windows => false,
-  On.phones => defaultTargetPlatform == TargetPlatform.android,
-};
-
 /// The words on the open page that say where a setting is.
 bool _isOnPage(WidgetTester tester, Setting setting) =>
     _wordsIn(tester.element(find.byType(MarkedPage))).any(setting.isAt);
 
 List<String> _pages(WidgetTester tester) => [
   for (final button in tester.widgetList<ListButton>(find.byType(ListButton)))
-    button.text,
+    if (button.text != 'Help') button.text,
 ];
 
 void main() {
@@ -143,7 +136,7 @@ void main() {
       unknown.addAll(_unknown(tester, title, known.first.settings));
       hidden.addAll(
         known.first.settings
-            .where((one) => _isHere(one.on) && !_isOnPage(tester, one))
+            .where((one) => one.on.isHere && !_isOnPage(tester, one))
             .map((one) => one.name),
       );
     }
@@ -185,7 +178,7 @@ void main() {
       unknown.addAll(_unknown(tester, title, known.first.settings));
       hidden.addAll(
         known.first.settings
-            .where((one) => _isHere(one.on) && !_isOnPage(tester, one))
+            .where((one) => one.on.isHere && !_isOnPage(tester, one))
             .map((one) => one.name),
       );
     }

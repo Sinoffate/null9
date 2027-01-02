@@ -41,6 +41,10 @@ The first version of the app, for testing calls between a few people.
   mistakes don't matter. Press a result, and the page opens with a frame around the setting.
   What doesn't work on your device says why. What you type stays in the box: Null9 doesn't send
   it or write it down.
+- Find short answers under Help, below the pages of the settings and on the sign-in page. Type what is
+  wrong, such as "nobody hears me", and the answer has a button that opens the microphone test. The
+  answers are in the app, so they work without internet, and they fit your system and what you
+  may do. A question mark opens the right one where something often goes wrong.
 - When something goes wrong, open the debug log under Updates, also before you sign in. The app
   writes down errors and how it is doing, but never messages, names, keys or sound. You can read
   all of it, and save it to a file to give to someone. Null9 never sends it anywhere, and you can
@@ -128,7 +132,7 @@ The first version of the app, for testing calls between a few people.
   play when you point at them, always or never, as you choose.
 - New to Null9? After you make an account, a few short notes show you where to talk, write and
   share your screen. Skip them whenever you like. "Show the tour" in Null9 settings, under
-  Updates, brings them back.
+  Help, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Use the same settings on all your devices. Your look, your themes, the interface you picked and

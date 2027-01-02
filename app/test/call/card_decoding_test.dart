@@ -9,6 +9,7 @@ import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../fake_settings_store.dart';
+import '../help/no_help.dart';
 
 void main() {
   test('follows the setting, and hears only of changes to it', () {
@@ -61,6 +62,7 @@ void main() {
               onSelected: (_, [_]) {},
               onClose: () {},
               finding: Finding(),
+              help: noHelp,
               settings: Settings(FakeSettingsStore()),
               serverName: null,
               hasHotkeys: false,

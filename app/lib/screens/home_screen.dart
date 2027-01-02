@@ -36,6 +36,9 @@ import '../files/text_files.dart';
 import '../files/text_page.dart';
 import '../friends/friends_view.dart';
 import '../headset/headset_buttons.dart';
+import '../help/answers.dart';
+import '../help/help_in_list.dart';
+import '../help/help_view.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -151,6 +154,36 @@ enum _Pane {
   friends,
 }
 
+/// An open answer of the help, or the page with all of them.
+class _HelpSpot {
+  const _HelpSpot([this.answer]);
+
+  final HelpAnswer? answer;
+}
+
+/// A place that "Back" leads to.
+class _Spot {
+  const _Spot(
+    this.pane, {
+    required this.settingsPage,
+    required this.serverPlace,
+    required this.isTool,
+    required this.isChannelOpen,
+    required this.help,
+    required this.typed,
+  });
+
+  final _Pane pane;
+  final SettingsPage? settingsPage;
+  final ServerPlace? serverPlace;
+  final bool isTool;
+  final bool isChannelOpen;
+  final _HelpSpot? help;
+
+  /// What was in the box of the search.
+  final String typed;
+}
+
 /// Servers, channels and what is open in them.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -188,6 +221,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // What someone looked for in the settings is forgotten with them.
     _finding.clear();
     _mark = null;
+    _forgetHelp();
   }
 
   /// The page of the settings on screen. On a phone, null shows the list.
@@ -199,6 +233,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// What someone types to find a setting, and the one they chose.
   final _finding = Finding();
   SettingMark? _mark;
+
+  /// What of the help is open, in place of a page of the settings beside it. Null for none.
+  _HelpSpot? _help;
+
+  /// The group that is open on the page with all answers.
+  HelpGroup? _helpGroup = helpGroups[1];
+
+  /// Where "Back" leads from what the help opened, and from help that was opened elsewhere.
+  List<_Spot> _way = const [];
+
+  void _forgetHelp() {
+    _help = null;
+    _way = const [];
+  }
 
   /// Whether it was opened from the list of channels, which stays then.
   bool _isTool = false;
@@ -1275,7 +1323,224 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (stream != null && mounted) _openStream(stream);
   }
 
+  /// Goes to something that the help speaks of, or from there to the help. "Back" comes back.
+  void _goFrom(VoidCallback go) {
+    final way = [
+      ..._way,
+      _Spot(
+        _pane,
+        settingsPage: _settingsPage,
+        serverPlace: _serverPlace,
+        isTool: _isTool,
+        isChannelOpen: _isChannelOpen,
+        help: _help,
+        typed: _finding.text.text,
+      ),
+    ];
+    go();
+    setState(() => _way = way);
+  }
+
+  void _goBack() => setState(() {
+    final [...before, spot] = _way;
+    _pane = spot.pane;
+    _settingsPage = spot.settingsPage;
+    _serverPlace = spot.serverPlace;
+    _isTool = spot.isTool;
+    _isChannelOpen = spot.isChannelOpen;
+    _help = spot.help;
+    _mark = null;
+    if (_finding.text.text != spot.typed) _finding.text.text = spot.typed;
+    _way = before;
+  });
+
+  /// From a place where something went wrong, or from the line for commands.
+  void _openHelp({HelpAnswer? answer, String typed = ''}) => _goFrom(
+    () => setState(() {
+      _pane = _Pane.settings;
+      _settingsPage = null;
+      _help = _HelpSpot(answer);
+      _finding.text.text = typed;
+    }),
+  );
+
+  /// The answers that fit this device and what this person sees of Null9.
+  List<(HelpGroup, List<HelpAnswer>)> get _answers => [
+    for (final group in helpGroups)
+      (
+        group,
+        group.here(
+          triesNext: widget.settings.triesNext,
+          triesLater: widget.settings.triesLater,
+        ),
+      ),
+  ];
+
+  HelpInList _helpInList({required bool isPhone}) => HelpInList(
+    groups: _answers,
+    isOpen: _help != null,
+    open: ([answer]) {
+      // A phone goes back to the list, with what was found there.
+      if (isPhone) return _goFrom(() => _showHelp(answer));
+      _forgetHelp();
+      _showHelp(answer);
+    },
+    openTour: _session.server == null
+        ? null
+        : () {
+            _helpGroup = helpGroups.first;
+            isPhone ? _goFrom(_showHelp) : _showHelp();
+          },
+  );
+
+  void _showHelp([HelpAnswer? answer]) =>
+      setState(() => _help = _HelpSpot(answer));
+
+  /// What a button of an answer does for this person. Null where it has no place.
+  HelpDoor? _doorOf(HelpWay way) {
+    final server = _session.server;
+    HelpDoor to(VoidCallback go) => HelpDoor(() => _goFrom(go));
+    switch (way) {
+      case ToSetting(:final page, :final setting):
+        final title = page().title;
+        for (final one in _settingsList(isPhone: false).found(_showSettings)) {
+          if (one.place == title &&
+              (setting.isEmpty ? one.isPage : one.name == setting)) {
+            return one.open == null ? null : to(one.open!);
+          }
+        }
+        return null;
+      case ToServerPart(:final place):
+        return server != null && _session.mayOpen(place)
+            ? to(() => _openServer(place))
+            : null;
+      case ToGuide():
+        return HelpDoor(() => unawaited(openHelpGuide(context, way)));
+      case ToPlace(place: HelpPlace.addServer):
+        return HelpDoor(
+          () =>
+              unawaited(showAddServerDialog(_inside.currentContext!, _session)),
+        );
+      case ToPlace(place: HelpPlace.streams):
+        return server == null ? null : to(_showStreams);
+      case ToPlace(place: HelpPlace.search):
+        return server == null ? null : to(() => _show(_Pane.search));
+      case ToPlace(place: HelpPlace.share):
+        final call = CallActions(
+          _inside.currentContext!,
+          _session,
+          widget.settings,
+          _priority,
+        );
+        if (!call.canShareHere) return null;
+        if (call.share case final share?) {
+          return HelpDoor(() => unawaited(_pick(share)));
+        }
+        return HelpDoor.closed(
+          _session.callChannel == null
+              ? 'Join a voice channel first.'
+              : 'You are sharing already.',
+        );
+    }
+  }
+
+  /// Why this person can't do what [answer] is about, and whom to ask. Null if they can.
+  String? _lockOf(HelpAnswer answer) {
+    final server = _session.server;
+    if (answer.isForHost) {
+      return _session.account.isAdmin
+          ? null
+          : 'Only whoever runs the server can do this.';
+    }
+    if (server == null ||
+        answer.needs.isEmpty ||
+        answer.needs.any(server.permissions.contains)) {
+      return null;
+    }
+    final held = {for (final one in _session.members) ...one.roleIds};
+    // The lowest of those that are enough, so that nobody asks higher up than needed.
+    final role = ([
+      for (final role in server.roles)
+        if (held.contains(role.id) &&
+            role.permissions.any({...answer.needs, 'administrator'}.contains))
+          role,
+    ]..sort((a, b) => a.position - b.position)).firstOrNull;
+    return "You can't do that on ${server.name}. "
+        '${role == null ? 'Ask whoever runs the server.' : 'Ask someone with the role ${role.name}.'}';
+  }
+
+  Widget _helpView(_HelpSpot spot, {required bool isPhone}) {
+    final answer = spot.answer;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: answer?.name ?? 'Help',
+          detail: answer == null ? '' : 'Help, ${groupOf(answer).title}',
+          onBack: isPhone || answer != null || _way.isNotEmpty ? _back : null,
+          onClose: isPhone ? null : _closePane,
+          closeTooltip: 'Close the help',
+        ),
+        Expanded(
+          child: Material(
+            type: MaterialType.transparency,
+            child: answer == null
+                ? HelpPage(
+                    groups: _answers,
+                    open: _helpGroup,
+                    onGroup: (group) => setState(() => _helpGroup = group),
+                    onAnswer: (one) => _goFrom(() => _showHelp(one)),
+                    search: isPhone
+                        ? HelpSearch(
+                            finding: _finding,
+                            all: () => [
+                              ..._settingsList(isPhone: true).found(
+                                (page, [mark]) =>
+                                    _goFrom(() => _showSettings(page, mark)),
+                              ),
+                              ..._helpInList(isPhone: true).found,
+                            ],
+                            onClose: _back,
+                          )
+                        : null,
+                  )
+                : HelpAnswerPage(
+                    answer: answer,
+                    doorOf: _doorOf,
+                    lock: _lockOf(answer),
+                    onAnswer: (one) => _goFrom(() => _showHelp(one)),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  SettingsList _settingsList({required bool isPhone}) => SettingsList(
+    hasHotkeys: _hotkeys != null,
+    hasSoundboard: _board != null,
+    hasWhispers: _whispers != null,
+    hasGames: _session.games != null,
+    hasCardDecoding: CardDecoding.here != null,
+    hasTray: Tray.here != null,
+    hasStart: _session.triesLater,
+    hasDirect: _hasDirect,
+    hasStatuses: _session.showsStatuses,
+    hasControl: _hasControl,
+    hasShortCommands: _session.shortCommands != null,
+    selected: isPhone || _help != null
+        ? null
+        : _settingsPage ?? settingsPages.first,
+    finding: _finding,
+    help: _helpInList(isPhone: isPhone),
+    settings: widget.settings,
+    serverName: _session.server?.name,
+    onClose: _closePane,
+    onSelected: _showSettings,
+  );
+
   void _openSettings({required bool isPhone}) => setState(() {
+    _forgetHelp();
     _pane = _Pane.settings;
     _settingsPage = isPhone ? null : settingsPages.first;
   });
@@ -1290,6 +1555,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.server;
     _serverPlace = place;
     _mark = null;
+    _forgetHelp();
   });
 
   /// Opens a page of the settings beside the list of channels.
@@ -1297,6 +1563,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.server;
     _serverPlace = place;
     _isTool = true;
+    _forgetHelp();
   });
 
   void _openServerSettings({required bool isPhone}) {
@@ -1316,6 +1583,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.settings;
     _settingsPage = page;
     _mark = mark;
+    _forgetHelp();
   });
 
   void _showFoundPlace(ServerPlace place, [SettingMark? mark]) {
@@ -1491,7 +1759,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _back() {
-    if (_pane == _Pane.direct && _chat != null && _chatSide != ChatSide.none) {
+    if (_way.isNotEmpty) {
+      _goBack();
+    } else if (_help case _HelpSpot(:final answer)) {
+      answer == null ? setState(_forgetHelp) : _showHelp();
+    } else if (_pane == _Pane.direct &&
+        _chat != null &&
+        _chatSide != ChatSide.none) {
       setState(
         () => _chatSide = _chatSide == ChatSide.files
             ? ChatSide.details
@@ -1984,6 +2258,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onBack: isPhone ? _back : null,
       );
     }
+    if (_help case final spot?) return _helpView(spot, isPhone: isPhone);
     if (_pane == _Pane.direct) {
       final direct = _session.direct;
       return direct == null ? null : _directView(direct, isPhone: isPhone);
@@ -2104,7 +2379,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PageHeader(
           title: title,
           detail: detail!,
-          onBack: isPhone || eventId != null ? _back : null,
+          onBack: isPhone || eventId != null || _way.isNotEmpty ? _back : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),
@@ -2186,26 +2461,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           session: _session,
                           finding: _finding,
                           onFound: _showFoundPlace,
+                          help: _helpInList(isPhone: true),
                           onClose: _closePane,
                         )
-                      : SettingsList(
-                          hasHotkeys: _hotkeys != null,
-                          hasSoundboard: _board != null,
-                          hasWhispers: _whispers != null,
-                          hasGames: _session.games != null,
-                          hasCardDecoding: CardDecoding.here != null,
-                          hasTray: Tray.here != null,
-                          hasStart: _session.triesLater,
-                          hasDirect: _hasDirect,
-                          hasStatuses: _session.showsStatuses,
-                          hasControl: _hasControl,
-                          hasShortCommands: _session.shortCommands != null,
-                          finding: _finding,
-                          settings: widget.settings,
-                          serverName: _session.server?.name,
-                          onClose: _closePane,
-                          onSelected: _showSettings,
-                        ),
+                      : _settingsList(isPhone: true),
                 ),
               ],
             ),
@@ -2497,6 +2756,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? normally(() => _open(channel))
           : _open(channel),
       openCall: _openCall,
+      openHelp: (typed) => _openHelp(typed: typed),
       openPage: (page) => switch (page) {
         InterfacePage.search => _show(_Pane.search),
         InterfacePage.threads => _show(_Pane.threads),
@@ -2662,30 +2922,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? ServerSettingsList(
                       session: _session,
                       finding: _finding,
+                      help: _helpInList(isPhone: false),
                       onFound: _showFoundPlace,
                       onClose: _closePane,
-                      open: _serverPlace,
+                      open: _help == null ? _serverPlace : null,
                     )
                   : _pane == _Pane.settings
-                  ? SettingsList(
-                      hasHotkeys: _hotkeys != null,
-                      hasSoundboard: _board != null,
-                      hasWhispers: _whispers != null,
-                      hasGames: _session.games != null,
-                      hasCardDecoding: CardDecoding.here != null,
-                      hasTray: Tray.here != null,
-                      hasStart: _session.triesLater,
-                      hasDirect: _hasDirect,
-                      hasStatuses: _session.showsStatuses,
-                      hasControl: _hasControl,
-                      hasShortCommands: _session.shortCommands != null,
-                      selected: _settingsPage ?? settingsPages.first,
-                      finding: _finding,
-                      settings: widget.settings,
-                      serverName: _session.server?.name,
-                      onClose: _closePane,
-                      onSelected: _showSettings,
-                    )
+                  ? _settingsList(isPhone: false)
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
             _callBar(),
@@ -2883,114 +3126,117 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             open: _openServer,
             openMessage: _openMessage,
             openShortCommands: () => _showSettings(shortCommandsPage),
-            child: TasksScope(
-              show: _showTasks,
-              child: PinsScope(
-                show: _hasPins ? _showPins : null,
-                child: DecisionsScope(
-                  show: _session.showsDecisions ? _showDecisions : null,
-                  child: VoiceMessageScope(
-                    isOn: widget.settings.triesNext,
-                    voice: _session.voice,
-                    player: _voicePlayer,
-                    child: SoundboardScope(
-                      board: _board,
-                      hotkeys: _hotkeys,
-                      child: ProgramsScope(
-                        programs: _programs,
-                        openPage: _hasControl
-                            ? () => _showSettings(controlPage)
-                            : null,
-                        child: WhisperScope(
-                          whispers: _whispers,
-                          child: CallPlaces(
-                            session: _session,
-                            priority: _priority,
-                            sleepTimer: _sleepTimer,
-                            recordings: _recordings,
+            child: HelpScope(
+              open: (answer) => _openHelp(answer: answer),
+              child: TasksScope(
+                show: _showTasks,
+                child: PinsScope(
+                  show: _hasPins ? _showPins : null,
+                  child: DecisionsScope(
+                    show: _session.showsDecisions ? _showDecisions : null,
+                    child: VoiceMessageScope(
+                      isOn: widget.settings.triesNext,
+                      voice: _session.voice,
+                      player: _voicePlayer,
+                      child: SoundboardScope(
+                        board: _board,
+                        hotkeys: _hotkeys,
+                        child: ProgramsScope(
+                          programs: _programs,
+                          openPage: _hasControl
+                              ? () => _showSettings(controlPage)
+                              : null,
+                          child: WhisperScope(
                             whispers: _whispers,
-                            settings: widget.settings,
-                            sheet: _sheet,
-                            openCall: _openCall,
-                            openVerified: _openVerified,
-                            openSound: _openSound,
-                            watch: _watch,
-                            openWatched: _openWatched,
-                            openEvent: _showEvents,
-                            openStream: (id) {
-                              if (_session.streams.find(id)
-                                  case final stream?) {
-                                _openStream(stream);
-                              }
-                            },
-                            openSummary: _openSummary,
-                            child: LeftBehindQuestion(
+                            child: CallPlaces(
                               session: _session,
-                              child: LayoutBuilder(
-                                key: _inside,
-                                builder: (context, box) {
-                                  _session.hasRoomForThread =
-                                      box.maxWidth >= 1040;
-                                  final isNarrow = box.maxWidth < phoneWidth;
-                                  if (usesPhoneInterfaces) {
-                                    final chosen = chosenInterface(
-                                      widget.settings,
-                                    );
-                                    if (chosen != null && chosen != _broken) {
-                                      final isInSettings =
-                                          _pane == _Pane.settings ||
-                                          _pane == _Pane.server;
-                                      // On a tablet the settings stay as they are, also while someone
-                                      // tries one interface after the other in them.
-                                      return isInSettings && !isNarrow
-                                          ? _desktop(palette, box.maxWidth)
-                                          : _phone(palette, chosen);
+                              priority: _priority,
+                              sleepTimer: _sleepTimer,
+                              recordings: _recordings,
+                              whispers: _whispers,
+                              settings: widget.settings,
+                              sheet: _sheet,
+                              openCall: _openCall,
+                              openVerified: _openVerified,
+                              openSound: _openSound,
+                              watch: _watch,
+                              openWatched: _openWatched,
+                              openEvent: _showEvents,
+                              openStream: (id) {
+                                if (_session.streams.find(id)
+                                    case final stream?) {
+                                  _openStream(stream);
+                                }
+                              },
+                              openSummary: _openSummary,
+                              child: LeftBehindQuestion(
+                                session: _session,
+                                child: LayoutBuilder(
+                                  key: _inside,
+                                  builder: (context, box) {
+                                    _session.hasRoomForThread =
+                                        box.maxWidth >= 1040;
+                                    final isNarrow = box.maxWidth < phoneWidth;
+                                    if (usesPhoneInterfaces) {
+                                      final chosen = chosenInterface(
+                                        widget.settings,
+                                      );
+                                      if (chosen != null && chosen != _broken) {
+                                        final isInSettings =
+                                            _pane == _Pane.settings ||
+                                            _pane == _Pane.server;
+                                        // On a tablet the settings stay as they are, also while someone
+                                        // tries one interface after the other in them.
+                                        return isInSettings && !isNarrow
+                                            ? _desktop(palette, box.maxWidth)
+                                            : _phone(palette, chosen);
+                                      }
                                     }
-                                  }
-                                  final (shown, chosen) = _interfaceFor(
-                                    box.biggest,
-                                  );
-                                  if (shown != null) {
-                                    _isEdgeBack = shown.isEdgeBar;
-                                    return _interface(
-                                      palette,
-                                      shown,
+                                    final (shown, chosen) = _interfaceFor(
                                       box.biggest,
                                     );
-                                  }
-                                  if (_isEdgeBack && box.maxWidth < 300) {
-                                    return _EdgeGoesBack(
-                                      onLate: () =>
-                                          setState(() => _isEdgeBack = false),
+                                    if (shown != null) {
+                                      _isEdgeBack = shown.isEdgeBar;
+                                      return _interface(
+                                        palette,
+                                        shown,
+                                        box.biggest,
+                                      );
+                                    }
+                                    if (_isEdgeBack && box.maxWidth < 300) {
+                                      return _EdgeGoesBack(
+                                        onLate: () =>
+                                            setState(() => _isEdgeBack = false),
+                                      );
+                                    }
+                                    _isEdgeBack = false;
+                                    if (isNarrow) return _phone(palette);
+                                    final normal = _desktop(
+                                      palette,
+                                      box.maxWidth,
                                     );
-                                  }
-                                  _isEdgeBack = false;
-                                  if (isNarrow) return _phone(palette);
-                                  final normal = _desktop(
-                                    palette,
-                                    box.maxWidth,
-                                  );
-                                  // While a server loads or can't be reached, it says so itself.
-                                  if (chosen == null ||
-                                      chosen != _broken &&
-                                          (_session.server == null ||
-                                              _session.problem != null)) {
-                                    return normal;
-                                  }
-                                  return Column(
-                                    children: [
-                                      NormalForNow(
-                                        interface: chosen,
-                                        problem: chosen == _broken
-                                            ? _whyBroken
-                                            : null,
-                                        fits: _fits(chosen, box.biggest),
-                                        onBack: _backToInterface,
-                                      ),
-                                      Expanded(child: normal),
-                                    ],
-                                  );
-                                },
+                                    // While a server loads or can't be reached, it says so itself.
+                                    if (chosen == null ||
+                                        chosen != _broken &&
+                                            (_session.server == null ||
+                                                _session.problem != null)) {
+                                      return normal;
+                                    }
+                                    return Column(
+                                      children: [
+                                        NormalForNow(
+                                          interface: chosen,
+                                          problem: chosen == _broken
+                                              ? _whyBroken
+                                              : null,
+                                          fits: _fits(chosen, box.biggest),
+                                          onBack: _backToInterface,
+                                        ),
+                                        Expanded(child: normal),
+                                      ],
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),

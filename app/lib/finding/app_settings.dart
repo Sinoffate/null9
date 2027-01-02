@@ -557,7 +557,6 @@ final appPages = [
         'Try what comes after 0.5.0',
         words: 'beta experimental labs early features new later',
       ),
-      Setting('Show the tour', words: 'tutorial introduction help guide'),
       Setting('Open the feature list', words: 'roadmap ideas planned coming'),
       Setting(
         'Open the debug log',

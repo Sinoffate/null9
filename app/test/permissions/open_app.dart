@@ -260,6 +260,9 @@ class OpenApp {
   /// Null leaves the frame of the window to the system.
   WindowFrame? frame;
 
+  /// Without it, the app opens where someone signs in.
+  bool isSignedIn = true;
+
   final store = FakeSettingsStore();
   late final settings = Settings(store);
 
@@ -287,11 +290,13 @@ class OpenApp {
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = !isSignedIn
+            ? null
+            : SavedSession(
+                ServerAddress.parse('voice.example.org'),
+                'token',
+                api.account,
+              ),
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,

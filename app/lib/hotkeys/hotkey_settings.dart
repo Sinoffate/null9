@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../help/help_view.dart';
 import '../voice_input/voice_settings.dart';
 import 'hotkey_choices.dart';
 import 'hotkeys.dart';
@@ -339,13 +340,20 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                         : 'These work during a call, also while another app is in '
                               'front.',
                   ),
-                  Text(
-                    hasNoService
-                        ? "Your desktop can't pass keys on, so they work only while "
-                              'Null9 is in front, and push to talk and whispers do '
-                              'not work at all.'
-                        : _limits,
-                    style: text.bodySmall,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          hasNoService
+                              ? "Your desktop can't pass keys on, so they work only while "
+                                    'Null9 is in front, and push to talk and whispers do '
+                                    'not work at all.'
+                              : _limits,
+                          style: text.bodySmall,
+                        ),
+                      ),
+                      const HelpSign('My talk key does nothing in a game'),
+                    ],
                   ),
                   for (final action in HotkeyAction.values)
                     if (action.reach == HotkeyReach.call &&

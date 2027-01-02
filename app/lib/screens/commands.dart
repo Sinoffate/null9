@@ -196,6 +196,7 @@ class CommandPlaces {
     required this.soundboard,
     required this.sleepTimer,
     required this.settings,
+    required this.help,
     required this.normal,
     this.fillIn,
   });
@@ -238,6 +239,9 @@ class CommandPlaces {
   /// Null without the switch for what comes after 0.5.0.
   final SleepTimer? sleepTimer;
   final void Function() settings;
+
+  /// Opens the help, and searches it for the words.
+  final void Function(String words) help;
 
   /// Goes back to the normal view.
   final void Function() normal;
@@ -768,6 +772,25 @@ List<Command> commandsFor(
       'settings',
       'Open the settings of Null9',
       () => go(to.settings, ''),
+    ),
+    Command(
+      'help',
+      'Find an answer or a setting',
+      () => go(() => to.help(''), ''),
+      options: (typed) => [
+        if (typed.isEmpty)
+          Suggestion(
+            '/help',
+            'Find an answer or a setting',
+            () => go(() => to.help(''), ''),
+          )
+        else
+          Suggestion(
+            '/help $typed',
+            'Look for this in the help and the settings',
+            () => go(() => to.help(typed.trim()), ''),
+          ),
+      ],
     ),
     Command('normal', 'Go back to the normal view', () => go(to.normal, '')),
   ];

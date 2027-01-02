@@ -15,7 +15,8 @@ Future<void> _pressAll(WidgetTester tester) async {
   final wrong = <String>[];
   final names = <String>{};
   for (final one in list.all()) {
-    if (one.open == null) continue;
+    // Another test presses what is in the help.
+    if (one.open == null || one.isAnswer) continue;
     final what = '${one.place}: ${one.name}';
     if (!names.add('$what ${one.isPage}')) wrong.add('$what is there twice');
     one.open!();

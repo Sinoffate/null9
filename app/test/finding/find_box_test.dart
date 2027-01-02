@@ -70,7 +70,7 @@ void main() {
     await _type(tester, 'echo');
     expect(_page(tester), 'Account');
     expect(settingsPage('Account'), findsNothing);
-    expect(_headings(tester), ['Settings']);
+    expect(_headings(tester), ['Settings', 'Help']);
     await tapOn(tester, _result('Background noise'));
     expect(_page(tester), 'Voice and sound');
     final page = tester.getRect(find.byType(MarkedPage));
@@ -294,7 +294,7 @@ void main() {
     await tapOn(tester, find.text('Server settings'));
     final pages = {
       for (final page in tester.widgetList<ListButton>(find.byType(ListButton)))
-        page.text,
+        if (page.text != 'Help') page.text,
     };
     expect(pages, isNot(contains('Roles')));
     await _type(tester, 'server name');
@@ -304,7 +304,10 @@ void main() {
     await _type(tester, 'fps');
     expect(_result('Most frames per second'), findsOneWidget);
     final all = tester.widget<FindList>(find.byType(FindList)).all();
-    expect(all.map((Found one) => one.place).toSet(), pages);
+    expect({
+      for (final Found one in all)
+        if (!one.isAnswer) one.place,
+    }, pages);
   });
 
   // It is only there with a graphics card that can do it.

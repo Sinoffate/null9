@@ -5,6 +5,7 @@ import '../finding/found.dart';
 import '../finding/mark.dart';
 import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
+import '../help/help_in_list.dart';
 import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
@@ -79,6 +80,7 @@ class ServerSettingsList extends StatelessWidget {
     super.key,
     required this.session,
     required this.finding,
+    required this.help,
     required this.onFound,
     required this.onClose,
     this.open,
@@ -86,6 +88,7 @@ class ServerSettingsList extends StatelessWidget {
 
   final Session session;
   final Finding finding;
+  final HelpInList help;
 
   /// Opens a part, and shows where the setting of [SettingMark] is.
   final void Function(ServerPlace place, [SettingMark? mark]) onFound;
@@ -98,8 +101,13 @@ class ServerSettingsList extends StatelessWidget {
     return FindList(
       title: '${session.server?.name ?? 'Server'} settings',
       finding: finding,
-      all: () => foundOnServer(session: session, open: onFound),
+      all: () => [
+        ...foundOnServer(session: session, open: onFound),
+        ...help.found,
+      ],
       onClose: onClose,
+      below: HelpEntry(help),
+      whereNothing: help.whereNothing(finding),
       pages: [
         for (final (heading, parts) in _headings)
           ...underHeading(heading, [

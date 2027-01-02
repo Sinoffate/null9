@@ -10,6 +10,7 @@ import 'package:null9/theme/palette.dart';
 import 'package:null9/ui/tray.dart';
 
 import '../fake_settings_store.dart';
+import '../help/no_help.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -129,6 +130,11 @@ void main() {
   testWidgets('the settings list the page only where there is a tray', (
     tester,
   ) async {
+    // Every page fits.
+    tester.view
+      ..physicalSize = const Size(400, 2000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     for (final has in [true, false]) {
       await tester.pumpWidget(
         MaterialApp(
@@ -138,6 +144,7 @@ void main() {
               onSelected: (_, [_]) {},
               onClose: () {},
               finding: Finding(),
+              help: noHelp,
               settings: Settings(FakeSettingsStore()),
               serverName: null,
               hasHotkeys: false,

@@ -142,6 +142,7 @@ class _CommandLineViewState extends State<CommandLineView> {
             ? CallPlaces.of(context).sleepTimer
             : null,
         settings: opens(InterfacePage.settings),
+        help: _host.openHelp,
         normal: () => _host.settings.interface = null,
         fillIn: switch (_host.session.channel) {
           final channel? when _host.isChannelOpen => (form) => unawaited(

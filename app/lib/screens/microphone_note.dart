@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../help/help_view.dart';
 import '../theme/palette.dart';
 import 'call_bar.dart' show attemptCall;
 
@@ -74,15 +75,31 @@ class MicrophoneNote extends StatelessWidget {
               '$listening $help',
               style: TextStyle(fontSize: 16, height: 1.5, color: palette.text),
             ),
-            if (button != null)
-              SizedBox(
-                // The full width of a phone.
-                width: 400,
-                child: FilledButton(
-                  onPressed: () => attemptCall(context, calls.fixMicrophone),
-                  child: Text(button, textAlign: TextAlign.center),
-                ),
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (button != null)
+                  Flexible(
+                    child: SizedBox(
+                      // The full width of a phone.
+                      width: 400,
+                      child: FilledButton(
+                        onPressed: () =>
+                            attemptCall(context, calls.fixMicrophone),
+                        child: Text(button, textAlign: TextAlign.center),
+                      ),
+                    ),
+                  ),
+                HelpSign(switch (Theme.of(context).platform) {
+                  _ when problem == MicrophoneProblem.missing =>
+                    'Nobody hears me',
+                  TargetPlatform.android => 'Android blocks my microphone',
+                  TargetPlatform.windows => 'Windows blocks my microphone',
+                  _ => 'Nobody hears me',
+                }),
+              ],
+            ),
           ],
         ),
       ),

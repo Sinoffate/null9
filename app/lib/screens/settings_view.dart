@@ -7,6 +7,7 @@ import '../files/file_settings.dart';
 import '../finding/find_box.dart';
 import '../finding/found.dart';
 import '../finding/mark.dart';
+import '../help/help_in_list.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../read_aloud/read_aloud_settings.dart';
@@ -236,6 +237,7 @@ class SettingsList extends StatelessWidget {
     required this.onSelected,
     required this.onClose,
     required this.finding,
+    required this.help,
     required this.settings,
     required this.serverName,
     required this.hasHotkeys,
@@ -269,6 +271,7 @@ class SettingsList extends StatelessWidget {
   final void Function(SettingsPage page, [SettingMark? mark]) onSelected;
   final VoidCallback onClose;
   final Finding finding;
+  final HelpInList help;
   final Settings settings;
 
   /// The open server, which can be too old for a page. Null without one.
@@ -288,19 +291,26 @@ class SettingsList extends StatelessWidget {
       (page != startPage || hasStart && !hasTray) &&
       (page != directPage || hasDirect);
 
+  /// Every page and setting, for the search and for the buttons of the help.
+  List<Found> found(
+    void Function(SettingsPage page, [SettingMark? mark]) open,
+  ) => foundInApp(
+    settings: settings,
+    serverName: serverName,
+    isThere: _isThere,
+    open: open,
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return FindList(
       title: 'Null9 settings',
       finding: finding,
-      all: () => foundInApp(
-        settings: settings,
-        serverName: serverName,
-        isThere: _isThere,
-        open: onSelected,
-      ),
+      all: () => [...found(onSelected), ...help.found],
       onClose: onClose,
+      below: HelpEntry(help),
+      whereNothing: help.whereNothing(finding),
       pages: [
         for (final (heading, pages) in settingsHeadings)
           ...underHeading(heading, [

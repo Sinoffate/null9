@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../help/answers.dart';
 import '../permissions/navigation.dart';
 import '../screens/settings_view.dart';
 import '../state/session.dart';
@@ -18,6 +19,7 @@ class Found extends Findable {
     required this.place,
     required this.open,
     this.isPage = false,
+    this.isAnswer = false,
   }) : whyNot = null,
        isDevice = false;
 
@@ -28,11 +30,15 @@ class Found extends Findable {
     required String this.whyNot,
     required this.isDevice,
   }) : open = null,
-       isPage = false;
+       isPage = false,
+       isAnswer = false;
 
-  /// The page it is on.
+  /// The page it is on, or the group of an answer.
   final String place;
   final bool isPage;
+
+  /// Whether it is an answer of the help.
+  final bool isAnswer;
 
   /// Null for what can't be used here.
   final VoidCallback? open;
@@ -44,9 +50,14 @@ class Found extends Findable {
   final bool isDevice;
 }
 
-/// What fits [query], under the headings of the results.
+/// What fits [query], under the headings of the results. Of settings and help, the one with
+/// the best result comes first.
 List<(String, List<Found>)> findUnder(String query, List<Found> all) {
-  final found = bestFor(query, all, also: (one) => one.isPage ? '' : one.place);
+  final found = bestFor(
+    query,
+    all,
+    also: (one) => one.isPage || one.isAnswer ? '' : one.place,
+  );
   final here = {
     for (final one in found)
       if (one.open != null) one.name,
@@ -56,14 +67,35 @@ List<(String, List<Found>)> findUnder(String query, List<Found> all) {
     // One of the pages with it is there.
     if (one.open == null && here.add(one.name)) missing.add(one);
   }
+  final there = [...found.where((one) => one.open != null)];
+  final settings = ('Settings', [...there.where((one) => !one.isAnswer)]);
+  final help = ('Help', [...there.where((one) => one.isAnswer)]);
   return [
-    ('Settings', [...found.where((one) => one.open != null)]),
+    ...there.firstOrNull?.isAnswer ?? false
+        ? [help, settings]
+        : [settings, help],
     (
       missing.every((one) => one.isDevice) ? 'Not on this device' : 'Not here',
       missing,
     ),
   ].where((group) => group.$2.isNotEmpty).toList();
 }
+
+/// The answers in [groups].
+List<Found> foundInHelp(
+  List<(HelpGroup, List<HelpAnswer>)> groups,
+  void Function(HelpAnswer answer) open,
+) => [
+  for (final (group, answers) in groups)
+    for (final answer in answers)
+      Found(
+        answer.name,
+        words: answer.words,
+        place: group.title,
+        isAnswer: true,
+        open: () => open(answer),
+      ),
+];
 
 /// Everything in Null9's own settings.
 List<Found> foundInApp({
@@ -73,14 +105,7 @@ List<Found> foundInApp({
   required void Function(SettingsPage page, [SettingMark? mark]) open,
 }) {
   (String, bool)? whyNot(On on, From from) {
-    final isPhone = defaultTargetPlatform == TargetPlatform.android;
-    final isHere = switch (on) {
-      On.everything => true,
-      On.computers => !isPhone,
-      On.windows => defaultTargetPlatform == TargetPlatform.windows,
-      On.phones => isPhone,
-    };
-    if (!isHere) return (on.reason, true);
+    if (!on.isHere) return (on.reason, true);
     final needed = switch (from) {
       From.next when !settings.triesNext => 'Try what is coming in 0.5.0',
       From.later when !settings.triesLater => 'Try what comes after 0.5.0',

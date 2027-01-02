@@ -197,12 +197,13 @@ void main() {
     await _press(tester, _skip);
     expect(_tour, findsNothing);
 
-    Future<void> openUpdates() async {
+    Future<void> openHelp() async {
       await _press(tester, find.byTooltip('Null9 settings'));
-      await _press(tester, settingsPage('Updates'));
+      await _press(tester, settingsPage('Help'));
+      await _press(tester, find.text('Starting'));
     }
 
-    await openUpdates();
+    await openHelp();
     await tapOn(tester, find.text('Show the tour'));
     expect(_step(1, 4), findsOneWidget);
     await _press(tester, _skip);
@@ -213,7 +214,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openUpdates();
+    await _press(tester, find.byTooltip('Null9 settings'));
+    await _press(tester, settingsPage('Help'));
     expect(isEnabled(tester, 'Show the tour'), isFalse);
   });
 

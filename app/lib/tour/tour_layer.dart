@@ -458,29 +458,3 @@ class _BesideTarget extends MultiChildLayoutDelegate {
   bool shouldRelayout(_BesideTarget old) =>
       old.target != target || old.edges != edges || old.width != width;
 }
-
-/// Starts the tour again, but not during a call.
-class TourAgain extends StatelessWidget {
-  const TourAgain({super.key, required this.isInCall, required this.onStart});
-
-  final bool isInCall;
-  final VoidCallback onStart;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 8,
-    children: [
-      Semantics(
-        header: true,
-        child: Text('New here?', style: Theme.of(context).textTheme.titleLarge),
-      ),
-      const Text('A few notes show you where to talk, write and share.'),
-      OutlinedButton(
-        onPressed: isInCall ? null : onStart,
-        child: const Text('Show the tour'),
-      ),
-      if (isInCall) const Text('You can see it when your call has ended.'),
-    ],
-  );
-}

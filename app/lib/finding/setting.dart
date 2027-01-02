@@ -1,16 +1,27 @@
+import 'package:flutter/foundation.dart';
+
 import 'finder.dart';
 
-/// Where a setting is there at all.
+/// Where a setting, or an answer of the help, is there at all.
 enum On {
   everything,
   computers('Works on a computer only.'),
   windows('Works on Windows only.'),
+  linux('Works on Linux only.'),
   phones('Works on Android only.');
 
   const On([this.reason = '']);
 
   /// What the search says anywhere else.
   final String reason;
+
+  bool get isHere => switch (this) {
+    everything => true,
+    computers => defaultTargetPlatform != TargetPlatform.android,
+    windows => defaultTargetPlatform == TargetPlatform.windows,
+    linux => defaultTargetPlatform == TargetPlatform.linux,
+    phones => defaultTargetPlatform == TargetPlatform.android,
+  };
 }
 
 /// Since when a setting is there. See `Settings.triesNext` and `Settings.triesLater`.

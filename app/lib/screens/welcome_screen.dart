@@ -6,6 +6,8 @@ import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../certificates/card_order.dart';
+import '../help/help_before_sign_in.dart';
+import '../help/help_view.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../own_login/login_parts.dart';
@@ -143,6 +145,9 @@ class _FormState extends State<_Form> {
   bool _showsPassword = false;
   bool _isBusy = false;
   String? _problem;
+
+  /// The title of an answer about it.
+  String? _helpful;
 
   @override
   void initState() {
@@ -326,6 +331,7 @@ class _FormState extends State<_Form> {
       _isBusy = true;
       _problem = null;
       _trouble = null;
+      _helpful = null;
     });
     try {
       final username = _username.text.trim().toLowerCase();
@@ -430,6 +436,9 @@ class _FormState extends State<_Form> {
         _problem =
             '$_problem If your account is tied to your login, use the button '
             'below.';
+      }
+      if (error.problem == ApiProblem.offline) {
+        _helpful = "The server doesn't answer";
       }
       if (error.problem == ApiProblem.codeNeeded) {
         // The first time, that is not a problem.
@@ -728,7 +737,20 @@ class _FormState extends State<_Form> {
     final small = TextStyle(fontSize: 15, height: 1.5, color: palette.muted);
     final problem = [
       if (_trouble case final trouble?) LoginNote(trouble),
-      if (_problem case final problem?) Problem(problem),
+      if (_problem case final problem?)
+        if (_helpful case final title?)
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(child: Problem(problem)),
+              HelpScope(
+                open: (answer) => showHelpBeforeSignIn(context, answer: answer),
+                child: HelpSign(title),
+              ),
+            ],
+          )
+        else
+          Problem(problem),
     ];
     final (title, action, busy, other, otherStep) = switch (_step) {
       _Step.signIn => (
@@ -936,7 +958,17 @@ class _FormState extends State<_Form> {
                           'between the people in them.',
                 style: small,
               ),
-            const _UpdatesButton(),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  icon: const Icon(Icons.help_outline),
+                  label: const Text('Help'),
+                  onPressed: () => showHelpBeforeSignIn(context),
+                ),
+                const _UpdatesButton(),
+              ],
+            ),
           ],
         ),
       ),
@@ -952,23 +984,20 @@ class _UpdatesButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final checks = UpdateScope.maybeOf(context)!;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: TextButton.icon(
-        icon: const Icon(Icons.system_update_outlined),
-        label: Text(
-          checks.found.isEmpty
-              ? 'Updates'
-              : 'Null9 ${checks.found.first.version} is out',
-        ),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => UpdateScope(
-              checks: checks,
-              child: Scaffold(
-                appBar: AppBar(title: const Text('Updates')),
-                body: const SafeArea(child: UpdatesView()),
-              ),
+    return TextButton.icon(
+      icon: const Icon(Icons.system_update_outlined),
+      label: Text(
+        checks.found.isEmpty
+            ? 'Updates'
+            : 'Null9 ${checks.found.first.version} is out',
+      ),
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => UpdateScope(
+            checks: checks,
+            child: Scaffold(
+              appBar: AppBar(title: const Text('Updates')),
+              body: const SafeArea(child: UpdatesView()),
             ),
           ),
         ),

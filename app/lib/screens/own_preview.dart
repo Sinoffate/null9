@@ -6,6 +6,7 @@ import '../state/settings.dart';
 import '../stream_reactions/floating_reactions.dart';
 import '../stream_windows/stream_source.dart';
 import '../stream_windows/stream_windows.dart';
+import '../help/help_view.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
 
@@ -192,6 +193,7 @@ class _OwnPreviewState extends State<OwnPreview> {
                     () => windows!.close(_source),
                   )
                 else ...[
+                  HelpSign('My share is black', color: palette.listText),
                   if (windows?.isSupported ?? false)
                     button(
                       Icons.open_in_new,

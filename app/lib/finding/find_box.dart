@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/channel_list.dart' show SectionHeading;
 import '../theme/palette.dart';
+import '../theme/reading.dart';
 import 'found.dart';
 
 /// What someone types into the search of the settings. It is forgotten when they close, and
@@ -30,14 +31,22 @@ class Finding {
 class FindList extends StatefulWidget {
   const FindList({
     super.key,
-    required this.title,
+    this.title,
+    this.hint = 'Find a setting or help',
     required this.finding,
     required this.all,
     required this.onClose,
     required this.pages,
+    required this.below,
+    required this.whereNothing,
+    this.isOnMain = false,
   });
 
-  final String title;
+  /// Null where something else says it.
+  final String? title;
+
+  /// What the empty box says.
+  final String hint;
   final Finding finding;
 
   /// Everything that can be found. Only asked for when it is needed.
@@ -45,12 +54,22 @@ class FindList extends StatefulWidget {
   final VoidCallback onClose;
   final List<Widget> pages;
 
+  /// What stays in view below them.
+  final Widget below;
+
+  /// The buttons for when nothing fits.
+  final List<Widget> whereNothing;
+
+  /// Whether it has the colors of a page, in place of those of a list.
+  final bool isOnMain;
+
   @override
   State<FindList> createState() => _FindListState();
 }
 
 class _FindListState extends State<FindList> {
   final _box = FocusNode();
+  final _fieldKey = GlobalKey();
   final _first = FocusNode();
   Timer? _pause;
 
@@ -62,6 +81,7 @@ class _FindListState extends State<FindList> {
   @override
   void initState() {
     super.initState();
+    _last = _query;
     _text.addListener(_onText);
     HardwareKeyboard.instance.addHandler(_onKey);
   }
@@ -84,6 +104,7 @@ class _FindListState extends State<FindList> {
     super.dispose();
   }
 
+  /// What the results on screen are for.
   String _last = '';
 
   void _onText() {
@@ -145,46 +166,78 @@ class _FindListState extends State<FindList> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final top = [
+      if (widget.title case final title?)
+        Semantics(
+          header: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+            child: Text(
+              title,
+              style: palette.heading(20, colour: palette.listText),
+            ),
+          ),
+        ),
+      Padding(
+        padding: widget.isOnMain
+            ? EdgeInsets.fromLTRB(palette.inset, 8, palette.inset, 6)
+            : const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        child: CallbackShortcuts(
+          bindings: {
+            if (_query.isNotEmpty)
+              const SingleActivator(LogicalKeyboardKey.arrowDown):
+                  _first.requestFocus,
+          },
+          child: _field(palette),
+        ),
+      ),
+    ];
+    // The results have room around their words.
+    final side = !widget.isOnMain
+        ? 10.0
+        : palette.inset - (_query.isEmpty ? 0 : 12);
+    final rows = _query.isEmpty ? widget.pages : _results(palette);
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
-              child: Text(
-                widget.title,
-                style: palette.heading(20, colour: palette.listText),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Over the buttons of a call on a small phone, all of it has to move.
+          if (box.maxHeight < ReadingScope.room(context, 300)) {
+            return ListView(
+              children: [
+                ...top,
+                for (final row in rows)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    child: row,
+                  ),
+                widget.below,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...top,
+              Expanded(
+                child: ListView(
+                  // The results start at their top.
+                  key: ValueKey(_query),
+                  padding: EdgeInsets.fromLTRB(side, 0, side, 16),
+                  children: rows,
+                ),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: CallbackShortcuts(
-              bindings: {
-                if (_query.isNotEmpty)
-                  const SingleActivator(LogicalKeyboardKey.arrowDown):
-                      _first.requestFocus,
-              },
-              child: _field(palette),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              // The results start at their top.
-              key: ValueKey(_query),
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
-              children: _query.isEmpty ? widget.pages : _results(palette),
-            ),
-          ),
-        ],
+              widget.below,
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _field(Palette palette) => TextField(
+    // Someone goes on typing when the keyboard of a phone takes the room.
+    key: _fieldKey,
     controller: _text,
     focusNode: _box,
     autocorrect: false,
@@ -194,7 +247,7 @@ class _FindListState extends State<FindList> {
     onSubmitted: (_) => _openFirst(),
     decoration: InputDecoration(
       isDense: true,
-      hintText: 'Find a setting',
+      hintText: widget.hint,
       prefixIcon: const Icon(Icons.search, size: 20),
       suffixIcon: _text.text.isEmpty
           ? null
@@ -209,6 +262,9 @@ class _FindListState extends State<FindList> {
   List<Widget> _results(Palette palette) {
     final found = _found;
     if (found.isEmpty) {
+      final (text, muted) = widget.isOnMain
+          ? (palette.text, palette.muted)
+          : (palette.listText, palette.listMuted);
       return [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
@@ -217,16 +273,20 @@ class _FindListState extends State<FindList> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
-              color: palette.listText,
+              color: text,
             ),
           ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Text(
-            'Try another word.',
-            style: TextStyle(fontSize: 15, color: palette.listMuted),
+            'Try another word, or look through the help.',
+            style: TextStyle(fontSize: 15, color: muted),
           ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(spacing: 8, runSpacing: 8, children: widget.whereNothing),
         ),
       ];
     }
@@ -234,15 +294,30 @@ class _FindListState extends State<FindList> {
     final chosen = widget.finding.chosen;
     return [
       for (final (heading, some) in found) ...[
-        SectionHeading(heading, isClosed: false, onTap: null),
+        if (widget.isOnMain)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Semantics(
+              header: true,
+              child: Text(
+                heading,
+                style: TextStyle(fontSize: 14, color: palette.muted),
+              ),
+            ),
+          )
+        else
+          SectionHeading(heading, isClosed: false, onTap: null),
         for (final one in some)
           _Result(
             one,
+            isOnMain: widget.isOnMain,
             focusNode: one == first ? _first : null,
             isSelected: chosen == null
                 ? one == first
                 // They are made anew each time.
-                : one.name == chosen.name && one.place == chosen.place,
+                : one.name == chosen.name &&
+                      one.place == chosen.place &&
+                      one.isAnswer == chosen.isAnswer,
             onTap: one.open == null ? null : () => _open(one),
           ),
       ],
@@ -253,12 +328,14 @@ class _FindListState extends State<FindList> {
 class _Result extends StatefulWidget {
   const _Result(
     this.found, {
+    required this.isOnMain,
     required this.isSelected,
     required this.onTap,
     this.focusNode,
   });
 
   final Found found;
+  final bool isOnMain;
   final bool isSelected;
 
   /// Null for what can only be read.
@@ -277,34 +354,45 @@ class _ResultState extends State<_Result> {
     final palette = context.palette;
     final found = widget.found;
     final detail = found.whyNot ?? (found.isPage ? 'Page' : found.place);
+    final (text, muted, accent) = widget.isOnMain
+        ? (palette.text, palette.muted, palette.onMain(palette.accent))
+        : (palette.listText, palette.listMuted, palette.listAccent);
     final isTouch = defaultTargetPlatform == TargetPlatform.android;
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: isTouch ? 52 : 0),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
           children: [
-            Text(
-              found.name,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: widget.isSelected ? FontWeight.bold : null,
-                color: found.open == null
-                    ? palette.listMuted
-                    : palette.listText,
+            if (found.isAnswer)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Icon(Icons.help_outline, size: 18, color: muted),
               ),
-            ),
-            Text(
-              detail,
-              style: TextStyle(fontSize: 14, color: palette.listMuted),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    found.name,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: widget.isSelected ? FontWeight.bold : null,
+                      color: found.open == null ? muted : text,
+                    ),
+                  ),
+                  Text(detail, style: TextStyle(fontSize: 14, color: muted)),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
-    final label = '${found.name}, $detail';
+    final label = [if (found.isAnswer) 'Help', found.name, detail].join(', ');
     final onTap = widget.onTap;
     final body = onTap == null
         ? Focus(
@@ -314,9 +402,7 @@ class _ResultState extends State<_Result> {
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
                 borderRadius: palette.corners,
-                border: _hasFocus
-                    ? Border.all(color: palette.listAccent, width: 2)
-                    : null,
+                border: _hasFocus ? Border.all(color: accent, width: 2) : null,
               ),
               child: row,
             ),
@@ -334,7 +420,11 @@ class _ResultState extends State<_Result> {
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
-        color: widget.isSelected ? palette.selection : Colors.transparent,
+        color: !widget.isSelected
+            ? Colors.transparent
+            : widget.isOnMain
+            ? palette.panel
+            : palette.selection,
         borderRadius: palette.corners,
         child: body,
       ),
