@@ -246,6 +246,8 @@ void main() {
         reader().read('no key\r\nx: y', choose: _only),
       );
       expect(message, contains('not a key'));
+      // People can make up their own, so say what fits.
+      expect(message, contains('8 letters and numbers'));
       expect(message, isNot(contains('x: y')));
       expect(server.asked, isEmpty);
     });

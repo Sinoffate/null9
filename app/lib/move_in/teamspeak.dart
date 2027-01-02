@@ -102,6 +102,9 @@ class TeamSpeakReader {
   /// The commands that need `scope=manage` are those for groups.
   static const keyCommand = 'apikeyadd scope=manage lifetime=1';
 
+  /// Sets a key of `scope=manage` when a TeamSpeak 6 server starts.
+  static const keyVariable = 'TSSERVER_QUERY_ADMIN_API_KEY';
+
   /// Stops, and forgets what was read. What is being read ends with a [MoveException].
   void close() {
     _isClosed = true;
@@ -120,7 +123,10 @@ class TeamSpeakReader {
   }) async {
     // Dart puts a value that can't be in a header into its error, so check it first.
     if (!RegExp(r'^[A-Za-z0-9_+/=-]{8,200}$').hasMatch(key)) {
-      throw const MoveException('That is not a key of a TeamSpeak server.');
+      throw const MoveException(
+        'That is not a key that Null9 can use. It takes at least 8 letters and '
+        'numbers, without spaces.',
+      );
     }
     try {
       final client = await _connect();
@@ -214,7 +220,7 @@ class TeamSpeakReader {
       // Nothing found.
       1281 => const [],
       5120 => throw const MoveException(
-        'This key may not read the groups. Make one with "$keyCommand".',
+        'This key may not read the groups. It needs scope=manage.',
       ),
       5122 => throw const MoveException(
         'The server does not know this key. It may have run out, or be for '

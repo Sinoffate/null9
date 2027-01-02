@@ -322,9 +322,23 @@ class _MoveInState extends State<_MoveIn> {
                   onSubmitted: _read,
                 ),
                 const Muted(
-                  'Whoever runs the TeamSpeak server turns on its web query and '
-                  'makes the key there, with this command. The key runs out '
-                  'after a day:',
+                  'The key comes from whoever runs the TeamSpeak server, and its '
+                  'web query must be on. With TeamSpeak 6 they can make one up, '
+                  'from letters and numbers. They set it as this variable and '
+                  'start the server again:',
+                ),
+                const SelectableText(
+                  TeamSpeakReader.keyVariable,
+                  style: TextStyle(fontFamily: Palette.codeFont),
+                ),
+                const Muted(
+                  'Afterwards they change it once more and start the server '
+                  'again. That ends the key.',
+                ),
+                const Muted(
+                  'Or they sign in to ServerQuery as serveradmin and type this '
+                  'there, not in the console of the computer or container. This '
+                  'key runs out after a day:',
                 ),
                 const SelectableText(
                   TeamSpeakReader.keyCommand,
