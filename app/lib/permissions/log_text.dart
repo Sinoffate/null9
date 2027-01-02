@@ -46,6 +46,10 @@ const logActions = {
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
+  'sticker_added': 'Stickers added',
+  'sticker_renamed': 'Stickers renamed',
+  'sticker_removed': 'Stickers removed',
+  'sticker_taken_off': 'Stickers taken off by someone in them',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -146,6 +150,18 @@ String logText(Session session, LogEntry entry) {
     'gif_added' => 'added a GIF',
     'gif_renamed' => 'renamed a GIF',
     'gif_removed' => 'removed a GIF',
+    'sticker_added' => 'added a sticker',
+    'sticker_renamed' => 'renamed a sticker',
+    'sticker_removed' when details['taken_back'] == true =>
+      'took back a sticker that $whom made from their picture',
+    'sticker_removed'
+        when entry.userId == null || entry.userId == entry.actorId =>
+      'removed a sticker',
+    'sticker_removed' => 'removed a sticker that $whom made',
+    // Nobody learns who did this one, so it starts the sentence itself.
+    'sticker_taken_off' =>
+      'A sticker that $whom made was taken off, because it shows someone '
+          'who didn\'t want that',
     'report_hidden' =>
       'hid the message in report ${text('code') ?? ''}, by $whom',
     'report_shown' =>
@@ -238,7 +254,10 @@ String logText(Session session, LogEntry entry) {
 
 /// Who did [entry], to go before [logText]. Null if that names someone itself.
 String? logActor(Session session, LogEntry entry) => switch (entry.actorId) {
-  null when entry.action == 'role_withheld' => null,
+  null
+      when entry.action == 'role_withheld' ||
+          entry.action == 'sticker_taken_off' =>
+    null,
   null => switch (entry.isByServer) {
     true => 'The server',
     false => 'Deleted account',

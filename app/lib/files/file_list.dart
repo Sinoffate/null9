@@ -14,6 +14,7 @@ import '../screens/parts.dart' show Problem, dayInWords;
 import '../sound_packs/pack_card.dart';
 import '../sound_packs/sound_pack.dart';
 import '../sound_packs/sound_packs.dart';
+import '../stickers/sticker_view.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
@@ -72,10 +73,14 @@ class FileList extends StatelessWidget {
     this.linkTo,
     this.saver = const SystemFileSaver(),
     this.words,
+    this.serverId,
   });
 
   final FileSource api;
   final List<SharedFile> files;
+
+  /// The server that the message is on. Null for a private one.
+  final String? serverId;
 
   /// Makes a link to a line of a text file. Null if there are none here.
   final LineLink Function(SharedFile file, int line)? linkTo;
@@ -94,7 +99,15 @@ class FileList extends StatelessWidget {
     spacing: 8,
     children: [
       for (final file in files)
-        if (file.isGone)
+        if (file.sticker != null &&
+            (FileSettings.of(context)?.triesLater ?? false))
+          StickerInChat(
+            key: ValueKey(file.id),
+            api: api,
+            file: file,
+            serverId: serverId,
+          )
+        else if (file.isGone)
           FileRow(file, note: 'No longer on the server')
         else if (mayBePicture(file))
           _Picture(

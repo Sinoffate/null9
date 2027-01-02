@@ -996,6 +996,19 @@ class Reaction {
   final List<({String id, String name})> people;
 }
 
+/// Which sticker a file is. In a channel it is one of the server that the channel is on, and
+/// [serverId] is null. In a private message, whoever sent it says both.
+typedef StickerOrigin = ({String id, String? serverId});
+
+/// The name of a sticker, from that of its file.
+String stickerNameOf(String file) =>
+    file.toLowerCase().endsWith('.png') && file.length > 4
+    ? file.substring(0, file.length - 4)
+    : file;
+
+String titleOfFile(String name, StickerOrigin? sticker) =>
+    sticker == null ? name : 'Sticker: ${stickerNameOf(name)}';
+
 /// A file that came with a message.
 @immutable
 class SharedFile {
@@ -1006,6 +1019,7 @@ class SharedFile {
     this.hasWords = false,
     this.loadBy,
     this.isGone = false,
+    this.sticker,
   });
 
   SharedFile.fromJson(Json json)
@@ -1014,7 +1028,11 @@ class SharedFile {
       size = json['size'] as int,
       hasWords = json['has_words'] as bool? ?? false,
       loadBy = null,
-      isGone = false;
+      isGone = false,
+      sticker = switch (json['sticker_id']) {
+        final String id => (id: id, serverId: null),
+        _ => null,
+      };
 
   final String id;
 
@@ -1032,6 +1050,12 @@ class SharedFile {
 
   /// Whether nobody can give it to this device any more.
   final bool isGone;
+
+  /// Set if it is a sticker of a server.
+  final StickerOrigin? sticker;
+
+  /// What to call it where its content doesn't show.
+  String get title => titleOfFile(name, sticker);
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1118,6 +1142,97 @@ class ServerGif {
   /// The id of a person.
   final String addedBy;
   final DateTime addedAt;
+}
+
+/// A picture that stands alone as a message, which a server keeps for everyone there to send.
+@immutable
+class ServerSticker {
+  const ServerSticker({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.addedBy,
+    required this.addedAt,
+    this.posterId,
+  });
+
+  ServerSticker.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      addedBy = json['added_by'] as String,
+      addedAt = DateTime.parse(json['created_at'] as String).toLocal(),
+      posterId = json['poster_id'] as String?;
+
+  /// Its picture never changes.
+  final String id;
+
+  /// No other on the server has it.
+  final String name;
+
+  /// In bytes.
+  final int size;
+
+  /// The id of a person.
+  final String addedBy;
+  final DateTime addedAt;
+
+  /// Who posted the picture that it was made from. Null if it was made from a file.
+  final String? posterId;
+}
+
+/// All stickers of a server.
+@immutable
+class StickerList {
+  StickerList(this.all, {required this.max});
+
+  StickerList.fromJson(Json json)
+    : all = listOf(json['stickers'], ServerSticker.fromJson),
+      max = json['max'] as int;
+
+  /// The newest first.
+  final List<ServerSticker> all;
+
+  /// How many there can be.
+  final int max;
+
+  late final Map<String, ServerSticker> byId = {
+    for (final one in all) one.id: one,
+  };
+
+  bool get isFull => all.length >= max;
+
+  /// The one with this name, however its letters are written.
+  ServerSticker? called(String name) => all
+      .where((one) => one.name.toLowerCase() == name.toLowerCase())
+      .firstOrNull;
+}
+
+/// A sticker that someone made from a picture of this person.
+@immutable
+class StickerFromYours {
+  const StickerFromYours({
+    required this.id,
+    required this.serverId,
+    required this.name,
+    required this.byId,
+    required this.byName,
+  });
+
+  StickerFromYours.fromJson(Json json)
+    : id = json['id'] as String,
+      serverId = json['server_id'] as String,
+      name = json['name'] as String,
+      byId = json['added_by'] as String,
+      byName = json['added_by_name'] as String;
+
+  final String id;
+  final String serverId;
+  final String name;
+
+  /// The person who made it.
+  final String byId;
+  final String byName;
 }
 
 /// All GIFs of a server.

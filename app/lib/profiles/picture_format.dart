@@ -17,6 +17,10 @@ const maxPictureBytes = 1000 * 1000;
 /// An emoji is [movingSide] pixels wide and high, still or moving.
 const maxEmojiBytes = 500 * 1000;
 
+/// A sticker has any shape, and at most this many pixels on a side.
+const stickerSide = 320;
+const maxStickerBytes = 500 * 1000;
+
 /// The most pixels on a side of the picture in a theme.
 const backdropSide = 1600;
 
@@ -36,16 +40,31 @@ typedef Frame = ({Uint8List pixels, int milliseconds});
 ///
 /// Also unpacks the pixels, to be sure that there are no more than there should be.
 bool isProfilePicture(Uint8List bytes) =>
-    _isSafe(bytes, maxPictureBytes, stillSide);
+    _isSafe(bytes, maxPictureBytes, _isSquare(stillSide));
 
 /// The same for an emoji.
 bool isEmojiPicture(Uint8List bytes) =>
-    _isSafe(bytes, maxEmojiBytes, movingSide);
+    _isSafe(bytes, maxEmojiBytes, _isSquare(movingSide));
 
-bool _isSafe(Uint8List bytes, int maxBytes, int stillSide) {
+/// The same for a sticker.
+bool isStickerPicture(Uint8List bytes) => _isSafe(
+  bytes,
+  maxStickerBytes,
+  (width, height, {required moves}) =>
+      width > 0 && height > 0 && width <= stickerSide && height <= stickerSide,
+);
+
+/// Whether a picture may have this size.
+typedef _Fits = bool Function(int width, int height, {required bool moves});
+
+_Fits _isSquare(int stillSide) =>
+    (width, height, {required moves}) =>
+        width == height && width == (moves ? movingSide : stillSide);
+
+bool _isSafe(Uint8List bytes, int maxBytes, _Fits fits) {
   if (bytes.length > maxBytes) return false;
   try {
-    return _check(bytes, stillSide);
+    return _check(bytes, fits);
   } on RangeError {
     // It ends in the middle of a part.
     return false;
@@ -168,7 +187,7 @@ class _Parts {
   }
 }
 
-bool _check(Uint8List bytes, int stillSide) {
+bool _check(Uint8List bytes, _Fits fits) {
   for (var i = 0; i < _start.length; i++) {
     if (bytes[i] != _start[i]) return false;
   }
@@ -176,10 +195,9 @@ bool _check(Uint8List bytes, int stillSide) {
   final header = parts.next();
   if (header.kind != 'IHDR' || header.data.length != 13) return false;
   final sizes = ByteData.sublistView(header.data);
-  final side = sizes.getUint32(0);
+  final wide = sizes.getUint32(0), high = sizes.getUint32(4);
   // 8 bits for each colour and the opacity, not interlaced.
   const plain = [8, 6, 0, 0, 0];
-  if (sizes.getUint32(4) != side) return false;
   for (var i = 0; i < plain.length; i++) {
     if (header.data[8 + i] != plain[i]) return false;
   }
@@ -202,17 +220,12 @@ bool _check(Uint8List bytes, int stillSide) {
     return unpacked.isFull;
   }
 
-  if (next.kind != 'acTL') {
-    return side == stillSide && pixels('IDAT', side, side, (_) => 0) && ends();
-  }
+  final moves = next.kind == 'acTL';
+  if (!fits(wide, high, moves: moves)) return false;
+  if (!moves) return pixels('IDAT', wide, high, (_) => 0) && ends();
 
   final frames = ByteData.sublistView(next.data).getUint32(0);
-  if (side != movingSide ||
-      next.data.length != 8 ||
-      frames < 2 ||
-      frames > maxFrames) {
-    return false;
-  }
+  if (next.data.length != 8 || frames < 2 || frames > maxFrames) return false;
   // Every part of a frame has the next number, apart from the pixels of the first.
   var count = 0;
   void checkNumber(_Part part) {
@@ -231,9 +244,9 @@ bool _check(Uint8List bytes, int stillSide) {
     final perSecond = data.getUint16(22) == 0 ? 100 : data.getUint16(22);
     if (width == 0 ||
         height == 0 ||
-        left + width > side ||
-        top + height > side ||
-        i == 0 && (width != side || height != side) ||
+        left + width > wide ||
+        top + height > high ||
+        i == 0 && (width != wide || height != high) ||
         data.getUint16(20) * 1000 < minFrameTime * perSecond ||
         next.data[24] > 2 ||
         next.data[25] > 1) {
@@ -316,41 +329,75 @@ Uint8List writeBackdrop(
 }
 
 /// Packs a still picture of [side] pixels.
-Uint8List writeStill(Uint8List pixels, {int side = stillSide}) {
-  final parts = BytesBuilder(copy: false)..add(_header(side));
-  _write(parts, 'IDAT', [_pack(_clean(pixels, 0), side, side)]);
+Uint8List writeStill(Uint8List pixels, {int side = stillSide}) =>
+    _still(pixels, side, side);
+
+Uint8List _still(Uint8List pixels, int width, int height) {
+  final parts = BytesBuilder(copy: false)..add(_header(width, height));
+  _write(parts, 'IDAT', [_pack(_clean(pixels, 0), width, height)]);
   _write(parts, 'IEND', const []);
   return parts.takeBytes();
 }
 
+/// Packs a sticker from [frames] of this size. What moves gets fewer frames and colours if it
+/// is too large otherwise, and can still be too large afterwards.
+Uint8List writeSticker(List<Frame> frames, int width, int height) {
+  if (frames.length > 1) {
+    Uint8List? smallest;
+    for (final (most, bits) in _smaller) {
+      final parts = _moving(frames, most, bits, width, height);
+      // Nothing in it moves.
+      if (parts == null) break;
+      if (parts.length <= maxStickerBytes) return parts;
+      smallest = parts;
+    }
+    if (smallest != null) return smallest;
+  }
+  return _still(frames.first.pixels, width, height);
+}
+
+/// What a sticker takes at the server, so that everyone can look for the one of that size. So a
+/// private message has it filled up to the next of a few sizes, with a part that every decoder
+/// passes over.
+Uint8List padSticker(Uint8List sticker) {
+  // The size, the kind and the checksum of the part.
+  const around = 12, end = 12;
+  var size = _smallestPadded;
+  while (size < sticker.length + around) {
+    size *= 2;
+  }
+  final parts = BytesBuilder(copy: false)
+    ..add(Uint8List.sublistView(sticker, 0, sticker.length - end));
+  _write(parts, 'paDd', [Uint8List(size - sticker.length - around)]);
+  parts.add(Uint8List.sublistView(sticker, sticker.length - end));
+  return parts.takeBytes();
+}
+
+const _smallestPadded = 64 * 1024;
+
 /// Packs [frames] of [movingSide] pixels so that they fit in [maxBytes], with fewer frames and colours
 /// if there is no other way. Null if nothing in them moves.
 Uint8List? writeMoving(List<Frame> frames, {int maxBytes = maxPictureBytes}) {
-  for (final (most, bits) in const [
-    (maxFrames, 0),
-    (maxFrames, 2),
-    (66, 2),
-    (40, 3),
-    (25, 3),
-  ]) {
-    final parts = _moving(frames, most, bits);
+  Uint8List? moving(int most, int bits) =>
+      _moving(frames, most, bits, movingSide, movingSide);
+  for (final (most, bits) in _smaller) {
+    final parts = moving(most, bits);
     if (parts == null || parts.length <= maxBytes) return parts;
   }
   // The first fits in a profile picture even if it cannot be packed at all, and the last
   // in an emoji.
-  final parts = _moving(frames, 15, 4);
-  return parts == null || parts.length <= maxBytes
-      ? parts
-      : _moving(frames, 7, 4);
+  final parts = moving(15, 4);
+  return parts == null || parts.length <= maxBytes ? parts : moving(7, 4);
 }
 
-Uint8List _header(int side) {
-  final sizes = ByteData(8)
-    ..setUint32(0, side)
-    ..setUint32(4, side);
+/// Each way to write what moves, smaller than the one before: the most frames, and how many
+/// bits to leave out of every colour.
+const _smaller = [(maxFrames, 0), (maxFrames, 2), (66, 2), (40, 3), (25, 3)];
+
+Uint8List _header(int width, int height) {
   final parts = BytesBuilder()..add(_start);
   _write(parts, 'IHDR', [
-    sizes.buffer.asUint8List(),
+    _numbers([width, height]),
     const [8, 6, 0, 0, 0],
   ]);
   return parts.takeBytes();
@@ -368,7 +415,13 @@ class _Change {
   int milliseconds;
 }
 
-Uint8List? _moving(List<Frame> frames, int most, int bits) {
+Uint8List? _moving(
+  List<Frame> frames,
+  int most,
+  int bits,
+  int width,
+  int height,
+) {
   final changes = <_Change>[];
   Uint8List? before;
   for (final frame in _thin(frames, most)) {
@@ -376,13 +429,14 @@ Uint8List? _moving(List<Frame> frames, int most, int bits) {
     if (before == null) {
       changes.add(
         _Change(
-          const Rectangle(0, 0, movingSide, movingSide),
-          _pack(pixels, movingSide, movingSide),
+          Rectangle(0, 0, width, height),
+          _pack(pixels, width, height),
           false,
           frame.milliseconds,
         ),
       );
-    } else if (_changeBetween(before, pixels) case final change?) {
+    } else if (_changeBetween(before, pixels, width, height)
+        case final change?) {
       changes.add(change..milliseconds = frame.milliseconds);
     } else {
       changes.last.milliseconds += frame.milliseconds;
@@ -391,7 +445,7 @@ Uint8List? _moving(List<Frame> frames, int most, int bits) {
   }
   if (changes.length < 2) return null;
 
-  final parts = BytesBuilder(copy: false)..add(_header(movingSide));
+  final parts = BytesBuilder(copy: false)..add(_header(width, height));
   // Zero plays, which stands for no end.
   _write(parts, 'acTL', [
     _numbers([changes.length, 0]),
@@ -464,14 +518,19 @@ Uint8List _clean(Uint8List pixels, int bits) {
 }
 
 /// Null if they are the same.
-_Change? _changeBetween(Uint8List before, Uint8List now) {
+_Change? _changeBetween(
+  Uint8List before,
+  Uint8List now,
+  int width,
+  int height,
+) {
   final old = Uint32List.sublistView(before);
   final fresh = Uint32List.sublistView(now);
-  var (left, top, right, bottom) = (movingSide, movingSide, -1, -1);
+  var (left, top, right, bottom) = (width, height, -1, -1);
   var isOver = true;
   for (var i = 0; i < fresh.length; i++) {
     if (fresh[i] == old[i]) continue;
-    final x = i % movingSide, y = i ~/ movingSide;
+    final x = i % width, y = i ~/ width;
     left = min(left, x);
     right = max(right, x);
     top = min(top, y);
@@ -484,7 +543,7 @@ _Change? _changeBetween(Uint8List before, Uint8List now) {
   final pixels = Uint32List(area.width * area.height);
   for (var y = 0; y < area.height; y++) {
     for (var x = 0; x < area.width; x++) {
-      final i = (top + y) * movingSide + left + x;
+      final i = (top + y) * width + left + x;
       // See-through where nothing changed, which packs best.
       if (!isOver || fresh[i] != old[i]) {
         pixels[y * area.width + x] = fresh[i];

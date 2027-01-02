@@ -48,9 +48,12 @@ class GivenTask {
 
 /// The tasks that this device told about, so that it tells once, also after a restart.
 class ToldTasks {
-  ToldTasks(this._device);
+  ToldTasks(this._device) : _name = 'tasks.told';
 
-  static const _name = 'tasks.told';
+  /// The same for stickers that someone made from a picture of this person.
+  ToldTasks.stickers(this._device) : _name = 'stickers.told';
+
+  final String _name;
   static const _most = 200;
 
   final Settings _device;

@@ -27,6 +27,7 @@ import '../theme/palette.dart';
 import '../theme/people_look.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
+import '../stickers/sticker_view.dart' show stickerIcon;
 import 'parts.dart';
 import 'pins_view.dart';
 
@@ -57,6 +58,7 @@ class MessageTile extends StatefulWidget {
     this.onDecide,
     this.onMakeTask,
     this.onShowTask,
+    this.onMakeSticker,
     this.onSaveCommand,
     this.onDelete,
   });
@@ -96,6 +98,9 @@ class MessageTile extends StatefulWidget {
 
   /// Shows the open task that was made from it. Then nobody makes a second one by accident.
   final VoidCallback? onShowTask;
+
+  /// Makes a sticker from a picture of the message.
+  final void Function(SharedFile file)? onMakeSticker;
 
   /// Saves the text as a short command of this person.
   final VoidCallback? onSaveCommand;
@@ -180,7 +185,7 @@ class _MessageTileState extends State<MessageTile> {
         for (final file in message.files)
           MenuRow(
             icon: Icons.insert_drive_file_outlined,
-            text: file.name,
+            text: file.title,
             onPressed: () => report(ReportedFile(message, file)),
           ),
       ],
@@ -195,6 +200,33 @@ class _MessageTileState extends State<MessageTile> {
     final channel = widget.session.channelHere(widget.message.channelId);
     if (decision == null || show == null || channel == null) return null;
     return () => show(channel, id: decision.id);
+  }
+
+  Widget? _stickerRow(void Function(SharedFile file) make) {
+    final pictures = [
+      for (final file in widget.message.files)
+        if (mayBePicture(file) && file.sticker == null && !file.isGone) file,
+    ];
+    return switch (pictures) {
+      [] => null,
+      [final one] => MenuRow(
+        icon: stickerIcon,
+        text: 'Make a sticker',
+        onPressed: () => make(one),
+      ),
+      _ => SubmenuButton(
+        leadingIcon: const Icon(stickerIcon),
+        menuChildren: [
+          for (final file in pictures)
+            MenuRow(
+              icon: Icons.image_outlined,
+              text: file.name,
+              onPressed: () => make(file),
+            ),
+        ],
+        child: const Text('Make a sticker'),
+      ),
+    };
   }
 
   Widget _menu() {
@@ -223,6 +255,8 @@ class _MessageTileState extends State<MessageTile> {
           text: 'Make a task',
           onPressed: make,
         ),
+      if (widget.onMakeSticker case final make? when !message.isDeleted)
+        ?_stickerRow(make),
       if (widget.onSaveCommand case final save? when !message.isDeleted)
         MenuRow(
           icon: Icons.short_text,
@@ -496,6 +530,7 @@ class MessageContent extends StatelessWidget {
           api: session.api,
           files: files,
           author: session.nameOf(message.authorId),
+          serverId: session.serverIdOf(message.channelId),
           linkTo: (file, line) => LineLink(
             server: session.address.authority,
             messageId: message.id,
@@ -846,7 +881,11 @@ class PendingTile extends StatelessWidget {
               ),
             ),
           for (final file in message.files)
-            Text('${file.name}, ${sizeText(file.size)}'),
+            Text(
+              file.sticker == null
+                  ? '${file.name}, ${sizeText(file.size)}'
+                  : file.title,
+            ),
           if (message.problem case final problem?) ...[
             Problem('Not sent. $problem'),
             Wrap(

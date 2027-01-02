@@ -757,6 +757,7 @@ line `NULL9_MAX_EMOJI_MB=50` changes that.
 
 The GIFs that a server keeps for everyone are in `deploy/files/` too, on top of the space above:
 500 MB for each server, which `NULL9_MAX_GIFS_MB=500` changes. Backups of the files hold them.
+Stickers are there as well, with up to 250 MB for each server.
 
 ### Back up every night
 

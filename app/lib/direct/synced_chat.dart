@@ -9,6 +9,7 @@ import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../files/outgoing_file.dart';
 import '../random_id.dart';
+import '../stickers/sticker_to_send.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_file.dart';
 import 'direct_messages.dart';
@@ -328,6 +329,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       id: file.id,
       name: file.name,
       size: file.size,
+      sticker: stickerOfType(file.mediaType),
       loadBy: loadBy,
       // Otherwise another device may still give it to this one.
       isGone: isOver && (isGroup || _direct.connectDirectly != true),

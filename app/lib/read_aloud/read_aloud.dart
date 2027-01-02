@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:speech/speech.dart';
 
+import '../api/models.dart' show SharedFile, stickerNameOf;
 import '../call/call_service.dart';
 import '../direct/direct_messages.dart';
 import '../sounds/join_sounds.dart' show louder;
@@ -181,6 +182,7 @@ class ReadAloud extends ChangeNotifier {
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
         files: message.files.length,
+        sticker: _stickerIn(message.files),
         at: message.createdAt,
       ),
     );
@@ -212,10 +214,18 @@ class ReadAloud extends ChangeNotifier {
         author: spokenName(nameOf(message.authorId) ?? 'Someone'),
         body: spokenText(message.body, nameOf),
         files: message.files.length,
+        sticker: _stickerIn(message.files),
         at: message.at,
       ),
     );
   }
+
+  static String? _stickerIn(List<SharedFile> files) => switch (files) {
+    [final file] when file.sticker != null => spokenName(
+      stickerNameOf(file.name),
+    ),
+    _ => null,
+  };
 
   void _add(_News news) {
     // They asked for silence.
@@ -360,6 +370,7 @@ class ReadAloud extends ChangeNotifier {
   String? _textOf(_News news) {
     final body = news.body;
     final sent = switch (news.files) {
+      1 when news.sticker != null => 'sent the sticker ${news.sticker}',
       0 => null,
       1 => 'sent a file',
       final files => 'sent $files files',
@@ -448,6 +459,7 @@ class _News {
     required this.author,
     required this.body,
     required this.files,
+    required this.sticker,
     required this.at,
     this.chat,
   });
@@ -464,6 +476,9 @@ class _News {
   final String author;
   final String body;
   final int files;
+
+  /// The name of a sticker that came alone.
+  final String? sticker;
   final DateTime at;
 }
 

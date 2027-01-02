@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/models.dart';
 import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
@@ -89,6 +90,9 @@ class Notifier {
 
   /// The notifications about tasks, by the id of the task.
   final _tasks = <String, ({int id, GivenTask task})>{};
+
+  /// The same about stickers that others made.
+  final _stickers = <String, int>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -234,6 +238,8 @@ class Notifier {
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
     if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
+    if (_isHeldBack())
+      for (final id in [..._stickers.keys]) clearSticker(id),
   ]);
 
   /// Says that someone gave this person a task.
@@ -257,6 +263,29 @@ class Notifier {
     final shown? => _inOrder(() => _system.clear(shown.id)),
     null => Future.value(),
   };
+
+  /// Says that someone made a sticker from a picture of this person. A press opens the app,
+  /// where a card asks about it.
+  Future<void> stickerMade(StickerFromYours sticker) {
+    final id = _stickers[sticker.id] = _ids.putIfAbsent(
+      'sticker ${sticker.id}',
+      () => _ids.length + 1,
+    );
+    final notice = Notice(
+      id: id,
+      title: '${noticeText(sticker.byName)} made a sticker from your picture',
+      body: _settings.value.hideText
+          ? 'Open Null9 to see it, or to take it back.'
+          : '"${noticeText(sticker.name)}". You can take it back in Null9.',
+    );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  Future<void> clearSticker(String stickerId) =>
+      switch (_stickers.remove(stickerId)) {
+        final id? => _inOrder(() => _system.clear(id)),
+        null => Future.value(),
+      };
 
   /// Shows the notifications about [wanted], and about no other task. [isNews] says whether
   /// the person has not heard of one yet.
@@ -290,7 +319,12 @@ class Notifier {
             title: noticeTitle(arrival),
             body: switch (arrival.message.body) {
               _ when _settings.value.hideText => 'Sent a message',
-              '' => 'Sent a file',
+              '' => switch (arrival.message.files) {
+                [final file] when file.sticker != null => noticeText(
+                  file.title,
+                ),
+                _ => 'Sent a file',
+              },
               _ => noticeText(_textOf(arrival)),
             },
             alerts: isNews,
@@ -559,6 +593,7 @@ class Notifier {
     _others.clear();
     _shownDirect.clear();
     _tasks.clear();
+    _stickers.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();

@@ -126,6 +126,7 @@ class SettingsSync {
         case ApiProblem.notFound ||
             ApiProblem.conflict ||
             ApiProblem.refused ||
+            ApiProblem.gone ||
             ApiProblem.signedOut:
           break;
         case _:

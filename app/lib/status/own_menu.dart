@@ -15,6 +15,7 @@ import 'status_window.dart';
 /// What to say when a status was not saved. The server explains only what it refused.
 String statusProblem(ApiException error) => switch (error.problem) {
   ApiProblem.refused ||
+  ApiProblem.gone ||
   ApiProblem.notReady ||
   ApiProblem.tooFast => error.message,
   _ => 'Your status was not saved. Try again.',

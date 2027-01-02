@@ -31,7 +31,7 @@ class FileNames extends StatelessWidget {
         Expanded(
           child: Text(
             voice == null
-                ? file.name
+                ? file.title
                 : 'Voice message, ${lengthInWords(voice)}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -42,7 +42,7 @@ class FileNames extends StatelessWidget {
   }
 
   Widget _picture(BuildContext context, SharedFile file) => Semantics(
-    label: 'Picture ${file.name}',
+    label: file.sticker == null ? 'Picture ${file.name}' : file.title,
     child: Image(
       image: SharedPicture(
         api,

@@ -110,6 +110,11 @@ without the switch "Try what comes after 0.5.0", which
   server under `/rules`. Type it at the start of a message, and the text stands in the message box. Nothing is sent
   before you send it. Make them in Null9 settings under "Short commands", or from the menu of your own message under
   "Keep". You can have 50, and say where the cursor goes. For now they stay on the device where you made them.
+- **Stickers.** Make one from a picture in a channel or from a file: cut it out by hand or make it
+  round, give it a white outline and a few words, and it is there for everyone on the server. The
+  button for emoji has them in a tab of their own, and a press sends one. Whoever may add emoji can
+  make them. If someone makes one from your picture, Null9 tells you, and you can take it back. If you
+  are in one, "It shows me. Take it off" removes it for everyone, and nobody learns that it was you.
 
 ## Game nights
 

@@ -260,6 +260,37 @@ abstract interface class Null9Api implements FileSource {
   /// of the file.
   Future<String> shareGif(String channelId, String gifId);
 
+  /// The stickers that a server keeps. Null from a server that can't.
+  Future<StickerList?> serverStickers(String serverId);
+
+  /// Takes a picture that `isStickerPicture` accepts. [madeFrom] is the file in a channel that it
+  /// was made from, whose poster is told.
+  Future<ServerSticker> addSticker(
+    String serverId,
+    String name,
+    Uint8List picture, {
+    String? madeFrom,
+  });
+  Future<void> renameSticker(String serverId, String stickerId, String name);
+
+  /// Also for whoever posted the picture that it was made from.
+  Future<void> removeSticker(String serverId, String stickerId);
+
+  /// Takes a sticker off for everyone, because it shows this person. Nobody learns who it was.
+  /// With [off] false it is there again, for a few seconds after.
+  Future<void> stickerShowsMe(String stickerId, {required bool off});
+
+  /// The content of one. It is untrusted.
+  Future<Uint8List> readSticker(String stickerId);
+
+  /// Makes a sticker of the server a file for a message in this channel, and answers with the
+  /// id of the file.
+  Future<String> shareSticker(String channelId, String stickerId);
+
+  /// The stickers that others made from pictures of this person, and that they haven't seen.
+  Future<List<StickerFromYours>> stickersFromYours();
+  Future<void> sawStickers(List<String> stickerIds);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
 
@@ -655,6 +686,9 @@ enum ApiProblem {
 
   /// It clashes with how things are now.
   conflict,
+
+  /// It was there, and is not any more.
+  gone,
 
   /// The person changed the same answer on another device.
   answerChanged,

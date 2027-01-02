@@ -233,6 +233,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         'too_many_requests' => ApiProblem.tooFast,
         'slow_mode' => ApiProblem.slowMode,
         'conflict' => ApiProblem.conflict,
+        'gone' => ApiProblem.gone,
         'answer_changed' => ApiProblem.answerChanged,
         'form_changed' => ApiProblem.formChanged,
         'two_factor_needed' => ApiProblem.codeNeeded,
@@ -832,6 +833,80 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     _ask('POST', '/channels/$channelId/gifs', body: {'gif_id': gifId}),
     (json) => json['id'] as String,
   );
+
+  @override
+  Future<StickerList?> serverStickers(String serverId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/servers/$serverId/stickers'),
+        StickerList.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerSticker> addSticker(
+    String serverId,
+    String name,
+    Uint8List picture, {
+    String? madeFrom,
+  }) => readAnswer(
+    _send(
+      'POST',
+      '/servers/$serverId/stickers',
+      utf8.encode(
+        jsonEncode({
+          'name': name,
+          'image': base64.encode(picture),
+          'made_from': ?madeFrom,
+        }),
+      ),
+    ),
+    ServerSticker.fromJson,
+  );
+
+  @override
+  Future<void> renameSticker(String serverId, String stickerId, String name) =>
+      _ask(
+        'PATCH',
+        '/servers/$serverId/stickers/$stickerId',
+        body: {'name': name},
+      );
+
+  @override
+  Future<void> removeSticker(String serverId, String stickerId) =>
+      _ask('DELETE', '/servers/$serverId/stickers/$stickerId');
+
+  @override
+  Future<void> stickerShowsMe(String stickerId, {required bool off}) =>
+      _ask('PUT', '/stickers/$stickerId/shows-me', body: {'off': off});
+
+  @override
+  Future<Uint8List> readSticker(String stickerId) =>
+      _readAll('/stickers/$stickerId', maxStickerBytes);
+
+  @override
+  Future<String> shareSticker(String channelId, String stickerId) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/stickers',
+      body: {'sticker_id': stickerId},
+    ),
+    (json) => json['id'] as String,
+  );
+
+  @override
+  Future<List<StickerFromYours>> stickersFromYours() => readAnswer(
+    _ask('GET', '/me/stickers'),
+    (json) => listOf(json['stickers'], StickerFromYours.fromJson),
+  );
+
+  @override
+  Future<void> sawStickers(List<String> stickerIds) =>
+      _ask('PUT', '/me/stickers/seen', body: {'sticker_ids': stickerIds});
 
   @override
   Future<List<ServerSoundPack>?> serverSoundPacks(String serverId) async {

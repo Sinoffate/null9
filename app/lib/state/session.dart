@@ -39,6 +39,7 @@ import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
+import '../stickers/stickers.dart';
 import '../stream_log/stream_log.dart';
 import '../stream_reactions/stream_reactions.dart';
 import '../tournaments/tournament_words.dart';
@@ -366,6 +367,13 @@ class Session extends ChangeNotifier {
   late final emojiPictures = ProfilePictures.emoji(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
+  /// Ask [stickersOf] for those of a server.
+  late final stickers = Stickers(
+    api,
+    isWanted: _cursors.containsKey,
+    onChange: notifyListeners,
+  );
+
   /// What people stream, also without being in voice.
   late final streams = Streams(
     api,
@@ -585,6 +593,7 @@ class Session extends ChangeNotifier {
   final _eventNotices = StreamController<EventNotice>.broadcast();
   final _reads = StreamController<ReadMark>.broadcast();
   final _taskNews = StreamController<LiveUpdate>.broadcast();
+  final _stickerNews = StreamController<void>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _messageChanges = StreamController<Message?>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
@@ -723,6 +732,9 @@ class Session extends ChangeNotifier {
 
   /// Each [LiveTaskGiven] and [LiveTaskSeen].
   Stream<LiveUpdate> get taskNews => _taskNews.stream;
+
+  /// When there may be other stickers that people made from pictures of this person.
+  Stream<void> get stickerNews => _stickerNews.stream;
 
   /// Whether this person can poke someone now, on the server on screen or on [serverId].
   bool mayPoke(String userId, {String? serverId}) {
@@ -1112,6 +1124,19 @@ class Session extends ChangeNotifier {
   /// The same for the server that a channel is on.
   EmojiList? emojiIn(String channelId) => emojiOf(_serverOf(channelId));
 
+  /// The stickers of a server. Null while they load, if it can't have any, and for people who
+  /// don't see what comes after the next release.
+  StickerList? stickersOf(String? serverId) =>
+      serverId == null || !triesLater ? null : stickers.of(serverId);
+
+  /// The id of the server that a channel is on. Null if it is not loaded.
+  String? serverIdOf(String channelId) => _serverOf(channelId);
+
+  /// Whether this person may make stickers on a server, and look after them.
+  bool mayMakeStickers(String serverId) =>
+      (_details[serverId]?.permissions.contains('manage_emoji') ?? false) &&
+      stickersOf(serverId) != null;
+
   /// The name of the server that a channel is in, which need not be the open one.
   String? serverNameOf(String channelId) =>
       _details[_serverOf(channelId)]?.name;
@@ -1418,6 +1443,7 @@ class Session extends ChangeNotifier {
         _cursors[serverId] = seq;
         _members.remove(serverId);
         _missEmoji(serverId);
+        stickers.changed(serverId);
         streams.miss(serverId);
         events.miss(serverId);
         predictions.reload();
@@ -1511,6 +1537,8 @@ class Session extends ChangeNotifier {
         if (triesLater && _cursors.containsKey(update.serverId)) {
           _taskNews.add(update);
         }
+      case LiveStickerNews():
+        _stickerNews.add(null);
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
@@ -1989,6 +2017,7 @@ class Session extends ChangeNotifier {
         streams.miss(server.id);
         events.miss(server.id);
         _missEmoji(server.id);
+        stickers.changed(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
@@ -2065,6 +2094,8 @@ class Session extends ChangeNotifier {
         }
       case 'emoji_changed':
         _missEmoji(serverId);
+      case 'stickers_changed':
+        stickers.changed(serverId);
       case _:
         if (event.kind == 'access_changed') {
           unawaited(_loadMembers(serverId));
@@ -2287,6 +2318,7 @@ class Session extends ChangeNotifier {
     _loadMembersLater.remove(serverId)?.cancel();
     _loadEmojiLater.remove(serverId)?.cancel();
     _emoji.remove(serverId);
+    stickers.forget(serverId);
     _placeRoles.remove(serverId);
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
@@ -3535,6 +3567,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     events.dispose();
     emojiPictures.dispose();
+    stickers.dispose();
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();
@@ -3571,6 +3604,7 @@ class Session extends ChangeNotifier {
       _eventNotices,
       _reads,
       _taskNews,
+      _stickerNews,
       _deletions,
       _messageChanges,
       _lostChannels,

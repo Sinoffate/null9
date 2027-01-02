@@ -529,7 +529,11 @@ class ChatOutgoing extends StatelessWidget {
               ),
             ),
           for (final file in message.files)
-            Text('${file.name}, ${sizeText(file.size)}'),
+            Text(
+              file.sticker == null
+                  ? '${file.name}, ${sizeText(file.size)}'
+                  : file.title,
+            ),
           switch (message.state) {
             OutgoingState.sending => Row(
               spacing: 8,

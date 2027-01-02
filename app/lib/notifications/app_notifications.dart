@@ -16,6 +16,7 @@ import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../stickers/sticker_news.dart';
 import '../tasks/task_news.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
@@ -180,10 +181,14 @@ class AppNotifications {
   String? _unopenedChat;
 
   late final ToldTasks _told = ToldTasks(_device);
+  late final ToldTasks _toldStickers = ToldTasks.stickers(_device);
   final _openedTasks = _Clicks<GivenTask>();
 
   /// The tasks that others give this person. Null while nobody is signed in.
   TaskNews? taskNews;
+
+  /// The stickers that others make from this person's pictures. Null while nobody is signed in.
+  StickerNews? stickerNews;
 
   NotificationSettingsStore get store => _store;
 
@@ -250,6 +255,8 @@ class AppNotifications {
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
+    stickerNews?.dispose();
+    stickerNews = null;
     if (_session != null) {
       _events?.clearAll();
       _matches?.clearAll();
@@ -272,6 +279,19 @@ class AppNotifications {
       isInFront: _isInFront,
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
+    );
+    stickerNews = StickerNews(
+      session,
+      told: _toldStickers,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      mayNotify: () async {
+        await _store.current;
+        return !_store.settings.value.doNotDisturb &&
+            !_isInFront() &&
+            phone?.isOn != false;
+      },
+      notify: (sticker) => unawaited(_notifier?.stickerMade(sticker)),
+      clear: (id) => unawaited(_notifier?.clearSticker(id)),
     );
     final notifier = _notifier;
     _listening = [
@@ -411,6 +431,7 @@ class AppNotifications {
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    stickerNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
@@ -645,6 +666,7 @@ class AppNotifications {
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
     taskNews?.dispose();
+    stickerNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);

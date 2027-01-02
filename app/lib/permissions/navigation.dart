@@ -56,7 +56,10 @@ class PeoplePlace extends ServerPlace {
 }
 
 class EmojiPlace extends ServerPlace {
-  const EmojiPlace();
+  const EmojiPlace({this.showsStickers = false});
+
+  /// Whether it opens at the stickers.
+  final bool showsStickers;
 }
 
 class InvitesPlace extends ServerPlace {
@@ -180,7 +183,8 @@ extension Openable on Session {
           (server?.roles.any(mayGive) ?? false),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
-      _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+      _mayAny(const {'manage_emoji'}) &&
+          (emojiOf(serverId) != null || _hasStickers),
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
@@ -191,6 +195,8 @@ extension Openable on Session {
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
 
+  bool get _hasStickers => stickersOf(serverId) != null;
+
   String titleOf(ServerPlace place) => switch (place) {
     OverviewPlace() => 'Server',
     RolesPlace() => 'Roles',
@@ -198,7 +204,8 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
-    EmojiPlace() => 'Emoji and GIFs',
+    EmojiPlace() =>
+      _hasStickers ? 'Emoji, GIFs and stickers' : 'Emoji and GIFs',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
@@ -218,7 +225,8 @@ extension Openable on Session {
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
     EmojiPlace() =>
-      'Pictures for messages and reactions, and GIFs for everyone here to send. '
+      'Pictures for messages and reactions, and GIFs '
+          '${_hasStickers ? 'and stickers ' : ''}for everyone here to send. '
           'The limits are about space on the disk of the server, and whoever '
           'runs it can change them.',
     InvitesPlace() => 'Ways to join that still work.',

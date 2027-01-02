@@ -285,6 +285,7 @@ class _LogViewState extends State<LogView> {
                       (_session.triesLater ||
                           key != 'moved_in' &&
                               !key.startsWith('event_') &&
+                              !key.startsWith('sticker_') &&
                               !key.startsWith('form_') &&
                               !key.startsWith('tournament_')))
                     key: value,
