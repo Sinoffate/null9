@@ -1195,3 +1195,29 @@ async fn only_the_right_record_moves_a_server(db: PgPool) {
     assert!(nobody.unwrap_err().contains("doesn't wait for that"));
     machines.end().await;
 }
+
+#[sqlx::test]
+async fn a_server_with_a_spare_does_not_work_in_the_home_network(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    let list = machines.on(1).dir.join("list");
+    let both = fs::read_to_string(&list).unwrap();
+    let mut alone: Value = serde_json::from_str(&both).unwrap();
+    alone["machines"].as_array_mut().unwrap().truncate(1);
+    fs::write(&list, alone.to_string()).unwrap();
+    machines.change(1).start();
+    machines.on(1).is("in_charge").await;
+    let ann = machines.on(1).with(&machines.ann);
+    let home = json!({ "at": { "address": "192.168.1.20", "port": 443 } });
+    ann.put("/home-network", home.clone()).await.ok(200);
+
+    // The host adds a spare.
+    fs::write(&list, both).unwrap();
+    assert_eq!(code(&ann.put("/home-network", home).await.ok(409)), "has_spare");
+    let started = Instant::now();
+    while ann.get("/home-network").await.ok(200)["at"] != Value::Null {
+        assert!(started.elapsed() < Duration::from_secs(20), "it is still on");
+        sleep(Duration::from_millis(500)).await;
+    }
+    assert_eq!(ann.get("/home-network").await.ok(200)["has_spare"], true);
+    machines.end().await;
+}

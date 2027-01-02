@@ -13,6 +13,7 @@ use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::capture::{self, Picture, Source};
+use crate::home;
 use crate::obs::receiver::{self, News};
 use crate::previews::{Previews, Small};
 use crate::process;
@@ -161,9 +162,10 @@ impl Session {
                 (Command::Preview(size), Some(share)) if !share.is_stream() => {
                     self.previews.turn(size);
                 }
-                (Command::Connect { address, token, track, sound }, Some(share))
+                (Command::Connect { address, token, track, sound, home }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
                 {
+                    home::is_at(home);
                     self.connect(address, token, track, sound);
                 }
                 (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {

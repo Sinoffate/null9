@@ -574,6 +574,27 @@ app itself does not contact that website. The person's browser opens the page af
 and claude.ai then sees their internet address. The address holds nothing about them or their
 server.
 
+## Without the internet
+
+A host can let the apps reach the server [in its home network](self-hosting.md#let-it-work-without-internet)
+while the internet is gone. It is off at first.
+
+- **Members learn the address of the machine in the home network,** and the port. It leads nowhere from outside. Each
+  app keeps it on its device, and forgets it when the host turns this off or the person signs out.
+- **The address proves nothing.** The same one can belong to a stranger's device in another network. So the app checks
+  the certificate there as it always does, for the server's **name** and never for the address. There is no
+  way around that check, and no button to connect anyway. This holds for every connection: requests, live updates, calls and the
+  part that shares a screen.
+- **Until the certificate fits, the app sends nothing of its own:** no sign-in, no token and no request. Whoever stands there
+  only sees the server's name, which TLS sends in the clear, and that someone asks for it.
+- **The app goes there only after a press** on "I'm at home", or when someone types an address. It stops as soon as the
+  server answers at its name again, or someone without the right certificate stands at the address. Then it takes another press.
+- **It says the same about everyone who can't prove to be the server,** whether or not that is a Null9 server.
+- **Certificates end.** To renew one, the machine needs the internet. Once it has ended, the app no longer connects, and
+  says why. It goes by the date of the last certificate that it checked itself, not by what the machine there says.
+- **Not together with a [spare server](spare-server.md).** The spare could take over for the people outside while the home
+  goes on with the main one, and both would take new messages.
+
 ## Updating a server from the app
 
 A host can let the people who run the server update it with a button in the app. It is off by

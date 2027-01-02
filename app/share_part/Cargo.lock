@@ -1988,10 +1988,13 @@ dependencies = [
 name = "null9-share"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "cc",
  "futures-util",
+ "http",
  "libc",
  "livekit",
+ "livekit-net",
  "livekit-protocol",
  "livekit-token",
  "prost",
@@ -2004,6 +2007,8 @@ dependencies = [
  "str0m-rust-crypto",
  "subtle",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
  "tungstenite",
  "windows-sys 0.61.2",
  "zeroize",
@@ -2324,6 +2329,16 @@ dependencies = [
  "prost",
  "prost-build",
  "serde",
+]
+
+[[package]]
+name = "pem"
+version = "4.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2562f7914a879222f3cd7641f89ed8f7f0d9784cd17252fb6ca092e7eab03560"
+dependencies = [
+ "base64 0.23.1",
+ "serde_core",
 ]
 
 [[package]]
@@ -2672,6 +2687,7 @@ version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e"
 dependencies = [
+ "pem",
  "ring",
  "rustls-pki-types",
  "time",

@@ -235,6 +235,7 @@ const OTHERS: &str = "
     invites: id code server_id created_at expires_at max_uses uses role_id
     join_sounds: id samples
     lockdowns: server_id until read_only
+    home_network: is_only address port
     locked_backups: version index updated_at
     login_renewals: session_id sealed_token service_session confirmed_at renewed_at next_at
         server_errors ends_at

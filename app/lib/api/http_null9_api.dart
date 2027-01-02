@@ -13,6 +13,9 @@ import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
+import '../home_network/home_place.dart';
+import '../home_network/home_setting.dart';
+import '../home_network/home_ways.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../direct/direct_api.dart';
@@ -47,7 +50,9 @@ typedef _Content = ({int size, Stream<List<int>> parts});
 
 class HttpNull9Api implements Null9Api, PartialFileSource {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
-    : _client = HttpClient()..connectionTimeout = timeout;
+    : _client = HttpClient()
+        ..connectionTimeout = timeout
+        ..connectionFactory = homeWays.connect;
 
   final ServerAddress address;
   final Duration timeout;
@@ -590,6 +595,25 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<List<HealthRow>> healthHistory() =>
       readAnswers(_ask('GET', '/health/history'), HealthRow.fromJson);
+
+  @override
+  Future<HomeSetting?> homeNetwork() async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/home-network'),
+        HomeSetting.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<HomeSetting> setHomeNetwork(HomePlace? place) => readAnswer(
+    _ask('PUT', '/home-network', body: {'at': place?.toJson()}),
+    HomeSetting.fromJson,
+  );
 
   @override
   Future<void> updateServer(Identity who, {Proof? proof}) =>

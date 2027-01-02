@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../home_network/home_part.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
@@ -158,6 +159,7 @@ class _HealthPageState extends State<HealthPage> {
       for (final warning in health.warnings) _note(warning, health, rows),
       _grid(_cards(health)),
       if (health.knowsBackups) ..._backups(context, health),
+      if (widget.session.triesLater) HomePart(session: widget.session),
       if (isPhone)
         OutlinedButton(
           onPressed: () =>

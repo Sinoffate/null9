@@ -7,6 +7,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/headset/headset_buttons.dart';
+import 'package:null9/home_network/home_ways.dart';
 import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -235,6 +236,9 @@ class OpenApp {
   PlexAccount? plex;
   SeerrAccounts? seerr;
 
+  /// What is in this person's network. Null for the real one.
+  HomeWays? homeWays;
+
   /// Private conversations. Null as in an app that has none, unless a test sets it before it
   /// opens the app.
   FakeDirect? direct;
@@ -302,6 +306,7 @@ class OpenApp {
       soundFiles: soundFiles,
       plex: plex,
       seerr: seerr,
+      homeWays: homeWays,
       makeDirect: direct == null ? null : (_) => direct!,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),

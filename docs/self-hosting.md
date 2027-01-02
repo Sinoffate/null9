@@ -888,6 +888,37 @@ though call encryption is designed to keep the sound from them.
 To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret` and `login-ca.pem`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
+### Let it work without internet
+
+If your line is down, people in the same network as the server can go on: calls, shared screens and chat. It is
+off at first, and so far works with Null9 on Windows and Linux. It comes after version 0.5.0. Until then,
+the app shows it only in a test version with "Try what comes after 0.5.0" turned on.
+
+1. Give the machine a fixed address in your router, for example 192.168.1.20.
+2. In the server's settings, open "Health" and turn on "Works in the home network".
+3. Enter that address, and the port that answers with HTTPS **in your network**. It is 443 if Null9 has the
+   machine for itself. Behind [your own web proxy](#if-the-machine-already-has-a-web-proxy), it is the
+   HTTPS port of that proxy, which can be another one than outside. On Unraid, Nginx Proxy Manager often has 18443. Don't enter
+   the port that you gave to `setup.sh`, because it has no HTTPS.
+
+To test the address, run this on another device in your network, with your own name and address. It
+must answer with a line about your server, and not with an error about a certificate:
+
+```sh
+curl --connect-to ::192.168.1.20:443 https://voice.example.org/api/v1/about
+```
+
+- **All members learn that address.** It leads nowhere from outside. Their apps keep it for the
+  day the internet is gone, so turn this on before that day.
+- **When the server doesn't answer,** the app asks if its machine is in this network. Whoever presses
+  "I'm at home" goes on there. At a LAN party, people can also type the address.
+- **It works as long as the certificate lasts,** which is some weeks without internet. The page "Health"
+  shows until when.
+- **Not together with [a spare](#keep-a-copy-on-a-second-machine).** Without internet, the spare would take over for the
+  people outside while your machine goes on at home, and messages would end up on two machines. Adding a spare turns this off.
+- People outside can't reach the server meanwhile. Invites by link, previews of links, updates and
+  a login service elsewhere wait for the internet too.
+
 ### Keep a copy on a second machine
 
 A second machine, the **spare**, can follow your server all the time: accounts, messages, shared
@@ -903,6 +934,8 @@ the spare [takes its place](#let-the-spare-take-over) when you say so. It never 
 - **It is no backup.** A mistake is on the spare within seconds, and what people delete is gone there
   within a minute. Keep [making backups](#back-up-every-night), on your server. On a spare, `backups.sh`
   refuses.
+- **The server then no longer works [without internet](#let-it-work-without-internet)** in your home network. Adding
+  a spare turns that off.
 
 What you need:
 

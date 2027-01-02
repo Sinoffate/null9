@@ -14,6 +14,8 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/free_times/free_times.dart';
 import 'package:null9/health/machine_health.dart';
+import 'package:null9/home_network/home_place.dart';
+import 'package:null9/home_network/home_setting.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
 import 'package:null9/permissions/http_permission_api.dart' show Ask;
@@ -1110,6 +1112,21 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<List<HealthRow>> healthHistory() async {
     _check('health history');
     return healthRows;
+  }
+
+  /// Null as from an old server.
+  HomeSetting? homeSetting;
+
+  @override
+  Future<HomeSetting?> homeNetwork() async {
+    _check('home network');
+    return homeSetting;
+  }
+
+  @override
+  Future<HomeSetting> setHomeNetwork(HomePlace? place) async {
+    _check('home network is ${place ?? 'off'}');
+    return homeSetting = HomeSetting(place: place);
   }
 
   /// Runs when the server is asked to update.

@@ -10,6 +10,8 @@ import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
+import '../home_network/home_place.dart';
+import '../home_network/home_setting.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../own_login/models.dart';
@@ -147,6 +149,13 @@ abstract interface class Null9Api implements FileSource {
 
   /// How it did in the last 7 days, oldest first.
   Future<List<HealthRow>> healthHistory();
+
+  /// Whether the server works in its home network without internet. Only for an administrator.
+  /// Null from a server that is too old for that.
+  Future<HomeSetting?> homeNetwork();
+
+  /// Tells the apps of all members where the server stands at home. Null turns that off.
+  Future<HomeSetting> setHomeNetwork(HomePlace? place);
 
   /// Asks for an update of the server, which ends all calls. Takes a proof if the
   /// account has a second step, like the changes to that.

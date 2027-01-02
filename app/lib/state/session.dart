@@ -28,6 +28,9 @@ import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../free_times/own_times.dart';
 import '../health/machine_health.dart';
+import '../home_network/at_home.dart';
+import '../home_network/home_place.dart';
+import '../home_network/home_ways.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
 import '../permissions/models.dart';
@@ -151,6 +154,7 @@ class Session extends ChangeNotifier {
     this.asksAboutLists = false,
     this._isTied = false,
     this.loginBrowser,
+    HomeWays? homeWays,
     this._onNewToken,
     bool Function()? sharesTyping,
     bool Function()? triesNext,
@@ -222,6 +226,15 @@ class Session extends ChangeNotifier {
     voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    if (_settings case final settings? when AtHome.isPossible) {
+      atHome = AtHome(
+        address: address,
+        accountId: account.id,
+        settings: settings,
+        onFound: tryNow,
+        ways: homeWays,
+      );
+    }
   }
 
   final ServerAddress address;
@@ -253,6 +266,13 @@ class Session extends ChangeNotifier {
   late final CallSigns signs;
 
   final Settings? _settings;
+
+  /// The way to the server in the home network. Null where the app can't go there.
+  AtHome? atHome;
+
+  void _learnHome(HomePlace? place) {
+    if (triesLater) atHome?.learn(place);
+  }
 
   /// The emoji that people send to streams.
   late final streamReactions = StreamReactions(
@@ -1376,7 +1396,9 @@ class Session extends ChangeNotifier {
 
   void _onUpdate(LiveUpdate update) {
     switch (update) {
-      case LiveReady(:final cursors):
+      case LiveReady(:final cursors, :final home):
+        atHome?.connected();
+        _learnHome(home);
         _missHealth();
         _notificationChanges.add(null);
         _settingsChanges.add(null);
@@ -1395,6 +1417,8 @@ class Session extends ChangeNotifier {
         _restsAt = at;
         _lookWhetherItRests();
         notifyListeners();
+      case LiveHomeNetwork(:final home):
+        _learnHome(home);
       case LiveHealth(:final warnings):
         _healthIsOver?.cancel();
         healthWarnings.value = warnings;
@@ -3523,6 +3547,7 @@ class Session extends ChangeNotifier {
     calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
+    atHome?.dispose();
     codeChecks.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();
