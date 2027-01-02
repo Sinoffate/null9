@@ -102,6 +102,7 @@ It keeps going to the container's log, with the limit of 30 MB that
 
 ## Left out
 
-- Sending logs or crash reports anywhere by itself
+- Sending logs or crash reports anywhere by itself. The server [can take one](server-api.md#telling-the-host-what-went-wrong)
+  that someone read and chose to send, and the app gets that with [#1107](https://github.com/Sinoffate/null9/issues/1107)
 - The logs of LiveKit, the media library and the share program, which write addresses
 - A more detailed level that logs more private things

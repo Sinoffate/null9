@@ -103,6 +103,7 @@ mod predictions;
 mod presence;
 mod previews;
 mod priority;
+mod problems;
 mod profiles;
 mod protection;
 mod quality;
@@ -170,6 +171,7 @@ pub struct Shared {
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     sound_checks: sound_check::Running,
+    problems: problems::Problems,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     stream_reactions: stream_reactions::StreamReactions,
@@ -256,6 +258,7 @@ impl App {
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             sound_checks: sound_check::Running::default(),
+            problems: problems::Problems::default(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             stream_reactions: stream_reactions::StreamReactions::default(),
@@ -378,6 +381,12 @@ fn router(app: App) -> Router {
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
         .route("/health/history", get(health::history))
+        .route("/problems", get(problems::list))
+        .route("/problems/settings", put(problems::change_settings))
+        .route("/problems/{problem}", get(problems::show).delete(problems::remove))
+        .route("/problems/{problem}/opened", put(problems::mark_opened))
+        .route("/problems/{problem}/pictures/{picture}", get(problems::picture))
+        .route("/me/problems", get(problems::list_own))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -801,6 +810,7 @@ fn router(app: App) -> Router {
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
+        .route("/api/v1/problems", post(problems::send))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

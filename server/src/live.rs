@@ -37,6 +37,7 @@ use crate::{
     own_login::ties::HOURS_WITHOUT,
     planned, pokes, predictions,
     presence::Present,
+    problems,
     quality::{self, Qualities},
     rounds, statuses, stream_reactions, table,
     talking::{self, Talkers},
@@ -134,6 +135,8 @@ enum ToApp {
     PicksChanged { server_id: Uuid, channel_id: Uuid },
     /// What the people who run this machine should know, replacing what was sent before.
     Health { warnings: Arc<Vec<health::Warning>> },
+    /// How many reports about faults the host has not opened yet, and the newest of these.
+    Problems(problems::News),
     /// Someone wants this person's attention.
     Poke {
         #[serde(flatten)]
@@ -302,6 +305,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut problems = app.problems.changed.subscribe();
     let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
@@ -318,6 +322,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         qualities: HashMap::new(),
         rests_at: None,
         warnings: Arc::default(),
+        problems: problems::News::default(),
     };
     let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
         End::Close(BAD_HELLO).log("app", opened);
@@ -388,6 +393,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 Ok(()) = warnings.changed() => {
                     feed.update_warnings().await?;
+                }
+                Ok(()) = problems.changed() => {
+                    feed.update_problems().await?;
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
@@ -515,6 +523,7 @@ struct Feed {
     rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
+    problems: problems::News,
 }
 
 /// What an app was last told about who is present in a server.
@@ -570,6 +579,7 @@ impl Feed {
         self.show_standing().await?;
         self.show_calls().await?;
         self.update_warnings().await?;
+        self.update_problems().await?;
         self.check_session().await?;
         self.tell_devices().await
     }
@@ -636,6 +646,15 @@ impl Feed {
             Some(message) => self.wire.send(&message).await,
             None => Ok(()),
         }
+    }
+
+    async fn update_problems(&mut self) -> Result<(), End> {
+        let news = problems::news_for(&self.app, self.wire.caller.user_id).await?;
+        if news != self.problems {
+            self.wire.send(&ToApp::Problems(news.clone())).await?;
+            self.problems = news;
+        }
+        Ok(())
     }
 
     async fn update_warnings(&mut self) -> Result<(), End> {

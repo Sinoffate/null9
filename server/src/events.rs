@@ -419,6 +419,8 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host
                  AND (closed_at < now() - interval '90 days'
                       OR created_at < now() - interval '1 year') LIMIT 5000))",
+        "DELETE FROM problems WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM problems WHERE created_at < now() - interval '90 days' LIMIT 100))",
         // They left the page before, at the latest a day after they were called off. A planned
         // stream did so an hour after its start.
         "DELETE FROM planned_events WHERE ctid = ANY(ARRAY(

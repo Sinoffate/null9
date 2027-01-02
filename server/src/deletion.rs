@@ -51,6 +51,7 @@ pub async fn delete_me(app: State, caller: Caller, Json(body): Json<Change>) -> 
     let stored: String = sqlx::query_scalar(query).bind(caller.user_id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     close(&app.db, caller.user_id, &stored, None).await?;
+    app.problems.have_changed();
     app.erase.notify_one();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -168,6 +169,7 @@ pub async fn close(
         "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
+        "DELETE FROM problems WHERE sender_id = $1",
         "DELETE FROM settings WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",

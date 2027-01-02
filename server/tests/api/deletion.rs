@@ -18,6 +18,7 @@ use crate::{
     looks::banner,
     picks,
     planned::{make, plan},
+    problems,
     profiles::picture,
     security_keys::add_with_code,
     sound_packs,
@@ -117,6 +118,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("planned_events.streamer_id", "goes with the row, and the planned stream for everyone"),
     ("planned_events.title", "goes with the row"),
     ("planned_events.words", "goes with the row"),
+    ("problems.did", "goes with the row"),
+    ("problems.happened", "goes with the row"),
+    ("problems.log", "goes with the row"),
+    ("problems.results", "goes with the row"),
+    ("problems.sender_id", "goes with the row, and its pictures with it"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
     ("report_files.name", "goes with the row, and the file with it"),
@@ -255,6 +261,9 @@ const OTHERS: &str = "
     pictures: id image
     planned_events: id server_id channel_id nonce starts_at ends_at old_starts_at called_off_at
         posted_in posted_seq stream_id
+    problem_pictures: problem_id position image
+    problem_settings: is_only is_on
+    problems: id is_named nonce version system size created_at opened
     emoji: id server_id name image created_at
     gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
@@ -501,6 +510,11 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     calling.join().await;
     calling.hear_of("call_create_group").await;
 
+    let mut problem = problems::problem("zanzibar is gone");
+    problem["did"] = json!("opened Zanzibar's night");
+    problem["log"] = json!("zanzibar.txt");
+    problem["results"] = json!([{ "name": "x", "result": "fails", "words": "zanzibar" }]);
+    zan.post("/problems", problem).await.ok(201);
     // A picture of someone else that they put on the wall, and one of their own.
     for person in [ann, zan] {
         let picture = person.announce(channel, "a.png", 5).await;

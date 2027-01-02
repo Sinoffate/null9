@@ -87,6 +87,7 @@ pub struct Limits {
     reports: Bucket<Uuid>,
     /// Apart from the others, so that nothing stands in the way of a serious one.
     host_reports: Bucket<Uuid>,
+    problems: Bucket<Uuid>,
     activity: Bucket<Uuid>,
     statuses: Bucket<Uuid>,
     /// Counts pictures.
@@ -171,6 +172,7 @@ impl Default for Limits {
             pokes_of_one: Bucket::new(3.0, 1.0 / 20.0),
             reports: Bucket::new(10.0, 1.0 / 300.0),
             host_reports: Bucket::new(10.0, 1.0 / 300.0),
+            problems: Bucket::new(10.0, 10.0 / 86_400.0),
             activity: Bucket::new(5.0, 0.25),
             statuses: Bucket::new(10.0, 1.0 / 20.0),
             // Nobody has to prove it, so without this one person could empty the wall.
@@ -334,6 +336,11 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    /// For telling the host what went wrong with Null9.
+    pub fn problem(&self, user: Uuid) -> Result<()> {
+        self.problems.take(user)
     }
 
     /// Making or changing one, which can notify someone.
