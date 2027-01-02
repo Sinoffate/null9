@@ -184,45 +184,8 @@ class _CatchUpViewState extends State<CatchUpView> {
   }
 
   Widget _heading(String channelId) {
-    final palette = context.palette;
     final place = _session.placeOf(channelId);
-    final muted = TextStyle(fontSize: 15, color: palette.muted);
-    return Padding(
-      padding: EdgeInsets.only(top: palette.headingTop, bottom: 8),
-      child: Semantics(
-        header: true,
-        child: Row(
-          spacing: 8,
-          children: [
-            Icon(
-              place?.channel.kind == ChannelKind.voice
-                  ? Icons.volume_up_outlined
-                  : Icons.tag,
-              size: 18,
-              color: palette.muted,
-            ),
-            Flexible(
-              child: Text.rich(
-                TextSpan(
-                  text: place?.channel.name ?? 'A channel',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  children: [
-                    if (place != null)
-                      TextSpan(
-                        text: '  ${place.server.name}',
-                        style: muted.copyWith(fontWeight: FontWeight.normal),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    return PlaceHeading(channel: place?.channel, server: place?.server);
   }
 
   Widget _row(CatchUpEntry entry) => Padding(

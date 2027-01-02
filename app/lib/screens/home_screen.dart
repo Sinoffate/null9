@@ -14,6 +14,7 @@ import '../call/card_decoding.dart';
 import '../call/watching.dart';
 import '../call_signs/call_signs.dart';
 import '../catch_up/catch_up_button.dart';
+import '../catch_up/catch_up_tabs.dart';
 import '../catch_up/catch_up_view.dart';
 import '../control/commands.dart';
 import '../control/program_news.dart';
@@ -60,8 +61,10 @@ import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../tasks/given_card.dart';
+import '../tasks/task.dart';
 import '../tasks/task_news.dart';
 import '../tasks/tasks_view.dart';
+import '../tasks/your_tasks.dart';
 import '../status/own_menu.dart';
 import '../sounds/tones.dart';
 import '../start/start_parts.dart';
@@ -932,12 +935,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Shows a task that someone gave this person, on whichever server it is.
   void _openGiven(GivenTask task) {
     widget.notifications.taskNews?.opened(task.id);
-    if (!_session.goToChannel(task.channelId)) return;
+    _goToTask(task.channelId, task.id);
+  }
+
+  void _openOwnTask(Task task) => _goToTask(task.channelId, task.id);
+
+  void _goToTask(String channelId, String taskId) {
+    if (!_session.goToChannel(channelId)) return;
     _showChannel();
-    _showTasks(_session.channel!, taskId: task.id);
+    _showTasks(_session.channel!, taskId: taskId);
   }
 
   void _showTask(String? taskId) => setState(() => _task = taskId);
+
+  /// Whether "Your tasks" is open on the page "Catch up".
+  bool _isOnOwnTasks = false;
+  bool get _showsOwnTasks => _isOnOwnTasks && _session.hasTasksAnywhere;
+
+  /// The tray counts what is for the person, so it leads there as long as there is any.
+  void _showCatchUp() {
+    if ((_session.catchUp?.count ?? 0) > 0) _isOnOwnTasks = false;
+    _show(_Pane.catchUp);
+  }
+
+  /// Puts the person's own tasks behind a tab beside [forYou], if there are tasks at all.
+  Widget _withTasks(Widget forYou) => !_session.hasTasksAnywhere
+      ? forYou
+      : CatchUpTabs(
+          isOnTasks: _isOnOwnTasks,
+          onTasks: (isOn) => setState(() => _isOnOwnTasks = isOn),
+          child: !_isOnOwnTasks
+              ? forYou
+              : YourTasks(
+                  session: _session,
+                  onOpen: _openOwnTask,
+                  onOpenMessage: (message) => unawaited(_openMessage(message)),
+                ),
+        );
 
   void _openPinned(Message message) {
     final staysBeside = _session.hasRoomForThread;
@@ -2025,14 +2059,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _Pane.catchUp when _session.catchUp != null => (
         'Catch up',
         isPhone ? '' : 'What was meant for you, on all servers',
-        CatchUpView(
-          session: _session,
-          catchUp: _session.catchUp!,
-          onOpen: _openMessage,
-          onDirect: () => switch (unreadChats(_session)) {
-            [final only] => _openChat(only),
-            _ => _openAllChats(),
-          },
+        _withTasks(
+          CatchUpView(
+            session: _session,
+            catchUp: _session.catchUp!,
+            onOpen: _openMessage,
+            onDirect: () => switch (unreadChats(_session)) {
+              [final only] => _openChat(only),
+              _ => _openAllChats(),
+            },
+          ),
         ),
       ),
       _Pane.threads => (
@@ -2114,7 +2150,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _hasWideHeader &&
                 mayPlanAnything(_session))
               PlanButton(_session),
-            if (_pane == _Pane.catchUp) AllSeenButton(_session.catchUp!),
+            if (_pane == _Pane.catchUp && !_showsOwnTasks)
+              AllSeenButton(_session.catchUp!),
             if (_pane == _Pane.friends)
               TextButton.icon(
                 onPressed: () => unawaited(showAddFriends(context, _session)),
@@ -2274,7 +2311,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onSettings: () => _openSettings(isPhone: true),
                 onStreamerMode: () => _showSettings(streamerPage),
                 onSearch: () => _show(_Pane.search),
-                onCatchUp: () => _show(_Pane.catchUp),
+                onCatchUp: _showCatchUp,
                 isPhone: true,
               ),
             )
@@ -2489,7 +2526,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       openCall: _openCall,
       openPage: (page) => switch (page) {
         InterfacePage.search => _show(_Pane.search),
-        InterfacePage.catchUp => _show(_Pane.catchUp),
+        InterfacePage.catchUp => _showCatchUp(),
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.events => _showEvents(),
@@ -2728,7 +2765,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onStreamerMode: () => _showSettings(streamerPage),
           areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
-          onCatchUp: () => _show(_Pane.catchUp),
+          onCatchUp: _showCatchUp,
           isCatchUpOpen: _pane == _Pane.catchUp,
           onServer: _closePane,
           onPeople: mayHavePeople

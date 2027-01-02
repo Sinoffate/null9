@@ -101,6 +101,7 @@ without the switch "Try what comes after 0.5.0", which
   take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
+- **Your tasks** from all your servers are in a tab of "Catch up", by channel. Tick them off right there.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
   can be looked up.
 - When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and

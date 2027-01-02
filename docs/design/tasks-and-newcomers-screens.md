@@ -61,6 +61,7 @@ For [#612](https://github.com/Sinoffate/null9/issues/612). The server's half is 
 ![Your own tasks from all channels](desktop-your-tasks.png)
 
 - **"Your tasks"** has those of all servers, by channel. One whose channel the person can no longer see is gone.
+  The tab is there once any of the servers has tasks. The tray counts only what is "For you", and opens on that as long as there is any.
 
 ![The tasks of a channel, making one, one task, and your own on Android](android-tasks.png)
 

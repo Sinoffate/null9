@@ -71,8 +71,8 @@ bool mayChangeTasks(Channel channel) => channel.may('send_messages');
 bool mayDeleteTasks(Channel channel) => channel.may('manage_messages');
 
 /// What can be done to a task, with a line that says what went wrong.
-class _Doing {
-  _Doing(BuildContext context, this.session, {required this.onOpenMessage})
+class TaskDoing {
+  TaskDoing(BuildContext context, this.session, {required this.onOpenMessage})
     : _messenger = ScaffoldMessenger.of(context);
 
   final Session session;
@@ -161,7 +161,7 @@ class _TasksViewState extends State<TasksView> {
 
   @override
   Widget build(BuildContext context) {
-    final doing = _Doing(
+    final doing = TaskDoing(
       context,
       widget.session,
       onOpenMessage: widget.onOpenMessage,
@@ -226,28 +226,11 @@ class _Back extends StatelessWidget {
   );
 }
 
-class _OpenList extends StatefulWidget {
-  const _OpenList({
-    required this.doing,
-    required this.channel,
-    required this.onOpen,
-    required this.onDone,
-  });
-
-  final _Doing doing;
-  final Channel channel;
-  final ValueChanged<Task> onOpen;
-  final VoidCallback onDone;
-
-  @override
-  State<_OpenList> createState() => _OpenListState();
-}
-
-class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
+/// What every list of open tasks does: a tick can be undone for a while, and what is new
+/// for this person counts as seen.
+mixin TaskListing<T extends StatefulWidget> on State<T> {
   /// How long a task that was ticked off stays, with the way to undo it.
   static const _undoFor = Duration(seconds: 8);
-
-  bool _onlyMine = false;
 
   /// Those ticked off here a moment ago.
   final Map<String, Task> _ticked = {};
@@ -256,23 +239,24 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
   /// New for this person when the list opened, or since. They stay marked until it closes.
   final Set<String> _fresh = {};
   final Map<String, FocusNode> _focus = {};
+  late final AppLifecycleListener _lifecycle;
 
-  Session get _session => widget.doing.session;
-  bool get _mayChange => mayChangeTasks(widget.channel);
+  TaskDoing get doing;
+
+  /// What the list shows now, in its order.
+  List<Task> get shownTasks;
+
+  Session get _session => doing.session;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _session.tasks.listed = widget.channel.id;
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => setState(() {}));
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    if (_session.tasks.listed == widget.channel.id) {
-      _session.tasks.listed = null;
-    }
+    _lifecycle.dispose();
     for (final timer in _leaving.values) {
       timer.cancel();
     }
@@ -282,29 +266,19 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => setState(() {});
-
   /// Someone who looks at another app has not seen anything.
   bool get _isLooking => switch (WidgetsBinding.instance.lifecycleState) {
     null || AppLifecycleState.resumed => true,
     _ => false,
   };
 
-  List<Task> _shown(TaskList tasks) {
-    final open = {for (final task in tasks.open) task.id: task};
-    final shown = {..._ticked, ...open}.values.toList()
-      ..sort((a, b) => a.madeAt.compareTo(b.madeAt));
-    if (!_onlyMine) return shown;
-    final ownId = _session.account.id;
-    return [
-      for (final task in shown)
-        if (task.assignedTo == ownId) task,
-    ];
-  }
+  /// [open] and those that were just ticked off, the oldest first.
+  List<Task> withTicked(List<Task> open) =>
+      {..._ticked, for (final task in open) task.id: task}.values.toList()
+        ..sort((a, b) => a.madeAt.compareTo(b.madeAt));
 
   Future<void> _tick(Task task) async {
-    final done = await widget.doing.change(task, isDone: true);
+    final done = await doing.change(task, isDone: true);
     if (done == null || !mounted) return;
     setState(() => _ticked[done.id] = done);
     _leaving[done.id]?.cancel();
@@ -315,10 +289,7 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
     _leaving.remove(id)?.cancel();
     if (!mounted) return;
     if (_focus[id]?.hasFocus ?? false) {
-      final shown = switch (_session.tasks.of(widget.channel.id)) {
-        final tasks? => _shown(tasks),
-        null => const <Task>[],
-      };
+      final shown = shownTasks;
       final at = shown.indexWhere((task) => task.id == id);
       final next =
           shown.elementAtOrNull(at + 1) ?? (at > 0 ? shown[at - 1] : null);
@@ -328,11 +299,19 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
   }
 
   Future<void> _undo(Task task) async {
-    final open = await widget.doing.change(task, isDone: false);
+    final open = await doing.change(task, isDone: false);
     if (open != null) _drop(task.id);
   }
 
-  void _see(List<Task> shown) {
+  /// To call with what is on screen, whenever it is built.
+  void onShown(List<Task> shown) {
+    final gone = _focus.keys.toSet().difference({
+      for (final task in shown) task.id,
+    });
+    for (final id in gone) {
+      final node = _focus.remove(id)!;
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+    }
     final news = [
       for (final task in shown)
         if (task.isNew) task,
@@ -344,6 +323,85 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
     });
   }
 
+  /// One of the tasks, with the way to undo a tick below it. With [isOwn] it goes without
+  /// saying whose it is.
+  List<Widget> rowOf(
+    Task task,
+    Channel channel, {
+    required ({int at, int of}) place,
+    required VoidCallback onOpen,
+    bool isOwn = false,
+  }) => [
+    TaskRow(
+      key: ValueKey(task.id),
+      session: _session,
+      task: task,
+      isNew: task.isNew || _fresh.contains(task.id),
+      isOwn: isOwn,
+      place: place,
+      focusNode: _focus.putIfAbsent(task.id, FocusNode.new),
+      onOpen: onOpen,
+      onTick: !mayChangeTasks(channel)
+          ? null
+          : () => unawaited(task.isDone ? _undo(task) : _tick(task)),
+      menu: taskMenu(context, doing, channel, task),
+    ),
+    if (_ticked.containsKey(task.id) && task.isDone)
+      TaskDoneBar(onUndo: () => unawaited(_undo(task))),
+  ];
+}
+
+class _OpenList extends StatefulWidget {
+  const _OpenList({
+    required this.doing,
+    required this.channel,
+    required this.onOpen,
+    required this.onDone,
+  });
+
+  final TaskDoing doing;
+  final Channel channel;
+  final ValueChanged<Task> onOpen;
+  final VoidCallback onDone;
+
+  @override
+  State<_OpenList> createState() => _OpenListState();
+}
+
+class _OpenListState extends State<_OpenList> with TaskListing<_OpenList> {
+  bool _onlyMine = false;
+
+  @override
+  TaskDoing get doing => widget.doing;
+  bool get _mayChange => mayChangeTasks(widget.channel);
+
+  @override
+  void initState() {
+    super.initState();
+    _session.tasks.listed = widget.channel.id;
+  }
+
+  @override
+  void dispose() {
+    if (_session.tasks.listed == widget.channel.id) {
+      _session.tasks.listed = null;
+    }
+    super.dispose();
+  }
+
+  @override
+  List<Task> get shownTasks {
+    final tasks = _session.tasks.of(widget.channel.id);
+    if (tasks == null) return const [];
+    final shown = withTicked(tasks.open);
+    if (!_onlyMine) return shown;
+    final ownId = _session.account.id;
+    return [
+      for (final task in shown)
+        if (task.assignedTo == ownId) task,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = _session.tasks;
@@ -351,7 +409,7 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
     final hasFailed = store.hasFailed(widget.channel.id);
     if (tasks == null) {
       return hasFailed
-          ? _Empty(
+          ? NoTasks(
               icon: Icons.warning_amber_rounded,
               title: 'The tasks could not be loaded',
               text: 'Check your connection.',
@@ -364,15 +422,8 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
     }
     final ownId = _session.account.id;
     final mine = tasks.open.where((task) => task.assignedTo == ownId).length;
-    final shown = _shown(tasks);
-    _see(shown);
-    final gone = _focus.keys.toSet().difference({
-      for (final task in shown) task.id,
-    });
-    for (final id in gone) {
-      final node = _focus.remove(id)!;
-      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
-    }
+    final shown = shownTasks;
+    onShown(shown);
     final muted = context.palette.muted;
     return ListView(
       padding: _inset(context),
@@ -429,7 +480,7 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
           ),
         const SizedBox(height: 8),
         if (shown.isEmpty)
-          _Empty(
+          NoTasks(
             icon: taskIcon,
             title: _onlyMine ? 'Nothing for you' : 'Nothing to do',
             text: _onlyMine
@@ -438,23 +489,13 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
                 ? 'Everything here is done.'
                 : 'No task was made here yet.',
           ),
-        for (final (at, task) in shown.indexed) ...[
-          TaskRow(
-            key: ValueKey(task.id),
-            session: _session,
-            task: task,
-            isNew: task.isNew || _fresh.contains(task.id),
+        for (final (at, task) in shown.indexed)
+          ...rowOf(
+            task,
+            widget.channel,
             place: (at: at + 1, of: shown.length),
-            focusNode: _focus.putIfAbsent(task.id, FocusNode.new),
             onOpen: () => widget.onOpen(task),
-            onTick: !_mayChange
-                ? null
-                : () => unawaited(task.isDone ? _undo(task) : _tick(task)),
-            menu: taskMenu(context, widget.doing, widget.channel, task),
           ),
-          if (_ticked.containsKey(task.id) && task.isDone)
-            _DoneBar(onUndo: () => unawaited(_undo(task))),
-        ],
         if (tasks.hasDone) ...[
           const Divider(height: 24),
           ListTile(
@@ -474,8 +515,8 @@ class _OpenListState extends State<_OpenList> with WidgetsBindingObserver {
 }
 
 /// Says that a task was ticked off, for as long as that can be undone here.
-class _DoneBar extends StatelessWidget {
-  const _DoneBar({required this.onUndo});
+class TaskDoneBar extends StatelessWidget {
+  const TaskDoneBar({super.key, required this.onUndo});
 
   final VoidCallback onUndo;
 
@@ -506,8 +547,7 @@ class _DoneBar extends StatelessWidget {
 /// The menu of one task.
 List<Widget> taskMenu(
   BuildContext context,
-  // ignore: library_private_types_in_public_api
-  _Doing doing,
+  TaskDoing doing,
   Channel channel,
   Task task,
 ) {
@@ -550,6 +590,7 @@ class TaskRow extends StatelessWidget {
     required this.session,
     required this.task,
     this.isNew = false,
+    this.isOwn = false,
     required this.place,
     this.focusNode,
     required this.onOpen,
@@ -560,6 +601,9 @@ class TaskRow extends StatelessWidget {
   final Session session;
   final Task task;
   final bool isNew;
+
+  /// Whether the list has only the person's own tasks, so that no row has to say so.
+  final bool isOwn;
 
   /// For a screen reader, which can't see how long the list is.
   final ({int at, int of}) place;
@@ -580,16 +624,18 @@ class TaskRow extends StatelessWidget {
     final name = task.assignedToName ?? '';
     final day = switch (task.doneAt) {
       final at? => doneText(at, now),
-      null => task.due == null ? null : dueText(task.due!, now),
+      null when task.due != null => dueText(task.due!, now),
+      null => isOwn ? 'No day' : null,
     };
     final title = titleOf(context, task);
     final tick = onTick;
     final said = [
       title,
       if (isNew) 'new for you',
-      person == null
-          ? 'nobody has it'
-          : 'for ${nameOrYou(person, name, ownId)}',
+      if (!isOwn)
+        person == null
+            ? 'nobody has it'
+            : 'for ${nameOrYou(person, name, ownId)}',
       if (day != null) '${day[0].toLowerCase()}${day.substring(1)}',
       if (!task.isDone) 'not done',
       '${place.at} of ${place.of}',
@@ -603,7 +649,9 @@ class TaskRow extends StatelessWidget {
             fontWeight: FontWeight.bold,
           ),
         ),
-      if (person == null)
+      if (isOwn)
+        ...const <Widget>[]
+      else if (person == null)
         Text('Nobody has it', style: small)
       else
         Row(
@@ -747,8 +795,9 @@ class TaskTick extends StatelessWidget {
 }
 
 /// Something to say where a list would be.
-class _Empty extends StatelessWidget {
-  const _Empty({
+class NoTasks extends StatelessWidget {
+  const NoTasks({
+    super.key,
     required this.icon,
     required this.title,
     required this.text,
@@ -795,7 +844,7 @@ class _DoneList extends StatefulWidget {
     required this.onBack,
   });
 
-  final _Doing doing;
+  final TaskDoing doing;
   final Channel channel;
   final ValueChanged<Task> onOpen;
   final VoidCallback onBack;
@@ -872,7 +921,7 @@ class _DoneListState extends State<_DoneList> {
         if (tasks == null && _problem == null)
           const Center(child: Text('Loading tasks…')),
         if (tasks != null && tasks.isEmpty)
-          const _Empty(
+          const NoTasks(
             icon: taskIcon,
             title: 'Nothing is done yet',
             text: 'What you tick off comes here.',
@@ -921,7 +970,7 @@ class _OneTask extends StatefulWidget {
     required this.onBack,
   });
 
-  final _Doing doing;
+  final TaskDoing doing;
   final Channel channel;
   final String taskId;
   final VoidCallback onBack;

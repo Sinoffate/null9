@@ -212,7 +212,7 @@ class TaskNews extends ChangeNotifier {
       task.isNew &&
       !task.isDone &&
       !_isHeldBack() &&
-      !(_isInFront() && _session.tasks.listed == task.channelId) &&
+      !(_isInFront() && _session.tasks.isListed(task.channelId)) &&
       !_settings.value.doNotDisturb &&
       _settings.value.levelFor(
             serverId: task.serverId,

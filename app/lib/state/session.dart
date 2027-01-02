@@ -2189,6 +2189,10 @@ class Session extends ChangeNotifier {
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
 
+  /// Whether any server of the person has tasks.
+  bool get hasTasksAnywhere =>
+      triesLater && _details.values.any((server) => server.hasTasks);
+
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
 
