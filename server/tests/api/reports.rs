@@ -173,8 +173,8 @@ async fn moderators_see_what_was_reported_but_never_by_whom(db: PgPool) {
 async fn a_report_about_a_moderator_goes_only_to_those_above(db: PgPool) {
     let s = Scene::start(db.clone()).await;
     let about = |who: &Client| json!({ "user_id": who.id, "reason": "harassment" });
-    let on_dan = s.report(&s.bob, about(&s.dan)).await;
     let mut news = [connect(&s.mo).await, connect(&s.mia).await, connect(&s.ann).await];
+    let on_dan = s.report(&s.bob, about(&s.dan)).await;
     let on_mo = s.report(&s.bob, about(&s.mo)).await;
     let on_mia = s.report(&s.bob, about(&s.mia)).await;
     let on_ann = s.report(&s.bob, about(&s.ann)).await;
@@ -185,7 +185,7 @@ async fn a_report_about_a_moderator_goes_only_to_those_above(db: PgPool) {
     assert_eq!(s.mo.get(&s.path("")).await.ok(200)["new"], 1);
     // The next thing that each of them hears is a message, after what they may know about.
     s.message(&s.dan, "hi").await;
-    for (live, expected) in news.iter_mut().zip([0, 1, 2]) {
+    for (live, expected) in news.iter_mut().zip([1, 2, 3]) {
         for _ in 0..expected {
             let changed = json!({ "type": "reports_changed", "server_id": s.id, "is_new": true });
             assert_eq!(live.next().await, changed);
