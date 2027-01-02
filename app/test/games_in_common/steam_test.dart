@@ -64,6 +64,46 @@ void main() {
       }
     });
 
+    test('asks without a key which games are for several people', () async {
+      says(200, {
+        'response': {
+          'store_items': [
+            {
+              'appid': 7,
+              'categories': {
+                'supported_player_categoryids': [2, 38],
+              },
+            },
+            {
+              'appid': 8,
+              'categories': {
+                'supported_player_categoryids': [2],
+              },
+            },
+            {'appid': 9, 'success': 15},
+            {
+              'appid': 10,
+              'categories': {'supported_player_categoryids': 'odd'},
+            },
+            // Nobody asked about this one.
+            {
+              'appid': 11,
+              'categories': {
+                'supported_player_categoryids': [1],
+              },
+            },
+            'odd',
+          ],
+        },
+      });
+      expect(await steam.forSeveral([7, 8, 9, 10]), {7});
+      final (address, key) = requests.single;
+      expect(key, isNull);
+      expect(address.queryParameters['input_json'], contains('{"appid":7}'));
+      says(200, {'response': <String, Object>{}});
+      await expectLater(steam.forSeveral([7]), throwsA(SteamException.offline));
+    });
+
     /// What every failure looks like to the person. None of it may name the key.
     Future<String> failure() async {
       try {
@@ -295,6 +335,46 @@ void main() {
       hold.complete();
       await asking;
       expect((keys.saved, ann.last), (null, null));
+    });
+
+    test('remembers which games are for several people', () async {
+      final ann = link();
+      await ann.findSeveral();
+      expect(steam.askedAbout, isEmpty);
+      steam
+        ..several = {7}
+        ..games = [
+          const SharedGame('Hollow Hills', steamApp: 7),
+          for (var at = 100; at < 250; at++) SharedGame('$at', steamApp: at),
+        ];
+      await connect(ann);
+      steam.failure = SteamException.offline;
+      await ann.findSeveral();
+      expect(ann.forSeveral, isEmpty);
+      steam.failure = null;
+      steam.askedAbout.clear();
+      await ann.findSeveral();
+      expect([for (final part in steam.askedAbout) part.length], [100, 51]);
+      expect(ann.forSeveral, {'hollowhills'});
+      await link().findSeveral();
+      expect(steam.askedAbout, hasLength(2));
+      now = now.add(const Duration(days: 30));
+      await ann.findSeveral();
+      expect(steam.askedAbout, hasLength(4));
+    });
+
+    test('keeps no sign for someone who disconnected meanwhile', () async {
+      final ann = link();
+      await connect(ann);
+      steam.several = {7};
+      final hold = steam.hold = Completer();
+      final finding = ann.findSeveral();
+      await pumpEventQueue();
+      await ann.disconnect();
+      hold.complete();
+      await finding;
+      expect(ann.forSeveral, isEmpty);
+      expect(settings.choice<String>('my_games.steam_several.ann'), isNull);
     });
 
     test('disconnecting forgets the key and the games', () async {

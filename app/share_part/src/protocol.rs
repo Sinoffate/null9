@@ -1,5 +1,5 @@
 //! What the app and the share part say to each other: one line of JSON for each message. Only
-//! the pixels of a preview are no text.
+//! the pixels of a preview and of a cover are no text.
 //!
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
@@ -71,6 +71,8 @@ pub enum Command {
     /// Also give the app small pictures of what is captured, of at most this size, or stop
     /// that. Not for a stream, which OBS shows itself.
     Preview(Option<PreviewSize>),
+    /// Show this instead of the screen from now on, or the screen again. Not for a stream.
+    Cover(Option<Covering>),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -95,10 +97,10 @@ impl Command {
             Command::Connect { track, sound, .. } => {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
-            Command::Preview(Some(PreviewSize { width, height })) => {
-                (1..=LONGEST.0).contains(width) && (1..=LONGEST.1).contains(height)
-            }
+            Command::Preview(Some(size)) => size.makes_sense(),
+            Command::Cover(Some(Covering { picture: Some(size), .. })) => size.makes_sense(),
             Command::Encoders
+            | Command::Cover(_)
             | Command::Format(_)
             | Command::Hold(_)
             | Command::Preview(None)
@@ -175,6 +177,27 @@ pub enum Format {
 pub struct PreviewSize {
     pub width: u32,
     pub height: u32,
+}
+
+impl PreviewSize {
+    fn makes_sense(self) -> bool {
+        (1..=LONGEST.0).contains(&self.width) && (1..=LONGEST.1).contains(&self.height)
+    }
+}
+
+/// What viewers see instead of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Covering {
+    /// Red, green and blue.
+    pub color: [u8; 3],
+    /// The size of a picture for the middle, if there is one. Right after this line come its
+    /// pixels, with four bytes for each: red, green, blue, and one that means nothing.
+    #[serde(default)]
+    pub picture: Option<PreviewSize>,
+    /// Viewers go on hearing the computer. Otherwise they hear nothing of it meanwhile.
+    #[serde(default)]
+    pub keeps_sound: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -307,6 +330,11 @@ pub enum Report {
     Connected,
     /// Pictures go out, encrypted with the key in use.
     Encrypted,
+    /// No picture of the screen waits for the media library's encoder any more. If the library does
+    /// not confirm it, this comes after a second anyway. What was encoded before can still wait to
+    /// be sent on a slow connection, or be on its way to the viewers. If it is uncovered or covered
+    /// anew before this, it is left out.
+    Covered,
     /// A small picture of what is captured. Right after this line come its pixels, with four
     /// bytes for each.
     Preview { width: u32, height: u32 },
@@ -480,6 +508,20 @@ mod tests {
                 format!(r#"{{"n":1,"do":{{"preview":{{"width":{width},"height":{height}}}}}}}"#);
             assert!(read(&line).is_err(), "{line}");
         }
+        assert_eq!(read(r#"{"n":1,"do":{"cover":null}}"#), Ok(Command::Cover(None)));
+        let mut covering = Covering { color: [255, 0, 7], picture: None, keeps_sound: false };
+        assert_eq!(
+            read(r#"{"n":1,"do":{"cover":{"color":[255,0,7]}}}"#),
+            Ok(Command::Cover(Some(covering)))
+        );
+        covering.picture = Some(PreviewSize { width: 1920, height: 1080 });
+        covering.keeps_sound = true;
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"cover":{"color":[255,0,7],"picture":{"width":1920,"height":1080},"keeps_sound":true}}}"#
+            ),
+            Ok(Command::Cover(Some(covering)))
+        );
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }
@@ -505,6 +547,11 @@ mod tests {
         for line in [
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":""}}}"#,
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
+            r#"{"n":1,"do":{"cover":{}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0]}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,256]}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,0],"picture":{"width":0,"height":1}}}}"#,
+            r#"{"n":1,"do":{"cover":{"color":[0,0,0],"picture":{"width":1920,"height":1081}}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
             r#"{"n":1,"do":{"open":{"port":47009,"password":"short"}}}"#,
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":""}}}"#,
@@ -593,6 +640,7 @@ mod tests {
             r#"{"is":"chosen","width":640,"height":360}"#
         );
         assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
+        assert_eq!(text(Report::Covered), r#"{"is":"covered"}"#);
         assert_eq!(
             text(Report::Encoders {
                 work: vec![Encoder::Nvenc, Encoder::Card],

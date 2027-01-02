@@ -762,6 +762,17 @@ async fn the_voice_channel_goes_only_once_it_is_over_and_empty(db: PgPool) {
     s.cat.get(&format!("/incidents/{}", it.id)).await.ok(404);
 }
 
+/// Opens one, for tests of what else comes to its text channel. `who` has to own the server. Answers
+/// with its id and that channel.
+pub async fn open(who: &Client, server: &str) -> (String, String) {
+    let role = who.give_role(server, who, json!([])).await;
+    let body = json!({
+        "line": "The door is stuck", "role_id": role, "in_charge": who.id, "nonce": Uuid::new_v4(),
+    });
+    let it = who.post(&format!("/servers/{server}/incidents"), body).await.ok(201);
+    (text(&it["id"]), text(&it["channel_id"]))
+}
+
 /// What an address is for, when nobody can use it in a closed channel or everybody still can.
 const REFUSED: &[&str] = &[
     "POST /channels/{channel}/messages",
@@ -781,7 +792,11 @@ const REFUSED: &[&str] = &[
     "POST /channels/{channel}/files",
     "PUT /files/{file}/content",
     "POST /channels/{channel}/gifs",
+    "PUT /channels/{channel}/ai",
+    "PATCH /game-news/{game}",
+    "POST /messages/{message}/ask",
     "PUT /messages/{message}/decision",
+    "PUT /messages/{message}/quote",
     "POST /messages/{message}/previews",
     "PUT /messages/{message}/vote",
     "POST /messages/{message}/poll/end",
@@ -796,6 +811,9 @@ const STILL_WORKS: &[&str] = &[
     "DELETE /messages/{message}",
     "POST /channels/{channel}/messages/delete",
     "DELETE /messages/{message}/previews/{preview}",
+    "DELETE /messages/{message}/celebration",
+    "DELETE /game-news/{game}",
+    "DELETE /messages/{message}/ask",
     "DELETE /counters/{counter}",
     "DELETE /tournaments/{tournament}",
     "DELETE /tournaments/{tournament}/me",
@@ -803,10 +821,14 @@ const STILL_WORKS: &[&str] = &[
     "DELETE /files/{file}/words",
     "DELETE /tasks/{task}",
     "DELETE /decisions/{decision}",
+    "DELETE /quotes/{quote}",
     "DELETE /incidents/{incident}/entries/{entry}",
     // Managing the channel itself.
     "PATCH /channels/{channel}",
     "DELETE /channels/{channel}",
+    "PUT /channels/{channel}/background",
+    "DELETE /channels/{channel}/background",
+    "PUT /channels/{channel}/background/picture",
     "POST /channels/{channel}/overrides/copy",
     "PUT /channels/{channel}/overrides/{role}",
     "PUT /channels/{channel}/overrides/members/{user}",
@@ -818,6 +840,7 @@ const STILL_WORKS: &[&str] = &[
     // The channel has to learn of every copy that someone saves.
     "POST /channels/{channel}/copy",
     // Only for the person, who sees or hears of it alone.
+    "POST /channels/{channel}/shared",
     "PUT /channels/{channel}/read",
     "PUT /channels/{channel}/notifications",
     "PUT /channels/{channel}/notifications/mute",
@@ -825,10 +848,13 @@ const STILL_WORKS: &[&str] = &[
     "PUT /messages/{message}/read",
     "PUT /tasks/{task}/seen",
     "PUT /incidents/{incident}/seen",
+    "POST /channels/{channel}/ai/answers",
     // Only for a picture that is not sent yet.
     "PUT /files/{file}/words",
     // Only for private messages.
     "POST /files/{file}/have",
+    // Only for what was said out loud, which is in no channel.
+    "PUT /quotes/{quote}/answer",
     // Whether it is over.
     "POST /incidents/{incident}/end",
     "POST /incidents/{incident}/open-again",
@@ -970,6 +996,7 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
     // What else an address starts with is not in one channel.
     let elsewhere = [
         "me",
+        "ai",
         "servers",
         "conversations",
         "events",
@@ -1041,6 +1068,16 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
         let times = free_times::ask(who, channel).await;
         sets.push((who, message, pinned, task, counter, cup, file, entry, poll, times));
     }
+    let game = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO game_news (id, server_id, channel_id, app_id, name, only_updates)
+         SELECT $1, server_id, id, 1, 'x', true FROM channels WHERE id::text = $2",
+    )
+    .bind(game)
+    .bind(channel)
+    .execute(&s.server.db)
+    .await
+    .unwrap();
     let mut live = s.bob.live(json!({})).await;
     live.next_of("ready").await;
     it.end(ann, json!({})).await.ok(200);
@@ -1081,10 +1118,18 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 json!({ "gif_id": Uuid::new_v4() }),
             ),
             (
+                "PUT /channels/{channel}/ai",
+                format!("/channels/{channel}/ai"),
+                json!({ "allowed": true }),
+            ),
+            ("PATCH /game-news/{game}", format!("/game-news/{game}"), json!({ "name": "y" })),
+            ("POST /messages/{message}/ask", format!("/messages/{message}/ask"), Value::Null),
+            (
                 "PUT /messages/{message}/decision",
                 format!("/messages/{message}/decision"),
                 json!({ "line": "y" }),
             ),
+            ("PUT /messages/{message}/quote", format!("/messages/{message}/quote"), Value::Null),
             (
                 "POST /messages/{message}/previews",
                 format!("/messages/{message}/previews"),

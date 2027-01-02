@@ -111,9 +111,14 @@ impl Window {
 
 /// Runs the share part as the app does, which passes on nothing else of its environment.
 fn run() -> App {
+    App::run(&mut command())
+}
+
+fn command() -> Command {
     let root = std::env::var_os("SystemRoot").unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_null9-share"));
-    App::run(command.env_clear().env("SystemRoot", root))
+    command.env_clear().env("SystemRoot", root);
+    command
 }
 
 fn start(window: &Window, encoder: &str) -> App {
@@ -188,6 +193,22 @@ async fn shares_a_window_that_the_card_encodes() {
         assert_eq!(preview.color(), [200, 200, 0, 255]);
     }
 
+    // The card draws what covers the share, and the app sees it too. The window has a U of 40.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    let (right, wrong) = (friend.right(), friend.wrong.load(Relaxed));
+    let previews = app.look(1920, 1080).await;
+    assert!(previews.len() >= 10, "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    assert_eq!(friend.right(), right);
+    assert!(friend.wrong.load(Relaxed) > wrong + 10);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
+
     app.say(json!({ "limit": limits(90) }));
     app.wait(2).await;
     friend.sees_more().await;
@@ -203,6 +224,33 @@ async fn shares_a_window_that_the_card_encodes() {
     app.expect(json!({ "is": "ended", "why": "capture_ended" }));
     app.end();
     friend.sees_it_leave().await;
+}
+
+/// A game can fill the memory of the graphics card. The picture stops while the share is covered, and
+/// must come back afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_after_a_cover_that_the_card_can_not_draw() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let window = Window::open();
+    let mut app = App::run(command().env("DRAWS_NO_COVER", "1"));
+    app.say(start_with(json!({ "window": window.0 }), "card"));
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    // What was sent before can still be on its way.
+    app.wait(1).await;
+    let seen = || (friend.right(), friend.wrong.load(Relaxed));
+    let before = seen();
+    // Longer than the capture may fail before the share ends.
+    app.wait(5).await;
+    assert_eq!(seen(), before);
+    app.say(json!({ "cover": null }));
+    friend.sees_more().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

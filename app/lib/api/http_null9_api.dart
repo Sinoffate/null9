@@ -1150,6 +1150,62 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask('POST', '/streams/$streamId/end');
 
   @override
+  Future<List<Counter>> counters(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/counters'),
+    (json) => listOf(json['counters'], Counter.fromJson),
+  );
+
+  @override
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/counters',
+      body: {'name': name, 'number': number},
+    ),
+    Counter.fromJson,
+  );
+
+  @override
+  Future<void> count(String counterId, CounterStep step) =>
+      _ask('POST', '/counters/$counterId/count', body: {'step': step.name});
+
+  @override
+  Future<void> changeCounter(String counterId, {String? name, int? number}) =>
+      _ask(
+        'PATCH',
+        '/counters/$counterId',
+        body: {'name': ?name, 'number': ?number},
+      );
+
+  @override
+  Future<void> removeCounter(String counterId) =>
+      _ask('DELETE', '/counters/$counterId');
+
+  @override
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  ) => readAnswer(
+    _ask(
+      'PUT',
+      '/streams/$streamId/counter',
+      body: {'counter_id': counterId, 'corner': corner.id},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> hideCounter(String streamId) => readAnswer(
+    _ask('DELETE', '/streams/$streamId/counter'),
+    Message.fromJson,
+  );
+
+  @override
   Future<void> follow(String rootId, {required bool isFollowing}) =>
       _ask('PUT', '/messages/$rootId/follow', body: {'following': isFollowing});
 
@@ -1496,6 +1552,27 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   );
 
   @override
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  }) => readAnswer(
+    _ask('PUT', '/me/look', body: {'name_effect': nameEffect, 'frame': frame}),
+    Account.fromJson,
+  );
+
+  @override
+  Future<Account> setBanner(Uint8List banner) =>
+      readAnswer(_send('PUT', '/me/banner', banner), Account.fromJson);
+
+  @override
+  Future<Account> removeBanner() =>
+      readAnswer(_ask('DELETE', '/me/banner'), Account.fromJson);
+
+  @override
+  Future<Uint8List> readBanner(String bannerId) =>
+      _readAll('/banners/$bannerId', maxBannerBytes);
+
+  @override
   Future<List<SharedGame>> myGames() => readAnswer(
     _ask('GET', '/me/games'),
     (json) => [
@@ -1682,6 +1759,43 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) =>
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
+
+  @override
+  Future<void> knock(String channelId, {String message = ''}) => _ask(
+    'PUT',
+    '/channels/$channelId/call/knock',
+    body: {'message': message},
+  );
+
+  @override
+  Future<void> takeKnockBack(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/call/knock');
+
+  @override
+  Future<OwnKnockNews?> ownKnock(String channelId) async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/channels/$channelId/call/knock'),
+        (json) => (
+          letInBy: json['let_in_by'] as String?,
+          secondsLeft: json['seconds_left'] as int,
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<Knock>> knocks(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/call/knocks'),
+    Knock.fromJson,
+  );
+
+  @override
+  Future<void> letIn(String channelId, String userId) =>
+      _ask('POST', '/channels/$channelId/call/knocks/$userId/let-in');
 
   @override
   Future<void> poke(String serverId, String userId, {String message = ''}) =>

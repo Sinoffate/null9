@@ -32,8 +32,14 @@ Int16List _words(double height, double pitch) {
   return sound;
 }
 
-/// Adds the microphone [name] of someone who talks this loud, where 1 is all there is.
-Future<void> addTalker(String name, double height, [double pitch = 200]) async {
+/// Adds the microphone [name] of someone who talks this loud, where 1 is all there is. Their
+/// [room] makes a steady noise. The answer makes them stop talking.
+Future<void Function()> addTalker(
+  String name,
+  double height, [
+  double pitch = 200,
+  double room = 0,
+]) async {
   await addMicrophoneInRoom(name);
   final player = await Process.start('pacat', [
     '--device=${name}Room',
@@ -43,7 +49,16 @@ Future<void> addTalker(String name, double height, [double pitch = 200]) async {
     '--latency-msec=30',
   ]);
   player.stdin.done.ignore();
-  final words = _words(height, pitch).buffer.asUint8List();
+  final random = Random(1);
+  final noise = Int16List.fromList([
+    for (var i = 0; i < _rate * 5 ~/ 2; i++)
+      ((random.nextDouble() * 2 - 1) * room * 32767).round(),
+  ]);
+  final words = _words(height, pitch);
+  for (final (i, sound) in noise.indexed) {
+    words[i] = (words[i] + sound).clamp(-32768, 32767);
+  }
+  var isTalking = true;
   var isOver = false;
   addTearDown(() {
     isOver = true;
@@ -52,11 +67,12 @@ Future<void> addTalker(String name, double height, [double pitch = 200]) async {
   unawaited(() async {
     try {
       while (!isOver) {
-        player.stdin.add(words);
+        player.stdin.add((isTalking ? words : noise).buffer.asUint8List());
         await player.stdin.flush();
       }
     } on Object {
       // The test is over.
     }
   }());
+  return () => isTalking = false;
 }

@@ -40,6 +40,7 @@ before opening a server to the public.
 | That a picture of theirs has to stay off the wall, or that they were told that it is up. It does not say who took it off | Its message or their account is deleted |
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
+| Pictures they chose as the background of a channel. Everyone who can see the channel can see one | Someone with permission replaces or removes it, or the channel or their account is deleted. Leaving the server does not remove it |
 | GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
 | What they wrote on the game shelf of a server, with files and pictures | Someone with permission deletes or replaces it, and 30 more days pass, or their account is deleted. Leaving the server does not remove it |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
@@ -52,16 +53,25 @@ before opening a server to the public.
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
 | That they saved a copy of a channel, and when. Everyone who can read the channel sees it | The channel or their account is deleted |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
+| A message of the day that they wrote | Its last day, someone with permission replaces or removes it, or their account is deleted |
+| Which message of the day they saw last, and whether they still have to see the welcome page | Leaving that server |
+| What others typed that they said, for the [quote book](server-api.md#quotes). It shows there only after their yes, and they can turn it off for a server | They, whoever typed it or a moderator take it out, they turn off being quoted, they leave the server, or their account is deleted. Without a yes, the words go once they say no, and after 30 days at the latest |
+| Whom they asked about a quote, and when, so that nobody is asked too often | 30 days, or one of the two accounts is deleted |
+| Which quotes they saved, and when. A quote from a message keeps no copy of it | The quote is taken out, its message is deleted, or their account is deleted. A quote of someone else then stays without their name |
+| Which of their messages they took out of the quote book, so that nobody saves them again | The message or their account is deleted |
 | Which messages they marked as decisions, when, and the line they wrote about each | They or a moderator take the mark off, or the channel or their account is deleted. After their account is deleted, the decision stays without their name and line. A line with words from a message goes with that message |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
 | When [something broke](server-api.md#something-broke): that they opened it, were in charge, took over, ended it or opened it again, with the time. Lines they typed into its timeline, and which messages they added. Whoever can see the channel can see it | The channel is deleted. Their account is deleted: the entries stay without them, and their lines are emptied. They or a moderator take out what they added. The line that says what is wrong becomes the name and topic of the channel, and stays with it |
 | That they were told that something broke and have not seen it | They see it, it is over, they leave the server, or the channel or their account is deleted |
 | That they were the last to change a [counter](server-api.md#counters), without the time | Someone else changes it, the counter or channel is deleted, or their account is deleted |
+| That they asked [the host's own AI](own-ai.md) something, the answers, and which messages each answer was given | The question, the answer or one of those messages is deleted, or the account of whoever wrote one is |
+| That they allowed the AI in a channel or turned it off there | The channel or their account is deleted. The line in the channel then stays without their name |
 | That they put themselves on the list of [who picks next](server-api.md#who-picks-next) in a voice channel, their place on it, the day of their last turn and what they chose then. Only the last turn is kept, and whoever can see the channel can see it | They take themselves off or leave the server, a moderator takes them off, or the channel or their account is deleted |
 | Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
-| Memberships, roles and notification settings | Leaving that server |
+| Days of the year that they want [celebrated](server-api.md#celebrations), with up to 60 characters of their own, and whether their years as a member count. It is optional, and off at first. The server never asks for a year or what the day is, and refuses a year. Nobody else sees the list, but on the day everyone who can see the server's channel for it reads the entry | They remove it, which takes it out of earlier messages too, they leave that server, or their account is deleted |
+| Memberships, roles, notification settings and whether others may quote them | Leaving that server |
 | How they set up the app, such as its look and which channel groups they closed, so that [all their devices are alike](security-model.md#settings-on-all-devices). Only they can see it | Their account is deleted. Turning it off on a device leaves what is there |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | What they ticked off in the list of what they missed | 30 days after the tick. Sooner if the message or their account is deleted, or if they stop following the thread. "All seen" is also forgotten when they leave the server |
@@ -81,6 +91,12 @@ before opening a server to the public.
 | Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
 | The name that a [guest](guests.md) typed, the pass they used, and a hash of their token | The pass ends, for whatever reason. The server deletes them within a minute. The log keeps for 90 days that a pass was made and used, without the name |
 | Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
+
+If the host connects [their own AI](own-ai.md) and allows it in a channel, questions and the thread around
+them go to a model that the host runs, without names. The Null9 server passes it nothing else about a
+person. But people can write anything into a message, and what that program keeps or passes on is up to the
+host. If it runs at a company, the host gives that company what children write, which can bring duties of its
+own. It starts turned off, on the machine and in every channel, and each channel says that it is allowed.
 
 The server does not record calls. A [voice message](security-model.md#voice-messages) in a channel
 is different: it is a recording that the host keeps and can listen to, until someone deletes it.

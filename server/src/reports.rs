@@ -268,6 +268,12 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     if there.server_id != access.server_id || message.deleted {
         return Err(Error::NotFound);
     }
+    if message.kind.is_some() {
+        return Err(Error::Conflict(
+            "No person wrote that. Whoever asked the AI can delete its answer, and so can a \
+             moderator.",
+        ));
+    }
     // Hiding it would take away what tells the channel of the copy. It says nothing of its own.
     copies::refuse_change(&message)?;
     // Without what the server adds for older apps.

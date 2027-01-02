@@ -13,6 +13,7 @@ import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
@@ -48,6 +49,8 @@ import '../voice_input/voice_settings.dart';
 import '../call_check/check_window.dart';
 import '../theme/sign_shapes.dart';
 import 'call_places.dart';
+import '../type_to_talk/reading_sign.dart';
+import '../type_to_talk/type_to_talk.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
@@ -55,6 +58,7 @@ import 'closed_sign.dart';
 import 'encryption_sign.dart';
 import 'hold_to_talk.dart';
 import 'more_below.dart';
+import 'night_voice_parts.dart';
 import 'message_tile.dart' show timeOf;
 import 'one_hand.dart';
 import 'parts.dart';
@@ -263,7 +267,8 @@ class CallActions {
           _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls, _settings)
+          canShare(_calls, _settings) &&
+          !_session.isVisiting
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -617,6 +622,9 @@ class CallBar extends StatelessWidget {
     required this.onWatch,
     this.onSoundboard,
     this.soundboardKey,
+    this.talk,
+    this.onTypeToTalk,
+    this.typeToTalkKey,
     this.whispers,
     this.starter,
     this.isPhone = false,
@@ -644,6 +652,15 @@ class CallBar extends StatelessWidget {
 
   /// The key that does the same.
   final String? soundboardKey;
+
+  /// Says what is read while the box is closed. Null while it is open.
+  final TypeToTalk? talk;
+
+  /// Opens or closes the box to type to talk. Null where there is none.
+  final VoidCallback? onTypeToTalk;
+
+  /// The key that opens it.
+  final String? typeToTalkKey;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -724,6 +741,13 @@ class CallBar extends StatelessWidget {
           text: 'Sleep timer…',
           onTap: () => showSleepWindow(context, sleepTimer),
         ),
+      if (onTypeToTalk case final open? when isIn)
+        MoreEntry(
+          icon: readsOutIcon,
+          text: 'Type to talk',
+          trailing: typeToTalkKey,
+          onTap: open,
+        ),
       if (onSoundboard case final open? when isIn)
         MoreEntry(
           icon: Icons.play_circle_outline,
@@ -796,7 +820,9 @@ class CallBar extends StatelessWidget {
         calls.streaming.state,
         calls.viewerVoice.state,
         calls.cameras,
+        calls.nightVoice.state,
         session.signs,
+        session.knocks,
         priority,
         recordings,
         whispers,
@@ -891,6 +917,10 @@ class CallBar extends StatelessWidget {
                   style: TextStyle(fontSize: 14, color: palette.listText),
                 ),
         );
+        final reading = switch (talk) {
+          final talk? when isIn => ReadingSign(talk: talk),
+          _ => null,
+        };
         final music = isIn && state.isForMusic
             ? opens(
                 Row(
@@ -908,6 +938,7 @@ class CallBar extends StatelessWidget {
                 ),
               )
             : null;
+        final night = NightVoiceLine.of(calls.nightVoice);
         final whisperReady = switch (whispers) {
           final whispers? when isIn => WhisperReady(whispers: whispers),
           _ => null,
@@ -935,7 +966,12 @@ class CallBar extends StatelessWidget {
           onChange: actions.changeCamera,
         );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
-        final question = isIn && session.signs.question != null
+        final question =
+            isIn &&
+                (!isCallOpen || !session.knocks.isPageOpen) &&
+                KnockPanel.isFor(context, session)
+            ? KnockPanel(session: session, channel: channel, onOpen: onOpen)
+            : isIn && session.signs.question != null
             ? SignQuestionPanel(
                 session: session,
                 stopCamera: actions.stopCamera,
@@ -1004,9 +1040,11 @@ class CallBar extends StatelessWidget {
               ],
             ),
             if (isIn) microphone,
+            ?night,
             ProgramNews(session: session),
             if (!isTitleAbove) ?started,
             ?seen,
+            ?reading,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
@@ -1143,6 +1181,7 @@ class CallBar extends StatelessWidget {
                     if (isIn) opens(HeardByViewers(session: session)),
                     if (!isTyping) ...[
                       ?question,
+                      ?night,
                       ?ownSigns,
                       ?sleeps,
                       ?started,
@@ -1231,7 +1270,7 @@ class CallBar extends StatelessWidget {
               ),
             WhoSign(checks: session.codeChecks),
             cameraProblems,
-            if (!isTyping) ...[?ownSigns, ?question],
+            if (!isTyping) ...[?night, ?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
             if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
@@ -1241,6 +1280,7 @@ class CallBar extends StatelessWidget {
                     MicrophoneSign.isSilent(state)))
               microphone,
             if (isIn) opens(HeardByViewers(session: session)),
+            ?reading,
             ProgramNews(session: session),
             ArrivalNews(checks: session.codeChecks),
             if (!isTyping)

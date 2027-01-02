@@ -49,9 +49,15 @@ abstract interface class SteamApi {
 
   /// The number of the account that calls its profile [name].
   Future<String> idOf(String name, {required String key});
+
+  /// Which of these [games] are for several people, at most [mostAtOnce] of them. It needs no key.
+  Future<Set<int>> forSeveral(List<int> games);
+
+  static const mostAtOnce = 100;
 }
 
-/// Asks at the one address that Steam documents, and nowhere else.
+/// Asks at the one address that Steam documents, and nowhere else. Only the question of
+/// [forSeveral] is not in Steam's documents, so it may stop working.
 class HttpSteam implements SteamApi {
   HttpSteam({Uri? address, this.timeout = const Duration(seconds: 30)})
     : _address = address ?? Uri.https('api.steampowered.com');
@@ -95,8 +101,39 @@ class HttpSteam implements SteamApi {
     };
   }
 
+  /// What Steam's store calls the ways to play with others: multi-player, co-op, a shared
+  /// screen, a local network, and so on.
+  static const _withOthers = {1, 9, 20, 24, 27, 36, 37, 38, 39, 47, 48, 49};
+
+  @override
+  Future<Set<int>> forSeveral(List<int> games) async {
+    final answer = await _ask('/IStoreBrowseService/GetItems/v1/', null, {
+      'input_json': jsonEncode({
+        'ids': [
+          for (final game in games) {'appid': game},
+        ],
+        // It does not answer without one. What we read is the same everywhere.
+        'context': {'country_code': 'US'},
+      }),
+    });
+    final items = answer['store_items'];
+    if (items is! List) throw SteamException.offline;
+    return {
+      for (final item in items)
+        if (item
+            case {
+              'appid': final int game,
+              'categories': {
+                'supported_player_categoryids': final List<Object?> ways,
+              },
+            }
+            when games.contains(game) && ways.any(_withOthers.contains))
+          game,
+    };
+  }
+
   /// The key goes into a header, because addresses end up in errors and logs.
-  Future<Json> _ask(String path, String key, Map<String, String> query) async {
+  Future<Json> _ask(String path, String? key, Map<String, String> query) async {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       return await () async {
@@ -105,7 +142,7 @@ class HttpSteam implements SteamApi {
         );
         // It could lead the key elsewhere.
         request.followRedirects = false;
-        request.headers.set('x-webapi-key', key);
+        if (key != null) request.headers.set('x-webapi-key', key);
         final response = await request.close();
         switch (response.statusCode) {
           case 200:

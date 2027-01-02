@@ -54,6 +54,7 @@ const _labels = {
   'max_people': 'Most people',
   'sound_mode': 'Sound',
   'sound_kbps': 'Bitrate in kbps',
+  'allows_visitors': 'People inside can let others in',
   'slow_mode_seconds': 'Slow mode',
   'form_only': 'New messages need the form',
   'fields': 'Fields',

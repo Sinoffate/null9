@@ -45,6 +45,13 @@ struct Null9Wanted {
   int32_t small_height;
   // If no encoder makes this one, it is H.264.
   Null9Format format;
+  // Counts how often the share was covered or uncovered.
+  uint64_t turn;
+  // Encode this instead of what is captured, unless it is null: blue, green, red and one more
+  // byte for each pixel. It has the shape of what is captured, and is only there during the call.
+  const uint8_t* cover;
+  int32_t cover_width;
+  int32_t cover_height;
 };
 
 struct Null9Picture {
@@ -64,6 +71,9 @@ struct Null9Picture {
   Null9Format format;
   int32_t encoded_width;
   int32_t encoded_height;
+  // The turn that was wanted when the picture went into the encoder, and whether it is the cover.
+  uint64_t turn;
+  bool is_cover;
 };
 
 enum Null9State : int32_t {

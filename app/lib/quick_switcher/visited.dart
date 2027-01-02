@@ -10,8 +10,7 @@ class VisitedPlaces {
     _session.addListener(_onSession);
     _arrivals = _session.arrivals.listen((arrived) {
       if (arrived.message.threadRootId != null) return;
-      _news.remove(arrived.channel.id);
-      _news.add(arrived.channel.id);
+      _news[arrived.channel.id] = arrived.message.createdAt;
     });
     // Not while the screen that makes this is built, because it listens to the settings.
     scheduleMicrotask(() {
@@ -25,8 +24,7 @@ class VisitedPlaces {
 
   bool _isDisposed = false;
 
-  /// The ids of channels with new messages since the app started, the newest last.
-  final _news = <String>{};
+  final _news = <String, DateTime>{};
 
   /// More than the switcher lists, because some may be gone, and these also come first when
   /// someone searches.
@@ -44,9 +42,9 @@ class VisitedPlaces {
   List<String> get keys =>
       _settings.choice<String>(_name)?.split('\n') ?? const [];
 
-  /// Ids of channels, those with the newest messages first. Without those from before the
-  /// app started, because the server does not say when their messages came.
-  List<String> get withNews => _news.toList().reversed.toList();
+  /// When the last message came in the channel with this id. Null for one from before the
+  /// app started, because the server does not say when that was.
+  DateTime? newsAt(String channelId) => _news[channelId];
 
   void add(String key) {
     // Nobody should find a list that was kept before they had any use of it.

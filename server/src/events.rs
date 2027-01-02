@@ -172,6 +172,25 @@ pub enum Personal {
     BadgesChanged {
         server_id: Uuid,
     },
+    /// Someone else saved something that the person said.
+    Quoted {
+        server_id: Uuid,
+        quote_id: Uuid,
+    },
+    /// Someone typed what the person said, and asks whether it may go into the quote book.
+    QuoteQuestion {
+        server_id: Uuid,
+        question_id: Uuid,
+    },
+    /// The person saw the message of the day of this server, or is done with its welcome page.
+    WelcomeSeen {
+        server_id: Uuid,
+    },
+    /// The person has seen the new quotes about them, answered a question about one, or changed
+    /// whether others may quote them.
+    QuotesChanged {
+        server_id: Uuid,
+    },
     /// Something that they can see on the game shelf of this server.
     ShelfChanged {
         server_id: Uuid,
@@ -189,6 +208,8 @@ pub enum Event {
     PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
+    /// The welcome page or the message of the day.
+    WelcomeChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
@@ -239,6 +260,7 @@ impl Event {
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
+            Event::WelcomeChanged => ("welcome_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
@@ -468,11 +490,16 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        "DELETE FROM quote_questions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM quote_questions WHERE asked_at < now() - interval '30 days'
+             LIMIT 5000))",
         // Longer than `bulk_delete` counts, so that one that goes on keeps its numbers.
         "DELETE FROM deletions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM daily_messages WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM daily_messages WHERE ends_at < now() LIMIT 5000))",
         "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
         "DELETE FROM caught_up_polls WHERE ctid = ANY(ARRAY(
