@@ -435,6 +435,7 @@ pub(super) mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::area::Scope;
 
     /// Its first frame, a key frame, ends at the zeros here.
     const STILL: &[u8] = include_bytes!("../../../tests/still.h264").split_at(2300).0;
@@ -554,6 +555,7 @@ pub(super) mod tests {
     }
 
     pub const WANTED: Wanted = Wanted {
+        scope: Scope::Whole,
         frame_rate: 60,
         height: None,
         kbps: 8000,

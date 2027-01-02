@@ -232,6 +232,20 @@ class HdrShareImpl : public HdrShare {
     CURSORINFO mouse = {};
     mouse.cbSize = sizeof(mouse);
     const bool is_shown = GetCursorInfo(&mouse) && mouse.flags == CURSOR_SHOWING;
+    SetThreadDpiAwarenessContext(before);
+    const auto lies = Lies();
+    if (!is_shown || !lies) return std::nullopt;
+    const RECT whole = {lies->left, lies->top, lies->right, lies->bottom};
+    const POINT at = mouse.ptScreenPos;
+    if (!PtInRect(&whole, at)) return std::nullopt;
+    return Place{(at.x - whole.left + 0.5) / (whole.right - whole.left),
+                 (at.y - whole.top + 0.5) / (whole.bottom - whole.top)};
+  }
+
+  std::optional<Bounds> Lies() const override {
+    // As in `Mouse`.
+    const auto before =
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     RECT whole = {};
     bool is_known = false;
     if (window_) {
@@ -245,10 +259,8 @@ class HdrShareImpl : public HdrShare {
       whole = about.rcMonitor;
     }
     SetThreadDpiAwarenessContext(before);
-    const POINT at = mouse.ptScreenPos;
-    if (!is_shown || !is_known || !PtInRect(&whole, at)) return std::nullopt;
-    return Place{(at.x - whole.left + 0.5) / (whole.right - whole.left),
-                 (at.y - whole.top + 0.5) / (whole.bottom - whole.top)};
+    if (!is_known) return std::nullopt;
+    return Bounds{whole.left, whole.top, whole.right, whole.bottom};
   }
 
   int32_t failure() const override { return failure_; }

@@ -23,9 +23,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorInfo,
-    GetMessageW, MSG, PostMessageW, RegisterClassW, SWP_NOMOVE, SWP_NOZORDER, SetCursorPos,
-    SetWindowPos, WM_CLOSE, WNDCLASSW, WS_POPUP, WS_VISIBLE,
+    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW,
+    GetCursorInfo, GetMessageW, GetWindowRect, HWND_TOPMOST, MSG, PostMessageW, RegisterClassW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos, WM_CLOSE,
+    WNDCLASSW, WS_POPUP, WS_VISIBLE,
 };
 use windows_sys::w;
 
@@ -74,6 +75,14 @@ impl Window {
         let window = opened.recv().unwrap();
         assert_ne!(window, 0);
         Self(window)
+    }
+
+    /// Moves it to where no other window of these tests is, above everything else.
+    fn stand_alone(&self, (left, top): (i32, i32)) {
+        let flags = SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: the window is open.
+        let done = unsafe { SetWindowPos(self.0 as HWND, HWND_TOPMOST, left, top, 0, 0, flags) };
+        assert_ne!(done, 0);
     }
 
     fn resize(&self, width: i32, height: i32) {
@@ -434,6 +443,73 @@ async fn enlarges_the_part_around_the_mouse() {
     app.say(json!({ "cover": null }));
     app.wait(1).await;
     assert!(corners.lock().unwrap().iter().all(|light| *light > 120));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_only_a_part_of_a_screen() {
+    for encoder in ["card", "processor"] {
+        let room = room();
+        // The darkest dot of each picture. Inside the frame it is yellow, and around it blue.
+        let darkest = Arc::new(Mutex::new(vec![]));
+        let keeps = darkest.clone();
+        let look = move |picture: &I420Buffer| {
+            let least = *picture.data().0.iter().min().unwrap();
+            // The media library sends empty pictures until it gets one.
+            if least > 0 {
+                keeps.lock().unwrap().push(least);
+            }
+        };
+        let friend = Viewer::join_and_look(&room, "friend", &[(0, FIRST)], look).await;
+        let (left, top) = (50, 410);
+        let window = Window::open();
+        window.stand_alone((left, top));
+        let mut app = run();
+        let mut command = start_with(json!({ "screen": 0 }), encoder);
+        command["start"]["in_part"] = json!(true);
+        app.say(command);
+        while app.reports.is_empty() {
+            assert!(app.read(Instant::now() + Duration::from_secs(5)));
+        }
+        let chosen = app.reports.pop_front().unwrap();
+        assert_eq!(chosen["is"], "chosen");
+        let of = json!([chosen["width"], chosen["height"]]);
+        app.join(&room);
+        app.say(json!({ "use": { "slot": 0 } }));
+        app.wait(1).await;
+        assert!(darkest.lock().unwrap().is_empty(), "{encoder}: there was no frame yet");
+        app.say(json!({ "look": true }));
+        let previews = app.look(1920, 1080).await;
+        assert!(!previews.is_empty() && previews.len() < 4, "{}", previews.len());
+        app.say(json!({ "look": false }));
+
+        for (across, down) in [(160, 90), (40, 30)] {
+            let (right, bottom) = (across + 320, down + 180);
+            window.show_only(RECT { left: across, top: down, right, bottom });
+            app.wait(1).await;
+            app.say(json!({ "area": { "left": left + across, "top": top + down,
+                "width": 320, "height": 180, "of": of } }));
+            app.say(json!({ "cover": null }));
+            friend.sees_more().await;
+            app.wait(1).await;
+            let all = std::mem::take(&mut *darkest.lock().unwrap());
+            assert!(all.len() > 3 && all.iter().all(|light| *light > 120), "{encoder}: {all:?}");
+            // SAFETY: the name ends with a zero, and there is room for the place.
+            let (line, place) = unsafe {
+                let mut place = RECT::default();
+                let line = FindWindowW(w!("Null9PartLine"), null());
+                GetWindowRect(line, &raw mut place);
+                (line, place)
+            };
+            assert!(!line.is_null() && place.right > place.left, "there is no line");
+            // A bright cover, so that it is no dark dot either.
+            app.say(json!({ "cover": { "color": [255, 255, 255] } }));
+            app.wait(1).await;
+            darkest.lock().unwrap().clear();
+        }
+        app.write(json!("stop"));
+        app.end();
+        window.close();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

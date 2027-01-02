@@ -6,9 +6,10 @@ use std::slice;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use livekit::webrtc::prelude::I420Buffer;
+use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 
 use super::{Picture, Ruled, Show, Wanted, number_of};
+use crate::area::{Area, Scope};
 use crate::cover::Mark;
 use crate::previews::{LONGEST, Previews, Small, fit};
 use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
@@ -21,6 +22,7 @@ const NVENC: i32 = 1;
 const OTHER_CARD: i32 = 2;
 const AUTOMATIC: i32 = 3;
 const SMALL: i32 = 4;
+const WITHHELD: i32 = 5;
 const GOES_ON: i32 = 0;
 const SAME_AS_BEFORE: i32 = 2;
 
@@ -42,6 +44,7 @@ struct RawWanted {
     key_frame: bool,
     small_width: i32,
     small_height: i32,
+    small_is_whole: bool,
     format: i32,
     turn: u64,
     cover: *const u8,
@@ -50,6 +53,13 @@ struct RawWanted {
     light_height: i32,
     light_kbps: i32,
     light_key_frame: bool,
+    is_in_part: bool,
+    area_left: i32,
+    area_top: i32,
+    area_width: i32,
+    area_height: i32,
+    area_of_width: i32,
+    area_of_height: i32,
     part_left: f32,
     part_top: f32,
     part_size: f32,
@@ -144,7 +154,7 @@ impl Capture {
     fn next(
         &mut self,
         wanted: &Wanted,
-        small: Option<PreviewSize>,
+        small: SmallWanted,
         cover: Option<&Drawn>,
         part: Part,
         due: Instant,
@@ -152,13 +162,17 @@ impl Capture {
     ) -> Went {
         let wait = due.saturating_duration_since(Instant::now());
         let number = |value: u32| value.try_into().unwrap_or(i32::MAX);
+        // Without a width, nothing goes out.
+        let nothing = Area { left: 0, top: 0, width: 0, height: 0, of: (0, 0) };
+        let area = if let Scope::Part(area) = wanted.scope { area } else { nothing };
         let wanted = RawWanted {
             frame_rate: number(wanted.frame_rate),
             height: wanted.height.map_or(0, number),
             kbps: number(wanted.kbps),
             key_frame: wanted.key_frame,
-            small_width: small.map_or(0, |most| number(most.width)),
-            small_height: small.map_or(0, |most| number(most.height)),
+            small_width: small.most.map_or(0, |most| number(most.width)),
+            small_height: small.most.map_or(0, |most| number(most.height)),
+            small_is_whole: small.is_whole,
             format: number_of(wanted.format),
             turn: wanted.turn,
             cover: cover.map_or(null(), |cover| cover.data.as_ptr()),
@@ -167,6 +181,13 @@ impl Capture {
             light_height: wanted.light.map_or(0, |light| number(light.height)),
             light_kbps: wanted.light.map_or(0, |light| number(light.kbps)),
             light_key_frame: wanted.light.is_some_and(|light| light.key_frame),
+            is_in_part: wanted.scope != Scope::Whole,
+            area_left: number(area.left),
+            area_top: number(area.top),
+            area_width: number(area.width),
+            area_height: number(area.height),
+            area_of_width: number(area.of.0),
+            area_of_height: number(area.of.1),
             part_left: part.left as f32,
             part_top: part.top as f32,
             part_size: part.size as f32,
@@ -181,6 +202,14 @@ impl Capture {
             _ => Went::Ended,
         }
     }
+}
+
+/// A small picture to make.
+#[derive(Clone, Copy, Default)]
+struct SmallWanted {
+    most: Option<PreviewSize>,
+    /// Of the whole screen, whatever goes out.
+    is_whole: bool,
 }
 
 /// How one turn of the capture went.
@@ -235,6 +264,10 @@ struct Taker<'a> {
     has_new: bool,
     /// The size of the last picture, before the card made it smaller.
     captured: Option<(u32, u32)>,
+    /// What may go out of the pictures that come now.
+    scope: Scope,
+    /// What the last call asked for. If the processor encodes, we have to make it.
+    small: SmallWanted,
     /// Whether the last picture came from the graphics card.
     is_encoded: bool,
 }
@@ -252,7 +285,9 @@ extern "C" fn take(taker: *mut c_void, picture: *const RawPicture) {
     }
     // SAFETY: as above.
     if let Some(picture) = unsafe { taker.read(picture) } {
-        taker.is_encoded = matches!(picture, Picture::Encoded { .. });
+        if !matches!(picture, Picture::Withheld { .. }) {
+            taker.is_encoded = matches!(picture, Picture::Encoded { .. });
+        }
         taker.show(Some(picture));
         taker.has_started = true;
         taker.has_new = true;
@@ -269,13 +304,25 @@ impl Taker<'_> {
     /// The picture must be as card.h says.
     unsafe fn read(&mut self, raw: &RawPicture) -> Option<Picture> {
         let captured = (raw.width.try_into().ok()?, raw.height.try_into().ok()?);
-        self.captured = Some(captured);
         let encoder = match raw.encoder {
+            WITHHELD => return Some(Picture::Withheld { screen: captured }),
             NVENC => Encoder::Nvenc,
             OTHER_CARD => Encoder::Card,
-            // SAFETY: the same.
-            _ => return Some(Picture::Plain(unsafe { copy(raw, captured) })),
+            _ => {
+                // SAFETY: the same.
+                let mut whole = unsafe { copy(raw, captured) };
+                if let SmallWanted { most: Some(most), is_whole: true } = self.small {
+                    self.previews.give(Small::of(&mut whole, most));
+                }
+                let scope = self.scope;
+                let Some(picture) = scope.cut(whole) else {
+                    return Some(Picture::Withheld { screen: captured });
+                };
+                self.captured = Some((picture.width(), picture.height()));
+                return Some(Picture::Plain { picture, scope });
+            }
         };
+        self.captured = Some(captured);
         let format = [Format::H264, Format::H265, Format::Av1]
             .into_iter()
             .find(|format| number_of(*format) == raw.format)?;
@@ -360,6 +407,8 @@ impl super::Source for super::Desktop {
             has_started: false,
             has_new: false,
             captured: None,
+            scope: Scope::Nothing,
+            small: SmallWanted::default(),
             is_encoded: false,
         };
         let mut drawn = None;
@@ -369,11 +418,20 @@ impl super::Source for super::Desktop {
             let mut wanted = taker.wanted.clone();
             wanted.format = taker.ruled.instead_of(wanted.format);
             taker.wanted.clear_key_frames();
-            // The caller makes them from plain pictures.
-            let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
+            let now = Instant::now();
+            let small = match previews.is_whole_due(now) {
+                Some(most) => SmallWanted { most: Some(most), is_whole: true },
+                // The caller makes them from plain pictures.
+                None if taker.is_encoded => {
+                    SmallWanted { most: previews.is_due(now), is_whole: false }
+                }
+                None => SmallWanted::default(),
+            };
+            (taker.scope, taker.small) = (wanted.scope, small);
             drawn = Drawn::next(drawn, &wanted, taker.captured);
             // Nobody needs to know where the mouse is at other times.
             let mouse = if wanted.zoom { capture.mouse() } else { None };
+            let mouse = mouse.and_then(|place| wanted.scope.place(place));
             let part = zoom.next(wanted.zoom, mouse, Instant::now());
             let interval = Duration::from_secs(1) / wanted.frame_rate;
             next += interval;
