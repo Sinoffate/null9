@@ -9,7 +9,7 @@ on:
       - "app/integration_test/video_colors_test.dart"
       - ".github/workflows/hw-show.yml"
   push:
-    branches: [main, claude/project-thread-mxbi3l]
+    branches: [main]
     paths:
       - "app/native/hw_show/**"
       - "app/native/webrtc/built.json"
