@@ -66,7 +66,52 @@ class _Holes extends StatefulWidget {
   State<_Holes> createState() => _HolesState();
 }
 
-class _HolesState extends State<_Holes> {
+class _HolesState extends State<_Holes> with _Places {
+  @override
+  Widget build(BuildContext context) =>
+      ClipPath(clipper: _AllBut(_places), child: widget.child);
+}
+
+/// Keeps a large window off what is [InReach]: it gets the largest part of the room above,
+/// below or beside that.
+class OffInReach extends StatefulWidget {
+  const OffInReach({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<OffInReach> createState() => _OffInReachState();
+}
+
+class _OffInReachState extends State<OffInReach> with _Places {
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: _spared(MediaQuery.sizeOf(context)),
+    child: widget.child,
+  );
+
+  EdgeInsets _spared(Size size) {
+    if (_places.isEmpty) return EdgeInsets.zero;
+    final taken = _places
+        .reduce((one, other) => one.expandToInclude(other))
+        .intersect(Offset.zero & size);
+    if (taken.isEmpty) return EdgeInsets.zero;
+    double room(EdgeInsets spared) {
+      final left = spared.deflateSize(size);
+      return left.width * left.height;
+    }
+
+    return [
+      EdgeInsets.only(bottom: size.height - taken.top),
+      EdgeInsets.only(top: taken.bottom),
+      EdgeInsets.only(left: taken.right),
+      EdgeInsets.only(right: size.width - taken.left),
+    ].reduce((best, other) => room(other) > room(best) ? other : best);
+  }
+}
+
+/// Where everything that is [InReach] is now.
+mixin _Places<T extends StatefulWidget> on State<T> {
   List<Rect> _places = const [];
 
   @override
@@ -87,10 +132,6 @@ class _HolesState extends State<_Holes> {
   bool _isSame(List<Rect> places) =>
       places.length == _places.length &&
       Iterable.generate(places.length).every((at) => places[at] == _places[at]);
-
-  @override
-  Widget build(BuildContext context) =>
-      ClipPath(clipper: _AllBut(_places), child: widget.child);
 }
 
 class _AllBut extends CustomClipper<Path> {

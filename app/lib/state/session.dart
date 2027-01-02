@@ -44,6 +44,7 @@ import '../incidents/incidents.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
 import '../pause_card/pause_card.dart';
+import '../screen_part/share_frame.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart' show giveBadges, makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
@@ -268,6 +269,8 @@ class Session extends ChangeNotifier {
       );
     }
     calls.state.addListener(_onCallState);
+    // It has to hear of a changed screen, also when nothing shows it.
+    shareFrame;
     _cameraNews;
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
@@ -306,6 +309,15 @@ class Session extends ChangeNotifier {
 
   /// Enlarges it for viewers.
   late final shareZoom = ShareZoom(calls, callState);
+
+  /// Keeps the frame, if they share only a part of their screen.
+  late final shareFrame = ShareFrame(
+    calls,
+    callState,
+    pauseCard,
+    _settings,
+    hasChannel: (channelId) => _serverOf(channelId) != null,
+  );
 
   /// Whether the call on this device belongs to another session. Then nothing here may take
   /// it for its own.
@@ -3853,6 +3865,7 @@ class Session extends ChangeNotifier {
     bool withSound = false,
     bool tellFollowers = false,
     bool isPlanned = true,
+    PickPart? pickPart,
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
@@ -3877,6 +3890,7 @@ class Session extends ChangeNotifier {
       withSound: withSound,
       tellFollowers: tellFollowers,
       isPlanned: isPlanned,
+      pickPart: pickPart,
     );
   }
 
@@ -4485,6 +4499,7 @@ class Session extends ChangeNotifier {
     rounds.dispose();
     timer.dispose();
     codeChecks.dispose();
+    shareFrame.dispose();
     _ownCall.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();

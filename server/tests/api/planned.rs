@@ -129,7 +129,8 @@ async fn people_plan_events_and_say_that_they_come(db: PgPool) {
         "id": id, "channel_id": s.voice, "made_by": s.ann.id, "title": "Raid",
         "words": "Bring food", "starts_at": start.format(&Rfc3339).unwrap(), "ends_at": null,
         "old_starts_at": null, "called_off": false, "called_off_by": null, "people": [],
-        "post": null, "reminder": null, "may_change": true, "is_stream": false
+        "post": null, "reminder": null, "may_change": true, "is_stream": false,
+        "spots": null, "standing_by_any": []
     });
     assert_eq!(made, expected);
     // Sent again after a lost reply.

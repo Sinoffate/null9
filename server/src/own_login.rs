@@ -154,6 +154,9 @@ struct Newcomer {
     invite: Option<String>,
     username: String,
     display_name: Option<String>,
+    /// As for `/invites/accept`.
+    #[serde(default)]
+    knows_checks: bool,
 }
 
 #[derive(Deserialize)]
@@ -556,7 +559,7 @@ async fn new_account(
     })?;
     ties::tie(db, account.id, &held.sign_in().person).await?;
     if let Some(invite) = &newcomer.invite {
-        invites::redeem(db, invite, account.id).await?;
+        invites::redeem(db, invite, account.id, newcomer.knows_checks).await?;
     }
     Ok(account)
 }

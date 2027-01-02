@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use livekit::webrtc::prelude::I420Buffer;
+use null9_share::area::Scope;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::cover::Mark;
 use null9_share::obs::h264::{Frame, Rebuilder};
@@ -120,7 +121,7 @@ impl Source for MadeUp {
                 }
                 let (number, picture) = waiting.pop_front().unwrap();
                 self.write_down(number);
-                show(Some(Picture::Plain(enlarged(picture, part))))
+                show(Some(Picture::Plain { picture: enlarged(picture, part), scope: Scope::Whole }))
             };
             part = zoom.next(wanted.zoom, None, Instant::now());
             thread::sleep(Duration::from_secs(1) / wanted.frame_rate);

@@ -561,7 +561,7 @@ async fn finish(
 
 /// Whoever is in charge, and people who may open one. Seeing its channel is checked already.
 fn require_leading(incident: &Incident, access: &Access) -> Result<()> {
-    if incident.in_charge == Some(access.user_id) && access.timed_out_until.is_none() {
+    if incident.in_charge == Some(access.user_id) && !access.only_reads() {
         return Ok(());
     }
     access.require(Permissions::OPEN_INCIDENTS)

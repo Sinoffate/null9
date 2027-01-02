@@ -279,6 +279,19 @@ impl TestServer {
         sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&self.db).await.unwrap();
     }
 
+    /// Makes someone a member who can only read for now, or ends that.
+    pub async fn only_reads(&self, who: &Client, only_reads: bool) {
+        sqlx::query(
+            "UPDATE members SET writes_at = CASE WHEN $2 THEN now() + interval '1 hour' END
+             WHERE user_id::text = $1",
+        )
+        .bind(&who.id)
+        .bind(only_reads)
+        .execute(&self.db)
+        .await
+        .unwrap();
+    }
+
     pub async fn stop(&mut self) {
         self.stop.take().unwrap().send(()).unwrap();
         self.running.take().unwrap().await.unwrap().unwrap();

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     backgrounds::set_picture,
-    boards,
+    boards, can_help,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::{self, Device, accept},
@@ -63,6 +63,18 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("channels.ai_allowed_by", "emptied"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
+    ("cost_entries.paid_by", "goes with the row, because the others only keep the sum"),
+    ("cost_entries.what", "emptied if they wrote it"),
+    ("cost_entries.written_by", "emptied"),
+    ("cost_lists.name", "emptied if they gave it"),
+    ("cost_lists.name_by", "emptied"),
+    ("cost_objections.user_id", "goes with the row"),
+    ("cost_objections.words", "goes with the row"),
+    ("cost_payments.from_id", "goes with the row"),
+    ("cost_payments.to_id", "goes with the row"),
+    ("cost_people.asked_by", "goes with the row"),
+    ("cost_people.user_id", "goes with the row"),
+    ("cost_shares.user_id", "goes with the row"),
     ("club_marks.user_id", "goes with the row"),
     ("club_opens.user_id", "goes with the row"),
     ("club_parts.name", "emptied if they wrote it"),
@@ -115,10 +127,13 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("hidden_messages.body", "goes with the row"),
     ("hidden_messages.files", "goes with the row"),
     ("hidden_messages.form", "goes with the row"),
+    ("hidden_messages.players", "goes with the row"),
     ("hidden_messages.game_vote", "goes with the row"),
     ("hidden_messages.poll", "goes with the row"),
     ("hidden_messages.roll", "goes with the row"),
     ("guest_passes.made_by", "goes with the row"),
+    ("help_topics.user_id", "goes with the row"),
+    ("help_topics.words", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("link_previews.description", "goes with the message"),
@@ -141,6 +156,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.form", "emptied"),
     ("messages.roll", "emptied"),
     ("messages.search", "follows the body"),
+    ("newcomers.answer", "goes with the row"),
+    ("newcomers.invited_by", "emptied"),
+    ("newcomers.user_id", "goes with the row"),
     ("overrides.user_id", "goes with the row"),
     ("clearings.cleared_by", "emptied"),
     ("picks.choice", "goes with the row"),
@@ -156,6 +174,13 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("poll_votes.user_id", "goes with the row"),
     ("player_ask_people.user_id", "goes with the row, as soon as they leave the server"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
+    ("spots.name", "goes with their ask or event"),
+    ("spot_standbys.user_id", "goes with the row, as soon as they leave the server"),
+    ("spot_notices.freed_by", "emptied"),
+    ("spot_sets.made_by", "goes with the row"),
+    ("spot_sets.game", "goes with the row"),
+    ("spot_sets.name", "goes with the row"),
+    ("spot_sets.spots", "goes with the row"),
     ("gifs.added_by", "goes with the row, and the picture with it"),
     ("gifs.name", "goes with the row"),
     ("quote_questions.asked_by", "goes with the row"),
@@ -199,6 +224,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("shelf_versions.body", "goes with the row"),
     ("shelf_versions.fields", "goes with the row"),
     ("shelf_versions.search", "goes with the row"),
+    ("world_releases.released_by", "emptied"),
+    ("world_releases.user_id", "goes with the row"),
+    ("world_saves.made_by", "goes with the row, and the save with it"),
+    ("world_saves.words", "goes with the row"),
+    ("world_takes.user_id", "goes with the row, and the world is free"),
     ("slow_mode_writes.user_id", "goes with the row"),
     ("sound_packs.file", "goes with the row"),
     ("sound_packs.name", "goes with the row"),
@@ -284,7 +314,13 @@ const OTHERS: &str = "
     ai_machine: is_only_row is_on setup setup_id words
     ai_questions: message_id state
     event_notices: event_id id kind old_starts_at told
-    event_people: event_id server_id said_at wants_reminder reminded_for
+    event_people: event_id server_id said_at wants_reminder reminded_for spot_id
+    cost_entries: id list_id version amount day repeats_on repeat_day was_changed nonce
+    cost_lists: id server_id channel_id currency
+    cost_objections: entry_id list_id
+    cost_payments: id list_id amount day is_received nonce
+    cost_people: list_id server_id asked_at joined_at carried
+    cost_shares: entry_id list_id amount
     club_marks: part_id club_id
     club_opens: part_id server_id
     club_parts: id club_id position root_id removed
@@ -312,8 +348,10 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at subject_ids
     clearings: id server_id cleared_at files
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
-        gif_id in_backup shelf_of section_id spoiler_width spoiler_height clearing_id cleared_at gone_at
-    hidden_messages: message_id report_id emoji free_times players wall
+        gif_id in_backup shelf_of section_id world_id is_save sha256
+        spoiler_width spoiler_height
+        clearing_id cleared_at gone_at
+    hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
@@ -329,6 +367,7 @@ const OTHERS: &str = "
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
     guests: id session_id pass_id token_hash name muted joined_at
+    help_topics: id server_id taken_off
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     incident_calls: channel_id incident_id last_joined_at
@@ -337,6 +376,7 @@ const OTHERS: &str = "
     incident_write_ups: message_id incident_id began_at ended_at
     incidents: id server_id channel_id nonce began_at ended_at
     invites: id code server_id created_at expires_at max_uses uses role_id
+        skips_approval
     join_sounds: id samples
     link_previews: id message_id server_id picture width height
     lockdowns: server_id until read_only
@@ -347,14 +387,19 @@ const OTHERS: &str = "
     login_tests: state_hash code expires_at
     login_ties: issuer tied_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
-        report_id role_name place_name deletion_id
+        report_id role_name place_name rank_role_id deletion_id
     log_messages: log_id message_id
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off quotable banner_off
-        welcome_due seen_daily_message celebrates_years
+        welcome_due seen_daily_message celebrates_years no_help_now
+        rules_accepted_at writes_at let_in_at
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at saved_copy
         emoji kind is_talk
+    newcomer_checks: server_id has_rules rules rules_id needs_approval question wait_minutes
+        told_at
+    newcomers: server_id invite_id role_id skips_approval rules_accepted_at asked_at question
+        refused_at expires_at
     owner_changes: server_id by_host hours old_owner_saw new_owner_saw
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
@@ -366,6 +411,7 @@ const OTHERS: &str = "
     gifs: id server_id size created_at
     pins: message_id channel_id seq pinned_at
     player_ask_people: message_id server_id said_at notice notice_id notice_at told
+        spot_id
     player_asks: message_id places starts_at is_for_now state started_at makes_channel channel_id
         needs_channel told_of_time
     place_roles: server_id channel_id group_id role_id
@@ -404,6 +450,10 @@ const OTHERS: &str = "
     sound_packs: id server_id created_at
     spacers: id server_id group_id position kind style text align
     settings: change
+    spot_notices: standby_id spot_id id told
+    spot_sets: id server_id
+    spot_standbys: id server_id message_id event_id plan_id spot_id said_at
+    spots: id message_id event_id plan_id position places
     stand_ins: server_id phase days hours ended owner_saw stand_in_saw ask_again is_untold
     stats_call_people: call_id person_id
     stats_calls: id channel_id month seconds
@@ -439,6 +489,10 @@ const OTHERS: &str = "
     wall: file_id for_good put_at stays_off seen
     welcome: server_id is_on words
     welcome_channels: server_id channel_id position
+    world_releases: world_id released_at is_seen
+    world_saves: id world_id file_id is_copy file_count unpacked_size builds_on made_at newest_since
+    world_takes: id world_id session_id base taken_at reminded_at reminder_seen
+    worlds: id game_id name role_ids revision state
 ";
 
 fn others() -> Vec<String> {
@@ -485,7 +539,7 @@ async fn delete(person: &Client) {
 }
 
 /// Waits until the server has erased everything that they wrote.
-async fn wait_until_gone(db: &PgPool) {
+pub async fn wait_until_gone(db: &PgPool) {
     // A busy machine can take far longer than the second or so that it usually takes.
     for _ in 0..1_200 {
         let left = "SELECT count(*) FROM users WHERE being_deleted";
@@ -516,6 +570,7 @@ fn in_hours(hours: i64) -> String {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    can_help::say(zan, id, &["ask Zanzibar about maps"], false).await;
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
     let theme_of_theirs = json!({ "settings": { "theme.zanzibar": "Zanzibar" } });
     zan.patch("/me/settings", theme_of_theirs).await.ok(204);
@@ -538,6 +593,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
     ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     crate::shelf::fill(zan, id).await;
+    crate::shelf::fill_worlds(ann, zan, id).await;
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
@@ -589,6 +645,22 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let ask = text(&asker.post_message(channel, body).await.ok(201)["id"]);
         player.put(&format!("/messages/{ask}/players"), json!({ "in": true })).await.ok(200);
     }
+    // They named a spot, moved from one that Ann waits for to another, and wait for hers.
+    let spots = json!([{ "name": NAME, "places": 2 }]);
+    let own = json!({ "spots": spots, "spot": 0, "channel_id": voice });
+    zan.post_message(channel, json!({ "body": "a game", "players": own })).await.ok(201);
+    let set = json!({ "game": NAME, "name": NAME, "spots": spots });
+    zan.post(&format!("/servers/{id}/spot-sets"), set).await.ok(201);
+    let kinds = ["Tank", "Healer", "Scout"].map(|name| json!({ "name": name, "places": 1 }));
+    let ask = json!({ "spots": kinds, "spot": 0, "channel_id": voice });
+    let ask = ann.post_message(channel, json!({ "body": "a raid", "players": ask })).await.ok(201);
+    let path = format!("/messages/{}/players", text(&ask["id"]));
+    let [tank, healer, scout] = [0, 1, 2].map(|n| ask["players"]["spots"][n]["id"].clone());
+    zan.put(&path, json!({ "in": true, "spot_id": healer })).await.ok(200);
+    let wait = |spot: &Value| json!({ "on": true, "spot_id": spot });
+    ann.put(&format!("{path}/stand-by"), wait(&healer)).await.ok(200);
+    zan.put(&path, json!({ "in": true, "spot_id": scout })).await.ok(200);
+    zan.put(&format!("{path}/stand-by"), wait(&tank)).await.ok(200);
     // Two votes on a game night. Theirs is a tie that they have to decide.
     for (maker, voter) in [(zan, ann), (ann, zan)] {
         let games = json!([format!("a game of {}", maker.id), "Rust"]);
@@ -742,6 +814,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
+    share_costs(ann, zan, &bob, channel).await;
 
     // A report about them, about a message that is hidden now, one from private messages, and
     // one that they sent and one that they dealt with.
@@ -754,6 +827,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     ann.post(&format!("{reports}/{code}/reopen"), json!({})).await.ok(204);
     ann.put(&format!("{reports}/{code}/hidden"), json!({})).await.ok(204);
     let poll = json!({ "answers": ["zanzibar", "home"], "several": false, "minutes": 60 });
+    let ask = json!({ "spots": spots, "spot": 0, "channel_id": voice });
     let mut messages = vec![filled];
     let vote = json!({ "games": ["zanzibar", "Rust"], "times": [in_hours(48)],
         "channel_id": voice, "ends_at": in_hours(24) });
@@ -761,6 +835,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         json!({ "roll": "d6 zanzibar" }),
         json!({ "body": "Where to?", "poll": poll }),
         json!({ "game_vote": vote }),
+        json!({ "body": "a game", "players": ask }),
     ] {
         messages.push(text(&zan.post_message(channel, body).await.ok(201)["id"]));
     }
@@ -854,6 +929,18 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let body = json!({ "title": title, "kind": "knockout", "entrants": entrants });
         maker.post(&format!("/channels/{channel}/tournaments"), body).await.ok(201);
     }
+    // Someone they invited waits to be let in, and they wait somewhere else.
+    let checks = json!({ "has_rules": false, "needs_approval": true, "question": "Who are you?" });
+    ann.put(&format!("/servers/{id}/newcomer-checks"), checks.clone()).await.ok(204);
+    let body = json!({ "invite": zan.invite(id).await, "username": "dora", "password": PASSWORD });
+    server.anyone().post("/register", body).await.ok(201);
+    let (third, _) = ann.create_server().await;
+    ann.put(&format!("/servers/{third}/newcomer-checks"), checks).await.ok(204);
+    let body = json!({ "code": ann.invite(&third).await, "knows_checks": true });
+    zan.post("/invites/accept", body).await.ok(200);
+    let body = json!({ "answer": "Zanzibar" });
+    zan.post(&format!("/servers/{third}/joining/request"), body).await.ok(200);
+
     // They keep order, or this would stop the rest of what they do here.
     zan.post(&format!("/servers/{id}/lockdown"), json!({ "minutes": 5 })).await.ok(201);
 
@@ -938,6 +1025,28 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         .unwrap();
 }
 
+async fn share_costs(ann: &Client, zan: &Client, bob: &Client, channel: &str) {
+    let body = json!({ "name": "Zanzibar's list", "currency": "EUR", "people": [ann.id, bob.id] });
+    let list = text(&zan.post(&format!("/channels/{channel}/costs"), body).await.ok(201)["id"]);
+    let path = format!("/costs/{list}");
+    ann.put(&format!("{path}/join"), Value::Null).await.ok(200);
+    let both = json!([{ "user_id": ann.id }, { "user_id": zan.id }]);
+    let day = time::OffsetDateTime::now_utc().date().to_string();
+    for (who, paid_by, what) in [(zan, ann, "zanzibar's pizza"), (ann, zan, "drinks")] {
+        let body = json!({ "what": what, "amount": 1000, "paid_by": paid_by.id,
+            "shared_by": both, "day": day });
+        let entry = text(&who.post(&format!("{path}/entries"), body).await.ok(201)["id"]);
+        if who.id == zan.id {
+            let words = json!({ "words": "zanzibar was not there" });
+            zan.put(&format!("{path}/entries/{entry}/objection"), words).await.ok(200);
+        }
+    }
+    for (from, to) in [(ann, zan), (zan, ann)] {
+        let body = json!({ "from": from.id, "to": to.id, "amount": 5 });
+        zan.post(&format!("{path}/payments"), body).await.ok(201);
+    }
+}
+
 #[sqlx::test]
 async fn nothing_about_the_person_is_left(db: PgPool) {
     let server = TestServer::start(db.clone()).await;
@@ -962,7 +1071,10 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
     let anns_vote = format!("a game of {}, Rust", ann.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon", "a game", &anns_vote]);
+    assert_eq!(
+        kept,
+        ["a thread", &ask, "a poll", "Finish the last dungeon", "a game", "a raid", &anns_vote]
+    );
     // Their vote went with everything in it, and what they chose went from the other one.
     let left: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_votes), (SELECT count(*) FROM game_vote_options),
@@ -975,7 +1087,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     // They are in for nothing any more, and what they asked for went with everyone in it.
     let left: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM player_ask_people").fetch_all(&db).await.unwrap();
-    assert_eq!(left, [ann.id.parse::<Uuid>().unwrap()]);
+    assert_eq!(left, [ann.id.parse::<Uuid>().unwrap(); 2]);
+    // The spot that they had is open again, and only Ann waits for one.
+    let left: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT b.user_id, n.freed_by FROM spot_standbys b JOIN spot_notices n ON n.standby_id = b.id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(ann.id.parse().unwrap(), None)]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)

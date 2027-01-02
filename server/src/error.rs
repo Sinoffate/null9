@@ -39,6 +39,8 @@ pub enum Error {
     TooManyRequests,
     /// How many seconds the person still has to wait in this channel.
     SlowMode(i32),
+    /// How many seconds someone who has just joined can still only read.
+    NewHere(i64),
     /// How many seconds until the person can ask the AI again.
     AskedTooMuch(i32),
     /// Which answers in a form were refused.
@@ -120,6 +122,20 @@ impl IntoResponse for Error {
                          {minutes} {unit}."
                     ),
                 )
+            }
+            Error::NewHere(seconds) => {
+                wait_seconds = Some(seconds);
+                let message = match (seconds + 59) / 60 {
+                    1 => "You are new here. You can write and join calls in 1 minute.".into(),
+                    m @ 2..=90 => {
+                        format!("You are new here. You can write and join calls in {m} minutes.")
+                    }
+                    m => {
+                        let hours = (m + 59) / 60;
+                        format!("You are new here. You can write and join calls in {hours} hours.")
+                    }
+                };
+                (StatusCode::FORBIDDEN, "new_here", message)
             }
             Error::FormWrong(wrong) => {
                 fields = Some(wrong);

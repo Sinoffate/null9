@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::area::Scope;
 use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
@@ -24,7 +25,12 @@ pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 pub enum Picture {
     /// The media library makes it smaller, and encodes it with the processor. It always shows the
     /// screen, or the part of it that is enlarged, and the share puts the cover in its place.
-    Plain(I420Buffer),
+    Plain {
+        picture: I420Buffer,
+        /// What the share wanted of the screen when this was cut. If it wants something else by now,
+        /// this may not go out.
+        scope: Scope,
+    },
     /// The graphics card did both already.
     Encoded {
         encoder: Encoder,
@@ -43,6 +49,9 @@ pub enum Picture {
     },
     /// Nothing changed since the last encoded one, so that none was made this time.
     SameAsBefore,
+    /// There is a picture of a screen of this size, and nothing of it may go out, see [`Scope`].
+    /// This also comes along with pictures of the cover.
+    Withheld { screen: (u32, u32) },
 }
 
 /// What a source should capture and encode.
@@ -60,6 +69,8 @@ pub struct Wanted {
     pub format: Format,
     /// The turn for the marks of encoded pictures from now on.
     pub turn: u64,
+    /// What may go out of each picture of the screen.
+    pub scope: Scope,
     /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
     pub cover: Option<Arc<Cover>>,
     /// Enlarge the part of the screen around the mouse, but never the cover. Whoever can't know where
@@ -105,6 +116,7 @@ impl Wanted {
             key_frame: false,
             format,
             turn: 0,
+            scope: if settings.in_part { Scope::Nothing } else { Scope::Whole },
             cover: None,
             zoom: false,
             // Only a connection can take it.

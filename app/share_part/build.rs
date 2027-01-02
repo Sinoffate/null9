@@ -71,7 +71,7 @@ fn build_card(native: &Path) {
             ["media_foundation.cc", "nvenc.cc", "small_picture.cc", "to_nv12.cc"]
                 .map(|name| hw.join(name)),
         )
-        .file(ours.join("card.cc"))
+        .files(["card.cc", "line.cc"].map(|name| ours.join(name)))
         .warnings(true)
         .extra_warnings(true)
         .warnings_into_errors(true)
@@ -81,6 +81,7 @@ fn build_card(native: &Path) {
         "d3dcompiler",
         "dwmapi",
         "dxgi",
+        "gdi32",
         "mfplat",
         "mfuuid",
         "ole32",

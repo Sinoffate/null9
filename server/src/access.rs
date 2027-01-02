@@ -39,6 +39,9 @@ pub struct Access {
     pub limits: Limits,
     /// During a timeout, when it ends. The owner cannot have one.
     pub timed_out_until: Option<OffsetDateTime>,
+    /// For someone who joined lately and can only read at first: when that ends. Never for the
+    /// owner.
+    writes_at: Option<OffsetDateTime>,
     /// The voice channels where a moderator muted them, and those whose call a moderator
     /// took them out of. Neither can happen to the owner.
     muted_in: Vec<Uuid>,
@@ -115,10 +118,11 @@ impl Access {
         server_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Self>> {
-        type Found =
-            (Uuid, bool, Option<OffsetDateTime>, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+        type Time = Option<OffsetDateTime>;
+        type Found = (Uuid, bool, Time, Time, bool, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
         let found: Vec<Found> = sqlx::query_as(
             "SELECT m.user_id, s.owner_id = m.user_id, t.until,
+                 CASE WHEN m.writes_at > clock_timestamp() THEN m.writes_at END,
                  EXISTS (SELECT FROM lockdowns d WHERE d.server_id = s.id AND d.read_only
                        AND d.until > clock_timestamp()),
                  ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
@@ -161,22 +165,15 @@ impl Access {
         let known = roles.iter().map(|r| (r.role.id, &r.role)).collect();
         let built = Self::build(db, server_id, people.collect(), &known).await?;
         let all = built.into_iter().zip(found).map(|(mut access, found)| {
-            let (
-                user_id,
-                is_owner,
-                until,
-                is_read_only,
-                muted_in,
-                removed_from,
-                no_camera_in,
-                over,
-            ) = found;
+            let (user_id, is_owner, until, writes_at, is_read_only, ..) = found;
+            let (.., muted_in, removed_from, no_camera_in, over) = found;
             access.over = over;
             if !is_owner {
                 access.is_read_only = is_read_only;
                 access.server = access.server & !access.closed(access.server);
-                if until.is_some() {
-                    access.timed_out_until = until;
+                access.timed_out_until = until;
+                access.writes_at = writes_at;
+                if access.only_reads() {
                     access.server = access.server & Permissions::TIMED_OUT;
                 }
                 access.muted_in = muted_in;
@@ -188,15 +185,19 @@ impl Access {
         Ok(all.collect())
     }
 
-    /// What a member would have with only this role, and the one everybody has.
-    pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
+    /// What a member would have with only these roles, and the one everybody has.
+    pub async fn of_roles(
+        db: &mut PgConnection,
+        server_id: Uuid,
+        role_ids: &[Uuid],
+    ) -> Result<Self> {
         let roles: Vec<Held> = sqlx::query_as(concat!(
             "SELECT id, position, permissions, always, never, own_only, ",
             limit_columns!(),
-            " FROM roles WHERE server_id = $1 AND (position = 0 OR id = $2)",
+            " FROM roles WHERE server_id = $1 AND (position = 0 OR id = ANY($2))",
         ))
         .bind(server_id)
-        .bind(role_id)
+        .bind(role_ids)
         .fetch_all(&mut *db)
         .await?;
         // Nobody has the nil id, so no exceptions apply.
@@ -224,8 +225,7 @@ impl Access {
         .bind(role_id)
         .fetch_one(&mut *db)
         .await?;
-        // Nobody has the nil id, and no role either, so only what everybody has is left.
-        let mut access = Self::of_role(db, server_id, Uuid::nil()).await?;
+        let mut access = Self::of_roles(db, server_id, &[]).await?;
         for place in places_reached(db, place).await? {
             access.hold_in(place, role.clone());
         }
@@ -328,6 +328,7 @@ impl Access {
             server,
             limits,
             timed_out_until: None,
+            writes_at: None,
             is_read_only: false,
             muted_in: Vec::new(),
             no_camera_in: Vec::new(),
@@ -429,11 +430,29 @@ impl Access {
         self.at(channel_id)
     }
 
+    /// Whether a timeout, or having just joined, leaves them nothing but reading.
+    pub fn only_reads(&self) -> bool {
+        self.timed_out_until.is_some() || self.writes_at.is_some()
+    }
+
+    /// How many seconds someone who has just joined still has to wait.
+    pub fn writes_in(&self) -> Option<i64> {
+        let left = self.writes_at? - OffsetDateTime::now_utc();
+        Some(left.whole_seconds().max(0) + 1)
+    }
+
+    /// Refuses what takes no permission but to read to someone who can only read now. `refusal`
+    /// is for a timeout.
+    pub fn require_more_than_reading(&self, refusal: &'static str) -> Result<()> {
+        if self.timed_out_until.is_some() {
+            return Err(Error::Forbidden(refusal));
+        }
+        self.writes_in().map_or(Ok(()), |seconds| Err(Error::NewHere(seconds)))
+    }
+
     /// Whether someone inside may let them into the call here although they lack `connect`.
     pub fn may_visit(&self, channel_id: Uuid) -> bool {
-        self.can_view(channel_id)
-            && self.timed_out_until.is_none()
-            && !self.is_removed_from(channel_id)
+        self.can_view(channel_id) && !self.only_reads() && !self.is_removed_from(channel_id)
     }
 
     /// Whether they may be in the call here. `is_let_in` is for someone who was let in for this
@@ -453,7 +472,7 @@ impl Access {
     pub fn group(&self, group_id: Uuid) -> Permissions {
         let layers = self.layers(group_id);
         let settled = layers.decides(Permissions::VIEW_CHANNEL).is_some();
-        if self.can_view(group_id) || settled || self.timed_out_until.is_some() {
+        if self.can_view(group_id) || settled || self.only_reads() {
             return self.at(group_id);
         }
         layers.apply_unseen(self.server) & Permissions::ANY_OF_CHANNELS
@@ -529,7 +548,7 @@ impl Access {
 
     fn without_lockdown(&self, place: Uuid) -> Permissions {
         let held = self.lasting_in(place);
-        if self.timed_out_until.is_some() {
+        if self.only_reads() {
             return held & Permissions::TIMED_OUT;
         }
         let mut lost = Permissions::NONE;
@@ -592,11 +611,14 @@ impl Access {
         if self.is_owner {
             return Reason::Owner;
         }
-        if self.timed_out_until.is_some()
+        if self.only_reads()
             && !Permissions::TIMED_OUT.contains(permission)
             && self.can_view(channel_id)
         {
-            return Reason::Timeout;
+            return match self.timed_out_until {
+                Some(_) => Reason::Timeout,
+                None => Reason::NewHere,
+            };
         }
         if self.closed(self.without_lockdown(channel_id)).contains(permission) {
             return Reason::Lockdown;
@@ -692,13 +714,36 @@ impl Access {
         self.channel(channel_id).contains(Permissions::VIEW_CHANNEL)
     }
 
+    /// Says so if they would have this, but for having just joined.
+    fn require_not_new(&self, held: Permissions, permission: Permissions) -> Result<()> {
+        let is_the_reason = self.timed_out_until.is_none()
+            && held.contains(permission)
+            && !Permissions::TIMED_OUT.contains(permission);
+        match self.writes_in() {
+            Some(seconds) if is_the_reason => Err(Error::NewHere(seconds)),
+            _ => Ok(()),
+        }
+    }
+
     pub fn require(&self, permission: Permissions) -> Result<()> {
+        self.require_not_new(self.from_roles, permission)?;
         let lost = self.closed(self.from_roles);
         let is_the_reason = lost.has_any(permission) && self.from_roles.contains(permission);
         if is_the_reason && self.timed_out_until.is_none() {
             return Err(READ_ONLY);
         }
         require(self.server, permission)
+    }
+
+    /// Refuses a save for a world to someone who may not write for a while, and during a
+    /// lockdown to everyone but moderators and those who may edit the shelf. To see the world is
+    /// all that it takes otherwise.
+    pub fn require_sharing(&self) -> Result<()> {
+        if self.timed_out_until.is_some() {
+            return Err(Error::Forbidden("You can't do that during a timeout."));
+        }
+        let goes_on = self.server.contains(Permissions::EDIT_SHELF);
+        if self.keeps_quiet(self.from_roles) && !goes_on { Err(READ_ONLY) } else { Ok(()) }
     }
 
     /// Checks a permission in a channel or group of this server. Fails with `NotFound`
@@ -708,6 +753,7 @@ impl Access {
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
         }
+        self.require_not_new(self.lasting_in(place), permission)?;
         if !held.contains(permission) && self.without_lockdown(place).contains(permission) {
             let is_over = self.is_over(place) && permission.has_any(Permissions::CHANGING);
             return Err(if is_over { OVER } else { READ_ONLY });
@@ -817,6 +863,8 @@ pub enum Reason {
     Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
+    /// They have just joined, and can only read at first.
+    NewHere,
     /// Only moderators can write now.
     Lockdown,
     /// These roles say never.
@@ -1078,7 +1126,7 @@ mod tests {
         let (before, after): (Vec<_>, Vec<_>) =
             crate::MIGRATOR.iter().filter(|m| m.version <= 31).partition(|m| m.version < 31);
         // `Access` reads these columns and tables, which came later and are empty at first.
-        let read = [44, 49, 79, 83, 85, 105, 109];
+        let read = [44, 49, 79, 83, 85, 105, 109, 124];
         let later = crate::MIGRATOR.iter().filter(|m| read.contains(&m.version));
         for migration in before.into_iter().chain(later) {
             raw_sql(migration.sql.clone()).execute(&db).await.unwrap();

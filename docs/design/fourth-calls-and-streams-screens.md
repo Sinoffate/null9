@@ -140,6 +140,11 @@ It is built only if its trial works. The [rules for cameras](social-screens.md#t
 
 It needs nothing from the server.
 
+**As built:** the window for sharing has no little pictures of the screens, so the one with the frame stands below "Viewers
+see". The page with the frame is a window of its own above Null9, so the call panel needs no "Back to the window". Mute, deafen and leave still work beside it. Under Wayland,
+"A part of it" only says that the page comes after the question of the desktop. A screen that is unplugged ends the share, as it
+always did.
+
 ## Director
 
 ![Direct the streams, in Activities](desktop-director-start.png)
