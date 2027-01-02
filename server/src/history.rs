@@ -96,9 +96,15 @@ pub async fn show(
     let member = member(&mut db, &access, user_id).await?;
     if member.is_some() {
         access.require_above_member(&mut db, user_id).await?;
-    } else if access.highest_role <= rank_on_leaving(&mut db, server_id, user_id).await? {
-        // The same answer as for someone who was never here.
-        return Err(Error::NotFound);
+    } else {
+        let ranks_above = match rank_on_leaving(&mut db, server_id, user_id).await? {
+            Some(rank) => access.highest_role > rank,
+            None => access.is_unrestricted(),
+        };
+        if !ranks_above {
+            // The same answer as for someone who was never here.
+            return Err(Error::NotFound);
+        }
     }
 
     let mut events = events(&mut db, &access, user_id, &wanted).await?;
@@ -149,10 +155,15 @@ async fn member(db: &mut PgConnection, access: &Access, user_id: Uuid) -> Result
 }
 
 /// The position of the highest role that someone had when they left, so that leaving opens
-/// nothing to the people they ranked above.
-async fn rank_on_leaving(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<i32> {
-    let rank: Option<i32> = sqlx::query_scalar(
-        "SELECT coalesce(r.position, 0) FROM log l LEFT JOIN roles r ON r.id = l.rank_role_id
+/// nothing to the people they ranked above. `None` if that role is gone, so that nobody can tell.
+async fn rank_on_leaving(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<i32>> {
+    let rank: Option<Option<i32>> = sqlx::query_scalar(
+        "SELECT CASE WHEN l.details -> 'roles' = '[]' THEN 0 ELSE r.position END
+         FROM log l LEFT JOIN roles r ON r.id = l.rank_role_id
          WHERE l.server_id = $1 AND l.user_id = $2
              AND l.action IN ('member_left', 'member_kicked', 'member_banned')
              -- A ban of someone who had left before says nothing about their rank.
@@ -163,7 +174,7 @@ async fn rank_on_leaving(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) 
     .bind(user_id)
     .fetch_optional(db)
     .await?;
-    Ok(rank.unwrap_or(0))
+    Ok(rank.unwrap_or(Some(0)))
 }
 
 /// One more than fits on a page, if there are as many. What the caller may not see is left out

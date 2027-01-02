@@ -207,6 +207,23 @@ async fn nobody_reads_about_someone_at_or_above_their_rank(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_the_role_of_someone_who_left_opens_nothing(db: PgPool) {
+    let s = Scene::start(db).await;
+    let chief = s.server.join(&s.ann, &s.id, "chief").await;
+    let admin = s.server.join(&s.ann, &s.id, "admin").await;
+    let old = s.rank(&chief, json!([]), 3).await;
+    s.allow(&admin, json!(["administrator"])).await;
+    s.time_out(&s.ann, &chief, "private matter").await;
+    s.leave(&chief).await;
+    s.refused(&s.mia, &chief.id, 404).await;
+    s.ann.delete(&s.path(&format!("roles/{old}"))).await.ok(204);
+    s.refused(&s.mia, &chief.id, 404).await;
+    for by in [&s.ann, &admin] {
+        assert_eq!(kinds(&s.page(by, &chief, "").await), ["timeout_given"]);
+    }
+}
+
+#[sqlx::test]
 async fn someone_who_left_is_there_only_with_something_to_see(db: PgPool) {
     let s = Scene::start(db).await;
     s.leave(&s.bob).await;

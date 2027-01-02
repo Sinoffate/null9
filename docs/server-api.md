@@ -1065,7 +1065,7 @@ only reports.
 - `people` has the names of everyone mentioned, as in [the log](#the-log).
 
 Nobody reads the history of someone who ranks at or above them, or their own, and the answer is then
-`403`. For someone who left, the highest role that they had then counts for 90 days. If the caller
+`403`. For someone who left, the highest role that they had then counts for 90 days. If that role is deleted, only the owner and administrators can read it. If the caller
 may not see anything about a person who isn't a member, the answer is `404`, as for someone who was never
 there. Nothing says that something was left out, so an app should always say that it shows only what
 the reader's roles allow.
