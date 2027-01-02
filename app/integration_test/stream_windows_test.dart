@@ -34,6 +34,8 @@ class _OwnScreen extends ChangeNotifier implements StreamSource {
   @override
   Widget picture() => kit.VideoTrackRenderer(_track);
   @override
+  bool get isPointing => false;
+  @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
     HoverPanel(
       label: 'Details',

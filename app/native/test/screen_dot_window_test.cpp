@@ -105,7 +105,12 @@ int main() {
 
   Expect("a place outside is refused",
          !dot.Show(window, 1.5, 0.5, false, L"Tess") && !IsWindowVisible(own));
-  dot.Show(window, 0.5, 0.5, false, L"Tess");
+  ShowWindow(shared, SW_HIDE);
+  Expect("it says that a window is out of sight",
+         !dot.Show(window, 0.5, 0.5, false, L"Tess") && !IsWindowVisible(own));
+  ShowWindow(shared, SW_SHOWNOACTIVATE);
+  Expect("it comes back with the window",
+         dot.Show(window, 0.5, 0.5, false, L"Tess") && IsWindowVisible(own));
   DestroyWindow(shared);
   Wait(200);
   Expect("it goes with the window", !IsWindowVisible(own));

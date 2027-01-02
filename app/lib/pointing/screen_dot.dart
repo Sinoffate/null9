@@ -15,7 +15,7 @@ class ScreenDot {
   static bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-  /// False if it can't be there without being in the picture too.
+  /// False if it isn't there, such as where it would be in the picture too.
   Future<bool> show(SharedPlace place, PointedDot dot, String name) async {
     try {
       final isShown = await _channel.invokeMethod<bool>('show', {

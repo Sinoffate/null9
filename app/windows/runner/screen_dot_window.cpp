@@ -126,7 +126,7 @@ ScreenDotWindow::~ScreenDotWindow() {
 
 bool ScreenDotWindow::Create() {
   if (window_) return true;
-  if (!CanHideFromCapture()) return false;
+  if (cannot_hide_ || !CanHideFromCapture()) return false;
   if (!gdiplus_) {
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&gdiplus_, &input, nullptr) != Gdiplus::Ok) {
@@ -154,6 +154,7 @@ bool ScreenDotWindow::Create() {
   }
   DestroyWindow(window_);
   window_ = nullptr;
+  cannot_hide_ = true;
   return false;
 }
 
@@ -170,8 +171,7 @@ bool ScreenDotWindow::Show(const Target& target, double x, double y,
   moved_at_ = GetTickCount64();
   if (is_pressed) pressed_at_ = moved_at_;
   SetTimer(window_, kTimer, kTickMs, nullptr);
-  Update();
-  return true;
+  return Update();
 }
 
 void ScreenDotWindow::Hide() {
@@ -181,22 +181,25 @@ void ScreenDotWindow::Hide() {
   ShowWindow(window_, SW_HIDE);
 }
 
-void ScreenDotWindow::Update() {
+bool ScreenDotWindow::Update() {
   const ULONGLONG now = GetTickCount64();
   const uint8_t opacity = screen_dot::Opacity(now - moved_at_, Fades());
-  if (opacity == 0) return Hide();
+  if (opacity == 0) {
+    Hide();
+    return false;
+  }
   const bool is_pressed =
       pressed_at_ && now - *pressed_at_ < screen_dot::kPressedMs;
   // A window can move or go meanwhile.
   const std::optional<Area> area = FindArea(target_);
   if (!area || !Draw(*area, opacity, is_pressed)) {
     ShowWindow(window_, SW_HIDE);
-    return;
+    return false;
   }
   // Another window may have gone over it.
-  SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER |
-                   SWP_SHOWWINDOW);
+  return SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                          SWP_NOOWNERZORDER | SWP_SHOWWINDOW) != FALSE;
 }
 
 bool ScreenDotWindow::Draw(const Area& area, uint8_t opacity, bool is_pressed) {

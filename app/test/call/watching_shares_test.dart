@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart' show VideoTrack;
 import 'package:null9/call/call_access.dart';
@@ -14,6 +14,7 @@ import 'package:null9/call/received_shares.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
+import 'package:null9/pointing/screen_dot.dart';
 
 final _bytes = base64Encode([1, 2, 3]);
 const _me = 'me:1';
@@ -60,7 +61,44 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
       CallMember(identity: identity, deviceKey: Uint8List.fromList([key])),
   ];
   @override
+  WhisperOffer offer({required String device, required List<int> keyPackage}) =>
+      WhisperOffer(reference: Uint8List(1), deviceKey: Uint8List(1));
+  @override
+  void letIn({required List<int> reference}) {}
+  @override
+  CommitResult receiveCommit({required int epoch, required List<int> commit}) =>
+      CommitResult.newEpoch;
+
+  /// Who may point, and whether they can't at the moment.
+  (String?, bool)? pointer;
+  @override
+  Uint8List letPoint({String? who, required bool rests}) {
+    pointer = (who, rests);
+    return Uint8List(6);
+  }
+
+  @override
+  HeardPointing hear({required List<int> message}) => const HeardPointing(
+    isDot: true,
+    rests: false,
+    spot: PointerSpot(x: 0.5, y: 0.5, pressed: false),
+  );
+  @override
   void stop() {}
+}
+
+/// The real screen of this device.
+class _ScreenDot extends Fake implements ScreenDot {
+  bool isInSight = true;
+  final shown = <SharedPlace>[];
+  @override
+  Future<bool> show(SharedPlace place, PointedDot dot, String name) async {
+    shown.add(place);
+    return isInSight;
+  }
+
+  @override
+  Future<void> hide() async {}
 }
 
 class _Server implements WatchServer {
@@ -154,6 +192,8 @@ class _Call implements CurrentCall {
 void main() {
   late _Server server;
   late WatchingShares watching;
+  late _Group ownGroup;
+  late _ScreenDot screen;
   late Map<String, _Receiver> alone;
   late void Function() pictureChanged;
 
@@ -164,6 +204,7 @@ void main() {
         alone = {};
         watching = WatchingShares(
           loadLibrary: () async {},
+          screenDot: screen = _ScreenDot(),
           connect: (channelId, _, onChanged) {
             pictureChanged = onChanged;
             return alone[channelId] = _Receiver();
@@ -176,7 +217,7 @@ void main() {
               required groupId,
               required serverKey,
               required channelId,
-            }) => _Group([_me, 'cleo:1']),
+            }) => ownGroup = _Group([_me, 'cleo:1']),
             join: ({
               required device,
               required groupId,
@@ -236,6 +277,72 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  /// Shares while Cleo, whose app can point, watches.
+  Future<SharedWatch> share(WidgetTester tester) async {
+    watching.useCall(_Call('here'));
+    await watching.prepare();
+    final shared = watching.share('here')!;
+    final id = {'group_id': shared.group!.groupId};
+    say('watch_started', id);
+    say('watch_offer', {
+      ...id,
+      'device': 'cleo:1',
+      'key_package': _bytes,
+      'formats': <Object?>[],
+      'points': true,
+    });
+    say('watch_commit', {
+      ...id,
+      'epoch': 1,
+      'commit': _bytes,
+      'proposals': <Object?>[],
+    });
+    return shared;
+  }
+
+  testWatching('a share that begins covered lets nobody point yet', (
+    tester,
+  ) async {
+    watching.restPointing(rests: true);
+    final shared = await share(tester);
+    shared.letPoint('cleo:1');
+    expect(ownGroup.pointer, ('cleo:1', true));
+    watching.restPointing(rests: false);
+    expect(ownGroup.pointer, ('cleo:1', false));
+  });
+
+  testWatching('the preview has the dot while the real screen can not', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      const place = (id: 5, isWindow: true);
+      watching.sharedPlace = place;
+      final shared = await share(tester);
+      shared.letPoint('cleo:1');
+      Future<bool> point() async {
+        say('watch_pointing', {
+          'group_id': shared.group!.groupId,
+          'message': _bytes,
+        });
+        await tester.pump();
+        return watching.state.value.own!.isDotOnScreen;
+      }
+
+      expect(await point(), isTrue);
+      expect(screen.shown, [place]);
+      screen.isInSight = false;
+      shared.dot.clear();
+      expect(await point(), isFalse);
+      // The window is back.
+      screen.isInSight = true;
+      shared.dot.clear();
+      expect(await point(), isTrue);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWatching('keeps the last seconds of a share only when asked', (

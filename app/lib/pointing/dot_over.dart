@@ -15,6 +15,7 @@ class DotOver extends StatefulWidget {
     required this.dot,
     required this.name,
     this.onPoint,
+    this.isResting = false,
     required this.child,
   });
 
@@ -25,6 +26,9 @@ class DotOver extends StatefulWidget {
 
   /// Called with each place where this person's mouse or finger is. Null unless they point.
   final ValueChanged<PointedDot>? onPoint;
+
+  /// This person goes on pointing in a while, once the picture is not covered any more.
+  final bool isResting;
   final Widget child;
 
   @override
@@ -64,7 +68,10 @@ class _DotOverState extends State<DotOver> with SingleTickerProviderStateMixin {
       old.dot.removeListener(_onDot);
       widget.dot.addListener(_onDot);
     }
-    if (old.onPoint == null && widget.onPoint != null) _takeFocus();
+    // After a rest they may be writing somewhere else.
+    if (old.onPoint == null && widget.onPoint != null && !old.isResting) {
+      _takeFocus();
+    }
   }
 
   @override
@@ -250,6 +257,7 @@ class WatchedDot extends StatelessWidget {
       onPoint: share.turn == PointingTurn.on && TakesPointing.of(context)
           ? (spot) => watching.point(share, spot)
           : null,
+      isResting: share.turn == PointingTurn.resting,
       child: watching.pictureOf(share),
     );
   }

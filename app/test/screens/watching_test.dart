@@ -11,6 +11,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/pointing/dot_over.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/stream_details/detail_parts.dart';
@@ -740,6 +741,86 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pump(DotOnShare.staysFor);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets(
+        'has room in full screen on a narrow phone with text of size $text',
+        (tester) async {
+          await open(tester, size: const Size(360, 760), text: text);
+          await present(tester);
+          watching().picture = picture;
+          WatchedShare now(PointingTurn turn) =>
+              share(hasSound: true, turn: turn, pointer: ann);
+          await watch(tester, now(PointingTurn.offered));
+          await tester.ensureVisible(find.byTooltip('Full screen'));
+          await tapOn(tester, find.byTooltip('Full screen'));
+          final leave = find.byTooltip('Leave full screen');
+          void expectRoom() {
+            expect(tester.takeException(), isNull);
+            expect(tester.getRect(leave).right, lessThanOrEqualTo(360));
+          }
+
+          expectRoom();
+          await tapOn(
+            tester,
+            find.byTooltip('Mako lets you point. Start pointing'),
+          );
+          expect(watching().asked.last, 'start pointing 1');
+          await show(tester, [now(PointingTurn.resting)]);
+          expectRoom();
+          expect(find.byTooltip('Pointing waits'), findsOneWidget);
+          await show(tester, [now(PointingTurn.on)]);
+          expectRoom();
+          // Nothing lies over the place where they point.
+          expect(
+            tester.getRect(find.byType(DotOver).last).top,
+            greaterThanOrEqualTo(tester.getRect(leave).bottom),
+          );
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await tapOn(tester, find.byTooltip('Stop pointing'));
+          expect(watching().asked.last, 'stop pointing 1');
+          await tapOn(tester, leave);
+          expect(leave, findsNothing);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
+
+    _testDesktop('does not take the keyboard from someone who writes', (
+      tester,
+    ) async {
+      final field = FocusNode();
+      addTearDown(field.dispose);
+      Future<void> pump({required bool points}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TextField(focusNode: field),
+                Expanded(
+                  child: DotOver(
+                    dot: watching().ownDot,
+                    name: 'You',
+                    isResting: !points,
+                    onPoint: points ? (_) {} : null,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await pump(points: true);
+      await tester.pump();
+      expect(field.hasFocus, isFalse);
+      await pump(points: false);
+      field.requestFocus();
+      await tester.pump();
+      await pump(points: true);
+      await tester.pump();
+      expect(field.hasFocus, isTrue);
+    });
 
     _testDesktop('nobody else can send anything', (tester) async {
       await open(tester);

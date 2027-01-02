@@ -1064,6 +1064,10 @@ void main() {
       expect(watch.turn, PointingTurn.on);
       await tester.pump(const Duration(seconds: 1));
       expect(watch.turn, PointingTurn.ended);
+      // The keys would still take one.
+      keys().hears = dot;
+      receive('g', 'watch_pointing', {'message': _bytes});
+      expect(watch.dot.value, isNull);
     });
   });
 

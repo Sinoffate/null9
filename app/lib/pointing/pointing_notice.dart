@@ -57,7 +57,10 @@ class _WithPointingState extends State<WithPointing> {
             child,
             Align(
               alignment: Alignment.bottomCenter,
-              child: share.turn == PointingTurn.on
+              // Words about the end go away by themselves. The rest stays, so it has to be small.
+              child:
+                  share.turn != PointingTurn.ended &&
+                      share.turn != PointingTurn.passedOn
                   ? Align(
                       alignment: Alignment.bottomRight,
                       child: Material(
@@ -219,10 +222,16 @@ class PointingControls extends StatelessWidget {
     super.key,
     required this.watching,
     required this.share,
+    this.hasOthersBeside = false,
   });
 
   final Watching watching;
   final WatchedShare share;
+
+  /// Other buttons stand in the same row, so a narrow one has room for no words.
+  final bool hasOthersBeside;
+
+  static const _wide = 700.0;
 
   @override
   Widget build(BuildContext context) {
@@ -241,14 +250,37 @@ class PointingControls extends StatelessWidget {
       _ => (null, null, null),
     };
     if (text == null) return const SizedBox.shrink();
+    if (hasOthersBeside &&
+        (MediaQuery.sizeOf(context).width < _wide || hasLargeText(context))) {
+      return IconButton(
+        tooltip: switch (button) {
+          'Stop' => 'Stop pointing',
+          final button? => '$text. $button',
+          null => text,
+        },
+        onPressed: onPressed,
+        disabledColor: Colors.white54,
+        icon: Icon(
+          share.turn == PointingTurn.on
+              ? Icons.stop_circle_outlined
+              : pointingIcon,
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.end,
         spacing: 8,
         children: [
           const Icon(pointingIcon, size: 18),
-          Flexible(child: Text(text, overflow: TextOverflow.ellipsis)),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: hasOthersBeside ? 220 : double.infinity,
+            ),
+            child: Text(text, overflow: TextOverflow.ellipsis),
+          ),
           if (button != null)
             TextButton(
               style: TextButton.styleFrom(

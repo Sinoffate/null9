@@ -229,13 +229,7 @@ class LiveKitCallService implements CallService {
   _Way? _way;
   bool get _isPhoneBusy => !(_way?.isOver ?? true);
   PhoneMicrophone _afterPhone = PhoneMicrophone.asItWas;
-  bool _isShareHeldNow = false;
-  bool get _isShareHeld => _isShareHeldNow;
-  set _isShareHeld(bool isHeld) {
-    _isShareHeldNow = isHeld;
-    _restPointing();
-  }
-
+  bool _isShareHeld = false;
   Timer? _openAgain;
 
   MicrophoneProblem? _problem;
@@ -1209,7 +1203,6 @@ class LiveKitCallService implements CallService {
   @override
   void makeWay() {
     streaming.isHeld = true;
-    _restPointing();
     if (state.value.phase == CallPhase.idle) {
       return viewerVoice.turnOff(
         'Viewers can\'t hear you any more, because your phone rang.',
@@ -1283,14 +1276,8 @@ class LiveKitCallService implements CallService {
     if (_isPhoneBusy) return;
     _isShareHeld = false;
     streaming.isHeld = false;
-    _restPointing();
     _refresh();
   }
-
-  /// Nobody points at a picture that is covered.
-  void _restPointing() => watching.restPointing(
-    rests: _isPhoneBusy || _isShareHeld || streaming.isHeld,
-  );
 
   /// The person, a moderator or the system decides about the microphone from here on.
   void _closedByOther() {

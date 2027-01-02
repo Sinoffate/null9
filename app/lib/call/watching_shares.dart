@@ -228,7 +228,14 @@ class WatchingShares implements Watching, WatchHost {
     String channelId, {
     StreamPlace? stream,
     String? streamId,
-  }) => _agreement?.share(channelId, stream: stream, streamId: streamId);
+  }) {
+    final shared = _agreement?.share(
+      channelId,
+      stream: stream,
+      streamId: streamId,
+    );
+    return shared?..restPointing(rests: _pointingRests);
+  }
 
   bool get isSharing => shared != null;
 
@@ -402,8 +409,13 @@ class WatchingShares implements Watching, WatchHost {
       _agreement?.shared?.letPoint(viewer?.identity);
 
   /// Nobody can point at our share while it is covered.
-  void restPointing({required bool rests}) =>
-      _agreement?.shared?.restPointing(rests: rests);
+  void restPointing({required bool rests}) {
+    _pointingRests = rests;
+    _agreement?.shared?.restPointing(rests: rests);
+  }
+
+  /// Also holds for a share that has no group yet.
+  bool _pointingRests = false;
 
   final ScreenDot _screenDot;
   SharedPlace? _sharedPlace;
@@ -428,13 +440,14 @@ class WatchingShares implements Watching, WatchHost {
 
   Future<void> _onOwnDot() async {
     final place = _sharedPlace;
-    if (place == null || !_isDotOnScreen) return;
+    if (place == null) return;
     final pointer = state.value.own?.pointer;
     final dot = _followed?.value;
     if (dot == null || pointer == null) return _screenDot.hide();
-    if (await _screenDot.show(place, dot, pointer.name)) return;
-    if (place != _sharedPlace) return;
-    _isDotOnScreen = false;
+    final isShown = await _screenDot.show(place, dot, pointer.name);
+    // The preview has it meanwhile. A window can be out of sight for a moment only.
+    if (place != _sharedPlace || isShown == _isDotOnScreen) return;
+    _isDotOnScreen = isShown;
     _show();
   }
 

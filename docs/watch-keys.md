@@ -255,15 +255,15 @@ computer is pressed, moved or opened, and no message could ask for that.
   ends with the share, when the viewer leaves or is taken out, and when the sharer's app has to
   start a new group.
 - **The viewer can give it back.** The sharer's app then tells everyone that nobody points.
-- **While the picture is covered,** nobody can point. That is so while a phone call holds the
-  share, and the pause card uses the same switch. The choice stays, and the viewer can go on
-  afterwards.
+- **While the picture is covered,** nobody can point. The pause card
+  ([#632](https://github.com/Sinoffate/null9/issues/632)) uses a switch for that, and until it is built nothing
+  does. The choice stays, and the viewer can go on afterwards.
 - **The dot goes away by itself** 3 seconds after it last moved.
 
 **Where the sharer sees it.** On Windows 10 version 2004 or newer, the dot lies on the real
 screen, in a window that lets every click through and that Windows leaves out of anything that
 records the screen. So viewers don't see it twice. Older versions of Windows can't leave it out, and under
-Wayland no app can place such a window. There, under X11, and whenever that window fails, it is in the
+Wayland no app can place such a window. There, under X11, and whenever that window can't be seen, it is in the
 preview of the person's own share, which opens for it.
 
 ## The connection

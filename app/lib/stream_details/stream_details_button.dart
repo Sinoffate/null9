@@ -29,7 +29,7 @@ class StreamDetailsButton extends StatelessWidget {
   /// Null where nobody knows who watches.
   final StreamViewers? viewers;
 
-  /// Whether the number of viewers stands beside the icon.
+  /// Whether the number of viewers stands beside the icon, where there is room for it.
   final bool showsCount;
   final Color? colour;
 
@@ -42,7 +42,9 @@ class StreamDetailsButton extends StatelessWidget {
         ? 'Connection details'
         : 'Connection details and viewers',
     icon: Icons.info_outline,
-    text: showsCount ? viewersInWords(viewers!.viewersNow().length) : null,
+    text: showsCount && MediaQuery.sizeOf(context).width >= 500
+        ? viewersInWords(viewers!.viewersNow().length)
+        : null,
     colour: colour,
     onOpen: onHold,
     builder: (context) => Column(

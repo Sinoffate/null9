@@ -68,10 +68,17 @@ class WatchedShareSource implements StreamSource {
   };
 
   @override
+  bool get isPointing => _share?.turn == PointingTurn.on;
+
+  @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
     // Elsewhere the notice above the picture says it.
     if (_share case final share? when onHold != null)
-      PointingControls(watching: _watching, share: share),
+      PointingControls(
+        watching: _watching,
+        share: share,
+        hasOthersBeside: true,
+      ),
     if (_share case final share? when share.hasSound)
       ShareVolumeButton(session: _session, share: share, onHold: onHold),
     if (_share

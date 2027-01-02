@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../call/watching.dart';
 import '../pointing/dot_over.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -74,6 +76,8 @@ class OwnShareSource implements StreamSource {
   Widget picture() =>
       _previewOf(_session, hasControls: true) ?? const SizedBox.shrink();
   @override
+  bool get isPointing => false;
+  @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
   @override
   Widget? side({required VoidCallback onClose}) => null;
@@ -99,17 +103,34 @@ class _OwnPreviewState extends State<OwnPreview> {
   /// Who pointed when it opened by itself, because the dot can't be on the screen.
   String? _openFor;
   String? _hiddenFor;
+  late final _watching = widget.session.calls.watching;
+  ValueListenable<PointedDot?>? _dot;
+  bool _hasDot = false;
+
+  /// Only whether there is one matters here. It moves many times a second.
+  void _onDot() {
+    final hasDot = _dot?.value != null;
+    if (hasDot != _hasDot) setState(() => _hasDot = hasDot);
+  }
+
+  /// Each share has another one.
+  void _followDot() {
+    final dot = _watching.ownDot;
+    if (dot == _dot) return;
+    _dot?.removeListener(_onDot);
+    _dot = dot..addListener(_onDot);
+    _onDot();
+  }
 
   /// It opens with the first dot, and stays until they may not point any more.
   void _followPointing() {
     final own = widget.session.calls.watching.state.value.own;
     final pointer = own?.pointer?.identity;
     if (pointer != _hiddenFor) _hiddenFor = null;
-    final hasDot = widget.session.calls.watching.ownDot.value != null;
     _openFor =
         pointer != null &&
             !own!.isDotOnScreen &&
-            (_openFor == pointer || hasDot && _hiddenFor != pointer)
+            (_openFor == pointer || _hasDot && _hiddenFor != pointer)
         ? pointer
         : null;
   }
@@ -120,6 +141,9 @@ class _OwnPreviewState extends State<OwnPreview> {
   @override
   void initState() {
     super.initState();
+    _dot = _watching.ownDot..addListener(_onDot);
+    _hasDot = _dot!.value != null;
+    _watching.state.addListener(_followDot);
     // Nobody sees it while the app is minimized, and a game needs the computer more.
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) => setState(() => _isAppHidden = _isHidden(state)),
@@ -129,6 +153,8 @@ class _OwnPreviewState extends State<OwnPreview> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _watching.state.removeListener(_followDot);
+    _dot?.removeListener(_onDot);
     super.dispose();
   }
 
@@ -147,15 +173,10 @@ class _OwnPreviewState extends State<OwnPreview> {
   Widget build(BuildContext context) {
     final settings = CallPlaces.of(context).settings;
     final windows = StreamWindows.maybeOf(context);
-    final watching = widget.session.calls.watching;
     return ValueListenableBuilder(
-      valueListenable: watching.state,
+      valueListenable: _watching.state,
       builder: (context, _, _) => ListenableBuilder(
-        listenable: Listenable.merge([
-          settings,
-          _source.changes,
-          watching.ownDot,
-        ]),
+        listenable: Listenable.merge([settings, _source.changes]),
         builder: (context, _) {
           _followPointing();
           final preview = _previewOf(widget.session);

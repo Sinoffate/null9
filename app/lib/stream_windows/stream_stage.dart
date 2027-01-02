@@ -35,6 +35,9 @@ class _StreamStageState extends State<StreamStage> {
   late var _hasSide = !widget.isFullScreen;
   final _picture = FocusNode();
 
+  /// The picture would start again if it came into another place of the tree.
+  final _pictureKey = GlobalKey();
+
   /// How many controls someone is using.
   var _holds = 0;
 
@@ -130,11 +133,30 @@ class _StreamStageState extends State<StreamStage> {
               ? SystemMouseCursors.basic
               : SystemMouseCursors.none,
           onHover: (_) => _show(),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
+          child: ListenableBuilder(
+            listenable: widget.source.changes,
+            // Someone who points has to reach all of the picture, so nothing lies over it.
+            builder: (context, picture) => widget.source.isPointing
+                ? Column(
+                    children: [
+                      _controls(isShown: true),
+                      Expanded(child: picture!),
+                    ],
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      picture!,
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: _controls(isShown: _areControlsShown),
+                      ),
+                    ],
+                  ),
+            child: KeyedSubtree(
+              key: _pictureKey,
               // Also while this person points, when nothing below hears of it.
-              Listener(
+              child: Listener(
                 onPointerDown: (_) => _show(),
                 child:
                     // Not around the controls, whose button would then wait for a second click.
@@ -153,16 +175,15 @@ class _StreamStageState extends State<StreamStage> {
                       ),
                     ),
               ),
-              Align(alignment: Alignment.topCenter, child: _controls()),
-            ],
+            ),
           ),
         ),
       ),
     ),
   );
 
-  Widget _controls() => AnimatedOpacity(
-    opacity: _areControlsShown ? 1 : 0,
+  Widget _controls({required bool isShown}) => AnimatedOpacity(
+    opacity: isShown ? 1 : 0,
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 150),

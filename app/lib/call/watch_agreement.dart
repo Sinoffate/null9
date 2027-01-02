@@ -1044,6 +1044,8 @@ class Watch {
       return; // It came too late.
     }
     if (!heard.isDot) return _mayPoint(heard.who, rests: heard.rests);
+    // The keys still allow it until the next epoch, when the sharer was not heard for long.
+    if (_pointer == null || _pointingRests) return;
     if (heard.spot case final spot?) {
       dot.show(spot.dot);
     } else {

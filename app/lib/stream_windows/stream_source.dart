@@ -27,6 +27,9 @@ abstract interface class StreamSource {
 
   Widget picture();
 
+  /// Whether this person points at the picture, and so nothing may lie over it.
+  bool get isPointing;
+
   /// What stands beside the buttons for the window and the full screen. While someone uses
   /// one of them, it calls [onHold] with true, so that the controls stay on screen.
   List<Widget> controls({ValueChanged<bool>? onHold});
@@ -96,6 +99,8 @@ class CallShareSource implements StreamSource {
     return share == null ? const SizedBox.shrink() : _calls.pictureOf(share);
   }
 
+  @override
+  bool get isPointing => false;
   @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
     if (_share case final share?)

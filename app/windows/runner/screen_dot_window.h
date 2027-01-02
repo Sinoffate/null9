@@ -27,7 +27,8 @@ class ScreenDotWindow {
   ScreenDotWindow& operator=(const ScreenDotWindow&) = delete;
 
   // Puts the dot at these parts of the width and height of |target|. False if
-  // it can't be there without being in the picture too, and then there is none.
+  // nobody can see it there now, such as on a minimized window, and always where
+  // it would be in the picture too.
   bool Show(const Target& target, double x, double y, bool is_pressed,
             const std::wstring& name);
   void Hide();
@@ -41,10 +42,13 @@ class ScreenDotWindow {
 
   bool Create();
   // Draws again what has changed since, and hides it when its time is over.
-  void Update();
+  // False if it isn't on the screen after that.
+  bool Update();
   bool Draw(const screen_dot::Area& area, uint8_t opacity, bool is_pressed);
 
   HWND window_ = nullptr;
+  // It won't work later either.
+  bool cannot_hide_ = false;
   ULONG_PTR gdiplus_ = 0;
   Target target_ = {};
   double x_ = 0, y_ = 0;
