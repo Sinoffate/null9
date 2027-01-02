@@ -23,6 +23,9 @@ void main() {
   late Future<SharePlace?> Function() askForPlace;
   late int asked;
   late int changes;
+
+  /// Whether the program can enlarge what it shares.
+  late Completer<bool> zooms;
   late List<String> problems;
 
   /// How it ended: what to tell the person, or 'nothing'. Null while it runs.
@@ -41,6 +44,7 @@ void main() {
     asked = changes = 0;
     end = null;
     problems = [];
+    zooms = Completer();
     askForPlace = () async => _place;
     keys = keysOf('watch:g', 7);
     share = SeparateShare(
@@ -51,6 +55,7 @@ void main() {
         return askForPlace();
       },
       onChanged: () => changes++,
+      canZoom: () => zooms.future,
       onProblem: problems.add,
     );
     share.ended.then((why) => end = why ?? 'nothing');
@@ -62,8 +67,12 @@ void main() {
     expect(time.pendingTimers, isEmpty);
   });
 
-  void choose(FakeAsync time) {
-    share.start(_limits).then((_) => share.use(keys)).ignore();
+  void choose(FakeAsync time, {bool mayZoom = true}) {
+    final encoder = const EncoderChoice().zooming(mayZoom: mayZoom);
+    share
+        .start(_limits, encoder: encoder)
+        .then((_) => share.use(keys))
+        .ignore();
     program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
     time.flushMicrotasks();
   }
@@ -115,6 +124,88 @@ void main() {
         time.flushMicrotasks();
         expect(program.commands.map(nameOf), isNot(contains('cover')));
         expect(share.covering, Covering.off);
+      });
+    });
+  });
+
+  group('is enlarged', () {
+    const source = (id: 1, isWindow: false);
+
+    test('once the program can, and only when that changes', () {
+      run((time) {
+        connect(time);
+        share.zoom(isOn: true);
+        expect(share.zooming, Zooming.impossible);
+        final before = changes;
+        zooms.complete(true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        expect(changes, greaterThan(before));
+        share
+          ..zoom(isOn: true)
+          ..zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'zoom': true});
+        expect(share.zooming, Zooming.on);
+        share.zoom(isOn: false);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        expect(program.commands.where((command) => nameOf(command) == 'zoom'), [
+          {'zoom': true},
+          {'zoom': false},
+        ]);
+        share.stop();
+        expect(share.zooming, Zooming.impossible);
+      });
+    });
+
+    test('not if nobody asked for it at the start', () {
+      run((time) {
+        zooms.complete(true);
+        choose(time, mayZoom: false);
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
+      });
+    });
+
+    test('not where the program can not', () {
+      run((time) {
+        zooms.complete(false);
+        connect(time);
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
+      });
+    });
+
+    test('with what the person picked from our list only by the card', () {
+      run((time) {
+        zooms.complete(true);
+        final encoder = const EncoderChoice().zooming(mayZoom: true);
+        share.start(_limits, source: source, encoder: encoder).ignore();
+        program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.off);
+        program.say({'is': 'encoded_by', 'encoder': 'processor'});
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+      });
+    });
+
+    test('not if it is a stream from OBS, which the program would end', () {
+      run((time) {
+        zooms.complete(true);
+        share.receive(_limits, port: 47009, password: 'p').ignore();
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        share.zoom(isOn: true);
+        time.flushMicrotasks();
+        expect(share.zooming, Zooming.impossible);
+        expect(program.commands.map(nameOf), isNot(contains('zoom')));
       });
     });
   });

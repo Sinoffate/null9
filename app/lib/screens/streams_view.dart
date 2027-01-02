@@ -111,7 +111,9 @@ Future<Message?> startStream(
         width: choice.width,
         height: choice.height,
         maxKbps: choice.maxKbps,
-        encoder: choice.encoder ?? const EncoderChoice(),
+        encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+          mayZoom: session.triesLater,
+        ),
         withSound: choice.withSound ?? false,
         tellFollowers: choice.tellsFollowers,
         isPlanned: choice.isPlanned,

@@ -200,7 +200,9 @@ Future<void> pickShare(
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
-      encoder: choice.encoder ?? const EncoderChoice(),
+      encoder: (choice.encoder ?? const EncoderChoice()).zooming(
+        mayZoom: session.triesLater,
+      ),
     ),
   );
 }

@@ -322,7 +322,7 @@ impl App {
 
     fn say_what(&mut self) {
         self.say(json!({ "start":
-            { "name": NAME, "cursor": true, "limits": limits(180) } }));
+            { "name": NAME, "cursor": true, "limits": limits(180), "may_zoom": true } }));
     }
 
     /// Connects, with the first key in slot 0 but not in use.

@@ -17,8 +17,11 @@ impl Mouse {
     /// Takes in what the capture knows. It tells of the looks only when they change.
     pub fn is_now(&mut self, place: Option<(i32, i32)>, looks: Option<MouseLooks>) {
         if let Some(looks) = looks {
-            // Some desktops hide the mouse with a picture that shows nothing.
-            let is_seen = looks.pixels.iter().any(|value| *value != 0);
+            // Some desktops hide the mouse with a picture that shows nothing. One that isn't as long
+            // as its size says would be read beyond its end.
+            let (width, height) = looks.size;
+            let is_whole = looks.pixels.len() as u64 == u64::from(width) * u64::from(height) * 4;
+            let is_seen = is_whole && looks.pixels.iter().any(|value| *value != 0);
             self.looks = is_seen.then_some(looks);
         }
         self.place = place.filter(|_| self.looks.is_some());
@@ -210,5 +213,11 @@ pub(super) mod tests {
         assert!(mouse.place_in(size).is_none() && mouse.from((0, 0)).is_none());
         mouse.is_now(Some((21, 50)), Some(looks((8, 8), (0, 0), SOLID)));
         assert!(mouse.place_in(size).is_some());
+    }
+
+    #[test]
+    fn is_not_drawn_from_too_few_pixels() {
+        let short = MouseLooks { size: (8, 9), ..looks((8, 8), (0, 0), SOLID) };
+        assert!(at((20, 50), short).from((0, 0)).is_none());
     }
 }

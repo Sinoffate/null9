@@ -78,6 +78,7 @@ import 'settings.dart';
 import 'slow_wait.dart';
 import '../timer/call_timer.dart';
 import '../timer/call_timers.dart';
+import '../zoom/share_zoom.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
@@ -283,6 +284,9 @@ class Session extends ChangeNotifier {
 
   /// Covers what this person shares or streams.
   late final pauseCard = PauseCard(calls, callState);
+
+  /// Enlarges it for viewers.
+  late final shareZoom = ShareZoom(calls, callState);
 
   /// Whether the call on this device belongs to another session. Then nothing here may take
   /// it for its own.
