@@ -21,7 +21,7 @@ use crate::{
     messages::{self, Message},
     overrides::{self, Place},
     permissions::Permissions,
-    picture_words, polls, text,
+    picture_words, polls, text, wall,
 };
 
 type State = axum::extract::State<App>;
@@ -486,11 +486,12 @@ async fn put_away(
 ) -> Result<()> {
     let poll = polls::put_away(db, message.id).await?;
     let question = free_times::put_away(db, message.id).await?;
+    let wall = wall::put_away(db, message.id).await?;
     // The report's own copy may be from before the last edit.
     sqlx::query(
         "INSERT INTO hidden_messages (message_id, report_id, body, emoji, roll, form, poll, free_times,
-             files)
-         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4,
+             wall, files)
+         SELECT m.id, $2, m.body, m.emoji, m.roll, m.form, $3, $4, $5,
              coalesce((SELECT jsonb_agg(to_jsonb(f) || jsonb_build_object('words', w.words))
                  FROM files f LEFT JOIN picture_words w ON w.file_id = f.id
                  WHERE f.message_id = m.id), '[]')
@@ -500,6 +501,7 @@ async fn put_away(
     .bind(report_id)
     .bind(poll)
     .bind(question)
+    .bind(wall)
     .execute(&mut *db)
     .await?;
     messages::erase(db, server_id, message).await?;
@@ -549,6 +551,7 @@ struct Kept {
     form: Option<JsonValue>,
     poll: Option<JsonValue>,
     free_times: Option<JsonValue>,
+    wall: Option<JsonValue>,
     files: JsonValue,
 }
 
@@ -561,7 +564,7 @@ pub(super) async fn bring_back(
 ) -> Result<()> {
     let found: Option<Kept> = sqlx::query_as(
         "DELETE FROM hidden_messages WHERE report_id = $1
-         RETURNING message_id, body, emoji, roll, form, poll, free_times, files",
+         RETURNING message_id, body, emoji, roll, form, poll, free_times, wall, files",
     )
     .bind(report_id)
     .fetch_optional(&mut *db)
@@ -609,6 +612,9 @@ pub(super) async fn bring_back(
         // A GIF of the server is still in its own place, unless someone removed it.
         let own: Vec<Uuid> = files.into_iter().filter(|(_, own)| *own).map(|(id, _)| id).collect();
         store.bring_back(db, &own).await?;
+    }
+    if let Some(wall) = kept.wall {
+        wall::bring_back(db, &all, wall).await?;
     }
     let event = Event::MessageUpdated { channel: channel_id, message: message_id };
     events::emit(db, server_id, event).await?;
