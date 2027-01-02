@@ -76,6 +76,10 @@ class CallTeams extends ChangeNotifier {
     return null;
   }
 
+  /// Whether someone in the call can be in a team. The pass of a guest is for one channel, so
+  /// they stay in the first one.
+  bool canBeIn(String id) => _session.guestSignOf(id) == null;
+
   /// The channel of each team, as far as this person sees them.
   List<Channel> channelsOf(SplitNow split) => [
     for (final id in split.teams) ?_session.loadedChannel(id),

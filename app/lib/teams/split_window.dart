@@ -66,7 +66,7 @@ class _SplitWindowState extends State<SplitWindow> {
     _ => const <Channel>[],
   };
   late final _draft = TeamDraft(
-    here: _session.callers(widget.channelId).keys,
+    here: _session.callers(widget.channelId).keys.where(_session.teams.canBeIn),
     existing: [
       for (final channel in _teams)
         Team(channel.name, [
@@ -84,7 +84,12 @@ class _SplitWindowState extends State<SplitWindow> {
 
   Iterable<String> get _everyone => [
     for (final id in [widget.channelId, for (final team in _teams) team.id])
-      ..._session.callers(id).keys,
+      ..._session.callers(id).keys.where(_session.teams.canBeIn),
+  ];
+
+  List<String> get _guests => [
+    for (final id in _session.callers(widget.channelId).keys)
+      if (!_session.teams.canBeIn(id)) _session.nameOf(id),
   ];
 
   @override
@@ -155,6 +160,7 @@ class _SplitWindowState extends State<SplitWindow> {
   /// Who is asked before they move, and how the others arrive.
   String _whatHappens() {
     final sharing = _namesOf(_isSharing);
+    final guests = _guests;
     final above = _namesOf(
       (id) =>
           !_isSharing(id) &&
@@ -179,6 +185,10 @@ class _SplitWindowState extends State<SplitWindow> {
         'Everyone arrives in their new channel muted.'
       else
         'The others arrive in their new channel muted.',
+      if (guests.isNotEmpty)
+        '${namesInWords(guests)} '
+            '${guests.length == 1 ? 'is a guest and stays' : 'are guests and stay'} '
+            'in ${_channel.name}.',
     ].join(' ');
   }
 
@@ -198,8 +208,11 @@ class _SplitWindowState extends State<SplitWindow> {
           ],
           children: [
             Text(
-              'You are the only one in ${_channel.name}. Teams need at least '
-              'two people.',
+              _guests.isEmpty
+                  ? 'You are the only one in ${_channel.name}. Teams need at '
+                        'least two people.'
+                  : 'Only guests are with you in ${_channel.name}, and they can '
+                        'be in no team.',
               style: const TextStyle(fontSize: 16, height: 1.5),
             ),
           ],

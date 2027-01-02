@@ -67,6 +67,7 @@ void main() {
     Set<String> sharing = const {},
     Map<String, Object?>? split,
     Map<String, Object?>? shown,
+    Map<String, String> guests = const {},
   }) async {
     it.live.push({
       'type': 'presence',
@@ -88,6 +89,13 @@ void main() {
           },
         },
       if (shown != null) 'shown_teams': {it.session.callChannel!.id: shown},
+      if (guests.isNotEmpty)
+        'guests': {
+          'workshop': {
+            for (final MapEntry(key: id, value: name) in guests.entries)
+              id: {'name': name, 'guest_of': 'ann', 'may_speak': true},
+          },
+        },
     });
     await tester.pumpAndSettle();
   }
@@ -205,6 +213,65 @@ void main() {
     await type('/teams');
     expect(window, findsNothing);
     expect(find.textContaining('You are the only one here'), findsOneWidget);
+  });
+
+  group('Guests', () {
+    testDesktop('are in no team, and the window says that they stay', (
+      tester,
+    ) async {
+      await join(tester);
+      await presence(
+        tester,
+        {
+          'workshop': ['ann', 'tess', 'mako', 'vee', 'gus'],
+        },
+        guests: {'gus': 'Gus'},
+      );
+      await openWindow(tester);
+      expect(find.byType(TeamPerson), findsNWidgets(4));
+      expect(
+        find.textContaining('Gus is a guest and stays in Workshop.'),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Split up'));
+      final sent = it.api.log.singleWhere((one) => one.startsWith('split'));
+      expect(sent, isNot(contains('gus')));
+    });
+
+    testDesktop('who come while the window is open are left out too', (
+      tester,
+    ) async {
+      await join(tester);
+      await openWindow(tester);
+      await presence(
+        tester,
+        {
+          'workshop': ['ann', 'tess', 'mako', 'vee', 'gus', 'ida'],
+        },
+        guests: {'gus': 'Gus', 'ida': 'Ida'},
+      );
+      expect(find.byType(TeamPerson), findsNWidgets(4));
+      expect(
+        find.textContaining('Gus and Ida are guests and stay in Workshop.'),
+        findsOneWidget,
+      );
+    });
+
+    testDesktop('are not enough to make teams with', (tester) async {
+      await join(tester, with_: []);
+      await presence(
+        tester,
+        {
+          'workshop': ['ann', 'gus'],
+        },
+        guests: {'gus': 'Gus'},
+      );
+      await tapOn(tester, button('Activities'));
+      expect(find.text('Guests can be in no team'), findsOneWidget);
+      await tester.tap(find.text('Split into teams'));
+      await tester.pumpAndSettle();
+      expect(window, findsNothing);
+    });
   });
 
   group('The window', () {

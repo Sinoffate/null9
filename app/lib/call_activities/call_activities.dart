@@ -55,7 +55,11 @@ CallActivity? splittingOf(Session session) {
   return (
     icon: Icons.people_outline,
     text: 'Split into teams',
-    whyNot: people.length < 2 ? 'You are the only one here' : null,
+    whyNot: people.length < 2
+        ? 'You are the only one here'
+        : people.where(teams.canBeIn).length < 2
+        ? 'Guests can be in no team'
+        : null,
     start: (context) => unawaited(showSplitWindow(context, session)),
   );
 }
