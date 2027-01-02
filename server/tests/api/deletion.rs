@@ -136,6 +136,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("help_topics.words", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
+    ("later.user_id", "goes with the row"),
     ("link_previews.description", "goes with the message"),
     ("link_previews.title", "goes with the message"),
     ("link_previews.url", "goes with the message"),
@@ -377,6 +378,7 @@ const OTHERS: &str = "
     invites: id code server_id created_at expires_at max_uses uses role_id
         skips_approval
     join_sounds: id samples
+    later: message_id number
     link_previews: id message_id server_id picture width height
     lockdowns: server_id until read_only
     locked_backups: version index updated_at
@@ -420,7 +422,7 @@ const OTHERS: &str = "
     reactions: message_id emoji created_at custom_id
     quote_questions: id server_id said_at asked_at
     quotes: id server_id message_id said_at saved_at seen
-    read_markers: channel_id seq
+    read_markers: channel_id seq seen_seq
     recovery_codes: code_hash
     refused_quotes: message_id
     removed_files: id
@@ -473,7 +475,7 @@ const OTHERS: &str = "
     teams: channel_id split_from is_ending
     temporary_channels: channel_id max_people last_joined_at
     themes: id server_id created_at
-    thread_follows: root_id seq
+    thread_follows: root_id seq seen_seq
     tie_codes: code_hash expires_at
     timeouts: server_id created_at until
     timers: channel_id started_at round_seconds break_seconds rounds ends_at stopped_at
@@ -692,6 +694,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     for message in [&theirs, &root] {
         zan.put(&format!("/messages/{message}/pin"), Value::Null).await.ok(200);
     }
+    zan.put(&format!("/messages/{theirs}/later"), Value::Null).await.ok(204);
     // One that they marked, and one from their message.
     for (who, message, line) in [(zan, &theirs, "as zanzibar said"), (ann, &root, "zanzibar was")] {
         let body = json!({ "line": line });

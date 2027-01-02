@@ -13,7 +13,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
-    game_votes, incidents,
+    game_votes, incidents, later,
     log::Entry,
     looks::{Frame, NameEffect},
     newcomers, overrides,
@@ -363,6 +363,7 @@ pub async fn remove_member(
         .await?;
     newcomers::maker_left(db, server_id, user_id).await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    later::forget_member(db, server_id, user_id).await?;
     costs::forget_member(db, server_id, user_id).await?;
     quotes::forget_member(db, server_id, user_id).await?;
     incidents::forget_member(db, server_id, user_id).await?;

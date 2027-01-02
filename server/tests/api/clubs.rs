@@ -973,3 +973,37 @@ async fn nobody_sees_or_clears_a_file_of_a_closed_talk_to_make_space(db: PgPool)
     assert_eq!(found().await, (1, json!(1), [1, 1, 1]));
     assert_eq!(clear().await, 1);
 }
+
+#[sqlx::test]
+async fn nothing_from_a_closed_talk_is_kept_for_later_or_unread(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let said = text(&s.talk(&s.ann, &club.parts[0], "the dragon dies").await["id"]);
+    let own = s.talk(&s.bob, &club.parts[0], "no spoilers").await;
+    let (root, own) = (own["thread_root_id"].clone(), text(&own["id"]));
+    let keep =
+        async |message: &str| s.bob.put(&format!("/messages/{message}/later"), Value::Null).await;
+    let unread =
+        async |message: &str| s.bob.put(&format!("/messages/{message}/unread"), Value::Null).await;
+    let list = async || s.bob.get("/me/later").await.ok(200);
+    for message in [said.clone(), text(&root)] {
+        keep(&message).await.ok(409);
+        unread(&message).await.ok(409);
+    }
+    // Nobody is kept from their own words.
+    keep(&own).await.ok(204);
+    unread(&own).await.ok(204);
+
+    open(&s.bob, &root, true).await.ok(204);
+    keep(&said).await.ok(204);
+    unread(&said).await.ok(204);
+    assert_eq!(list().await["message_ids"], json!([said, own]));
+
+    // Once it closes again, the list doesn't hold it any more.
+    open(&s.bob, &root, false).await.ok(204);
+    let left = list().await;
+    tells_nothing(&left);
+    assert_eq!((&left["message_ids"], &left["gone"]), (&json!([own]), &json!(1)));
+    open(&s.bob, &root, true).await.ok(204);
+    assert_eq!(list().await["message_ids"], json!([own]));
+}

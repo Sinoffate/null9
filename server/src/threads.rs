@@ -221,6 +221,44 @@ pub async fn mark_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Sets how far someone has read a thread back to `before`. Makes them follow it, because
+/// nothing is ever unread in other threads.
+pub async fn mark_unread(
+    db: &mut PgConnection,
+    access: &Access,
+    root_id: Uuid,
+    before: i64,
+) -> Result<()> {
+    let followed = sqlx::query(
+        "INSERT INTO thread_follows (user_id, root_id, seq, seen_seq)
+         SELECT $1, $2, $3, last_event FROM servers WHERE id = $4 ON CONFLICT DO NOTHING",
+    )
+    .bind(access.user_id)
+    .bind(root_id)
+    .bind(before)
+    .bind(access.server_id)
+    .execute(&mut *db)
+    .await?;
+    let change = if followed.rows_affected() > 0 {
+        Personal::ThreadFollowed { root_id, following: true }
+    } else {
+        let moved = sqlx::query(
+            "UPDATE thread_follows SET seq = $3, seen_seq = greatest(seq, seen_seq)
+             WHERE user_id = $1 AND root_id = $2 AND seq > $3",
+        )
+        .bind(access.user_id)
+        .bind(root_id)
+        .bind(before)
+        .execute(&mut *db)
+        .await?;
+        if moved.rows_affected() == 0 {
+            return Ok(());
+        }
+        Personal::ThreadRead { root_id, seq: before }
+    };
+    events::tell_person(db, access.user_id, change).await
+}
+
 #[derive(Clone, Copy)]
 pub struct Reply {
     pub root_id: Uuid,
