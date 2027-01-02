@@ -65,6 +65,7 @@ It has two pages. On the first one the person writes, on the second one they rea
 - **The cross beside a line** of the log takes it out. In its place stands "1 line was taken out here", which goes along. Whoever reads the log
   would otherwise look for a fault that isn't there.
 - **"Say that it's from me"** is on. Turning it off removes the line "From" from the text at once.
+- **The line "From"** has the name and nothing else. The name of the server isn't sent, because one host can read reports from several servers.
 - **The button names who gets it:** "Send to Ann", "Open GitHub…" or "Save the file…".
 - **Changing where it goes** changes the text. For GitHub, the line "From" is gone and can't be turned on.
 
@@ -94,7 +95,8 @@ It has two pages. On the first one the person writes, on the second one they rea
 ![What to try in all its states](desktop-what-to-try-states.png)
 
 - **The dot beside "Updates"** is the only sign, and goes away once the page was open.
-- **"Send my results"** uses the second page of the report, with the same look at all of it.
+- **"Send my results"** uses the second page of the report, with the same look at all of it. It has one line for each test: works, doesn't work with
+  the words written for it, or not tried.
 - **The list and its heading are gone** in a stable version, and when a version has nothing to try.
 
 ## Help
@@ -137,7 +139,8 @@ It has two pages. On the first one the person writes, on the second one they rea
 ![Problems in all its states](desktop-problems-states.png)
 
 - **What members write is shown as plain text.** Links in it can't be pressed, and nothing in it is run or loaded.
-- **The notification** has no words of the report in it.
+- **The host hears of a new one** while Null9 is open, in one line without any words of the report. Nothing is sent to a phone whose app is closed. The
+  number beside "Problems" is there at the next start.
 
 ## On Android
 
