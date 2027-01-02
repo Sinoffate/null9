@@ -168,6 +168,7 @@ pub async fn close(
         "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
+        "DELETE FROM settings WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",
         "DELETE FROM owner_changes WHERE $1 IN (old_owner_id, new_owner_id)",

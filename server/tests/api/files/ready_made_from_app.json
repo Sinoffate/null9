@@ -1,0 +1,432 @@
+{
+  "gaming": {
+    "from": "ready_made",
+    "everyone": [
+      "add_reactions",
+      "send_messages",
+      "view_channel"
+    ],
+    "roles": [
+      {
+        "name": "Moderator",
+        "permissions": [
+          "add_reactions",
+          "attach_files",
+          "connect",
+          "create_invites",
+          "manage_messages",
+          "move_members",
+          "mute_members",
+          "pin_messages",
+          "poke",
+          "record_calls",
+          "remove_reactions",
+          "remove_themes",
+          "send_messages",
+          "share_screen",
+          "share_sound",
+          "share_themes",
+          "speak",
+          "start_streams",
+          "take_out_members",
+          "time_out_members",
+          "use_camera",
+          "use_join_sound",
+          "view_channel",
+          "whisper"
+        ],
+        "color": "#b99aff"
+      },
+      {
+        "name": "Member",
+        "permissions": [
+          "add_reactions",
+          "attach_files",
+          "connect",
+          "poke",
+          "record_calls",
+          "send_messages",
+          "share_screen",
+          "share_sound",
+          "share_themes",
+          "speak",
+          "start_streams",
+          "use_camera",
+          "use_join_sound",
+          "view_channel",
+          "whisper"
+        ],
+        "color": "#6fa8ff"
+      }
+    ],
+    "rows": [
+      {
+        "channel": {
+          "name": "welcome",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "chat",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "looking for players",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "clips",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "Play 1",
+          "kind": "voice"
+        }
+      },
+      {
+        "channel": {
+          "name": "Play 2",
+          "kind": "voice"
+        }
+      },
+      {
+        "channel": {
+          "name": "Away",
+          "kind": "voice"
+        }
+      }
+    ],
+    "groups": []
+  },
+  "project": {
+    "from": "ready_made",
+    "everyone": [
+      "add_reactions",
+      "send_messages",
+      "view_channel"
+    ],
+    "roles": [
+      {
+        "name": "Lead",
+        "permissions": [
+          "add_reactions",
+          "arrange_channels",
+          "attach_files",
+          "connect",
+          "create_invites",
+          "make_channels",
+          "manage_channels",
+          "manage_messages",
+          "pin_messages",
+          "poke",
+          "record_calls",
+          "remove_reactions",
+          "remove_themes",
+          "send_messages",
+          "share_screen",
+          "share_sound",
+          "share_themes",
+          "speak",
+          "start_streams",
+          "use_camera",
+          "use_join_sound",
+          "view_channel",
+          "whisper"
+        ],
+        "color": "#b99aff"
+      },
+      {
+        "name": "Member",
+        "permissions": [
+          "add_reactions",
+          "attach_files",
+          "connect",
+          "poke",
+          "record_calls",
+          "send_messages",
+          "share_screen",
+          "share_sound",
+          "share_themes",
+          "speak",
+          "start_streams",
+          "use_camera",
+          "use_join_sound",
+          "view_channel",
+          "whisper"
+        ],
+        "color": "#6fa8ff"
+      },
+      {
+        "name": "Visitor",
+        "permissions": [
+          "add_reactions",
+          "send_messages",
+          "view_channel"
+        ],
+        "color": "#7cd992"
+      }
+    ],
+    "rows": [
+      {
+        "channel": {
+          "name": "welcome",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "chat",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "questions",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "decisions",
+          "kind": "text",
+          "overrides": [
+            {
+              "to": "everyone",
+              "deny": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 0
+              },
+              "allow": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 1
+              },
+              "allow": [
+                "view_channel"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "channel": {
+          "name": "finished work",
+          "kind": "text",
+          "overrides": [
+            {
+              "to": "everyone",
+              "deny": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 0
+              },
+              "allow": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 1
+              },
+              "allow": [
+                "view_channel"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "channel": {
+          "name": "Meetings",
+          "kind": "voice",
+          "overrides": [
+            {
+              "to": "everyone",
+              "deny": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 0
+              },
+              "allow": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 1
+              },
+              "allow": [
+                "view_channel"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "channel": {
+          "name": "Quiet work",
+          "kind": "voice",
+          "overrides": [
+            {
+              "to": "everyone",
+              "deny": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 0
+              },
+              "allow": [
+                "view_channel"
+              ]
+            },
+            {
+              "to": {
+                "role": 1
+              },
+              "allow": [
+                "view_channel"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "groups": []
+  },
+  "family": {
+    "from": "ready_made",
+    "everyone": [
+      "add_reactions",
+      "send_messages",
+      "view_channel"
+    ],
+    "roles": [
+      {
+        "name": "Parent",
+        "permissions": [
+          "add_reactions",
+          "arrange_channels",
+          "attach_files",
+          "connect",
+          "create_invites",
+          "make_channels",
+          "manage_channels",
+          "manage_messages",
+          "pin_messages",
+          "poke",
+          "record_calls",
+          "remove_reactions",
+          "remove_themes",
+          "send_messages",
+          "share_screen",
+          "share_sound",
+          "share_themes",
+          "speak",
+          "start_streams",
+          "use_camera",
+          "use_join_sound",
+          "view_channel",
+          "whisper"
+        ],
+        "color": "#b99aff"
+      },
+      {
+        "name": "Child",
+        "permissions": [
+          "add_reactions",
+          "attach_files",
+          "connect",
+          "send_messages",
+          "speak",
+          "view_channel"
+        ],
+        "color": "#6fa8ff"
+      }
+    ],
+    "rows": [
+      {
+        "channel": {
+          "name": "chat",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "photos",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "shopping",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "Living room",
+          "kind": "voice"
+        }
+      }
+    ],
+    "groups": []
+  },
+  "empty": {
+    "from": "ready_made",
+    "everyone": [
+      "add_reactions",
+      "attach_files",
+      "connect",
+      "poke",
+      "record_calls",
+      "send_messages",
+      "share_screen",
+      "share_sound",
+      "share_themes",
+      "speak",
+      "start_streams",
+      "use_camera",
+      "use_join_sound",
+      "view_channel",
+      "whisper"
+    ],
+    "roles": [],
+    "rows": [
+      {
+        "channel": {
+          "name": "general",
+          "kind": "text"
+        }
+      },
+      {
+        "channel": {
+          "name": "Lounge",
+          "kind": "voice"
+        }
+      }
+    ],
+    "groups": []
+  }
+}
