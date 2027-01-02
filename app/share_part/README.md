@@ -18,9 +18,11 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/two_sizes.rs` | The smaller of two sizes: its frames, and whether there is room for it |
 | `src/checks.rs` | What must be true before a picture may leave |
 | `src/cover.rs` | Draws the pause card, and marks which pictures show it |
+| `src/zoom.rs` | Which part of the picture goes out while the person zooms in |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
 | `src/capture/linux/` | The same under Wayland, encoded on the graphics card if it can |
+| `src/capture/linux/mouse.rs` | Draws the mouse into the picture, where the desktop tells us its place instead |
 | `src/capture/windows/` | The same on Windows |
 | `src/rebuild.rs` | Rebuilds each frame of a graphics card, with `src/obs/h264.rs`, `src/h265.rs` or `src/av1.rs` |
 | `src/previews.rs` | Small pictures for the person who shares, only while the app asks. They never hold up the share |
@@ -30,7 +32,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
 | `src/obs/sound.rs` | Decodes the sound from OBS, and gives it on without a pause |
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
-| `patches/` | Our small changes to LiveKit's Rust kit, to its parts `libwebrtc` and `webrtc-sys`, and to `str0m-rust-crypto` |
+| `patches/` | Our small changes to LiveKit's Rust kit, to its parts `libwebrtc` and `webrtc-sys`, to one file of WebRTC, and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets them and WebRTC, checks their hashes, and applies the changes |
 
 ## Look for new versions
@@ -113,6 +115,38 @@ picture itself. Here it is called a cover, because "card" already means the grap
 - It is encrypted like every other picture, and older apps show it. The media server can still guess from
   the small packets that nothing moves.
 
+## The zoom
+
+While the person who shares holds a key, viewers see the part around the mouse twice as large
+([#652](https://github.com/Sinoffate/null9/issues/652)). The app sends `{"zoom": true}`, and `false` when they let go.
+
+- **It is made before sending,** so every viewer sees it, and nothing new is encrypted. The size of the
+  picture stays the same, and so do the bitrate and the connection.
+- **What is under the mouse stays where it is,** and everything else grows away from it. So the part never reaches past
+  an edge of what is shared. It grows in 150 ms, and follows the mouse within about 0.2 seconds.
+- **Without a mouse it is the middle,** as in a game that takes the mouse for itself. If the mouse disappears while the
+  person zooms, the part stays where it is.
+- **It is cut out of the picture as it was captured.** If that has more dots than what goes out, the enlarged part is
+  sharper.
+- **The pause card is never enlarged,** and the zoom never takes it away.
+- **Under Wayland,** the desktop then has to give us the mouse's place beside the picture. Each share asks for that
+  from the start, if the desktop offers it, because it can't change later. So on GNOME and KDE the share part
+  draws the mouse itself, also without a zoom. Desktops built on wlroots don't offer it. There the desktop draws the
+  mouse as before, and `zoom` does nothing. What each desktop does is in
+  [tests/wayland_mouse](../../tests/wayland_mouse/README.md).
+- **On Windows,** the graphics card enlarges it. When the processor encodes, `zoom` does nothing.
+- **`zooms`** in the answer to `encoders` tells the app whether it can work on this computer.
+
+WebRTC's own file for shares under Wayland goes on showing a mouse that was hidden, and swaps its red and blue. So
+`prepare_kit.py` gets that one file, `patches/screencast.patch` corrects it, and the build puts it in the place of the one in
+WebRTC's library.
+
+Limits:
+
+- On a GNOME screen set to 200%, the mouse is too large in a shared window whose app doesn't know about the 200%.
+- niri with a PipeWire older than 1.4.8 says that it gives the place, and never does. The zoom then shows the middle.
+- While you type, some apps hide the mouse. The zoom then stays where it is.
+
 ## The test for covered shares
 
 `tests/covered.rs` looks for leaks of the [pause card](#the-pause-card). It shares a made-up screen from `examples/made_up_screen.rs`,
@@ -139,6 +173,8 @@ gives old pictures late. `finds_a_leak` uncovers the share without telling the t
 
 Viewers must also get pictures of the pause card, because a share that just stops would pass
 otherwise. The pause card in the test has one color. A colorful one could look like a faint pattern.
+
+`shows_nothing_of_an_enlarged_screen` holds and lets go of the key for the [zoom](#the-zoom) meanwhile.
 
 The test can't cover these, so each needs a check of its own:
 
@@ -252,4 +288,6 @@ The same goes for `libwebrtc`, `webrtc-sys` and `str0m-rust-crypto`.
 1. Change the version in `Cargo.toml`, and the version and hashes in `prepare_kit.py`.
    `WEBRTC_TAG` in the crate `webrtc-sys-build` names the WebRTC version.
 2. Make the patch fit again, or find that it is no longer needed.
-3. Run the tests, and ask a security engineer to review the change.
+3. `patches/screencast.patch` is for a file of exactly this WebRTC version. Change `SCREENCAST_URL` and its hash in
+   `prepare_kit.py` with it, or the program may crash.
+4. Run the tests, and ask a security engineer to review the change.

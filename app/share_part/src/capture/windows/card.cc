@@ -17,6 +17,7 @@
 
 #include "encoder.h"
 #include "hdr_share.h"
+#include "part.h"
 #include "small_picture.h"
 #include "to_nv12.h"
 
@@ -25,6 +26,7 @@ namespace {
 using hdr_share::Answer;
 using hw_share::Encoder;
 using hw_share::Failure;
+using hw_share::Part;
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
 
@@ -62,6 +64,12 @@ struct Size {
     return width == other.width && height == other.height;
   }
 };
+
+// What to show of the picture or the cover.
+Part PartOf(const Null9Wanted& wanted) {
+  if (wanted.cover) return {};
+  return {wanted.part_left, wanted.part_top, wanted.part_size};
+}
 
 // The size to encode, which keeps the shape. `height` is the most lines, or 0.
 Size Fit(int width, int height, int most_lines) {
@@ -115,6 +123,8 @@ struct Null9Capture {
                            : hdr_share::ForScreen(source.screen, options);
     is_on_card_ = source.encoder != kProcessor;
   }
+
+  std::optional<hdr_share::Place> Mouse() const { return share_->Mouse(); }
 
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
@@ -263,7 +273,8 @@ struct Null9Capture {
   // Whether what is shown now has to go into the encoder at once.
   bool MustEncode(const Null9Wanted& wanted) const {
     return !sharp_ || is_changed_ || is_key_due_ || (is_light_key_due_ && !has_no_light_) ||
-           turn_ != wanted.turn || is_covered_ != (wanted.cover != nullptr);
+           turn_ != wanted.turn || is_covered_ != (wanted.cover != nullptr) ||
+           !(part_ == PartOf(wanted));
   }
 
   // Whether it is worth it although nothing changed.
@@ -316,7 +327,7 @@ struct Null9Capture {
       if (wanted.small_width <= 0 || wanted.small_height <= 0) return;
       if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
       small_->Begin(shown_.Get(), size_.width, size_.height, wanted.small_width,
-                    wanted.small_height);
+                    wanted.small_height, PartOf(wanted));
     } catch (const Failure&) {
       small_.reset();
       small_failed_ = true;
@@ -334,12 +345,16 @@ struct Null9Capture {
       const int64_t time =
           std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
       const bool is_covered = wanted.cover != nullptr;
-      if (is_changed_ || turn_ != wanted.turn || is_covered_ != is_covered) changed_ = now;
+      const Part part = PartOf(wanted);
+      if (is_changed_ || turn_ != wanted.turn || is_covered_ != is_covered || !(part_ == part)) {
+        changed_ = now;
+      }
       const bool was_sent = Send(*sharp_, wanted, time);
       if (was_sent) {
         encoded_ = now;
         turn_ = wanted.turn;
         is_covered_ = is_covered;
+        part_ = part;
         is_changed_ = false;
       }
       OnLight([&] {
@@ -397,7 +412,8 @@ struct Null9Capture {
   bool Send(Running& running, const Null9Wanted& wanted, int64_t time) {
     ID3D11Texture2D* const target = running.encoder->Target();
     if (!target) return false;
-    to_nv12_->Convert(shown_.Get(), target, running.makes.width, running.makes.height);
+    to_nv12_->Convert(shown_.Get(), target, running.makes.width, running.makes.height,
+                      PartOf(wanted));
     const bool is_cover = wanted.cover != nullptr;
     auto& shows = running.shows;
     if (shows.empty() || shows.back().turn != wanted.turn || shows.back().is_cover != is_cover) {
@@ -526,6 +542,7 @@ struct Null9Capture {
   // What went in last, when it did, and when it was last something new.
   uint64_t turn_ = 0;
   bool is_covered_ = false;
+  Part part_;
   Clock::time_point encoded_{};
   Clock::time_point changed_{};
 
@@ -564,6 +581,18 @@ Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, 
     return capture->Next(*wanted, take, context);
   } catch (...) {
     return kEnded;
+  }
+}
+
+bool null9_capture_mouse(const Null9Capture* capture, double* across, double* down) {
+  try {
+    const auto place = capture->Mouse();
+    if (!place) return false;
+    *across = place->across;
+    *down = place->down;
+    return true;
+  } catch (...) {
+    return false;
   }
 }
 

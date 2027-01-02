@@ -20,6 +20,12 @@ constexpr char kShaders[] = R"(
 Texture2D<float4> picture : register(t0);
 SamplerState between_pixels : register(s0);
 
+cbuffer Shown : register(b0) {
+  float2 from;
+  float part;
+  float unused;
+};
+
 struct Corner {
   float4 place : SV_Position;
   float2 at : TEXCOORD0;
@@ -27,8 +33,9 @@ struct Corner {
 
 Corner WholePicture(uint corner : SV_VertexID) {
   Corner result;
-  result.at = float2(corner == 1 ? 2 : 0, corner == 2 ? 2 : 0);
-  result.place = float4(result.at.x * 2 - 1, 1 - result.at.y * 2, 0, 1);
+  float2 at = float2(corner == 1 ? 2 : 0, corner == 2 ? 2 : 0);
+  result.at = from + at * part;
+  result.place = float4(at.x * 2 - 1, 1 - at.y * 2, 0, 1);
   return result;
 }
 
@@ -73,6 +80,8 @@ SmallPicture::SmallPicture(ID3D11Device* device) : device_(device) {
   sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
   sampler.MaxLOD = D3D11_FLOAT32_MAX;
   Check(device_->CreateSamplerState(&sampler, &between_pixels_), "CreateSamplerState");
+  const CD3D11_BUFFER_DESC shown(16, D3D11_BIND_CONSTANT_BUFFER);
+  Check(device_->CreateBuffer(&shown, nullptr, &shown_), "CreateBuffer");
 }
 
 void SmallPicture::Resize(int width, int height, int most_width, int most_height) {
@@ -103,11 +112,14 @@ void SmallPicture::Resize(int width, int height, int most_width, int most_height
 }
 
 void SmallPicture::Begin(ID3D11ShaderResourceView* picture, int width, int height, int most_width,
-                         int most_height) {
+                         int most_height, const Part& part) {
   if (is_waiting_) return;
   Resize(width, height, most_width, most_height);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  const float shown[] = {part.left, part.top, part.size, 0};
+  context_->UpdateSubresource(shown_.Get(), 0, nullptr, shown, 0, 0);
   context_->VSSetShader(whole_picture_.Get(), nullptr, 0);
+  context_->VSSetConstantBuffers(0, 1, shown_.GetAddressOf());
   context_->PSSetShader(shrink_.Get(), nullptr, 0);
   context_->PSSetSamplers(0, 1, between_pixels_.GetAddressOf());
   context_->PSSetShaderResources(0, 1, &picture);

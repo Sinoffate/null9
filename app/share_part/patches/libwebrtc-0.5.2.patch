@@ -113,3 +113,60 @@
          /// Returns and clears the pending keyframe request raised by the
          /// pass-through encoder (PLI/FIR or reconfiguration).
          pub fn take_keyframe_request(&self) -> bool {
+--- a/src/desktop_capturer.rs
++++ b/src/desktop_capturer.rs
+@@ -136,6 +136,18 @@
+         self.handle.capture_frame();
+     }
+ 
++    /// Null9: where the mouse is, and what it looks like if that changed since the last call.
++    /// Only for a capture without the mouse in its pictures, where [`gives_mouse_apart`].
++    pub fn mouse(&self) -> (Option<(i32, i32)>, Option<MouseLooks>) {
++        let mouse = self.handle.mouse();
++        let looks = mouse.is_new.then_some(MouseLooks {
++            size: (mouse.width as u32, mouse.height as u32),
++            tip: (mouse.tip_x, mouse.tip_y),
++            pixels: mouse.pixels,
++        });
++        (mouse.is_there.then_some((mouse.x, mouse.y)), looks)
++    }
++
+     /// Retrieves a list of available capture sources.
+     ///
+     /// Returns a list of screens or windows that can be captured, depending
+@@ -150,6 +162,22 @@
+     }
+ }
+ 
++/// Null9: whether the desktop can send the mouse beside the picture. Only under Wayland. It asks
++/// the desktop, which can take a moment.
++pub fn gives_mouse_apart() -> bool {
++    webrtc_sys::desktop_capturer::ffi::gives_mouse_apart()
++}
++
++/// Null9: what the mouse looks like.
++pub struct MouseLooks {
++    pub size: (u32, u32),
++    /// The pixel that points.
++    pub tip: (i32, i32),
++    /// Blue, green, red and how solid it is for each pixel. The colors are multiplied by that
++    /// already.
++    pub pixels: Vec<u8>,
++}
++
+ pub struct DesktopFrame {
+     sys_handle: imp_dc::DesktopFrame,
+ }
+--- a/src/native/desktop_capturer.rs
++++ b/src/native/desktop_capturer.rs
+@@ -111,6 +111,10 @@
+         self.sys_handle.capture_frame();
+     }
+ 
++    pub(crate) fn mouse(&self) -> sys_dc::ffi::Mouse {
++        self.sys_handle.mouse()
++    }
++
+     pub(crate) fn start<T>(&mut self, callback: T)
+     where
+         T: FnMut(Result<DesktopFrame, CaptureError>) + Send + 'static,
