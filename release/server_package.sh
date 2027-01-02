@@ -26,4 +26,11 @@ for file in Caddyfile backup.sh backups.sh clear-files.sh compose.yaml compose.m
     database-setup.sh invite.html livekit.yaml machine.sh move.sh restore.sh setup.sh spare.sh spare-parts.sh spares.sql try-update.sh; do
     cp "deploy/$file" "$pack/deploy/"
 done
+# For deploy/install.sh alone, which sets up a new server: the helper and what it is built from, in
+# the places that app-updates.sh expects. update.sh never looks in here.
+mkdir -p "$pack/first/deploy/updater" "$pack/first/app/release-keys"
+cp .dockerignore "$pack/first/"
+cp app/release-keys/*.pub "$pack/first/app/release-keys/"
+cp deploy/app-updates.sh "$pack/first/deploy/"
+cp deploy/updater/Dockerfile deploy/updater/compose.yaml deploy/updater/update.sh "$pack/first/deploy/updater/"
 tar -C "$work" --owner 0 --group 0 -czf "$out" null9-server
