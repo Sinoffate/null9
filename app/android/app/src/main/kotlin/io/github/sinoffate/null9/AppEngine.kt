@@ -60,6 +60,7 @@ object AppEngine {
         links = LinkChannel(messenger)
         widgets = madeWidgets
         ClipboardChannel(context, messenger)
+        InstalledByChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)

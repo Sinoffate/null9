@@ -44,6 +44,7 @@ import '../live_alerts/live_card.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../notifications/notice_text.dart';
+import '../own_login/paused_cover.dart';
 import '../permissions/ranks.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
@@ -268,6 +269,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Whether the normal view is open for a moment, over the interface that the person chose.
   bool _isNormalForNow = false;
+
+  /// The pause that the person knows of already.
+  DateTime? _seenRest;
 
   /// The interface that could not be drawn. It is tried again once it is chosen again, and
   /// at the next start.
@@ -1558,6 +1562,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   match,
                   onShow: () => _openMatch(match),
                   onLater: _hideMatch,
+                ),
+              if (_session.restsAt case final at? when at != _seenRest)
+                Padding(
+                  padding: context.palette.notice,
+                  child: RestsSoon(
+                    at: at,
+                    isInCall: _session.callChannel != null,
+                    onDismiss: () => setState(() => _seenRest = at),
+                  ),
                 ),
               for (final (notice, onDismiss) in [
                 (widget.app.notice, widget.app.dismissNotice),

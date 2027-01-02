@@ -269,6 +269,36 @@ void main() {
     expect(find.textContaining('estart'), findsNothing);
   });
 
+  testWidgets('leaves updates to what installed it, and says so', (
+    tester,
+  ) async {
+    source.releases = [_release('9999.0.0', 'A change')];
+    final checks = UpdateChecks(
+      Settings(FakeSettingsStore()),
+      packageManager: 'F-Droid',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UpdateScope(
+          checks: checks,
+          child: Scaffold(body: UpdatesView(source: source)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('F-Droid installed Null9 and also updates it'),
+      findsOneWidget,
+    );
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.textContaining('You get'), findsNothing);
+    await check(tester);
+    expect(find.text('A change'), findsOneWidget);
+    expect(find.textContaining('F-Droid gets it for you'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
+    expect(find.text('Copy address'), findsNothing);
+  });
+
   group('choosing between stable and test versions', () {
     late UpdateChecks checks;
     late FakeDownload download;

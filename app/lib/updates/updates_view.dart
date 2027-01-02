@@ -229,7 +229,8 @@ class _UpdatesViewState extends State<UpdatesView> {
     final checks = UpdateScope.maybeOf(context);
     final newer =
         _newer ?? (checks?.found.isNotEmpty ?? false ? checks!.found : null);
-    final asksWhen = checks == null
+    final manager = checks?.packageManager;
+    final asksWhen = checks == null || manager != null
         ? 'Null9 asks only when you press the button.'
         : 'Null9 asks only when you press the button, or at start if you turn '
               'that on.';
@@ -242,6 +243,13 @@ class _UpdatesViewState extends State<UpdatesView> {
             style: theme.textTheme.headlineSmall,
           ),
           const SizedBox(height: 16),
+          if (manager != null) ...[
+            Text(
+              '$manager installed Null9 and also updates it. Look for new '
+              'versions there. Here you can only see what is new.',
+            ),
+            const SizedBox(height: 16),
+          ],
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton(
@@ -259,7 +267,7 @@ class _UpdatesViewState extends State<UpdatesView> {
                       'and not from GitHub.',
             style: theme.textTheme.bodySmall,
           ),
-          if (checks != null)
+          if (checks != null && manager == null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Check when Null9 starts'),
@@ -269,7 +277,7 @@ class _UpdatesViewState extends State<UpdatesView> {
               value: checks.isOn ?? false,
               onChanged: (isOn) => checks.isOn = isOn,
             ),
-          if (checks != null) _choice(checks),
+          if (checks != null && manager == null) _choice(checks),
           if (widget.settings case final settings? when settings.isTestVersion)
             ListenableBuilder(
               listenable: settings,
@@ -318,7 +326,12 @@ class _UpdatesViewState extends State<UpdatesView> {
                 child: const Text('No newer version is out.'),
               )
             else
-              _NewerVersions(newer, checks?.updater, withTests: _getsTests),
+              _NewerVersions(
+                newer,
+                checks?.updater,
+                withTests: _getsTests,
+                manager: manager,
+              ),
           ],
           if (TourScope.maybeOf(context) case TourScope(
             :final isInCall,
@@ -359,11 +372,19 @@ class _UpdatesViewState extends State<UpdatesView> {
 }
 
 class _NewerVersions extends StatelessWidget {
-  const _NewerVersions(this.releases, this.updater, {required this.withTests});
+  const _NewerVersions(
+    this.releases,
+    this.updater, {
+    required this.withTests,
+    this.manager,
+  });
 
   final List<Release> releases;
   final Updater? updater;
   final bool withTests;
+
+  /// What updates Null9 in place of the app.
+  final String? manager;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +404,9 @@ class _NewerVersions extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            if (updater case final updater?)
+            if (manager case final manager?)
+              Text('$manager gets it for you. That can take a day or two.')
+            else if (updater case final updater?)
               _UpdateSteps(
                 updater,
                 newest: releases.first.version,
