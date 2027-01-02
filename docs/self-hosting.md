@@ -1210,3 +1210,8 @@ The test also needs Python 3, which a server does not.
 `deploy/test_spare.py` does the same for [a spare](#keep-a-copy-on-a-second-machine), with three servers on one machine.
 Run it as root: `python3 -I deploy/test_spare.py`. `deploy/test_move.py` [moves a server](#move-to-another-machine) again and again, also
 as root, and uses ports 80 and 443 at addresses that it makes for itself.
+
+`deploy/test_updates.py` updates a throwaway server the way the app asks for it. Most of the time of these
+last three goes into building the server. To build it once for all of them, run
+`python3 -I deploy/test_updates.py --pack package.tar.gz` and name that file in `NULL9_TEST_PACKAGE`. Build it
+again after every change, as the tests refuse a package only if its files from `deploy` are not the same.
