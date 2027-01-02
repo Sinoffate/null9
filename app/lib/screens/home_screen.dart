@@ -1233,6 +1233,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       visited: _visited,
       levels: () => widget.notifications.store.settings.value,
       spots: _callSpots,
+      openChat: _pane == _Pane.direct ? _chat : null,
     );
     final choice = await Navigator.of(context).push(switcher);
     _switcher = null;
@@ -1250,8 +1251,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _goToStream(place.stream);
       case OpenPlace(place: final PersonPlace place):
         _visited.add(place.key);
+        if (opensChat(_session, place.person.id, place.chat)) {
+          _openChat(_session.readyDirect!.chatWith(place.person.id));
+          return;
+        }
         if (!_goToServer(place.serverId)) return;
         await showProfile(context, place.person.id);
+      case OpenPlace(place: final ChatPlace place):
+        _visited.add(place.key);
+        _openChat(place.chat);
     }
   }
 
