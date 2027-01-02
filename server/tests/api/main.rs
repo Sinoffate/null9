@@ -80,6 +80,7 @@ mod spacers;
 mod spare;
 mod stand_ins;
 mod statuses;
+mod stickers;
 mod stream_follows;
 mod stream_plans;
 mod stream_reactions;

@@ -124,7 +124,8 @@ macro_rules! select_messages {
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size, 'has_words',
-                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
+                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id),
+                         'sticker_id', CASE WHEN f.is_sticker THEN f.gif_id END)
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  coalesce((SELECT json_agg(json_build_object('file_id', f.id,

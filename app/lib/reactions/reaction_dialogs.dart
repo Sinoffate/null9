@@ -24,36 +24,61 @@ Future<ChosenEmoji?> chooseEmoji(
   VoidCallback? onGifs,
 }) => showDialog<ChosenEmoji>(
   context: context,
-  builder: (_) =>
-      _Chooser(title: title, own: own, serverName: serverName, onGifs: onGifs),
+  builder: (context) => AlertDialog(
+    title: Text(title),
+    content: SizedBox(
+      width: 420,
+      height: 360,
+      child: EmojiChooser(
+        own: own,
+        serverName: serverName,
+        onChosen: (chosen) => Navigator.pop(context, chosen),
+      ),
+    ),
+    actions: [
+      if (onGifs != null)
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context);
+            onGifs();
+          },
+          child: const Text('GIFs'),
+        ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+    ],
+  ),
 );
 
-class _Chooser extends StatefulWidget {
-  const _Chooser({required this.title, this.own, this.serverName, this.onGifs});
+/// The emoji to choose from, with a search.
+class EmojiChooser extends StatefulWidget {
+  const EmojiChooser({
+    super.key,
+    this.own,
+    this.serverName,
+    required this.onChosen,
+  });
 
-  final String title;
+  /// Those of a server.
   final EmojiList? own;
   final String? serverName;
-
-  /// Goes on to the GIFs instead.
-  final VoidCallback? onGifs;
+  final ValueChanged<ChosenEmoji> onChosen;
 
   @override
-  State<_Chooser> createState() => _ChooserState();
+  State<EmojiChooser> createState() => _EmojiChooserState();
 }
 
-class _ChooserState extends State<_Chooser> {
+class _EmojiChooserState extends State<EmojiChooser> {
   List<String> _found = findEmoji('');
 
   late List<ServerEmoji> _own = widget.own?.all ?? const [];
 
-  void _choose(String emoji) =>
-      Navigator.pop<ChosenEmoji>(context, (emoji: emoji, customId: null));
+  void _choose(String emoji) => widget.onChosen((emoji: emoji, customId: null));
 
-  void _chooseOwn(ServerEmoji emoji) => Navigator.pop<ChosenEmoji>(context, (
-    emoji: ':${emoji.name}:',
-    customId: emoji.id,
-  ));
+  void _chooseOwn(ServerEmoji emoji) =>
+      widget.onChosen((emoji: ':${emoji.name}:', customId: emoji.id));
 
   void _search(String text) => setState(() {
     _found = findEmoji(text);
@@ -80,85 +105,64 @@ class _ChooserState extends State<_Chooser> {
       SliverGrid.extent(maxCrossAxisExtent: 52, children: children);
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: SizedBox(
-      width: 420,
-      height: 360,
-      child: Column(
-        spacing: 12,
-        children: [
-          TextField(
-            // On a phone, the keyboard would cover the emoji.
-            autofocus: defaultTargetPlatform != TargetPlatform.android,
-            decoration: const InputDecoration(
-              hintText: 'Search, or type any emoji',
-            ),
-            onChanged: _search,
-            onSubmitted: (_) {
-              if (_own.firstOrNull case final first?) {
-                _chooseOwn(first);
-              } else if (_found.firstOrNull case final first?) {
-                _choose(first);
-              }
-            },
-          ),
-          Expanded(
-            child: _found.isEmpty && _own.isEmpty
-                ? const Center(child: Text('Nothing found.'))
-                : CustomScrollView(
-                    slivers: [
-                      if (_own.isNotEmpty) ...[
-                        _heading(widget.serverName ?? 'This server'),
-                        _grid([
-                          for (final emoji in _own)
-                            IconButton(
-                              key: ValueKey(emoji.id),
-                              padding: EdgeInsets.zero,
-                              tooltip: emoji.name,
-                              onPressed: () => _chooseOwn(emoji),
-                              icon: ExcludeSemantics(
-                                child: IgnorePointer(
-                                  child: EmojiPicture(emoji, size: 28),
-                                ),
-                              ),
-                            ),
-                        ]),
-                        if (_found.isNotEmpty) _heading('On every server'),
-                      ],
-                      _grid([
-                        for (final emoji in _found)
-                          IconButton(
-                            key: ValueKey(emoji),
-                            padding: EdgeInsets.zero,
-                            tooltip: emojiName(emoji) ?? emoji,
-                            onPressed: () => _choose(emoji),
-                            icon: ExcludeSemantics(
-                              child: Text(
-                                emoji,
-                                style: const TextStyle(fontSize: 24),
-                              ),
+  Widget build(BuildContext context) => Column(
+    spacing: 12,
+    children: [
+      TextField(
+        // On a phone, the keyboard would cover the emoji.
+        autofocus: defaultTargetPlatform != TargetPlatform.android,
+        decoration: const InputDecoration(
+          hintText: 'Search, or type any emoji',
+        ),
+        onChanged: _search,
+        onSubmitted: (_) {
+          if (_own.firstOrNull case final first?) {
+            _chooseOwn(first);
+          } else if (_found.firstOrNull case final first?) {
+            _choose(first);
+          }
+        },
+      ),
+      Expanded(
+        child: _found.isEmpty && _own.isEmpty
+            ? const Center(child: Text('Nothing found.'))
+            : CustomScrollView(
+                slivers: [
+                  if (_own.isNotEmpty) ...[
+                    _heading(widget.serverName ?? 'This server'),
+                    _grid([
+                      for (final emoji in _own)
+                        IconButton(
+                          key: ValueKey(emoji.id),
+                          padding: EdgeInsets.zero,
+                          tooltip: emoji.name,
+                          onPressed: () => _chooseOwn(emoji),
+                          icon: ExcludeSemantics(
+                            child: IgnorePointer(
+                              child: EmojiPicture(emoji, size: 28),
                             ),
                           ),
-                      ]),
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      if (widget.onGifs case final onGifs?)
-        TextButton(
-          onPressed: () {
-            Navigator.pop(context);
-            onGifs();
-          },
-          child: const Text('GIFs'),
-        ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+                        ),
+                    ]),
+                    if (_found.isNotEmpty) _heading('On every server'),
+                  ],
+                  _grid([
+                    for (final emoji in _found)
+                      IconButton(
+                        key: ValueKey(emoji),
+                        padding: EdgeInsets.zero,
+                        tooltip: emojiName(emoji) ?? emoji,
+                        onPressed: () => _choose(emoji),
+                        icon: ExcludeSemantics(
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ],
+              ),
       ),
     ],
   );

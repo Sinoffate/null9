@@ -411,6 +411,10 @@ class Timeline extends ChangeNotifier {
         file.id = await _api.shareGif(channelId, gif);
         file.isUploaded = true;
       }
+      if (file.sticker case final sticker? when !file.isUploaded) {
+        file.id = await _api.shareSticker(channelId, sticker.id);
+        file.isUploaded = true;
+      }
       if (!file.isUploaded) {
         // An upload that broke off starts over as a new file, because the server may
         // still be waiting for the rest of the old one.

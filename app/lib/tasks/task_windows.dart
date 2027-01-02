@@ -85,7 +85,7 @@ class TaskSource extends StatelessWidget {
             message.isDeleted
                 ? 'This message was deleted.'
                 : text.isEmpty
-                ? message.files.firstOrNull?.name ?? ''
+                ? message.files.firstOrNull?.title ?? ''
                 : StreamerScope.safeText(context, text),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,

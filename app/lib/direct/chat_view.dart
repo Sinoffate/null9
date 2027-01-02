@@ -11,6 +11,7 @@ import '../screens/page_header.dart';
 import '../screens/parts.dart';
 import '../screens/timeline_view.dart';
 import '../state/session.dart';
+import '../stickers/sticker_view.dart';
 import '../theme/palette.dart';
 import '../voice_messages/record_voice.dart';
 import 'ask_to_connect.dart';
@@ -130,6 +131,15 @@ class _ChatViewState extends State<ChatView> {
 
   void _sendGif(ServerGif gif) => _sendAlone(gifToSend(_session.api, gif));
 
+  void _sendSticker(OutgoingFile sticker) {
+    final files = _chat.draftFiles;
+    if (Composer.isStarted(_text, files)) {
+      files.value = [...files.value, sticker];
+    } else {
+      _sendAlone(sticker);
+    }
+  }
+
   /// At once, whatever is in the box.
   void _sendAlone(OutgoingFile file) {
     final replyTo = _replyTo?.id;
@@ -183,6 +193,7 @@ class _ChatViewState extends State<ChatView> {
           maxFileBytes: _session.server?.maxFileBytes,
           onMakePoll: null,
           onSendGif: _sendGif,
+          onSendSticker: _sendSticker,
           onFindTime: null,
           onAddTask: null,
           onSend: _send,
@@ -226,14 +237,17 @@ class _ChatViewState extends State<ChatView> {
     return Column(
       children: [
         Expanded(
-          child: ChatMessages(
-            key: _messages,
-            session: _session,
-            chat: _chat,
-            target: widget.target,
-            mayWrite: mayWriteIn(_session, _chat),
-            onReply: _reply,
-            onDetails: _openDetails,
+          child: StickerScope(
+            onSend: mayWriteIn(_session, _chat) ? _sendSticker : null,
+            child: ChatMessages(
+              key: _messages,
+              session: _session,
+              chat: _chat,
+              target: widget.target,
+              mayWrite: mayWriteIn(_session, _chat),
+              onReply: _reply,
+              onDetails: _openDetails,
+            ),
           ),
         ),
         Flexible(

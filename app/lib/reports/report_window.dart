@@ -334,7 +334,11 @@ class _ReportWindowState extends State<_ReportWindow> {
           ? Icons.image_outlined
           : Icons.insert_drive_file_outlined,
       title:
-          '${mayBePicture(file) ? 'A picture' : 'A file'} from $_name, '
+          '${file.sticker != null
+              ? 'A sticker'
+              : mayBePicture(file)
+              ? 'A picture'
+              : 'A file'} from $_name, '
           '${momentText(context, message.createdAt)}',
       text: null,
       note: _dontPass,

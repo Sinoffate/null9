@@ -40,6 +40,8 @@ before opening a server to the public.
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
+| Stickers they added to a server, and who posted the picture that each was made from | Someone with permission, whoever posted the picture, or someone in it takes them out, or the account of either is deleted. That also takes them out of messages, where their name stays. In private messages they stay. Leaving the server does not remove them |
+| That no sticker is wanted from a picture of theirs. It does not say who took one off | The message of the picture or their account is deleted |
 | Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
 | Their friends, and who asked whom. Only the two people can see it | One of them ends it, or an account is deleted. A request that someone deleted is kept, so that asking again does not reach them |
 | Polls they made, and what they chose in polls, which everyone who can read the channel sees | The message with the poll is deleted, they take their vote back before it ends, or their account is deleted. Leaving the server does not remove it |

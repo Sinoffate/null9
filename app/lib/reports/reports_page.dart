@@ -844,7 +844,9 @@ class _CopiedFileState extends State<_CopiedFile> {
       children: [
         const Icon(Icons.visibility_off_outlined, size: 28),
         Text(
-          '${isPicture ? 'Picture' : 'File'} from $name: ${file.name}',
+          file.sticker == null
+              ? '${isPicture ? 'Picture' : 'File'} from $name: ${file.name}'
+              : 'Sticker from $name: ${stickerNameOf(file.name)}',
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 16),
         ),

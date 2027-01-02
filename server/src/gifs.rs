@@ -60,7 +60,7 @@ struct New {
 
 #[derive(Deserialize)]
 pub struct Rename {
-    name: String,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -74,7 +74,7 @@ pub async fn list(app: State, caller: Caller, Path(server_id): Path<Uuid>) -> Re
     Access::load(&mut db, server_id, caller.user_id).await?;
     let gifs = sqlx::query_as(
         "SELECT id, name, size, added_by, created_at FROM gifs
-         WHERE server_id = $1 ORDER BY id DESC",
+         WHERE server_id = $1 AND NOT is_sticker ORDER BY id DESC",
     )
     .bind(server_id)
     .fetch_all(&mut *db)
@@ -106,11 +106,13 @@ pub async fn add(
     events::lock_server(&mut tx, server_id).await?;
     let access = Access::load(&mut tx, server_id, caller.user_id).await?;
     access.require(Permissions::MANAGE_EMOJI)?;
-    let (count, bytes): (i64, i64) =
-        sqlx::query_as("SELECT count(*), coalesce(sum(size), 0) FROM gifs WHERE server_id = $1")
-            .bind(server_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (count, bytes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(sum(size), 0) FROM gifs
+             WHERE server_id = $1 AND NOT is_sticker",
+    )
+    .bind(server_id)
+    .fetch_one(&mut *tx)
+    .await?;
     if count >= PER_SERVER || bytes + file.len() as i64 > app.config.max_gif_bytes {
         return Err(Error::Conflict("There is no room for more GIFs. Remove one first."));
     }
@@ -181,11 +183,13 @@ async fn lock(
     events::lock_server(db, server_id).await?;
     let access = Access::load(db, server_id, caller.user_id).await?;
     access.require(Permissions::MANAGE_EMOJI)?;
-    let name = sqlx::query_scalar("SELECT name FROM gifs WHERE id = $1 AND server_id = $2")
-        .bind(id)
-        .bind(server_id)
-        .fetch_one(db)
-        .await?;
+    let name = sqlx::query_scalar(
+        "SELECT name FROM gifs WHERE id = $1 AND server_id = $2 AND NOT is_sticker",
+    )
+    .bind(id)
+    .bind(server_id)
+    .fetch_one(db)
+    .await?;
     Ok((access, name))
 }
 
@@ -198,7 +202,7 @@ pub async fn content(
 ) -> Result<Response> {
     let name: String = sqlx::query_scalar(
         "SELECT g.name FROM gifs g JOIN members m USING (server_id)
-         WHERE g.id = $1 AND m.user_id = $2",
+         WHERE g.id = $1 AND m.user_id = $2 AND NOT g.is_sticker",
     )
     .bind(id)
     .bind(caller.user_id)
@@ -214,7 +218,18 @@ pub async fn choose(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Choose>,
 ) -> Result<(StatusCode, Json<File>)> {
-    files::store(&app)?;
+    make_file(&app, caller, channel_id, body.gif_id, false).await
+}
+
+/// Also for the stickers, which are kept in the same place.
+pub async fn make_file(
+    app: &App,
+    caller: Caller,
+    channel_id: Uuid,
+    id: Uuid,
+    is_sticker: bool,
+) -> Result<(StatusCode, Json<File>)> {
+    files::store(app)?;
     app.limits.file(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     // How large a file their roles allow is about uploads, and this one is here already.
@@ -231,24 +246,30 @@ pub async fn choose(
     }
     // Only one of the server that the channel is on.
     let file = sqlx::query_as(
-        "INSERT INTO files (id, channel_id, uploader_id, name, size, uploaded, gif_id)
-         SELECT $1, $2, $3, name || '.gif', size, true, id FROM gifs
-         WHERE id = $4 AND server_id = $5
-         RETURNING id, name, size",
+        "INSERT INTO files (id, channel_id, uploader_id, name, size, uploaded, gif_id, is_sticker)
+         SELECT $1, $2, $3, name || CASE WHEN is_sticker THEN '.png' ELSE '.gif' END, size, true,
+             id, nullif(is_sticker, false) FROM gifs
+         WHERE id = $4 AND server_id = $5 AND is_sticker = $6 AND taken_off_at IS NULL
+         RETURNING id, name, size, CASE WHEN is_sticker THEN gif_id END AS sticker_id",
     )
     .bind(Uuid::now_v7())
     .bind(channel_id)
     .bind(caller.user_id)
-    .bind(body.gif_id)
+    .bind(id)
     .bind(access.server_id)
+    .bind(is_sticker)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or(Error::Conflict("That GIF is no longer on this server."))?;
+    .ok_or(Error::Conflict(if is_sticker {
+        "That sticker is no longer on this server."
+    } else {
+        "That GIF is no longer on this server."
+    }))?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(file)))
 }
 
 /// It becomes the name of a file.
-fn checked_name(name: &str) -> Result<String> {
+pub fn checked_name(name: &str) -> Result<String> {
     files::file_name(&text::name("The name", name, NAME_CHARS)?)
 }

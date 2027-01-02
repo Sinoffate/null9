@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../files/outgoing_file.dart';
 import '../random_id.dart';
+import '../stickers/sticker_to_send.dart';
 
 const _damaged = ApiException(
   ApiProblem.refused,
@@ -89,7 +90,7 @@ class SealedFiles {
         id: id,
         name: file.name,
         size: size,
-        mediaType: 'application/octet-stream',
+        mediaType: typeOfSticker(file.sticker) ?? 'application/octet-stream',
         key: key,
       );
     } on Object {

@@ -602,7 +602,7 @@ const _groups = [
       _Reach.serverOnly,
       "The server's own emoji and GIFs",
       detail: 'Add, rename and remove them',
-      alsoFor: 'emoji gif custom pictures manage',
+      alsoFor: 'emoji gif sticker custom pictures manage',
     ),
   ]),
   PermissionGroup._(

@@ -335,6 +335,17 @@ void main() {
       // Whoever runs the server handed it over, before deleting an account.
       entry('owner_changed', by: null, byServer: true, user: 'tess'):
           'The server made Tess the owner',
+      entry('sticker_removed', by: 'ann', user: 'ann'): 'You removed a sticker',
+      entry(
+        'sticker_removed',
+        by: 'ann',
+        user: 'tess',
+        details: {'taken_back': true},
+      ): 'You took back a sticker that Tess made from their picture',
+      // Nobody learns who it was.
+      entry('sticker_taken_off', by: null, user: 'tess'):
+          "A sticker that Tess made was taken off, because it shows someone who didn't "
+          'want that',
       // Neither is known, so it may not have been their own.
       entry('invite_deleted', by: null): 'Deleted account deleted an invite',
     };

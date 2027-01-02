@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../api/models.dart' show SharedFile, StickerOrigin, titleOfFile;
 import '../picture_words/outgoing_words.dart';
 import 'image_check.dart';
 import 'photo_details.dart';
@@ -14,6 +15,7 @@ class OutgoingFile {
     required this.open,
     this.isCleaned = false,
     this.gifId,
+    this.sticker,
     this.pastedText,
     String? pickedName,
   }) : pickedName = pickedName ?? name;
@@ -23,6 +25,9 @@ class OutgoingFile {
 
   /// What it is called on this device. Only the person who sends it sees this.
   final String pickedName;
+
+  /// As [SharedFile.title].
+  String get title => titleOfFile(name, sticker);
 
   /// In bytes.
   final int size;
@@ -35,6 +40,9 @@ class OutgoingFile {
 
   /// Set for a GIF that the server keeps. It has the content already.
   final String? gifId;
+
+  /// Set for a sticker. For one without a server, the one of the channel has the content.
+  final StickerOrigin? sticker;
 
   /// What it was made from, if someone pasted a long text. Null for any other file.
   final String? pastedText;

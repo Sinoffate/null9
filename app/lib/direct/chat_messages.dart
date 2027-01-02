@@ -305,7 +305,12 @@ class ChatMessagesState extends State<ChatMessages>
     final by = message.authorId == _session.account.id
         ? 'You'
         : _session.nameInChat(_chat, message.authorId);
-    final body = message.body.isEmpty ? 'a file' : message.body;
+    final body = message.body.isNotEmpty
+        ? message.body
+        : switch (message.files) {
+            [final file] when file.sticker != null => file.title,
+            _ => 'a file',
+          };
     return Quote(
       '$by: ${body.replaceAll(RegExp(r'\s+'), ' ')}',
       onPressed: () => unawaited(goTo(id)),

@@ -16,6 +16,10 @@ class ProfilePictures {
   /// The same for the emoji of servers.
   ProfilePictures.emoji(Null9Api api) : this._(api.readEmoji, isEmojiPicture);
 
+  /// The same for the stickers of servers.
+  ProfilePictures.stickers(Null9Api api)
+    : this._(api.readSticker, isStickerPicture);
+
   ProfilePictures._(this._readFrom, this._isSafe);
 
   final Future<Uint8List> Function(String id) _readFrom;

@@ -235,6 +235,32 @@ pictures.
   right before, and from the size of the sealed file. Pick a file of your own if that matters.
 - Null9 has no search for GIFs on the internet, because each search would go to another company.
 
+## Stickers
+
+- The app makes a sticker on the device, from the pixels of the picture. Only what was kept goes to the
+  server: not the rest of the picture, and nothing else that was in its file, such as the place where
+  it was taken.
+- The server checks it against a short list of parts, with limits for its size and frames, and never
+  decodes it. Apps check it again before they open one from the server's collection, and treat one in
+  a private message like any file from others.
+- To make one from a picture in a channel, someone has to see that picture, and the server checks that.
+  A sticker can then be seen by everyone on the server, also by people who can't see the channel. So
+  whoever posted the picture is told, and can take the sticker back.
+- Anyone on the server can say that a sticker shows them. It is gone for everyone at once. The log says
+  that it happened, and not who it was. The server remembers who it was for 15 seconds, in its memory
+  only, so that they can undo it. Someone could misuse this to take off stickers that don't show them.
+  They can do that 20 times, then 20 times a day.
+- Nobody can make a sticker from a picture in a private message. It would put a picture that only a few
+  people can see on the server for all.
+- **In a private message,** a sticker is sealed like any other file, with which one it is inside of what
+  is sealed. The server is not told that it is a sticker. It could still know one by its size, so the app
+  fills it up to 64, 128, 256 or 512 KB first. The app loads the pictures of stickers in groups, as they
+  are looked through or for sending, so the server can't tell which one was sent. It still sees that
+  someone looked through its stickers right before they sent a file of such a size. The list "Used last"
+  leaves out what was sent privately.
+- Taking a sticker out doesn't erase it from private messages, because the server can't open those. An
+  app that has the list of that server shows that it was taken out, and keeps the file.
+
 ## Join sounds
 
 People hear each other's join sounds without asking for them.

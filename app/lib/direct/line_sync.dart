@@ -487,7 +487,10 @@ class LineSync {
           // The server is about to take this device out, or did.
           isDirty = true;
           rethrow;
-        case ApiProblem.refused || ApiProblem.forbidden || ApiProblem.conflict:
+        case ApiProblem.refused ||
+            ApiProblem.gone ||
+            ApiProblem.forbidden ||
+            ApiProblem.conflict:
           await _store.refused(conversation: id, nonce: step.nonce);
           if (step.kind != NextKind.message) rethrow;
           return true;

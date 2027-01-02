@@ -17,7 +17,7 @@ String wordsOf(Session session, Message message) {
     session.usernameOf,
   ).replaceAll(RegExp(r'\s+'), ' ').trim();
   if (words.isNotEmpty) return words;
-  return message.files.firstOrNull?.name ?? 'A message without words';
+  return message.files.firstOrNull?.title ?? 'A message without words';
 }
 
 /// What was decided. Null once the message is deleted and nothing else says it.

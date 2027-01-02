@@ -351,6 +351,32 @@ void main() {
     expect(there.message('With words').voiceLength, isNull);
   });
 
+  test('a sticker arrives as one, and the server learns nothing', () async {
+    final a = signIn(ann), t = signIn(tess);
+    final (chat, there) = await talk(a, t);
+    const origin = (
+      id: '44444444-4444-4444-8444-444444444444',
+      serverId: '55555555-5555-4555-8555-555555555555',
+    );
+    chat.send(
+      '',
+      files: [
+        OutgoingFile(
+          name: 'Nope.png',
+          size: 3,
+          sticker: origin,
+          open: () => Stream.value(const [1, 2, 3]),
+        ),
+      ],
+    );
+    await there.shows(['Hello', '']);
+    expect(there.message('').files.single.sticker, origin);
+    expect(chat.message('').files.single.sticker, origin);
+    final heard = server.log.join();
+    expect(heard, isNot(contains(origin.id)));
+    expect(heard, isNot(contains('Nope')));
+  });
+
   test(
     'signing out throws a recording away, and erases even if that fails',
     () async {

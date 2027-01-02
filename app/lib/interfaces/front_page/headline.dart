@@ -17,7 +17,7 @@ String _asIs(String id) => id;
 /// message that has only a file: that one is quoted by the name of the file.
 String headlineOf(Message message, String Function(String id) nameOf) {
   final words = message.words.trim().isEmpty
-      ? message.files.map((file) => file.name).join(', ')
+      ? message.files.map((file) => file.title).join(', ')
       : _wordsOf(parseMessage(message.words), nameOf);
   final line = words.replaceAll(RegExp(r'\s+'), ' ').trim();
   final letters = line.runes.toList();
@@ -49,7 +49,9 @@ String _wordsOf(List<MessageBlock> blocks, String Function(String id) nameOf) =>
   for (final message in messages.reversed.take(30)) {
     if (message.isDeleted) continue;
     for (final file in message.files) {
-      if (mayBePicture(file)) return (message: message, file: file);
+      if (mayBePicture(file) && file.sticker == null) {
+        return (message: message, file: file);
+      }
     }
   }
   return null;

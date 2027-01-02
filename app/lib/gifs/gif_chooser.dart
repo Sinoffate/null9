@@ -20,24 +20,51 @@ Future<ServerGif?> chooseGif(
   bool fromAnyServer = false,
 }) => showDialog<ServerGif>(
   context: context,
-  builder: (_) =>
-      _Chooser(session, session.serverId!, fromAnyServer: fromAnyServer),
+  builder: (context) => AlertDialog(
+    title: const Text('Send a GIF'),
+    content: SizedBox(
+      width: 520,
+      height: 440,
+      child: GifChooser(
+        session,
+        session.serverId!,
+        fromAnyServer: fromAnyServer,
+        onChosen: (gif) => Navigator.pop(context, gif),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+    ],
+  ),
 );
 
-class _Chooser extends StatefulWidget {
-  const _Chooser(this.session, this.serverId, {required this.fromAnyServer});
+/// The GIFs to choose from, with a search.
+class GifChooser extends StatefulWidget {
+  const GifChooser(
+    this.session,
+    this.serverId, {
+    super.key,
+    required this.fromAnyServer,
+    required this.onChosen,
+  });
 
   final Session session;
 
   /// The one to begin with.
   final String serverId;
+
+  /// Whether those of the person's other servers can be chosen too.
   final bool fromAnyServer;
+  final ValueChanged<ServerGif> onChosen;
 
   @override
-  State<_Chooser> createState() => _ChooserState();
+  State<GifChooser> createState() => _GifChooserState();
 }
 
-class _ChooserState extends State<_Chooser> {
+class _GifChooserState extends State<GifChooser> {
   late String _serverId = widget.serverId;
   bool _isLoading = true;
   GifList? _list;
@@ -126,6 +153,7 @@ class _ChooserState extends State<_Chooser> {
           api: widget.session.api,
           gif: found[index],
           loads: loads,
+          onChosen: () => widget.onChosen(found[index]),
         ),
       ),
     );
@@ -135,49 +163,36 @@ class _ChooserState extends State<_Chooser> {
   Widget build(BuildContext context) {
     final found = _found;
     final servers = widget.session.servers;
-    return AlertDialog(
-      title: const Text('Send a GIF'),
-      content: SizedBox(
-        width: 520,
-        height: 440,
-        child: Column(
-          spacing: 12,
-          children: [
-            if (widget.fromAnyServer && servers.length > 1)
-              DropdownButtonFormField<String>(
-                initialValue: _serverId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'GIFs of'),
-                items: [
-                  for (final server in servers)
-                    DropdownMenuItem(
-                      value: server.id,
-                      child: Text(server.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (id) => _loadFrom(id!),
-              ),
-            if (_list?.all.isNotEmpty ?? false)
-              TextField(
-                // On a phone, the keyboard would cover the GIFs.
-                autofocus: defaultTargetPlatform != TargetPlatform.android,
-                decoration: const InputDecoration(hintText: 'Search by name'),
-                onChanged: (text) => setState(() => _wanted = text),
-                onSubmitted: (_) {
-                  if (_found.firstOrNull case final first?) {
-                    Navigator.pop(context, first);
-                  }
-                },
-              ),
-            Expanded(child: _content(found)),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
+    return Column(
+      spacing: 12,
+      children: [
+        if (widget.fromAnyServer && servers.length > 1)
+          DropdownButtonFormField<String>(
+            initialValue: _serverId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'GIFs of'),
+            items: [
+              for (final server in servers)
+                DropdownMenuItem(
+                  value: server.id,
+                  child: Text(server.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (id) => _loadFrom(id!),
+          ),
+        if (_list?.all.isNotEmpty ?? false)
+          TextField(
+            // On a phone, the keyboard would cover the GIFs.
+            autofocus: defaultTargetPlatform != TargetPlatform.android,
+            decoration: const InputDecoration(hintText: 'Search by name'),
+            onChanged: (text) => setState(() => _wanted = text),
+            onSubmitted: (_) {
+              if (_found.firstOrNull case final first?) {
+                widget.onChosen(first);
+              }
+            },
+          ),
+        Expanded(child: _content(found)),
       ],
     );
   }
@@ -189,6 +204,7 @@ class _Tile extends StatelessWidget {
     required this.api,
     required this.gif,
     required this.loads,
+    required this.onChosen,
   });
 
   final Null9Api api;
@@ -196,6 +212,7 @@ class _Tile extends StatelessWidget {
 
   /// Whether pictures load by themselves. If not, the name has to do.
   final bool loads;
+  final VoidCallback onChosen;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +234,7 @@ class _Tile extends StatelessWidget {
       button: true,
       label: gif.name,
       excludeSemantics: true,
-      onTap: () => Navigator.pop(context, gif),
+      onTap: onChosen,
       child: Tooltip(
         message: gif.name,
         child: Material(
@@ -225,7 +242,7 @@ class _Tile extends StatelessWidget {
           borderRadius: palette.corners,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => Navigator.pop(context, gif),
+            onTap: onChosen,
             child: Padding(
               // Leaves room to see that it has the focus.
               padding: const EdgeInsets.all(3),

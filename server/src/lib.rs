@@ -127,6 +127,7 @@ mod spacers;
 pub mod spare;
 pub mod stand_ins;
 mod statuses;
+pub mod stickers;
 mod stream_follows;
 mod stream_reactions;
 mod streams;
@@ -187,6 +188,7 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     wall_undos: wall::Undos,
+    sticker_undos: stickers::Undos,
     rounds: rounds::Rounds,
     predictions: predictions::Predictions,
     tables: table::Tables,
@@ -226,6 +228,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             wall_undos: wall::Undos::default(),
+            sticker_undos: stickers::Undos::default(),
             rounds: rounds::Rounds::default(),
             predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
@@ -433,6 +436,8 @@ fn router(app: App) -> Router {
         .route("/me/friends/{user}", put(friends::add).delete(friends::remove))
         .route("/me/wall", get(wall::news))
         .route("/me/wall/seen", put(wall::see))
+        .route("/me/stickers", get(stickers::news))
+        .route("/me/stickers/seen", put(stickers::see))
         .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
@@ -514,6 +519,12 @@ fn router(app: App) -> Router {
         .route("/emoji/{emoji}", get(emoji::picture))
         .route("/servers/{server}/gifs/{gif}", patch(gifs::rename).delete(gifs::remove))
         .route("/gifs/{gif}", get(gifs::content))
+        .route(
+            "/servers/{server}/stickers/{sticker}",
+            patch(stickers::rename).delete(stickers::remove),
+        )
+        .route("/stickers/{sticker}", get(stickers::content))
+        .route("/stickers/{sticker}/shows-me", put(stickers::shows_me))
         .route(
             "/servers/{server}/lockdown",
             post(lockdown::start).patch(lockdown::change).delete(lockdown::end),
@@ -733,6 +744,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/picks/{user}", delete(picks::take_off))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/channels/{channel}/gifs", post(gifs::choose))
+        .route("/channels/{channel}/stickers", post(stickers::choose))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route(
             "/files/{file}/words",
@@ -801,6 +813,7 @@ fn router(app: App) -> Router {
         )
         .route("/api/v1/servers/{server}/emoji", get(emoji::list).post(emoji::add))
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
+        .route("/api/v1/servers/{server}/stickers", get(stickers::list).post(stickers::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))

@@ -232,11 +232,14 @@ class _AttachedFilesState extends State<AttachedFiles> {
     label: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 240),
       child: Text(
-        '${file.pickedName}, ${sizeText(file.size)}',
+        file.sticker == null
+            ? '${file.pickedName}, ${sizeText(file.size)}'
+            : file.title,
         overflow: TextOverflow.ellipsis,
       ),
     ),
-    deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
+    deleteButtonTooltipMessage:
+        'Remove ${file.sticker == null ? file.pickedName : file.title}',
     onDeleted: () => _remove(file),
   );
 
@@ -264,9 +267,10 @@ class _AttachedFilesState extends State<AttachedFiles> {
             runSpacing: 4,
             children: [
               for (final file in all.where((file) => file.pastedText == null))
-                // Nobody gives the server words for a GIF that it keeps.
+                // Nobody gives the server words for a GIF or a sticker that it keeps.
                 if (place != null &&
                     file.gifId == null &&
+                    file.sticker == null &&
                     isNamedLikePicture(name: file.name, size: file.size))
                   Wrap(
                     key: ObjectKey(file),

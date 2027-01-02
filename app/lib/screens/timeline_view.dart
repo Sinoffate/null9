@@ -24,6 +24,9 @@ import '../state/line_writer.dart';
 import '../state/session.dart';
 import '../state/slow_wait.dart';
 import '../state/timeline.dart';
+import '../stickers/insert_window.dart';
+import '../stickers/sticker_maker.dart';
+import '../stickers/sticker_view.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -146,11 +149,19 @@ class _TimelineViewState extends State<TimelineView>
       _session.showsPolls,
       _session.showsFreeTimes,
       _session.showsForms,
+      _makesStickers,
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
       _session.shortCommands == null,
     );
   }
+
+  /// The server to make a sticker for. Null if this person can't.
+  String? get _makesStickers =>
+      switch (_session.serverIdOf(widget.channel.id)) {
+        final id? when _session.mayMakeStickers(id) => id,
+        _ => null,
+      };
 
   bool _watchesTasks = false;
 
@@ -330,6 +341,17 @@ class _TimelineViewState extends State<TimelineView>
     unawaited(_timeline.send('', files: [file], comesBack: true));
   }
 
+  /// At once, or with the answer that someone is writing.
+  void _sendSticker(OutgoingFile sticker) {
+    final files = _timeline.draftFiles;
+    if (_timeline.wait.isOn || Composer.isStarted(_text, files)) {
+      files.value = [...files.value, sticker];
+      return;
+    }
+    unawaited(_timeline.send('', files: [sticker], comesBack: true));
+    _toNewest();
+  }
+
   Future<void> _makePoll() async {
     if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
   }
@@ -486,6 +508,12 @@ class _TimelineViewState extends State<TimelineView>
         final task? when _session.hasTasks(widget.channel) =>
           () => TasksScope.of(context)?.call(widget.channel, taskId: task.id),
         _ => null,
+      },
+      onMakeSticker: switch (_makesStickers) {
+        final serverId? => (file) => unawaited(
+          makeStickerFrom(context, _session, serverId, message, file),
+        ),
+        null => null,
       },
       onSaveCommand: switch (_session.shortCommands) {
         final commands?
@@ -735,7 +763,15 @@ class _TimelineViewState extends State<TimelineView>
     }
     return MessagesFrame._around(
       context,
-      SelectionArea(child: CopiedMessages(child: _messages())),
+      StickerScope(
+        onSend:
+            widget.writer == null &&
+                widget.channel.may('send_messages') &&
+                widget.channel.may('attach_files')
+            ? _sendSticker
+            : null,
+        child: SelectionArea(child: CopiedMessages(child: _messages())),
+      ),
     );
   }
 
@@ -858,6 +894,7 @@ class _TimelineViewState extends State<TimelineView>
                                         )
                                       : null,
                                   onSendGif: _sendGif,
+                                  onSendSticker: _sendSticker,
                                   onSend: _send,
                                   // Otherwise it would take the keyboard from the command line.
                                   takesFocus:
@@ -1085,6 +1122,7 @@ class Composer extends StatelessWidget {
     required this.maxFileBytes,
     required this.onMakePoll,
     required this.onSendGif,
+    required this.onSendSticker,
     required this.onFindTime,
     required this.onAddTask,
     required this.onSend,
@@ -1118,6 +1156,9 @@ class Composer extends StatelessWidget {
   /// Null when none can be sent here.
   final ValueChanged<ServerGif>? onSendGif;
 
+  /// The same for a sticker, which also goes into [files] if the person is writing something.
+  final ValueChanged<OutgoingFile>? onSendSticker;
+
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
 
@@ -1131,7 +1172,57 @@ class Composer extends StatelessWidget {
   /// Whether someone can write here as soon as it opens.
   final bool takesFocus;
 
+  /// Whether someone is writing a message, which a sticker goes along with.
+  static bool isStarted(
+    TextEditingController text,
+    ValueNotifier<List<OutgoingFile>> files,
+  ) => text.text.trim().isNotEmpty || files.value.isNotEmpty;
+
+  /// The server whose stickers can be sent here. Null if there are none.
+  String? get _stickersOf {
+    if (onSendSticker == null || maxFileBytes == null) return null;
+    final id = switch (channelId) {
+      final channel? => session.serverIdOf(channel),
+      null => session.serverId,
+    };
+    return session.stickersOf(id) == null ? null : id;
+  }
+
+  Future<void> _insert(
+    BuildContext context,
+    EmojiList? own,
+    String serverId,
+  ) async {
+    final isPrivate = channelId == null;
+    final chosen = await showInsertWindow(
+      context,
+      session,
+      serverId: serverId,
+      own: own,
+      isPrivate: isPrivate,
+      // Those of the server on screen, which a stream beside it need not be on.
+      hasGifs: onSendGif != null && serverId == session.serverId,
+      addsToMessage: isStarted(controller, files) || (wait?.isOn ?? false),
+    );
+    if (chosen == null || !context.mounted) return;
+    switch (chosen) {
+      case InsertedEmoji(:final emoji):
+        _write(emoji);
+      case InsertedGif(:final gif):
+        onSendGif!(gif);
+        focusNode.requestFocus();
+      case InsertedSticker(:final sticker):
+        onSendSticker!(sticker);
+        focusNode.requestFocus();
+      case WantsSticker(:final serverId):
+        await makeStickerFromFile(context, session, serverId);
+    }
+  }
+
   Future<void> _addEmoji(BuildContext context, EmojiList? own) async {
+    if (_stickersOf case final serverId?) {
+      return _insert(context, own, serverId);
+    }
     final chosen = await chooseEmoji(
       context,
       title: 'Add an emoji',
@@ -1145,12 +1236,16 @@ class Composer extends StatelessWidget {
       },
     );
     if (chosen == null || !context.mounted) return;
+    _write(chosen.emoji);
+  }
+
+  void _write(String emoji) {
     final TextEditingValue(:text, :selection) = controller.value;
     // Without a cursor, at the end.
     final (from, to) = selection.isValid
         ? (selection.start, selection.end)
         : (text.length, text.length);
-    final before = '${text.substring(0, from)}${chosen.emoji} ';
+    final before = '${text.substring(0, from)}$emoji ';
     controller.value = TextEditingValue(
       text: before + text.substring(to),
       selection: TextSelection.collapsed(offset: before.length),
@@ -1265,7 +1360,9 @@ class Composer extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // The emoji of a server mean nothing in private messages.
-                          if (channelId == null || own != null)
+                          if (channelId == null ||
+                              own != null ||
+                              _stickersOf != null)
                             IconButton(
                               tooltip: 'Add an emoji',
                               color: palette.text,

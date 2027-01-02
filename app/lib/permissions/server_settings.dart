@@ -99,7 +99,7 @@ class ServerSettingsList extends StatelessWidget {
               if (session.mayOpen(place))
                 ListButton(
                   icon: icon,
-                  text: title,
+                  text: place is EmojiPlace ? session.titleOf(place) : title,
                   colour: _isIn(place, open)
                       ? palette.listText
                       : palette.listMuted,
@@ -155,6 +155,7 @@ class ServerSettingsView extends StatelessWidget {
       place.runtimeType,
       switch (place) {
         HealthPlace(:final showsWeek) => showsWeek,
+        EmojiPlace(:final showsStickers) => showsStickers,
         _ => false,
       },
     )),
@@ -191,7 +192,10 @@ class ServerSettingsView extends StatelessWidget {
                 heldIn: heldIn,
               ),
               PeoplePlace() => PeoplePage(session: session),
-              EmojiPlace() => EmojiAndGifsPage(session: session),
+              EmojiPlace(:final showsStickers) => EmojiAndGifsPage(
+                session: session,
+                showsStickers: showsStickers,
+              ),
               InvitesPlace() => InvitesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),

@@ -57,6 +57,7 @@ import '../sleep_timer/sleep_timer.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../stickers/sticker_news_card.dart';
 import '../tasks/given_card.dart';
 import '../tasks/task_news.dart';
 import '../tasks/tasks_view.dart';
@@ -1605,6 +1606,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               if (widget.notifications.taskNews case final news?)
                 GivenCard(news: news, onOpen: _openGiven),
+              if (widget.notifications.stickerNews case final news?)
+                StickerNewsCard(session: _session, news: news),
               MovedAwayNote(session: _session),
               ViewerQuestion(session: _session),
               // Beside the picture it says so in place of it.

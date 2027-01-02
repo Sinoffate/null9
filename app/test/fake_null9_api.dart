@@ -854,6 +854,140 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     ]);
   }
 
+  /// Null for a server that can't keep stickers.
+  StickerList? stickerList = StickerList(const [], max: 500);
+  final Map<String, Uint8List> stickerFiles = {};
+  List<StickerFromYours> fromYours = [];
+
+  /// Those that someone took off and can still bring back.
+  final Map<String, ServerSticker> takenOff = {};
+
+  /// Adds one as if someone had done it.
+  ServerSticker putSticker(
+    String name,
+    Uint8List picture, {
+    String by = 'ann',
+    String? poster,
+  }) {
+    final added = ServerSticker(
+      id: 'st${stickerFiles.length + 1}',
+      name: name,
+      size: picture.length,
+      addedBy: by,
+      addedAt: DateTime(2026, 12, 3),
+      posterId: poster,
+    );
+    stickerFiles[added.id] = picture;
+    _setStickers([added, ...stickerList!.all]);
+    return added;
+  }
+
+  void _setStickers(List<ServerSticker> all) =>
+      stickerList = StickerList(all, max: stickerList!.max);
+
+  @override
+  Future<StickerList?> serverStickers(String serverId) async {
+    _check('stickers of $serverId');
+    return stickerList;
+  }
+
+  @override
+  Future<ServerSticker> addSticker(
+    String serverId,
+    String name,
+    Uint8List picture, {
+    String? madeFrom,
+  }) async {
+    _check('add sticker $name to $serverId from ${madeFrom ?? 'a file'}');
+    return putSticker(name, picture, by: account.id);
+  }
+
+  @override
+  Future<void> renameSticker(
+    String serverId,
+    String stickerId,
+    String name,
+  ) async {
+    _check('rename sticker $stickerId $name');
+    _setStickers([
+      for (final one in stickerList!.all)
+        one.id == stickerId
+            ? ServerSticker(
+                id: one.id,
+                name: name,
+                size: one.size,
+                addedBy: one.addedBy,
+                addedAt: one.addedAt,
+                posterId: one.posterId,
+              )
+            : one,
+    ]);
+  }
+
+  @override
+  Future<void> removeSticker(String serverId, String stickerId) async {
+    _check('remove sticker $stickerId');
+    fromYours = [
+      for (final one in fromYours)
+        if (one.id != stickerId) one,
+    ];
+    _setStickers([
+      for (final one in stickerList!.all)
+        if (one.id != stickerId) one,
+    ]);
+  }
+
+  @override
+  Future<void> stickerShowsMe(String stickerId, {required bool off}) async {
+    _check('sticker $stickerId ${off ? 'shows me' : 'is fine'}');
+    final all = stickerList!.all;
+    if (off) {
+      takenOff[stickerId] = stickerList!.byId[stickerId]!;
+      _setStickers([
+        for (final one in all)
+          if (one.id != stickerId) one,
+      ]);
+    } else {
+      _setStickers([takenOff.remove(stickerId)!, ...all]);
+    }
+  }
+
+  @override
+  Future<Uint8List> readSticker(String stickerId) async {
+    _check('read sticker $stickerId');
+    return stickerFiles[stickerId]!;
+  }
+
+  @override
+  Future<String> shareSticker(String channelId, String stickerId) async {
+    _check('share sticker $stickerId in $channelId');
+    final id = 'f${++seq}';
+    final one = stickerList!.byId[stickerId]!;
+    announced[id] = SharedFile(
+      id: id,
+      name: '${one.name}.png',
+      size: one.size,
+      sticker: (id: stickerId, serverId: null),
+    );
+    contents[id] = stickerFiles[stickerId]!;
+    return id;
+  }
+
+  @override
+  Future<List<StickerFromYours>> stickersFromYours() async {
+    _check('stickers from yours');
+    return fromYours;
+  }
+
+  @override
+  Future<void> sawStickers(List<String> stickerIds) async {
+    _check('saw stickers ${stickerIds.join(' ')}');
+    fromYours = [
+      for (final one in fromYours)
+        if (!stickerIds.contains(one.id)) one,
+    ];
+  }
+
   GifList? gifList = GifList(const [], maxBytes: 1000000);
   final Map<String, Uint8List> gifFiles = {};
 

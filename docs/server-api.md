@@ -14,7 +14,8 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
   [picture](#profiles), a [banner](#name-effects-frames-and-banners), a [theme](#themes), a
-  [sound pack](#sound-packs), an [emoji](#emoji) or a [GIF](#gifs),
+  [sound pack](#sound-packs), an [emoji](#emoji), a [GIF](#gifs) or a
+  [sticker](#stickers),
   [testing the upload](#testing-the-upload), or [moving in](#moving-in) with `POST /servers` or
   `move-in`.
 
@@ -935,6 +936,59 @@ like any other [file](#files).
 - Without file sharing there are no GIFs, and these requests answer as those for
   [files](#files) do. Servers from before this answer `404`.
 
+### Stickers
+
+A sticker is a picture that stands alone as a message. A server keeps them for everyone there,
+like its [GIFs](#gifs).
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/stickers` | | Membership |
+| `POST /servers/{server}/stickers` | `name`, `image` in base64, `made_from`? | `manage_emoji` |
+| `PATCH /servers/{server}/stickers/{sticker}` | `name` | `manage_emoji` |
+| `DELETE /servers/{server}/stickers/{sticker}` | | `manage_emoji`, or to have posted the picture it was made from |
+| `GET /stickers/{sticker}` | | Membership in its server. Answers with the picture |
+| `PUT /stickers/{sticker}/shows-me` | `off` | Membership in its server |
+| `POST /channels/{channel}/stickers` | `sticker_id` | `send_messages` and `attach_files` |
+| `GET /me/stickers` | | |
+| `PUT /me/stickers/seen` | `sticker_ids` | |
+
+- `GET` gives `stickers`, the newest first, and `max`, how many there can be. Each has `id`, `name`,
+  `size` in bytes, `added_by`, `created_at` and `poster_id`, who posted the picture that it was made
+  from. That is `null` for one from a file. `POST` answers with the new one.
+- **Names** follow the rules for those of GIFs, but each can be there once on a server, also in other
+  capitals. Otherwise the answer is `409`.
+- **Pictures** are PNGs, still or moving, with up to 320 pixels on each side and 500,000 bytes. The
+  server checks their parts and never decodes them, so an app must check them too. What an id
+  stands for never changes, so apps can keep it.
+- **From a picture in a channel:** `made_from` is the id of its [file](#files). The app makes the
+  sticker itself, and sends only that. The server checks that the person can see the picture, and
+  answers `410` with the code `gone` if they can't or if it was deleted. It also answers `409` for a
+  picture whose poster took a sticker of it back, and for one that someone took off because it shows
+  them, also from the [wall](#photo-wall). A picture from a private message never has an id that
+  works here.
+- **Whoever posted the picture** finds the sticker in `GET /me/stickers`, with `server_id`, `id`,
+  `name`, `added_by`, `added_by_name` and `created_at`, until they say that they saw it.
+  `sticker_news` announces it. They can delete it, and then only they can make another from that
+  picture.
+- **Someone who is in the picture** sends `shows-me` with `off: true`. It is gone for everyone at
+  once. Nobody is asked and nobody is told who it was. They alone can undo that with `off: false`
+  within 15 seconds, and apps offer it for 10. After that it is erased, and nobody can make one from
+  that picture again. One person can do this, and the same on the [photo wall](#photo-wall), 20 times
+  and then 20 times a day, counted together.
+- **To send one**, ask with its `sticker_id`. As with a GIF, the answer is a file that needs no
+  upload, for `file_ids` of a message. Its name ends in `.png`, so an app that knows no stickers
+  shows a picture. The file also has `sticker_id`, in messages too.
+- **Removing** one takes it out of messages as well. Those still list the file with its
+  `sticker_id`, and loading it answers `410`. Deleting an account does the same to the stickers that
+  the person added, and to those that were made from their pictures.
+- A server can have 500 stickers, so they take up to 250 MB. After that, `POST` answers `409`.
+- `stickers_changed` announces every change. Load the list again.
+- In a [private message](#private-messages), a sticker is a sealed file, and the server is never
+  asked to send one.
+- Without file sharing there are no stickers, and these requests answer as those for
+  [files](#files) do. Servers from before this answer `404`.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, who joins and leaves, and
@@ -1004,6 +1058,9 @@ or name of a person.
 | `emoji_added`, `emoji_removed` | `name` |
 | `emoji_renamed` | Changed: `name` |
 | `gif_added`, `gif_renamed`, `gif_removed` | None |
+| `sticker_added`, `sticker_renamed` | None |
+| `sticker_removed` | `taken_back: true` when whoever posted the picture did it. `user_id` is who made the [sticker](#stickers) |
+| `sticker_taken_off` | None. Someone said that it shows them. `actor_id` is `null`, because the log never says who it was. `user_id` is who made it |
 | `role_created` | `name`, `permissions`, and `always`, `never`, `own_only`, `color` and `limits` if it has any |
 | `role_deleted` | The same, and `position`, `people` (how many had it) and `held_in_places` (how often it was held in one place) if it was |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `always`, `never`, `own_only`, `givers` and `protection` (with the names of the roles), `color`, `hidden_in_list`, `limits` |
@@ -1143,7 +1200,7 @@ Permissions are lists of names:
 A few reach further than their name says:
 
 - `manage_channels` also covers changing the temporary channels of others.
-- `manage_emoji` also covers the [GIFs](#gifs) of the server.
+- `manage_emoji` also covers the [GIFs](#gifs) and the [stickers](#stickers) of the server.
 - `record_calls` lets someone [record a call](#recording). Everyone has it at first.
 - `lock_down` lets someone stop the whole server from taking new people, and from writing, for up
   to 3 days. Of the roles a server starts with, none has it, but the ready-made one for
@@ -3863,6 +3920,7 @@ start from now. The server then sends:
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
+| `sticker_news` | Someone made a [sticker](#stickers) from a picture of theirs, or another device showed that | Load `GET /me/stickers` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
@@ -3881,6 +3939,7 @@ start from now. The server then sends:
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
+| `stickers_changed` | | Load the [stickers](#stickers) of the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
@@ -4190,9 +4249,9 @@ nobody else, not even the person themselves:
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
-| Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
+| Emoji, GIFs and stickers added by one person, together | 50, then 1 every 10 seconds |
 | Searches by one person | 10, then 1 a second |
-| Files announced and GIFs sent by one person, and words given for pictures, together | 50, then 1 a second |
+| Files announced, GIFs and stickers sent by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Moving in, by one person | 5, then 1 a minute |
 | Raised hands and breaks started by one person, together | 10, then 1 every 5 seconds |

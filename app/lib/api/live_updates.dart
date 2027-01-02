@@ -251,6 +251,7 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'sticker_news' => const LiveStickerNews(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -581,6 +582,11 @@ class LiveHandLowered extends LiveUpdate {
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
+}
+
+/// Someone made a sticker from a picture of this person, or they saw that on another device.
+class LiveStickerNews extends LiveUpdate {
+  const LiveStickerNews();
 }
 
 /// Someone gave this person a task.
