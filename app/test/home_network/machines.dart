@@ -49,7 +49,7 @@ class Certificates {
 
 /// Stands at an address as a Null9 server, or in place of one.
 class Machine {
-  Machine._(this._server, this._context) {
+  Machine._(this._server, this._context) : port = _server.port {
     _server.listen(_serve);
   }
 
@@ -67,7 +67,7 @@ class Machine {
   final SecurityContext? _context;
   final _open = <Socket>[];
 
-  int get port => _server.port;
+  final int port;
 
   /// How many connections came.
   int connections = 0;

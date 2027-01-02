@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/health/machine_health.dart';
 import 'package:null9/home_network/at_home.dart';
 import 'package:null9/home_network/home_place.dart';
 import 'package:null9/home_network/home_setting.dart';
 import 'package:null9/home_network/home_ways.dart';
 
+import '../health/health_samples.dart';
 import '../permissions/open_app.dart';
 import 'fake_ways.dart';
 
@@ -213,7 +215,10 @@ void main() {
   group('the host', () {
     setUp(() {
       it.api
-        ..health = null
+        ..health = MachineHealth.fromJson({
+          ...healthJson(),
+          'at': DateTime.now().toUtc().toIso8601String(),
+        })
         ..homeSetting = const HomeSetting();
     });
 

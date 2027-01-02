@@ -6,9 +6,11 @@ import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_socket.dart';
+import 'package:null9/call/share_part.dart';
 import 'package:null9/home_network/home_place.dart';
 import 'package:null9/home_network/home_ways.dart';
 
+import '../call/fake_program.dart';
 import 'machines.dart';
 
 /// Nobody can have this name, so it never answers.
@@ -133,6 +135,27 @@ void main() {
     addTearDown(ways.dispose);
     final place = HomePlace(InternetAddress.loopbackIPv4, silent.port);
     expect(await ways.look(_url, place), HomeAnswer.nobody);
+  });
+
+  test('the share part hears where the server is', () async {
+    final program = FakeProgram();
+    final part = SharePart(program);
+    addTearDown(program.end);
+    Future<Object?> home() async {
+      await part.connect(
+        address: 'wss://$_name/rtc',
+        token: 'secret',
+        track: 'watch:g',
+      );
+      return (program.commands.last! as Map)['connect']['home'];
+    }
+
+    expect(await home(), isNull);
+    final machine = await start(right);
+    await homeWays.look(_url, _at(machine));
+    expect(await home(), '127.0.0.1:${machine.port}');
+    homeWays.close(_url);
+    expect(await home(), isNull);
   });
 
   test('another server has no way at home', () async {

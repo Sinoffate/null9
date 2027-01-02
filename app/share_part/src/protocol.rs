@@ -432,18 +432,20 @@ mod tests {
                 address: "wss://a.example".into(),
                 token: Token("t".into()),
                 track: "w".into(),
-                sound: None
+                sound: None,
+                home: None
             })
         );
         assert_eq!(
             read(
-                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":"s"}}}"#
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":"s","home":"192.168.1.20:18443"}}}"#
             ),
             Ok(Command::Connect {
                 address: "wss://a.example".into(),
                 token: Token("t".into()),
                 track: "w".into(),
-                sound: Some("s".into())
+                sound: Some("s".into()),
+                home: Some("192.168.1.20:18443".parse().unwrap())
             })
         );
         let key = Key(std::array::from_fn(|i| i as u8));
@@ -497,6 +499,8 @@ mod tests {
             r#"{"n":1,"do":"stop","more":1}"#,
             r#"{"n":1,"do":"stop"} {"n":2,"do":"stop"}"#,
             r#"{"n":1,"do":{"use":{}}}"#,
+            // Only an address and a port, so that it never has to look up a name.
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","home":"b.example:443"}}}"#,
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#,
             r#"{"n":1,"do":{"start":{"name":"a"}}}"#,
         ] {
@@ -581,6 +585,7 @@ mod tests {
             token: Token("secret".into()),
             track: "w".into(),
             sound: None,
+            home: None,
         };
         assert!(!format!("{connect:?}").contains("secret"));
         assert_eq!(format!("{:?}", Key([7; 32])), "Key");
