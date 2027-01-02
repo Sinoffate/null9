@@ -174,9 +174,12 @@ class ShortCommandsPage extends StatelessWidget {
                     size: 18,
                     color: context.palette.muted,
                   ),
-                  const Expanded(
-                    child: Muted(
-                      'They are on this device only. Keep no passwords here.',
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: commands.settings,
+                      builder: (context, _) => Muted(
+                        whoCanRead(isShared: commands.settings.sharesSettings),
+                      ),
                     ),
                   ),
                 ],

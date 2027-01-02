@@ -231,7 +231,6 @@ void main() {
 
     testDesktop('a new one can be made, changed and deleted', (tester) async {
       await openPage(tester);
-      expect(find.textContaining('Keep no passwords here.'), findsOneWidget);
       await tapOn(tester, find.text('New short command'));
       expect(isEnabled(tester, 'Save'), isFalse);
       await type(tester, '/FAQ', word);
@@ -253,6 +252,23 @@ void main() {
       expect(find.text('/help'), findsNothing);
       await tapOn(tester, find.text('Undo'));
       expect(commands.called('help').single.text, 'Ask me{cursor}');
+    });
+
+    testDesktop('it says who can read them', (tester) async {
+      await openPage(tester);
+      final shared = find.textContaining('whoever runs the server could read');
+      expect(shared, findsOneWidget);
+      await tapOn(tester, find.text('New short command'));
+      expect(shared, findsNWidgets(2), reason: 'the window says so too');
+      await tapOn(tester, find.text('Cancel'));
+
+      it.settings.sharesSettings = false;
+      await tester.pumpAndSettle();
+      expect(shared, findsNothing);
+      expect(
+        find.text('They are on this device only. Keep no passwords here.'),
+        findsOneWidget,
+      );
     });
 
     testDesktop('the mark for the cursor moves, so there is one', (

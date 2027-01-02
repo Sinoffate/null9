@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../short_commands/short_commands.dart';
 import '../theme/look.dart';
 import 'settings.dart';
 
@@ -61,22 +62,36 @@ class SharedSettings {
     for (final name in [
       ..._choices.keys,
       ..._settings.choicesWith(_closedGroups),
+      ..._settings.choicesWith(ShortCommands.prefix),
     ])
-      if (_settings.choice<Object>(name) case final value?
-          when _isShared(name, value, serverIds))
-        name: textOf(value),
+      name: ?_readChoice(name, serverIds),
   };
+
+  /// What the one setting [name] is in [read].
+  String? readOne(String name, Set<String> serverIds) =>
+      _isLook(name) ? read(serverIds)[name] : _readChoice(name, serverIds);
+
+  String? _readChoice(String name, Set<String> serverIds) {
+    final value = _settings.choice<Object>(name);
+    final isShared = value != null && _isShared(name, value, serverIds);
+    return isShared ? textOf(value) : null;
+  }
 
   String _write(Look look) => textOf(_settings.toShared(look));
 
   static bool _isShared(String name, Object value, Set<String> serverIds) {
     if (_choices[name] case final fits?) return fits(value);
+    if (ShortCommands.isOne(name)) return ShortCommands.canShare(name, value);
     final serverId = _closedGroup.firstMatch(name)?[1];
     return serverIds.contains(serverId) && value == true;
   }
 
-  static bool _isLook(String name) => name == _look || isTheme(name);
-  static bool isTheme(String name) => name.startsWith(_themes);
+  static bool _isLook(String name) => name == _look || _isTheme(name);
+  static bool _isTheme(String name) => name.startsWith(_themes);
+
+  /// Whether [name] stands for something that the person made and can have many of.
+  static bool isMade(String name) =>
+      _isTheme(name) || ShortCommands.isOne(name);
 
   /// The looks among [values], which come from the server. Leaves out any that this version
   /// can't read, or that has another name than it says.
@@ -109,18 +124,40 @@ class SharedSettings {
       }
       return;
     }
+    final commands = ShortCommands(_settings);
     final isKnown =
         _choices.containsKey(name) ||
+        // One that finds no room here stays on the server and on the other devices.
+        ShortCommands.isOne(name) &&
+            (value == null || commands.at(name) != null || !commands.isFull) ||
         serverIds.contains(_closedGroup.firstMatch(name)?[1]);
     if (isKnown && (value == null || _isShared(name, value, serverIds))) {
       _settings.setChoice(name, value);
     }
   }
 
-  /// The look or saved theme that [name] stands for here, or null.
-  Look? lookAt(String name) => name == _look
-      ? _settings.look
-      : _settings.themes.where((theme) => _nameOf(theme) == name).firstOrNull;
+  /// Saves again, under another name, the theme or short command that [name] stands for here
+  /// now. Null if there is none, or if this version would not take [value] in its place.
+  void Function()? copyBefore(
+    String name,
+    Object? value,
+    Map<String, Look> looks,
+  ) {
+    if (looks.containsKey(name)) {
+      final look = name == _look
+          ? _settings.look
+          : _settings.themes.firstWhere((theme) => _nameOf(theme) == name);
+      return () => _settings.keepTheme(look);
+    }
+    final commands = ShortCommands(_settings);
+    if (!ShortCommands.isOne(name) ||
+        value == null ||
+        !ShortCommands.canShare(name, value)) {
+      return null;
+    }
+    final command = commands.at(name);
+    return command == null ? null : () => commands.keep(command);
+  }
 
   /// The same text for the same JSON, whatever the order of its fields.
   static String textOf(Object? json) => jsonEncode(_sorted(json));

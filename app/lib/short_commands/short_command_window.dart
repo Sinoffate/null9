@@ -67,7 +67,13 @@ class _ShortCommandWindowState extends State<_ShortCommandWindow> {
       if (problem != null) return problem;
     }
     final over = tooLong(_command.written.text);
-    return over > 0 ? '$over characters too long for a message.' : null;
+    if (over > 0) return '$over characters too long for a message.';
+    // Such as hundreds of marks, or thousands of characters that nobody can see.
+    return _command.written.text.isEmpty ||
+            _wanted.isEmpty ||
+            ShortCommands.fits(_command)
+        ? null
+        : "Null9 can't save this text. Take out what isn't plain text.";
   }
 
   bool get _canSave =>
@@ -148,6 +154,10 @@ class _ShortCommandWindowState extends State<_ShortCommandWindow> {
             ),
             Text(
               'You go on typing where $cursorMark stands. Without it, that is at the end.',
+              style: TextStyle(fontSize: 14, color: context.palette.muted),
+            ),
+            Text(
+              whoCanRead(isShared: widget.commands.settings.sharesSettings),
               style: TextStyle(fontSize: 14, color: context.palette.muted),
             ),
             if (_problem case final problem?) Problem(problem),

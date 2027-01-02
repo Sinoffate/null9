@@ -90,6 +90,42 @@ void main() {
     expect(commands.isFull, isTrue);
   });
 
+  test('a copy gets a word that is free', () {
+    List<String> kept(ShortCommand command) {
+      commands.keep(command);
+      return words();
+    }
+
+    commands.save(const ShortCommand('rules', 'Be kind.'));
+    expect(kept(const ShortCommand('rules', 'Be kind.')), ['rules']);
+    expect(kept(const ShortCommand('rules', 'Be quiet.')), [
+      'rules',
+      'rules-2',
+    ]);
+    expect(kept(const ShortCommand('rules', 'Be quick.')), contains('rules-3'));
+    expect(kept(ShortCommand('a' * 32, 'x')), contains('${'a' * 28}-2'));
+  });
+
+  test('only what a server and every device can take is shared', () {
+    bool fits(String word, String text) =>
+        ShortCommands.fits(ShortCommand(word, text));
+    expect(fits('rules', 'Be kind.\n'), isTrue);
+    expect(fits('größe', '🎲' * 8000), isTrue);
+    expect(fits('mute', 'Null9 has this one now'), isTrue);
+    expect(fits('rules', '🎲' * 8001), isFalse);
+    expect(fits('rules', '\u0001' * 8000), isFalse, reason: 'too many bytes');
+    expect(fits('rules', '\ud83c'), isFalse, reason: 'half a character');
+    expect(fits('rules', ' {cursor} '), isFalse);
+    expect(fits('Rules', 'Be kind.'), isFalse);
+    expect(fits('a' * 33, 'Be kind.'), isFalse);
+    expect(fits('two words', 'Be kind.'), isFalse);
+    expect(
+      ShortCommands.canShare('short_command.0', 'rules Be kind.'),
+      isFalse,
+    );
+    expect(ShortCommands.canShare('short_command.0', 5), isFalse);
+  });
+
   test('the mark says where the cursor goes, and is not in the text', () {
     ({String text, int cursor}) of(String text) =>
         ShortCommand('w', text).written;
