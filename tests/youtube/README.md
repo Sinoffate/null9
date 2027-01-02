@@ -38,12 +38,14 @@ g++ -std=c++17 -O2 -o youtube-trial linux.cpp $(pkg-config --cflags --libs webki
 With `fake.js`, every step passes on Linux (WebKitGTK 2.52.6, here also in WebKit's sandbox) and on
 Windows (WebView2 158.0.4370.61). The Android program builds, but hasn't run yet.
 
-With YouTube, on GitHub's machines, the player loads and is ready after 0.4 s on Windows and 1.3 s on
-Linux. It then refuses the video `M7lc1UVf-VE` with error 150 on both, which YouTube explains as
-"not allowed in embedded players". It isn't error 153, which a missing app id gives. We don't know yet
-if the cause is this video, our page or GitHub's addresses, so the trial also tries a second video, and
-on Linux prints what the player shows. Starting, pausing and skipping with YouTube still has to be
-measured, best on a computer at home.
+With YouTube, on GitHub's machines, the player loads and is ready after 0.4 s on Windows and about 1 s
+on Linux. It then refuses both videos with error 150, which YouTube explains as "not allowed in
+embedded players". On Linux, the trial also reads the screen, and there the player says "Sign in to
+confirm you're not a bot". So YouTube distrusts GitHub's addresses, and the number alone doesn't tell
+why a video won't play: the app must leave the player's own words in sight. It isn't error 153, which a
+missing app id gives.
+
+Starting, pausing and skipping with YouTube still has to be measured, on a computer at home.
 
 ## Not tried yet
 
