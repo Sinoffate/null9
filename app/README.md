@@ -176,6 +176,9 @@ first.
   down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
   buttons that do not take the letters of the command line. A part whose size depends on its
   text asks `ReadingScope.room`, not the text scale alone.
+- `lib/own_login/` signs people in with [the host's own login service](../docs/own-login.md), through
+  the system's browser. `way_back.dart` waits for the answer, on a port that only this computer reaches.
+  Tests have a browser of their own.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.

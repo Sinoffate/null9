@@ -160,7 +160,7 @@ void main() {
         'Server': ['Server', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
-        'This machine': ['Health', 'Updates'],
+        'This machine': ['Accounts', 'Health', 'Updates'],
       });
     });
 

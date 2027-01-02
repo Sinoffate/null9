@@ -80,6 +80,11 @@ class HealthPlace extends ServerPlace {
   final bool showsWeek;
 }
 
+/// Who signs in at the login service of the server, for the people who run it.
+class AccountsPlace extends ServerPlace {
+  const AccountsPlace();
+}
+
 /// Which version the server runs, for the people who run it.
 class UpdatesPlace extends ServerPlace {
   const UpdatesPlace();
@@ -181,7 +186,7 @@ extension Openable on Session {
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
-    HealthPlace() => account.isAdmin && triesLater,
+    HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -198,6 +203,7 @@ extension Openable on Session {
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
+    AccountsPlace() => 'Accounts',
     UpdatesPlace() => 'Updates',
   };
 
@@ -218,6 +224,7 @@ extension Openable on Session {
     InvitesPlace() => 'Ways to join that still work.',
     ReportsPlace() => "You don't see who sent a report.",
     HealthPlace() ||
+    AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
+import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
@@ -46,6 +47,7 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
   (
     'This machine',
     [
+      ('Accounts', Icons.badge_outlined, AccountsPlace()),
       ('Health', Icons.monitor_heart_outlined, HealthPlace()),
       ('Updates', Icons.download_outlined, UpdatesPlace()),
     ],
@@ -197,6 +199,7 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 showsWeek: showsWeek,
               ),
+              AccountsPlace() => AccountsPage(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),

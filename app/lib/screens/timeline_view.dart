@@ -1207,7 +1207,19 @@ class Composer extends StatelessWidget {
             if (tooMany)
               const Problem('A message can hold $filesPerMessage files.'),
             if (files.value.isNotEmpty)
-              AttachedFiles(files: files, asText: pastes.asText),
+              AttachedFiles(
+                files: files,
+                asText: pastes.asText,
+                wordsFor: switch (channelId) {
+                  final id? =>
+                    session.server?.channels
+                            .where((channel) => channel.id == id)
+                            .firstOrNull
+                            ?.name ??
+                        'this channel',
+                  null => null,
+                },
+              ),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.

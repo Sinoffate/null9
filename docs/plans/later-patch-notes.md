@@ -91,6 +91,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send in a
+  channel, and Search finds it for everyone who can see the channel. Press "Words" beside the picture to see them or to
+  take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
@@ -147,6 +150,11 @@ without the switch "Try what comes after 0.5.0", which
 - Bring both your Discord and your TeamSpeak server into one Null9 server. Each goes into a group of its
   own with its old groups inside, so they stay apart.
 
+- **Sign in with your own login.** If your server has a login service, such as Authentik, Keycloak or
+  Authelia, you can sign in there instead of with a Null9 password. Null9 opens your browser for it and
+  never sees that password. An account that you have already can be tied to your login, under "Account"
+  in the settings. Its Null9 password ends with that, and all its other sign-ins.
+
 ## Make it yours
 
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
@@ -172,3 +180,6 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- People can sign in with the login that your group has for everything. Set it up on the machine, as
+  the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
+  is removed there is out of Null9 within an hour, with Authelia within a day.

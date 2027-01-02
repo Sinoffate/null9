@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_key_link.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/direct/synced_chat.dart';
 import 'package:null9/files/outgoing_file.dart';
@@ -258,7 +259,7 @@ void main() {
       'it is there',
     );
     server.reasons[stranger.device.sessionId] = 'started_over';
-    await stranger.direct.startOver(password: 'pw');
+    await stranger.direct.startOver(const Password('pw'));
     there.send('For Ann alone');
     await until(() => there.hold is HoldNewDevice, 'it is held back');
     final hold = there.hold! as HoldNewDevice;
@@ -294,7 +295,7 @@ void main() {
       'it is there',
     );
     server.reasons[stranger.device.sessionId] = 'started_over';
-    await stranger.direct.startOver(password: 'pw');
+    await stranger.direct.startOver(const Password('pw'));
     there.send('To anyone');
     await until(() => there.hold is HoldNewDevice, 'it is held back');
     final hold = there.hold! as HoldNewDevice;
