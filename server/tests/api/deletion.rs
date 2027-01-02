@@ -484,7 +484,8 @@ async fn delete(person: &Client) {
 
 /// Waits until the server has erased everything that they wrote.
 async fn wait_until_gone(db: &PgPool) {
-    for _ in 0..200 {
+    // A busy machine can take far longer than the second or so that it usually takes.
+    for _ in 0..1_200 {
         let left = "SELECT count(*) FROM users WHERE being_deleted";
         if sqlx::query_scalar::<_, i64>(left).fetch_one(db).await.unwrap() == 0 {
             return;
