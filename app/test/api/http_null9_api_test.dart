@@ -2704,6 +2704,19 @@ void main() {
       expect(requests.last.$2, '/api/v1/pictures/p1');
     });
 
+    test('writes what is going on in a call, and removes it', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.setCallLine('c1', 'Last round');
+      await api.removeCallLine('c1');
+      expect(
+        [for (final (method, path, body, _) in requests) '$method $path $body'],
+        [
+          'PUT /api/v1/channels/c1/call/line {text: Last round}',
+          'DELETE /api/v1/channels/c1/call/line null',
+        ],
+      );
+    });
+
     test('knocks, takes it back, and lets people in', () async {
       answer = (request, _) => reply(request, 204);
       await api.knock('c1', message: 'Hi');

@@ -2643,6 +2643,22 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
 
+  /// What answers about the line on a voice channel are instead of success.
+  ApiException? lineFailure;
+
+  void _checkLine(String what) {
+    _check(what);
+    if (lineFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> setCallLine(String channelId, String text) async =>
+      _checkLine('line $channelId $text');
+
+  @override
+  Future<void> removeCallLine(String channelId) async =>
+      _checkLine('remove line $channelId');
+
   /// By the server's clock.
   int Function() clock = () => 1767000000000;
 

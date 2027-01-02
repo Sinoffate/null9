@@ -1666,6 +1666,7 @@ class Session extends ChangeNotifier {
         :final splits,
         :final shownTeams,
         :final guests,
+        :final lines,
         :final timers,
       ):
         if (!_cursors.containsKey(serverId)) return;
@@ -1687,6 +1688,8 @@ class Session extends ChangeNotifier {
         }
         final areGuestsSame = _areEqual(hadGuests, guests);
         if (!areGuestsSame) _nameChanges.add(null);
+        final wrote = _lines[serverId];
+        _lines[serverId] = lines;
         final timed = _timers[serverId];
         _timers[serverId] = timers;
         final isSame =
@@ -1694,6 +1697,7 @@ class Session extends ChangeNotifier {
             old != null &&
             areGuestsSame &&
             setEquals(wasIdle, idle) &&
+            mapEquals(wrote, lines) &&
             mapEquals(played, activities) &&
             mapEquals(timed, timers) &&
             setEquals(wasOnline, online) &&
@@ -2079,6 +2083,41 @@ class Session extends ChangeNotifier {
   Map<String, Caller> callersAnywhere(String channelId) =>
       _calls[_serverOf(channelId)]?[channelId] ?? const {};
 
+  final Map<String, Map<String, CallLine>> _lines = {};
+
+  /// What someone in the call of a channel says is going on there. Null without.
+  CallLine? lineOf(Channel channel) =>
+      !triesLater ? null : _lines[_serverOf(channel.id)]?[channel.id];
+
+  /// Whether this person may write that now.
+  bool mayWriteLine(Channel channel) =>
+      triesLater &&
+      _callHasLine &&
+      callChannel?.id == channel.id &&
+      calls.state.value.phase == CallPhase.inCall &&
+      channel.may('speak') &&
+      !channel.isMutedHere;
+
+  Future<void> writeLine(Channel channel, String text) async {
+    await api.setCallLine(channel.id, text);
+    _showLine(channel, text.isEmpty ? null : (text: text, userId: account.id));
+  }
+
+  /// Takes away what someone wrote, also from outside the call.
+  Future<void> removeLine(Channel channel) async {
+    await api.removeCallLine(channel.id);
+    _showLine(channel, null);
+  }
+
+  /// The server says it to everyone within about a second. Until then, this stands here.
+  void _showLine(Channel channel, CallLine? line) {
+    final serverId = _serverOf(channel.id);
+    if (serverId == null) return;
+    _lines[serverId] = {..._lines[serverId] ?? const {}}..remove(channel.id);
+    if (line != null) _lines[serverId]![channel.id] = line;
+    notifyListeners();
+  }
+
   /// The user ids in every call on a server, by channel.
   Map<String, Iterable<String>> peopleInCalls(String serverId) => {
     for (final MapEntry(:key, :value) in (_calls[serverId] ?? const {}).entries)
@@ -2230,6 +2269,7 @@ class Session extends ChangeNotifier {
     _calls.clear();
     _hasFreshCalls = !_isPaused;
     _liveStreams.clear();
+    _lines.clear();
     _online.clear();
     _activities.clear();
     _idle.clear();
@@ -2563,6 +2603,7 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
+    _lines.remove(serverId);
     _online.remove(serverId);
     _activities.remove(serverId);
     _idle.remove(serverId);
@@ -2971,6 +3012,9 @@ class Session extends ChangeNotifier {
   /// Whether the server of the call knows raised hands and breaks.
   bool get callHasSigns => _callHasSigns;
   bool _callHasSigns = false;
+
+  /// Whether it knows the line of what is going on there.
+  bool _callHasLine = false;
 
   /// The call that the server took this person out of last. It can end before
   /// the news of a move arrives. Holds good for one [_callAttempt].
@@ -3527,6 +3571,7 @@ class Session extends ChangeNotifier {
     _callHasTimer = grant.hasTimer;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
+    _callHasLine = grant.hasLine;
     teams.isKnown = grant.hasTeams;
     // It can have changed since the person saw it.
     unawaited(calls.setSound(callChannel!.sound));
