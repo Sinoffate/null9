@@ -62,6 +62,8 @@ void main() {
           'moved channels and roles in from TeamSpeak',
       entry('moved_in', details: {'from': 'discord'}):
           'moved channels and roles in from Discord',
+      entry('moved_in', details: const {'from': 'ready_made'}):
+          'started with ready-made channels and roles',
       entry('moved_in'): 'moved channels and roles in from an old server',
       entry('away_channel_unset', channel: 'room'):
           'stopped using Staff room as the away channel',

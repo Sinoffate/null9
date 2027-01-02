@@ -28,6 +28,7 @@ use crate::{
     picture_words, polls,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
+    wall::Picture,
 };
 
 type State = axum::extract::State<App>;
@@ -63,6 +64,8 @@ pub struct Message {
     pub edited_at: Option<OffsetDateTime>,
     pub deleted: bool,
     pub files: sqlx::types::Json<Vec<File>>,
+    /// Those of its files that are on the photo wall, or were taken off it for good.
+    pub wall: sqlx::types::Json<Vec<Picture>>,
     /// Filled in separately, because they depend on who gets the message.
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
@@ -138,6 +141,17 @@ macro_rules! select_messages {
                          EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
+                 coalesce((SELECT json_agg(json_build_object('file_id', f.id,
+                         'stays_off', w.stays_off, 'for_good', w.for_good, 'put_at', w.put_at,
+                         'put_by', CASE WHEN w.put_at IS NOT NULL THEN
+                             coalesce(w.put_by, '00000000-0000-0000-0000-000000000000') END,
+                         'put_by_name', CASE WHEN w.put_at IS NOT NULL THEN
+                             coalesce(p.display_name, 'Deleted account') END)
+                         ORDER BY f.position)
+                     FROM files f JOIN wall w ON w.file_id = f.id
+                     LEFT JOIN users p ON p.id = w.put_by
+                     WHERE f.message_id = m.id AND (w.put_at IS NOT NULL OR w.stays_off)),
+                     '[]') AS wall,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
                  m.saved_copy AND m.deleted_at IS NULL AS saved_copy,
                  (SELECT json_agg(json_build_object('id', lp.id, 'url', lp.url, 'title', lp.title,

@@ -22,7 +22,7 @@ use crate::{
     error::Result,
     guests, incidents, keys,
     media::{Media, Rooms},
-    priority, sound_check,
+    pets, priority, sound_check,
     talking::Talkers,
     temporary, voice_state,
 };
@@ -202,6 +202,7 @@ pub async fn watch(app: App) {
     let mut rooms = Rooms::default();
     let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
+    let mut nights = pets::Nights::default();
     let mut failures = 0;
     let mut database_failed = false;
     let mut enforcing_failed = false;
@@ -231,7 +232,7 @@ pub async fn watch(app: App) {
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
-            let done = correct(&app, media, &rooms, &mut seen, &mut removing).await;
+            let done = correct(&app, media, &rooms, &mut seen, &mut nights, &mut removing).await;
             match done {
                 Ok(()) if enforcing_failed && answered => {
                     tracing::info!("calls are in line with permissions again");
@@ -317,12 +318,13 @@ fn tell_private_calls(app: &App, calls: &Calls) {
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
 /// has to go. Then deletes the temporary channels that nobody uses any more, and the voice
-/// channels of what is over, and closes such whiteboards.
+/// channels of what is over, closes such whiteboards, and counts game nights.
 async fn correct(
     app: &App,
     media: Option<&Media>,
     rooms: &Rooms,
     seen: &mut calls::Seen,
+    nights: &mut pets::Nights,
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
     let devices = &rooms.in_calls;
@@ -347,7 +349,11 @@ async fn correct(
         incidents::delete_empty(app, seen, Instant::now()).await?;
         boards::close_unused(app, seen, Instant::now()).await
     };
-    enforced.and(whispers).and(watching).and(checks).and(tidied.await)
+    let tidied = tidied.await;
+    let in_calls = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
+    let staying = in_calls.filter(|person| !removing.contains(person));
+    pets::count_nights(app, nights, Instant::now(), staying).await;
+    enforced.and(whispers).and(watching).and(checks).and(tidied)
 }
 
 /// Everyone in a call. Those in `removing` have to go and are still on the media server.

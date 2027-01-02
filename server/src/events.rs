@@ -112,6 +112,10 @@ pub enum Personal {
     },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person ticked off something they missed, or took that back.
+    CatchUpChanged,
+    /// Someone put a picture of theirs on the wall, or they saw that on another device.
+    WallNews,
     /// The person changed something in the app that is the same on all of their devices.
     SettingsChanged,
     /// Someone else gave the person a task.
@@ -180,6 +184,9 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Like `ChannelsChanged`, for the pet of one channel. Only those who can see the channel
+    /// hear of it, because this can tell when people meet.
+    PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
     MemberJoined(Uuid),
@@ -230,6 +237,7 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
@@ -465,6 +473,14 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_polls WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_polls WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_threads WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_threads WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_servers WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_servers WHERE at < now() - interval '30 days' LIMIT 5000))",
         // Closed ones as long as the log, and those that nobody closed for a year.
         "DELETE FROM reports WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host

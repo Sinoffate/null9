@@ -228,6 +228,8 @@ first.
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
   [Moving in](../docs/moving-in.md). It must never log or keep a key.
+- `lib/ready_made/` has the lists that a new server can start with. See
+  [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -245,8 +247,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`.
-  Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
+  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -272,7 +274,8 @@ first.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
-  another one. It looks every 2 seconds, because Linux does not say when devices change.
+  another one. With push to talk, that one opens with the next press, not with a key that is
+  still held. It looks every 2 seconds, because Linux does not say when devices change.
 - `lib/direct_connection/` connects to a device of someone else without the server in between, as in
   [direct connections](../docs/direct-connections.md). Starting one shows our internet
   address, so whoever does that has to check first that the person allows it. For private messages,

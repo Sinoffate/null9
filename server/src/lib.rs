@@ -45,6 +45,7 @@ mod call_lines;
 mod call_signs;
 mod calls;
 mod cameras;
+mod catch_up;
 mod certificates;
 mod challenges;
 mod channels;
@@ -93,6 +94,7 @@ mod order;
 mod overrides;
 pub mod own_login;
 mod permissions;
+mod pets;
 mod phones;
 mod pick_ban;
 mod picks;
@@ -154,6 +156,7 @@ mod upload_test;
 pub mod version;
 mod voice;
 mod voice_state;
+mod wall;
 mod wheel;
 mod whispers;
 
@@ -210,6 +213,7 @@ pub struct Shared {
     cameras: cameras::Cameras,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
+    wall_undos: wall::Undos,
     rounds: rounds::Rounds,
     predictions: predictions::Predictions,
     tables: table::Tables,
@@ -248,6 +252,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
+            wall_undos: wall::Undos::default(),
             rounds: rounds::Rounds::default(),
             predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
@@ -448,6 +453,11 @@ fn router(app: App) -> Router {
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/me/pokes", put(pokes::set))
+        .route("/me/catch-up", get(catch_up::list))
+        .route("/me/catch-up/mentions/{message}", put(catch_up::set_mention))
+        .route("/me/catch-up/polls/{message}", put(catch_up::set_poll))
+        .route("/me/catch-up/threads/{message}", put(catch_up::set_thread))
+        .route("/me/catch-up/servers", put(catch_up::set_servers))
         .route("/me/settings", get(settings::get).patch(settings::change))
         .route("/me/event-reminders", put(planned::set_reminders))
         .route("/me/badges/{badge}", put(badges::answer).delete(badges::give_back))
@@ -457,6 +467,8 @@ fn router(app: App) -> Router {
             "/me/games",
             get(shared_games::list).patch(shared_games::change).delete(shared_games::stop),
         )
+        .route("/me/wall", get(wall::news))
+        .route("/me/wall/seen", put(wall::see))
         .route("/me/stream-follows/{user}", put(stream_follows::add).delete(stream_follows::remove))
         .route("/me/whispers", get(whispers::get).put(whispers::set))
         // From before there was one list for everything. Older apps still use it.
@@ -566,6 +578,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
+        .route("/channels/{channel}/pet", put(pets::set).delete(pets::remove))
         .route("/servers/{server}/place-roles", get(place_roles::list))
         .route(
             "/channels/{channel}/members/{user}/roles/{role}",
@@ -713,6 +726,7 @@ fn router(app: App) -> Router {
         )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
+        .route("/messages/{message}/wall", put(wall::set))
         .route("/channels/{channel}/forms", get(forms::list).post(forms::create))
         .route("/forms/{form}", put(forms::replace).delete(forms::delete))
         .route("/channels/{channel}/pins", get(pins::list))
@@ -743,6 +757,8 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/wall", get(wall::list))
+        .route("/servers/{server}/wall/first", get(wall::first))
         .route("/servers/{server}/streams", get(streams::list))
         .route("/servers/{server}/events", get(planned::list).post(planned::create))
         .route("/events/{event}", put(planned::update).delete(planned::call_off))

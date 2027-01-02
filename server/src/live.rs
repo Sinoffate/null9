@@ -862,8 +862,8 @@ impl Feed {
     /// Sends everything new in one server. `newest` is the event that this is about, if
     /// it is known.
     ///
-    /// Every change to what people can see comes with an event that is not a message, in
-    /// the same transaction. So what someone may do is only looked up again after such an
+    /// Every change to what people can see comes with an event without a channel, in the
+    /// same transaction. So what someone may do is only looked up again after such an
     /// event, or when in doubt, and always after reading the events: what is looked up
     /// before could already be out of date for them.
     async fn update(&mut self, server_id: Uuid, newest: Option<i64>) -> Result<(), End> {
@@ -880,7 +880,7 @@ impl Feed {
             let known = self
                 .access
                 .get(&server_id)
-                .filter(|_| newest.is_some_and(|newest| batch.only_messages_up_to(newest)));
+                .filter(|_| newest.is_some_and(|newest| batch.only_in_channels_up_to(newest)));
             let access = match known {
                 Some(access) => Arc::clone(access),
                 None => {
