@@ -529,6 +529,12 @@ class SharedWatch {
     });
   }
 
+  void _networkChanged() {
+    if (_keys == null || !_isStarted) return;
+    _isResuming = true;
+    _all._onChanged();
+  }
+
   void _receive(Map<String, Object?> message) {
     final keys = _keys!;
     switch (message['type']) {
@@ -1265,6 +1271,10 @@ class WatchAgreement {
       watch._sharesChanged();
     }
   }
+
+  /// This device went to another network, and the connection to the server is being made
+  /// anew. Nothing of our share is sent until the server has said which keys are in use.
+  void networkChanged() => _shared?._networkChanged();
 
   /// [WatchHost.playableFormats] has changed. A share that named one which is gone asks again
   /// without it. One that is new counts from the next time on that a share asks.

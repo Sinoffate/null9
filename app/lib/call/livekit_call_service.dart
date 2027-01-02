@@ -41,6 +41,7 @@ import 'microphone_level.dart';
 import 'microphone_trouble.dart';
 import 'microphone_use.dart';
 import 'system_microphone.dart';
+import 'network_changes.dart';
 import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
@@ -609,10 +610,42 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> leave() => _close(const CallState());
 
+  /// How long going over to another network may take. After that it is an ordinary cut.
+  static const _longestMove = Duration(seconds: 5);
+
+  /// Runs while the call goes over to another network.
+  Timer? _move;
+
+  /// Whether the connection has said that it is being made anew, since the last move.
+  bool _hasLeft = false;
+
+  @override
+  void networkChanged(NetworkKind kind) {
+    _move?.cancel();
+    // The kit may have noticed first.
+    _hasLeft = _connection == CallPhase.reconnecting;
+    _move = _hasLeft || _connection == CallPhase.inCall
+        ? Timer(_longestMove, _endMove)
+        : null;
+    // Before anything is sent over the new network.
+    _keys?.networkChanged();
+    watching.networkChanged();
+    unawaited(moveRooms(kind));
+    _refresh();
+  }
+
+  void _endMove() {
+    if (_move == null) return;
+    _move?.cancel();
+    _move = null;
+    _refresh();
+  }
+
   Future<void> _end(
     String notice, {
     CallTrouble? trouble,
     bool wasTakenOut = false,
+    bool wasLost = false,
   }) async {
     if (_room == null) return;
     await _close(
@@ -620,6 +653,7 @@ class LiveKitCallService implements CallService {
         notice: notice,
         trouble: trouble,
         wasTakenOut: wasTakenOut,
+        wasLost: wasLost,
         notPrivate: trouble == CallTrouble.brokenRule
             ? NotPrivate.brokenRule
             : NotPrivate.agreeing,
@@ -700,6 +734,8 @@ class LiveKitCallService implements CallService {
     encryption?.stopAttaching();
     _checks?.cancel();
     _looks?.cancel();
+    _move?.cancel();
+    _move = null;
     _priorityMoves?.cancel();
     _priorityMoves = null;
     _trouble.stop();
@@ -830,8 +866,14 @@ class LiveKitCallService implements CallService {
       ),
     );
     on<TrackUnmutedEvent>((_) => _refresh());
-    on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
+    on<RoomResumingEvent>((_) {
+      _hasLeft = true;
+      _refresh(CallPhase.reconnecting);
+    });
     on<RoomReconnectingEvent>((_) {
+      // Everything starts anew, so this is no longer a move that nobody notices.
+      _move?.cancel();
+      _move = null;
       // Every track is sent again on a new connection, so check them again.
       _encryption?.checkEverythingAgain();
       _refresh(CallPhase.reconnecting);
@@ -850,14 +892,22 @@ class LiveKitCallService implements CallService {
     });
     on<RoomDisconnectedEvent>((event) {
       debugLog.add(CallDisconnected(event.reason));
-      _end(switch (event.reason) {
-        DisconnectReason.duplicateIdentity =>
-          'You joined this call from somewhere else.',
-        DisconnectReason.participantRemoved =>
-          'You were removed from the call.',
-        DisconnectReason.roomDeleted => 'The call was ended.',
-        _ => 'The connection was lost.',
-      }, wasTakenOut: event.reason == DisconnectReason.participantRemoved);
+      _end(
+        switch (event.reason) {
+          DisconnectReason.duplicateIdentity =>
+            'You joined this call from somewhere else.',
+          DisconnectReason.participantRemoved =>
+            'You were removed from the call.',
+          DisconnectReason.roomDeleted => 'The call was ended.',
+          _ => 'The connection was lost.',
+        },
+        wasTakenOut: event.reason == DisconnectReason.participantRemoved,
+        wasLost: !const {
+          DisconnectReason.duplicateIdentity,
+          DisconnectReason.participantRemoved,
+          DisconnectReason.roomDeleted,
+        }.contains(event.reason),
+      );
     });
   }
 
@@ -2994,8 +3044,17 @@ class LiveKitCallService implements CallService {
     _shareSound?.check();
     // After the picture has stopped, because its viewers hear of it.
     _share?.isPaused = _isSharePaused;
-    final phase =
-        _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
+    final hasKeys = _encryption?.hasKeys ?? false;
+    if (_hasLeft &&
+        _connection == CallPhase.inCall &&
+        !(_encryption?.isHeld ?? false)) {
+      _move?.cancel();
+      _move = null;
+    }
+    final isMoving = _move != null && hasKeys;
+    final phase = isMoving
+        ? CallPhase.inCall
+        : _connection == CallPhase.inCall && !(_encryption?.maySend ?? false)
         ? CallPhase.reconnecting
         : _connection;
     final inCall = peopleInCall(
@@ -3039,7 +3098,7 @@ class LiveKitCallService implements CallService {
     ];
     final overdue = _overdue.update([
       // Without a connection, everything is closed for another reason.
-      if (phase == CallPhase.inCall) ...[
+      if (phase == CallPhase.inCall && !isMoving) ...[
         for (final person in inCall)
           if (!person.isMuted &&
               !person.isEncrypted &&
@@ -3095,6 +3154,7 @@ class LiveKitCallService implements CallService {
       overdue: overdue,
       gone: _leavers.gone,
       shareNotice: _shareNotice,
+      isMoving: isMoving,
       isSharingSound: _shareSound != null || _maySendShareSound && isStreaming,
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,

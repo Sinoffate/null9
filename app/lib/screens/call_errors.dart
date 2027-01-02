@@ -148,6 +148,24 @@ class CallEnded extends StatelessWidget {
     final action = buttons.isEmpty
         ? null
         : Wrap(spacing: 8, runSpacing: 8, children: buttons);
+    if (session.homeCall case final home?) {
+      final isAway = home == HomeCall.away;
+      final server = session.servers
+          .where((one) => one.id == failed?.serverId)
+          .firstOrNull;
+      final channel = session.callToRetry;
+      return CallMessage(
+        icon: Icons.home_outlined,
+        title: isAway || server == null
+            ? 'This server is only reachable at home'
+            : 'You can reach ${server.name} again',
+        text: isAway || channel == null
+            ? 'You left its network, so your call could not come along.'
+            : 'You were in ${channel.name}.',
+        action: action,
+        onClose: session.dismissCallNotice,
+      );
+    }
     return switch (failed) {
       FailedCall(trouble: CallTrouble.encryption, wasIn: false) => CallMessage(
         title: 'You did not join the call',

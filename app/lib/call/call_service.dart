@@ -9,6 +9,7 @@ import 'check_microphone.dart';
 import 'cameras.dart';
 import 'cover.dart';
 import 'microphone_trouble.dart';
+import 'network_changes.dart';
 import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'recording_agreement.dart';
@@ -51,6 +52,12 @@ abstract interface class CallService {
     bool isDeafened = false,
   });
   Future<void> leave();
+
+  /// This device went to another network. Everything that is open goes over to it at once: the
+  /// call, whispers, and what this device watches and streams. Before the connection for
+  /// messages does, so that nothing is sent until the server has said that the keys are still
+  /// the same.
+  void networkChanged(NetworkKind kind);
 
   /// Muting shows to everyone in the call. Only the person's own choice may
   /// unmute: never call it by itself, such as when a moderator ends a mute.
@@ -424,6 +431,8 @@ class CallState {
     this.shareFormat,
     this.covering = Covering.off,
     this.heardByViewers = const {},
+    this.isMoving = false,
+    this.wasLost = false,
     this.phone = const PhoneBreak(),
   });
 
@@ -490,6 +499,12 @@ class CallState {
 
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
+
+  /// Whether the call is going over to another network now. It is still [CallPhase.inCall].
+  final bool isMoving;
+
+  /// Whether the call ended because the connection was lost.
+  final bool wasLost;
 
   /// Whether the call ended because the server took this person out.
   final bool wasTakenOut;

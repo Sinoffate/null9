@@ -17,6 +17,7 @@ class GuestSession extends Session {
     required void Function() onPassEnded,
     required this._onLeft,
     super.connectTerminal,
+    super.networks,
   }) : super(
          api: guestServer,
          account: Account(

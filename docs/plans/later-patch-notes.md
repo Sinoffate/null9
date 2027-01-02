@@ -69,6 +69,10 @@ without the switch "Try what comes after 0.5.0", which
 - Mute, unmute or leave a call with the button on your headset, on Windows and Android. Choose in
   Null9 settings, under Voice and sound, what it does. There you can also try what your headset
   sends. It does nothing until you choose.
+- **Your call comes along when you leave the Wi-Fi.** On Android, Windows and Linux, the call moves to
+  mobile data or another network by itself, and back again at home. On a phone that takes about a
+  second. On a computer, others can miss what you say for 3 to 4 seconds. "Changing networks" shows if it
+  takes longer than a moment. If your server can only be reached at home, Null9 says so.
 - **A phone call comes first.** When your Android phone rings during a call, Null9 mutes you, goes
   quiet, turns your camera off and covers your shared screen. Afterwards you hear the call again and
   stay muted until you press "Unmute". In Null9 settings, under Voice and sound, you can turn this

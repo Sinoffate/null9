@@ -109,6 +109,14 @@ class KeyAgreement {
   Timer? _resumeLimit;
   Timer? _resumeAgain;
 
+  /// Whether nothing may be sent, because this device went to another network and the keys
+  /// can have changed meanwhile. Until the server has said so, nobody here knows.
+  bool get isHeld => _isHeld;
+  bool _isHeld = false;
+
+  /// The epoch that the group is in by the word of the server, since then.
+  int? _heldFor;
+
   bool get _isActive => _phase == KeyPhase.joining || _phase == KeyPhase.ready;
 
   /// Enters the call. Only the person may do this after [KeyPhase.notPrivate].
@@ -121,6 +129,28 @@ class KeyAgreement {
     if (!_isActive) return;
     _stop(KeyPhase.ended);
     _tell('call_leave');
+  }
+
+  /// This device went to another network, and the connection to the server is being made
+  /// anew. Call this before anything is sent over the new network.
+  void networkChanged() {
+    if (_phase != KeyPhase.ready) return;
+    _isHeld = true;
+    _heldFor = null;
+    _onChanged();
+  }
+
+  /// Sends again once we have the keys that the server named, and use them.
+  Future<void> _letGo() async {
+    final group = _group;
+    final epoch = _heldFor;
+    if (!_isHeld || group == null || epoch == null) return;
+    if (group.epoch() < epoch) return;
+    // The others have had them for a while.
+    await _keys.useNow(group.epoch());
+    if (_group != group || _heldFor != epoch || !_isHeld) return;
+    _isHeld = false;
+    _onChanged();
   }
 
   /// There is a new connection to the server, after an old one was lost.
@@ -186,7 +216,10 @@ class KeyAgreement {
     if (group == null) return;
     switch (message['type']) {
       case 'call_resumed':
+        final epoch = message.number('epoch');
         _resumed();
+        _heldFor = epoch;
+        unawaited(_letGo());
       case 'call_proposals':
         _proposals(group, message);
       case 'call_commit':
@@ -292,6 +325,7 @@ class KeyAgreement {
         _timer?.cancel();
         _enter(group);
         _tellGroup('call_ready', {'epoch': group.epoch()});
+        unawaited(_letGo());
     }
   }
 
@@ -382,6 +416,8 @@ class KeyAgreement {
     _timer?.cancel();
     _resumed();
     _phase = next;
+    // Without keys nothing is sent anyway.
+    _isHeld = false;
     members = const [];
     code = const [];
     _onChanged();
