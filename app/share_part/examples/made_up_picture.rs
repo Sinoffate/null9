@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
+use null9_share::apps::Apps;
 use null9_share::area::Scope;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::cover::Mark;
@@ -35,7 +36,7 @@ struct MadeUp {
 }
 
 impl Source for MadeUp {
-    fn run(self, _: &Settings, mut show: Show, previews: &Previews) -> Why {
+    fn run(self, _: &Settings, mut show: Show, previews: &Previews, _: &Apps) -> Why {
         thread::sleep(self.chosen_after);
         let mut format = Format::default();
         let mut card = if self.encoded_for.is_zero() { vec![] } else { frames(format) };

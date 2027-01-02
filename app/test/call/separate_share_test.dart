@@ -90,6 +90,91 @@ void main() {
   String nameOf(Object? command) =>
       command is Map ? command.keys.single as String : '$command';
 
+  group('looks for apps on the screen', () {
+    const mail = CoveringApp(file: 'mail.exe', name: 'Mail');
+    const bank = CoveringApp(file: 'bank.exe', name: 'Bank');
+
+    void start(FakeAsync time, {bool isWindow = false}) {
+      share
+          .start(
+            _limits,
+            source: (id: 0, isWindow: isWindow),
+            encoder: const EncoderChoice(),
+            apps: const [mail],
+          )
+          .ignore();
+      time.flushMicrotasks();
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+      time.flushMicrotasks();
+    }
+
+    Object? startOf(Object? command) =>
+        ((command! as Map)['start']! as Map)['apps'];
+
+    test('from the first picture on, and says what it finds', () {
+      run((time) {
+        start(time);
+        expect(startOf(program.commands.first), [
+          {'file': 'mail.exe', 'name': 'Mail'},
+        ]);
+        expect(share.check, ScreenCheck.clean);
+        program.say({'is': 'app_open', 'app': 0});
+        time.flushMicrotasks();
+        expect(share.check, const ScreenCheck.open(mail));
+        program.say({'is': 'app_open', 'app': null});
+        time.flushMicrotasks();
+        expect(share.check, const ScreenCheck.open(null));
+        program.say({'is': 'apps_gone'});
+        time.flushMicrotasks();
+        expect(share.check, ScreenCheck.clean);
+      });
+    });
+
+    test('goes on after a failed check only if asked', () {
+      run((time) {
+        start(time);
+        share.checkAgain();
+        time.flushMicrotasks();
+        expect(program.commands.last, isNot('check_again'));
+        program.say({'is': 'unchecked'});
+        time.flushMicrotasks();
+        expect(share.check, ScreenCheck.failed);
+        share.checkAgain();
+        time.flushMicrotasks();
+        expect(program.commands.last, 'check_again');
+        expect(share.check, ScreenCheck.failed);
+      });
+    });
+
+    test('takes another list, and stays covered until the app is gone', () {
+      run((time) {
+        start(time);
+        program.say({'is': 'app_open', 'app': 0});
+        time.flushMicrotasks();
+        share.coverFor(const []);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'apps': <Object?>[]});
+        expect(share.check.isOpen, isTrue);
+        program.say({'is': 'apps_gone'});
+        time.flushMicrotasks();
+        expect(share.check, ScreenCheck.none);
+        share.coverFor(const [bank]);
+        expect(share.check, ScreenCheck.clean);
+      });
+    });
+
+    test('but not for a window', () {
+      run((time) {
+        start(time, isWindow: true);
+        expect(startOf(program.commands.first), isNull);
+        share.coverFor(const [bank]);
+        time.flushMicrotasks();
+        expect(program.commands, hasLength(1));
+        expect(share.check, ScreenCheck.none);
+      });
+    });
+  });
+
   group('is covered', () {
     const cover = Cover(color: CoverColor(1, 2, 3));
 

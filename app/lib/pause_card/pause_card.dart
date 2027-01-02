@@ -36,11 +36,20 @@ class PauseCard {
       !_call.isStreaming && _call.shares.any((share) => share.isMine),
   };
 
-  /// Whether viewers must not see the screen again now, however that is asked for.
-  bool Function() mustStay = () => false;
+  final _reasons = <bool Function()>[];
+
+  /// Nobody takes the card away while [reason] holds, whatever asks for it.
+  void stayWhile(bool Function() reason) => _reasons.add(reason);
+
+  /// Whether viewers must not see the screen again now.
+  bool get mustStay => _reasons.any((holds) => holds());
 
   /// Whether [uncover] does something.
-  bool get canUncover => covering.isOn && !mustStay();
+  bool get canUncover => covering.isOn && !mustStay;
+
+  /// Whether the card came by itself, and goes that way too. The person's own one stays.
+  bool get isAutomatic => _isAutomatic && covering.isOn;
+  var _isAutomatic = false;
 
   /// What viewers see now. See [CallState.covering].
   Covering get covering => _stream.isOn ? _stream.covering : _call.covering;
@@ -80,7 +89,24 @@ class PauseCard {
   void forget() => _drawn = null;
 
   /// Covers at once. If the card still has to be drawn, its color comes first.
-  Future<void> cover(Settings settings) async {
+  Future<void> cover(Settings settings) {
+    _isAutomatic = false;
+    return _cover(settings);
+  }
+
+  /// Covers for a reason of [stayWhile], unless there is a card already.
+  void coverByItself(Settings settings) {
+    if (covering.isOn || !canCover) return;
+    _isAutomatic = true;
+    unawaited(_cover(settings));
+  }
+
+  /// Takes away what [coverByItself] put there, once no reason is left.
+  void uncoverByItself() {
+    if (isAutomatic) uncover();
+  }
+
+  Future<void> _cover(Settings settings) async {
     if (!canCover) return;
     final turn = ++_turn;
     final design = CardDesign.of(settings);
@@ -103,6 +129,7 @@ class PauseCard {
   /// Viewers see the screen again, unless it [mustStay] hidden.
   void uncover() {
     if (!canUncover) return;
+    _isAutomatic = false;
     _turn++;
     _put(null);
   }

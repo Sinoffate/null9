@@ -14,6 +14,7 @@ use self::card::{Card, DriverCard, Shape};
 use self::encoding::{Captured, Encoding};
 use self::mouse::{Drawn, Mouse};
 use super::{Picture, Show, Wanted};
+use crate::apps::Apps;
 use crate::cover::Mark;
 use crate::previews::{Previews, Small};
 use crate::protocol::{Encoder, Format, Settings, Why};
@@ -158,7 +159,11 @@ impl<C: Card + Send + 'static> Taker<C> {
 }
 
 impl super::Source for super::Desktop {
-    fn run(self, settings: &Settings, show: Show, previews: &Previews) -> Why {
+    fn run(self, settings: &Settings, show: Show, previews: &Previews, _: &Apps) -> Why {
+        if !settings.apps.is_empty() {
+            // No program may know here which windows are open.
+            return Why::CannotCapture;
+        }
         // This kind lets the desktop offer both screens and windows.
         let mut options = DesktopCapturerOptions::new(DesktopCaptureSourceType::Generic);
         // Asking for a way that the desktop doesn't offer would give no mouse at all.

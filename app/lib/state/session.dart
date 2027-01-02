@@ -14,6 +14,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../covering_apps/app_cover.dart';
 import '../call/call_access.dart';
 import '../call/call_details.dart';
 import '../call/call_key_link.dart';
@@ -269,6 +270,7 @@ class Session extends ChangeNotifier {
     calls.state.addListener(_onCallState);
     // It has to hear of a changed screen, also when nothing shows it.
     shareFrame;
+    appCover;
     _cameraNews;
     calls.cameras.addListener(_onCameras);
     calls.connection.addListener(_sayHowConnectionDoes);
@@ -309,6 +311,15 @@ class Session extends ChangeNotifier {
 
   /// Keeps the frame, if they share only a part of their screen.
   late final shareFrame = ShareFrame(
+    calls,
+    callState,
+    pauseCard,
+    _settings,
+    hasChannel: (channelId) => _serverOf(channelId) != null,
+  );
+
+  /// Covers the screen that they share while an app of their list is open there.
+  late final appCover = AppCover(
     calls,
     callState,
     pauseCard,
@@ -4356,6 +4367,7 @@ class Session extends ChangeNotifier {
     timer.dispose();
     codeChecks.dispose();
     shareFrame.dispose();
+    appCover.dispose();
     _ownCall.dispose();
     _secondTry?.cancel();
     channelPeople.dispose();

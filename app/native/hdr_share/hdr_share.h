@@ -57,6 +57,10 @@ class HdrShare {
   // is counted in whole milliseconds.
   virtual bool WaitForNew(std::chrono::microseconds patience) = 0;
 
+  // Forgets every picture and captures anew, still the same screen or window. The next picture is
+  // from after this, even if nothing moves.
+  virtual void Renew() = 0;
+
   // Where the mouse is in what is captured, from 0 to 1 across and down. Nothing while it is hidden
   // or outside.
   virtual std::optional<Place> Mouse() const = 0;

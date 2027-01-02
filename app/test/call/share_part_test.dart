@@ -552,8 +552,12 @@ void main() {
         ..say({'is': 'problem', 'what': 'key_frames'})
         ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
         ..say({'is': 'no_sound', 'why': 'is_ours'})
-        ..say({'is': 'resized', 'width': 800, 'height': 600});
+        ..say({'is': 'resized', 'width': 800, 'height': 600})
+        ..say({'is': 'app_open', 'app': 3})
+        ..say({'is': 'apps_gone'})
+        ..say({'is': 'unchecked'});
       time.flushMicrotasks();
+      expect(part.openApp, 3);
       expect(reports, [
         for (final report in ShareReport.values)
           if (report != ShareReport.covered) report,

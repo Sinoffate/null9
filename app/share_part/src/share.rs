@@ -575,8 +575,23 @@ impl Share {
             state.add_light(frame, format, size, mark);
             return state.wanted(Instant::now());
         }
-        if let Picture::Plain { picture, .. } = &picture {
-            self.draw_cover((picture.width(), picture.height()));
+        match &picture {
+            Picture::Plain { picture, .. } => {
+                self.draw_cover((picture.width(), picture.height()));
+            }
+            // There may be no other picture to learn the size from, if it was so from the start.
+            Picture::Hidden { screen } => {
+                let scope = {
+                    let state = self.state();
+                    state.encoded.is_none().then_some(state.scope)
+                };
+                match scope {
+                    Some(Scope::Whole) => self.draw_cover(*screen),
+                    Some(Scope::Part(area)) => self.draw_cover(area.size()),
+                    Some(Scope::Nothing) | None => {}
+                }
+            }
+            _ => {}
         }
         if matches!(picture, Picture::Encoded { .. }) {
             // Not while we hold the state, because a change of keys must never wait.
@@ -604,6 +619,17 @@ impl Share {
                 self.withhold(&mut state, *screen);
                 return state.wanted(now);
             }
+            Picture::Hidden { screen } => {
+                if state.scope != Scope::Whole {
+                    self.withhold(&mut state, *screen);
+                } else {
+                    if state.size.is_none() {
+                        self.is_chosen(&mut state, *screen);
+                    }
+                    Self::repeat_cover(&mut state);
+                }
+                return state.wanted(now);
+            }
         };
         let before = state.format_now();
         if (state.encoder, before) != (encoder, format) {
@@ -628,7 +654,7 @@ impl Share {
             }
             // It is from before a change, or the graphics card can't draw the cover.
             Picture::Encoded { .. } => state.leave_out(),
-            Picture::SameAsBefore | Picture::Withheld { .. } => {}
+            Picture::SameAsBefore | Picture::Withheld { .. } | Picture::Hidden { .. } => {}
         }
         state.wanted(now)
     }
@@ -649,8 +675,12 @@ impl Share {
                 (self.report)(Report::Resized { width: screen.0, height: screen.1 });
             }
         }
+        Self::repeat_cover(state);
+    }
+
+    /// Nothing else brings the cover to those who begin to watch.
+    fn repeat_cover(state: &mut State) {
         if state.covered.is_some() && state.encoded.is_none() {
-            // Nothing else brings it to those who begin to watch.
             state.send_cover();
         }
     }
