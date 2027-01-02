@@ -1,4 +1,4 @@
-"""Tests for version.py, sign.py, test_builds.py and make_test_keys.py, with throwaway keys and a stand-in for GitHub.
+"""Tests for version.py, sign.py, test_builds.py, make_test_keys.py and fdroid_list.py, with throwaway keys and a stand-in for GitHub.
 
 Run with the folder that holds the four built files: python3 -I release/test_release.py built
 """
@@ -14,11 +14,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import fdroid_list  # noqa: E402
 import sign  # noqa: E402
 import test_builds  # noqa: E402
 import version  # noqa: E402
@@ -387,6 +389,9 @@ if args[0] == "api":
         else:
             state["api"][path] = sent
         (home / "state.json").write_text(json.dumps(state))
+    elif path == "environments/test-builds/secrets?per_page=100":
+        names = [file.name for file in (home / "secrets").glob("*")]
+        print(json.dumps({"secrets": [{"name": name} for name in names]}))
     else:
         print(json.dumps(state["api"][path]))
 elif args[:2] == ["secret", "set"]:
@@ -396,13 +401,15 @@ elif args[:2] == ["release", "create"]:
     (home / "out").mkdir()
     for file in args[args.index("--notes-file") + 1:]:
         shutil.copy(file, home / "out")
+elif args[:2] == ["release", "download"]:
+    shutil.copy(home / "released" / args[2] / after("-p"), after("-D"))
 elif args[:2] != ["release", "delete"]:
     sys.exit("unexpected: " + " ".join(args))
 '''
 
 
-class TestBuildsTest(unittest.TestCase):
-    """Makes the test keys as the owner does, then publishes with them as GitHub does."""
+class WithTestKeys(unittest.TestCase):
+    """A copy of the repository, and a stand-in for GitHub that keeps what it gets."""
 
     rules = "environments/test-builds/deployment-branch-policies"
 
@@ -443,6 +450,26 @@ class TestBuildsTest(unittest.TestCase):
         lines = (self.home / "calls").read_text().splitlines()
         return [call for call in map(json.loads, lines) if call[:len(start)] == list(start)]
 
+    def make_keys(self):
+        done = self.run_script("make_test_keys.py", "versions")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        public = done.stdout.splitlines()[-1]
+        (self.home / "repo/app/release-keys/test.pub").write_text(
+            f"untrusted comment: test\n{public}\n")
+        secret = {file.name: file.read_text() for file in (self.home / "secrets").iterdir()}
+        for value in secret.values():
+            self.assertNotIn(value.strip().splitlines()[-1], done.stdout + done.stderr)
+        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+        return secret
+
+    @staticmethod
+    def release(tag, prerelease=True):
+        return {"tag_name": tag, "draft": False, "prerelease": prerelease}
+
+
+class TestBuildsTest(WithTestKeys):
+    """Makes the test keys as the owner does, then publishes with them as GitHub does."""
+
     def pretend_minisign(self, version, kind_by_default):
         """Makes keys of the new kind, marked "SL", unless -E asks for the one the app knows."""
         file = self.home / "bin/minisign"
@@ -473,22 +500,10 @@ sys.exit(done)
 
     def test_stores_nothing_when_the_app_could_not_use_the_key(self):
         self.pretend_minisign("1.0", "SL")
-        done = self.run_script("make_test_keys.py")
+        done = self.run_script("make_test_keys.py", "versions")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("Nothing was stored", done.stderr)
         self.assertEqual(self.calls("secret"), [])
-
-    def make_keys(self):
-        done = self.run_script("make_test_keys.py")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        public = done.stdout.splitlines()[-1]
-        (self.home / "repo/app/release-keys/test.pub").write_text(
-            f"untrusted comment: test\n{public}\n")
-        secret = {file.name: file.read_text() for file in (self.home / "secrets").iterdir()}
-        for value in secret.values():
-            self.assertNotIn(value.strip().splitlines()[-1], done.stdout + done.stderr)
-        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
-        return secret
 
     def publish(self, number, releases, change=None, **secret):
         old = "# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n"
@@ -507,10 +522,6 @@ sys.exit(done)
         return self.run_script(
             "test_builds.py", "publish", str(number), self.built, GITHUB_SHA=COMMIT,
             NOTES=changes, **secret)
-
-    @staticmethod
-    def release(tag, prerelease=True):
-        return {"tag_name": tag, "draft": False, "prerelease": prerelease}
 
     def test_makes_keys_and_publishes_with_them(self):
         secret = self.make_keys()
@@ -577,9 +588,33 @@ sys.exit(done)
     def test_makes_no_key_while_another_branch_could_use_it(self):
         for rule in ({"name": "*", "type": "branch"}, {"name": "main", "type": "tag"}):
             self.set_state({self.rules: {"branch_policies": [rule]}})
-            done = self.run_script("make_test_keys.py")
+            done = self.run_script("make_test_keys.py", "versions")
             self.assertIn("open to more than main", done.stderr)
         self.assertEqual(self.calls("secret"), [])
+
+    def test_replaces_no_keys_by_mistake(self):
+        for arguments in ([], ["f-droid"], ["versions", "fdroid"], ["--replace"], ["fdroid", "-replace"]):
+            done = self.run_script("make_test_keys.py", *arguments)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("make_test_keys.py versions", done.stderr)
+        self.assertFalse((self.home / "calls").exists(), "it asked GitHub for something")
+        secret = self.make_keys()
+        kept = self.home / "secrets"
+        for kind, name in (("versions", "TEST_ANDROID_KEY"), ("fdroid", "TEST_FDROID_KEY")):
+            if kind == "fdroid":
+                # The other kind of key doesn't stand in its way.
+                self.assertEqual(self.run_script("make_test_keys.py", kind).returncode, 0)
+            before = {file.name: file.read_text() for file in kept.iterdir()}
+            done = self.run_script("make_test_keys.py", kind)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("No key was changed. GitHub already has", done.stderr)
+            self.assertIn(name, done.stderr)
+            self.assertEqual({file.name: file.read_text() for file in kept.iterdir()}, before)
+        done = self.run_script("make_test_keys.py", "fdroid", "--replace")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        after = {file.name: file.read_text() for file in kept.iterdir()}
+        self.assertNotEqual(after["TEST_FDROID_KEY"], before["TEST_FDROID_KEY"])
+        self.assertEqual({name: after[name] for name in secret}, secret)
 
     def test_goes_on_saying_when_the_server_changed(self):
         def notes(number, file, before):
@@ -632,6 +667,148 @@ sys.exit(done)
         """sign.py takes only stable names, so a test build can't become a release."""
         self.assertIsNone(sign.TAG.fullmatch("0.3.0-test.57"))
         self.assertIsNone(test_builds.TEST.fullmatch("0.3.0"))
+
+
+class FdroidTest(WithTestKeys):
+    """Makes the key as the owner does, publishes a version, and makes the list from it."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / "repo/app/icon").mkdir()
+        shutil.copy(HERE.parent / "app/icon/null9-1024.png", self.home / "repo/app/icon")
+        # The file that was built says its own version, and a test version carries a test name.
+        shown = subprocess.run(
+            ["aapt", "dump", "badging", self.built / "null9-android.apk"],
+            check=True, capture_output=True, text=True).stdout
+        self.named = re.search(r"versionName='([^']+)'", shown)[1]
+        self.code = int(re.search(r"versionCode='(\d+)'", shown)[1])
+        self.tag = self.named if "-test." in self.named else "0.3.0-test.10"
+        # A build of main has a stable name, so the tool that reads it says the test name here.
+        self.pretend_aapt(self.tag)
+
+    def pretend_aapt(self, tag):
+        file = self.home / "bin/aapt"
+        file.write_text(f"""#!/bin/sh
+{shutil.which("aapt")} "$@" | sed "1s/versionName='[^']*'/versionName='{tag}'/"
+""")
+        file.chmod(0o755)
+
+    def make_list(self, **changed):
+        release = {"published_at": "2027-01-01T10:00:00Z", **self.release(self.tag)}
+        self.set_state({"releases?per_page=100": [release, self.release("0.2.0", False)]})
+        site = self.home / "site"
+        shutil.rmtree(site, ignore_errors=True)
+        done = self.run_script("fdroid_list.py", site, **{**self.secret, **changed})
+        return done, site / "fdroid/repo"
+
+    def prepare(self):
+        """Keys, and a release that is signed with them as test_builds.py does."""
+        self.secret = self.make_keys()
+        done = self.run_script("make_test_keys.py", "fdroid")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.fingerprint = done.stdout.splitlines()[-1]
+        (self.home / "repo/release/fdroid-test.sha256").write_text(self.fingerprint + "\n")
+        made = {file.name: file.read_text() for file in (self.home / "secrets").iterdir()}
+        self.assertEqual(set(made) - set(self.secret), {"TEST_FDROID_KEY", "TEST_FDROID_PASSWORD"})
+        # The keys of the versions stay as they were.
+        self.assertEqual({name: made[name] for name in self.secret}, self.secret)
+        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+        signer = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import test_builds
+test_builds.sign_files(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
+"""
+        keys = self.home / "keys"
+        keys.mkdir()
+        self.released = self.home / "released" / self.tag
+        self.released.parent.mkdir()
+        shutil.copytree(self.built, self.released)
+        subprocess.run(
+            [sys.executable, "-I", "-c", signer, self.home / "repo/release", self.released, self.tag, keys],
+            env={**os.environ, **self.secret}, check=True, capture_output=True)
+        self.secret = made
+
+    def test_the_list_leads_to_the_file_of_the_release(self):
+        self.prepare()
+        done, repo = self.make_list()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shown = subprocess.run(
+            ["keytool", "-printcert", "-jarfile", repo / "entry.jar"],
+            check=True, capture_output=True, text=True).stdout
+        self.assertIn(self.fingerprint.upper(), shown.replace(":", ""))
+        with zipfile.ZipFile(repo / "entry.jar") as jar:
+            self.assertEqual(jar.read("entry.json"), (repo / "entry.json").read_bytes())
+            # F-Droid refuses the older kinds of hash.
+            self.assertIn(b"SHA-256-Digest", jar.read("META-INF/MANIFEST.MF"))
+            self.assertNotIn(b"SHA1", jar.read("META-INF/MANIFEST.MF"))
+        entry = json.loads((repo / "entry.json").read_text())
+        index = (repo / "index-v2.json").read_bytes()
+        self.assertEqual(entry["index"]["sha256"], hashlib.sha256(index).hexdigest())
+        index = json.loads(index)
+        self.assertEqual(index["repo"]["name"]["en-US"], "Null9 test versions")
+        self.assertIn("less protected", index["repo"]["description"]["en-US"])
+        ((digest, version),) = index["packages"]["io.github.sinoffate.null9"]["versions"].items()
+        app = (self.released / "null9-android.apk").read_bytes()
+        self.assertEqual(digest, hashlib.sha256(app).hexdigest())
+        self.assertEqual((repo / version["file"]["name"].lstrip("/")).read_bytes(), app)
+        manifest = version["manifest"]
+        self.assertEqual((manifest["versionName"], manifest["versionCode"]), (self.tag, self.code))
+        self.assertIn("arm64-v8a", manifest["nativecode"])
+        self.assertIn({"name": "android.permission.BLUETOOTH", "maxSdkVersion": 30},
+                      manifest["usesPermission"])
+        # Otherwise F-Droid would hide the app on devices without it, where it works.
+        self.assertEqual(manifest["features"], [])
+        text = (repo / "index.html").read_text()
+        self.assertIn(
+            "fdroidrepos://sinoffate.github.io/null9/fdroid/repo?fingerprint="
+            + self.fingerprint.upper(), text)
+        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+
+    def test_refuses_what_the_release_did_not_sign(self):
+        self.prepare()
+        app = self.released / "null9-android.apk"
+        real = app.read_bytes()
+        app.write_bytes(real + b"more")
+        done, _ = self.make_list()
+        self.assertIn("is not the one that was signed", done.stderr)
+        app.write_bytes(real)
+        update_list = self.released / "null9-update.json"
+        text = update_list.read_text()
+        update_list.write_text(text.replace('"format": 1', '"format": 2'))
+        done, _ = self.make_list()
+        self.assertIn("minisign failed", done.stderr)
+        update_list.write_text(text)
+        # A version that says another name inside, as an older one would.
+        self.pretend_aapt("0.0.1-test.1")
+        done, _ = self.make_list()
+        self.assertIn("another name or version", done.stderr)
+
+    def test_refuses_an_older_release_under_a_new_name(self):
+        self.prepare()
+        old, self.tag = self.tag, "9.0.0-test.99"
+        shutil.copytree(self.released, self.home / "released" / self.tag)
+        self.pretend_aapt(self.tag)
+        done, _ = self.make_list()
+        self.assertIn("is for another version", done.stderr)
+        self.assertNotEqual(old, self.tag)
+
+    def test_refuses_another_key_than_the_one_in_the_guide(self):
+        self.prepare()
+        (self.home / "repo/release/fdroid-test.sha256").write_text("0" * 64 + "\n")
+        done, _ = self.make_list()
+        self.assertIn("The key in GitHub is not the one", done.stderr)
+        done, _ = self.make_list(TEST_FDROID_KEY="")
+        self.assertIn("The secret TEST_FDROID_KEY is missing", done.stderr)
+
+
+class FdroidGuideTest(unittest.TestCase):
+    def test_the_guide_has_the_fingerprint_that_the_job_demands(self):
+        fingerprint = (HERE / "fdroid-test.sha256").read_text().strip().upper()
+        guide = (HERE.parent / "docs/installing.md").read_text()
+        self.assertIn(f"{fdroid_list.ADDRESS}?fingerprint={fingerprint}", guide)
+        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("Comparethefingerprint")[1])
 
 
 class VersionTest(unittest.TestCase):

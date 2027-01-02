@@ -69,6 +69,23 @@ It prints the command to run on the other machine, with keys made for that one t
 machine shows how many packets each person lost. The server listens on ports 7880 and 6789
 (TCP), 7881 (TCP), and 7882 and 3478 (UDP) while the test runs, so use a network you trust.
 
+`--shares 4` has four screen shares in place of one. `--small-shares 14` adds 14 more at about
+1.6 Mbps each, a little more than a stream's small size. `--listeners 15` changes how many
+people receive all of it. Nobody can receive more than 25 of the tool's videos.
+
+On 2027-01-01, for one minute each, with LiveKit 1.14.1 on two cores of a virtual machine:
+
+| People who watch | Each receives | Processor | Memory | Sent |
+| --- | --- | --- | --- | --- |
+| 24 | 1 share | 14% | 188 MB | 161 Mbps |
+| 15 | 4 shares | 23% | 240 MB | 414 Mbps |
+| 15 | 1 share and 14 small ones | 25% | 262 MB | 472 Mbps |
+| 15 | 6 shares | 31% | 297 MB | 633 Mbps |
+| 24 | 6 shares | 50% | 452 MB | 1,067 Mbps |
+
+So two cores carry about 1 Gbps within the target, whatever it is made of, and the upload of the
+machine is the limit before that.
+
 With `--cameras 10`, ten people have a camera on, in place of the screen share. Each camera goes out
 in three sizes, and everyone asks for the size of a small tile.
 

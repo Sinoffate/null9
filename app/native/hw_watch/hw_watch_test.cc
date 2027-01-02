@@ -84,6 +84,11 @@ std::wstring folder;
 // What the checks use: the graphics card, or the processor where there is none.
 std::wstring mode = L"card";
 
+// False if whoever started the test says that this account has no network, as on a person's
+// computer with tests/graphics-card/.
+bool has_network = true;
+constexpr wchar_t kWithoutNetwork[] = L"without-network";
+
 // ---- What runs inside, instead of null9-decode.exe ----
 
 // What the program could reach, one bit for each. It has to be nothing.
@@ -408,6 +413,7 @@ bool HasEnded(uint32_t program) {
 // Every frame has to give its own picture, at once.
 void CheckPictures(Stream* stream, const Test& test) {
   double worst = 99;
+  std::string each;
   for (size_t i = 0; i < test.frames.size(); ++i) {
     Step("decoding frame %zu of %dx%d", i, test.wanted.width, test.wanted.height);
     const Frame& frame = test.frames[i];
@@ -427,10 +433,16 @@ void CheckPictures(Stream* stream, const Test& test) {
       return;
     }
     const Picture original = Draw(test.wanted.width, test.wanted.height, static_cast<int>(i));
-    worst = std::min(worst, Likeness(original, view));
+    const double likeness = Likeness(original, view);
+    worst = std::min(worst, likeness);
+    char text[40];
+    std::snprintf(text, sizeof(text), " %.1f (%zu)", likeness, (frame.data.size() + 512) / 1024);
+    each += text;
   }
   std::printf("  %dx%d: %zu pictures, the worst is %.1f dB like its original\n",
               test.wanted.width, test.wanted.height, test.frames.size(), worst);
+  // A key frame may use few bits for its size, and the next pictures make up for it.
+  std::printf("    each, with its KB:%s\n", each.c_str());
   Expect(worst > 28, "every picture has to look like its original");
 }
 
@@ -573,7 +585,13 @@ void CheckWalls() {
 
   const uint32_t outside = FindHoles(goals);
   // Whoever checks only that nothing works could have a check that never works.
-  Expect(outside == 127, "the test itself has to reach everything");
+  if (has_network) {
+    Expect(outside == 127, "the test itself has to reach everything");
+  } else {
+    std::printf("  This account has no network, so this can't show that the walls stop it.\n");
+    Expect(outside == (127 & ~kReachesTheNetwork),
+           "the test itself has to reach everything but the network");
+  }
   if (const auto stream = MustStart(own_path, L"look")) {
     View view;
     const Answer answer =
@@ -926,7 +944,8 @@ int RunPart(size_t number) {
 // So that a driver which crashes or hangs ends only its own part.
 void StartPart(size_t number) {
   std::wstring command =
-      L"\"" + own_path + L"\" part " + std::to_wstring(number) + L" " + mode;
+      L"\"" + own_path + (has_network ? L"\" part " : L"\" part-without-network ") +
+      std::to_wstring(number) + L" " + mode;
   STARTUPINFOW start = {};
   start.cb = sizeof(start);
   PROCESS_INFORMATION started = {};
@@ -989,10 +1008,18 @@ int wmain(int count, wchar_t** arguments) {
   try {
     Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
     timeBeginPeriod(1);
-    if (count == 4 && std::wstring(arguments[1]) == L"part") {
+    const std::wstring first = count > 1 ? arguments[1] : L"";
+    if (count == 4 && (first == L"part" || first == L"part-without-network")) {
+      has_network = first == L"part";
       mode = arguments[3];
       return RunPart(std::wcstoul(arguments[2], nullptr, 10));
     }
+    if (count > 1 && (count != 2 || first != kWithoutNetwork)) {
+      std::printf("The only argument is %ls, for an account that has no network.\n",
+                  kWithoutNetwork);
+      return 1;
+    }
+    has_network = count == 1;
     return Run();
   } catch (const Failure& failure) {
     std::printf("Failed at \"%s\" with 0x%08lX\n", failure.where,
