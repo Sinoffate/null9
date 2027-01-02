@@ -37,11 +37,19 @@ void main() {
       '||' * 4000,
       '`a``b' * 1600,
       '```\n' * 2000,
+      '||a\n${'```a\n' * 1600}',
+      '||a||' * 1600,
+      '||`a`|| ' * 1000,
+      '||```\na\n```||\n' * 480,
+      '||_a_|| **||b||** ' * 440,
       [for (var n = 1; n < 125; n++) '${'`' * n} '].join(),
     ]) {
       final watch = Stopwatch()..start();
       spoilersIn(text);
       expect(watch.elapsedMilliseconds, lessThan(300));
+      watch.reset();
+      parseMessage(text, hasSpoilers: true);
+      expect(watch.elapsedMilliseconds, lessThan(1000), reason: text);
     }
   });
 
@@ -59,6 +67,12 @@ void main() {
       ('`a || b` ||c||', 'a || b #'),
       ('```\na || b\n```\n||c||', 'a || b/#'),
       ('a || b', 'a || b'),
+      // Code right beside the bars.
+      ('||one\n```\ntwo || 2\n\nthree\n```|| four', '#/#/four'),
+      ('||```\none\n\ntwo\n```||', '#'),
+      ('> ||```\n> one\n>\n> two\n> ```|| three', '#/three'),
+      ('- ||```\n  one\n\n  two\n  ```||\n- three', '#/three'),
+      ('||one\n```\ntwo\n\nthree||', '#/#'),
     ]) {
       expect(_shown(text), shown, reason: jsonEncode(text));
     }

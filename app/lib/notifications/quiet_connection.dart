@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../message_body/spoilers.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
@@ -235,7 +236,9 @@ ArrivedMessage _notice(Json json) {
       seq: json['seq'] as int,
       authorId: '',
       authorName: json['author_name'] as String,
-      body: isStream ? body : readMentions(body, (id) => names[id] as String?),
+      body: isStream
+          ? body
+          : readMentions(_hideIn(body), (id) => names[id] as String?),
       nonce: '',
       createdAt: DateTime.now(),
       isStream: isStream,
@@ -243,4 +246,14 @@ ArrivedMessage _notice(Json json) {
     isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
   );
+}
+
+/// [body] without what it hides. An older server leaves that in, and
+/// cuts off what comes after 500 characters, which can be the end of a spoiler.
+String _hideIn(String body) {
+  if (body.runes.length >= 500) {
+    final closed = withoutSpoilers('$body||');
+    if (closed.endsWith(hiddenSpoiler)) return closed;
+  }
+  return withoutSpoilers(body);
 }

@@ -423,6 +423,7 @@ class _CommandLineState extends State<CommandLine> {
                           files: timeline.draftFiles,
                           asText: pastes.asText,
                           maxFileBytes: maxBytes,
+                          canHide: _session.server?.hasSpoilers ?? false,
                           wordsFor: channel.name,
                         ),
                       ),

@@ -72,7 +72,8 @@ async fn a_file_goes_from_one_person_to_another(db: PgPool) {
 async fn a_message_says_which_pictures_are_spoilers(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
-    let (_, channel) = ann.create_server().await;
+    let (id, channel) = ann.create_server().await;
+    assert_eq!(ann.get(&format!("/servers/{id}")).await.ok(200)["has_spoilers"], true);
     let announce = async |shape: Value| {
         let body = json!({ "name": "a.png", "size": 5, "spoiler": shape });
         ann.post(&format!("/channels/{channel}/files"), body).await

@@ -1308,7 +1308,8 @@ class Composer extends StatelessWidget {
                 files: files,
                 maxFileBytes: maxFileBytes,
                 asText: pastes.asText,
-                canHide: channelId != null,
+                canHide:
+                    channelId != null && (session.server?.hasSpoilers ?? false),
                 wordsFor: switch (channelId) {
                   final id? =>
                     session.server?.channels

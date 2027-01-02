@@ -119,6 +119,7 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasSpoilers = true,
 }) => ServerDetails(
   hasForms: hasForms,
   cameraLimits: cameraLimits,
@@ -134,6 +135,7 @@ ServerDetails serverWith({
   limits: limits,
   hasDice: true,
   hasPins: hasPins,
+  hasSpoilers: hasSpoilers,
   hasTournaments: hasTournaments,
   id: 's1',
   name: name,

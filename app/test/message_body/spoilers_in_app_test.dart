@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/message_body/message_controller.dart';
 import 'package:null9/message_body/spoiler_covers.dart';
+import 'package:null9/message_body/spoilers.dart';
 import 'package:null9/screens/pins_view.dart';
 import 'package:null9/times/moment.dart';
 
@@ -15,21 +17,6 @@ Finder _says(String tooltip) => find.byWidgetPredicate(
 );
 final _covered = _says('Spoiler. Press to show');
 final _shown = _says('Press to cover it again');
-
-ServerDetails _withPins() {
-  final server = serverWith(held: all);
-  return ServerDetails(
-    id: server.id,
-    name: server.name,
-    seq: server.seq,
-    ownerId: server.ownerId,
-    permissions: server.permissions,
-    roles: server.roles,
-    groups: server.groups,
-    channels: server.channels,
-    hasPins: true,
-  );
-}
 
 void main() {
   late OpenApp opened;
@@ -162,10 +149,47 @@ void main() {
     expect(find.text('Show the picture'), findsOneWidget);
   });
 
+  testDesktop('an older server takes no hidden picture', (tester) async {
+    opened.api.serverList = [serverWith(hasSpoilers: false)];
+    await open(tester);
+    opened.session.timelineOf(opened.session.channel!).draftFiles.value = [
+      OutgoingFile(
+        name: 'notes.png',
+        size: 9,
+        open: () => const Stream.empty(),
+        shape: (width: 48, height: 32),
+      ),
+    ];
+    await tester.pumpAndSettle();
+    expect(find.textContaining('notes.png, '), findsOneWidget);
+    expect(find.text('Hide as a spoiler'), findsNothing);
+  });
+
+  testDesktop('code that someone selects is hidden on lines of its own', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(box);
+    const code = '```\nx || y\n\nz\n```';
+    for (final (text, hidden) in [
+      (code, '||\n$code\n||'),
+      ('See\n$code', '||See\n$code\n||'),
+    ]) {
+      final writing = controller(tester);
+      writing.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+      (writing as MessageController).hide();
+      expect(writing.text, hidden);
+      expect(withoutSpoilers(hidden), '[Spoiler]');
+    }
+  });
+
   testDesktop('a pin tells neither hidden words nor a hidden picture', (
     tester,
   ) async {
-    opened.api.serverList = [_withPins()];
+    opened.api.serverList = [serverWith(hasPins: true)];
     opened.settings.triesNext = true;
     final pinned = opened.api.post(
       'netcode',

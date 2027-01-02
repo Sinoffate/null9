@@ -45,7 +45,13 @@ class MessageController extends TextEditingController {
         ? (selection.start, selection.end)
         : (text.length, text.length);
     final hidden = text.substring(from, to);
-    _replace(from, to, '||$hidden||');
+    // A block of code needs lines of its own.
+    final before = _fence.hasMatch(hidden.split('\n').first) ? '||\n' : '||';
+    final after =
+        hidden.contains('\n') && _fence.hasMatch(hidden.split('\n').last)
+        ? '\n||'
+        : '||';
+    _replace(from, to, '$before$hidden$after');
     if (hidden.isEmpty) {
       selection = TextSelection.collapsed(offset: from + 2);
     }
@@ -206,6 +212,7 @@ TextEditingValue _withoutHalfMoments(
   );
 }
 
+final _fence = RegExp(r'^[ \t>]*(?:`{3,}[^`]*|~{3,}.*)$');
 final _command = RegExp(r'^/time(?:\s+(.*))?$', caseSensitive: false);
 
 /// Whether [controller] holds `/time` and nothing else but a time of day. Then it writes that

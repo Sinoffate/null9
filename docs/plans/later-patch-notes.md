@@ -31,6 +31,7 @@ without the switch "Try what comes after 0.5.0", which
 - Hide a spoiler. Select text, press the plus in the message box and then "Hide as a spoiler", or type
   `||text||`. A picture has a switch for it before you send it. Others see a gray cover until they press it, also in
   the search and in threads, and notifications say "[Spoiler]". It is a courtesy and not a lock: an older app shows it.
+  Titles of streams and answers of polls can't be hidden, and pictures only on a server with this version.
 
 ## Calls
 

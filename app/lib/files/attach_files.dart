@@ -245,7 +245,7 @@ class AttachedFiles extends StatefulWidget {
     this.asText,
     this.maxFileBytes,
     this.wordsFor,
-    this.canHide = true,
+    this.canHide = false,
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
@@ -260,7 +260,8 @@ class AttachedFiles extends StatefulWidget {
   /// server can't have them, as in a private chat.
   final String? wordsFor;
 
-  /// Whether pictures can be hidden as a spoiler here. A private chat can't say it yet.
+  /// Whether pictures can be hidden as a spoiler here. A private chat can't say it yet, nor can
+  /// an older server.
   final bool canHide;
 
   @override

@@ -208,6 +208,7 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPins = false,
+    this.hasSpoilers = false,
     this.hasCopies = false,
     this.hasPolls = false,
     this.hasFreeTimes = false,
@@ -255,6 +256,7 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
+      hasSpoilers = json['has_spoilers'] as bool? ?? false,
       hasCopies = json['has_copies'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
@@ -346,6 +348,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
+
+  /// Whether the server is new enough to tell others that a picture is hidden.
+  final bool hasSpoilers;
 
   /// Whether the server is new enough to tell a channel that someone saves a copy of it.
   final bool hasCopies;
@@ -476,6 +481,7 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPins: hasPins,
+    hasSpoilers: hasSpoilers,
     hasCopies: hasCopies,
     hasPolls: hasPolls,
     hasFreeTimes: hasFreeTimes,

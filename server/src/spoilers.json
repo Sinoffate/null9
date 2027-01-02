@@ -21,5 +21,18 @@
   ["> ```\n> a || b\n> ```\n||c||", "> ```\n> a || b\n> ```\n[Spoiler]"],
   ["||before\n```\na || b\n```\nafter||", "[Spoiler]"],
   ["a ~~~ ||b||", "a ~~~ [Spoiler]"],
-  ["https://example.org/||a||", "https://example.org/[Spoiler]"]
+  ["https://example.org/||a||", "https://example.org/[Spoiler]"],
+  ["||words\n```\na\n```||", "[Spoiler]"],
+  ["||words\n```\na || b\n\nc\n```|| after", "[Spoiler] after"],
+  ["||```\na\n\nb\n```||", "[Spoiler]"],
+  ["||```rust\na || b\n\nc\n```\n||", "[Spoiler]"],
+  ["||\n```\na || b\n```\n||", "[Spoiler]"],
+  ["> ||```\n> a || b\n>\n> c\n> ```|| d", "> [Spoiler] d"],
+  ["- ||~~~\n  a\n\n  b\n  ~~~||", "- [Spoiler]"],
+  ["||a\n```\nb\n\nc||", "[Spoiler]"],
+  ["||a\n```js||\nb\n```", "[Spoiler]\nb\n```"],
+  ["||a\n```\nb|| c\n``` d", "[Spoiler] c\n``` d"],
+  ["||```a|| b", "[Spoiler] b"],
+  ["||~~~ a|| b", "[Spoiler] b"],
+  ["```\na\n```|| b ||", "```\na\n```|| b ||"]
 ]

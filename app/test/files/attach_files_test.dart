@@ -55,7 +55,7 @@ void main() {
             settings: settings,
             child: Column(
               children: [
-                AttachedFiles(files: files),
+                AttachedFiles(files: files, canHide: true),
                 AttachButton(
                   files: files,
                   maxFileBytes: 100000,
@@ -135,7 +135,7 @@ void main() {
         home: Scaffold(
           body: FileSettings(
             settings: settings,
-            child: AttachedFiles(files: files, canHide: false),
+            child: AttachedFiles(files: files),
           ),
         ),
       ),

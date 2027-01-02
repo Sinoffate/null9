@@ -125,7 +125,9 @@ List<MessageBlock> parseMessage(
   bool hasSpoilers = false,
 }) {
   if (hasSpoilers) text = text.replaceAll(_barMark, '');
-  final spoilers = hasSpoilers ? spoilersIn(text) : const <TextRange>[];
+  final (:spoilers, :lineEnds) = hasSpoilers
+      ? findSpoilers(text)
+      : (spoilers: const <TextRange>[], lineEnds: const <int>{});
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -154,7 +156,9 @@ List<MessageBlock> parseMessage(
     );
     final reader = _Reader();
     final blocks = reader.blocks(
-      document.parse(spoilers.isEmpty ? text : _withBars(text, spoilers)),
+      document.parse(
+        spoilers.isEmpty ? text : _withBars(text, spoilers, lineEnds),
+      ),
       0,
     );
     if (!reader.tooDeep &&
@@ -179,10 +183,37 @@ List<MessageBlock> parseMessage(
 final _barMark = RegExp('[\u0002\u0003]');
 const _start = '|\u0002|', _end = '|\u0003|';
 
-String _withBars(String text, List<TextRange> spoilers) => [
-  for (final (:words, :isSpoiler) in partsOf(text, spoilers))
-    isSpoiler ? '$_start$words$_end' : words,
-].join();
+/// [lineEnds] is as in [findSpoilers].
+String _withBars(String text, List<TextRange> spoilers, Set<int> lineEnds) {
+  /// A new line at [at], in the same quote or list.
+  String lineAt(int at) {
+    if (!lineEnds.contains(at)) return '';
+    final line = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+    final marks = _lineStart.matchAsPrefix(text.substring(line, at))![0]!;
+    return '\n${marks.replaceAll(RegExp(r'[^\s>]'), ' ')}';
+  }
+
+  final all = StringBuffer();
+  var done = 0;
+  for (final TextRange(:start, :end) in spoilers) {
+    all
+      ..write(text.substring(done, start))
+      ..write('$_start${lineAt(start + 2)}')
+      ..write(text.substring(start + 2, end - 2))
+      ..write('${lineAt(end - 2)}$_end');
+    done = end;
+    // The line that starts there needs no space before it.
+    if (lineEnds.contains(end - 2)) {
+      while (text.startsWith(' ', done)) {
+        done++;
+      }
+    }
+  }
+  all.write(text.substring(done));
+  return '$all';
+}
+
+final _lineStart = RegExp(r'[ \t>\-*.)0-9]*');
 
 final _bars = RegExp(r'\|[\x02\x03]\|');
 
