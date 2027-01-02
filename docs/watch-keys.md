@@ -282,6 +282,8 @@ of "Automatic":
 - Up to 648 lines on the screen, it asks for the light size. From 720 lines on, it asks for the sharp
   one. In between it changes nothing, and it waits for 3 seconds before it goes down, so that dragging
   a window does not make the picture jump.
+- When the voice of a call suffers, pictures on "Automatic" go to the light size first. If that is not enough, or
+  none of them can, some of them pause.
 - It only ever says what it wants at most. The media server sends the light size anyway while the
   viewer's connection is too slow for the sharp one.
 - When the pictures stop for half a second, the app asks for the other size by itself, because the media

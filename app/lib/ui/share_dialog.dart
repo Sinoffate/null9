@@ -390,7 +390,7 @@ class _ShareDialogState extends State<ShareDialog> {
   /// knows, the share part finds out.
   bool _hasLight(int kbps) =>
       widget.mayHaveLight &&
-      _chosenFormat == ShareFormat.h264 &&
+      _chosenFormat != ShareFormat.h265 &&
       _expectedEncoder != ShareEncoder.processor &&
       switch (_upload) {
         final upload? => ShareAdvice.fits(

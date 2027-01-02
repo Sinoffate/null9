@@ -57,6 +57,9 @@ class WatchConnection implements ShareConnection {
   bool hasTwoSizes(Watch watch) => _shares?.hasTwoSizes(watch) ?? false;
 
   @override
+  bool canGoLight(Watch watch) => _shares?.canGoLight(watch) ?? false;
+
+  @override
   void applySizes() => _shares?.applySizes();
 
   @override

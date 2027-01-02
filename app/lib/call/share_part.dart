@@ -39,7 +39,7 @@ class PartLimits {
   final int kbps;
 
   /// Whether a smaller size may go out too, on top of [kbps]. The program sends it only if the
-  /// graphics card encodes H.264, and stops it when there is no room.
+  /// graphics card encodes H.264 or AV1, and stops it when there is no room.
   final bool hasLight;
 
   PartLimits get withoutLight =>

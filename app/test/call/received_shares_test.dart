@@ -218,9 +218,11 @@ void main() {
     shares.update([watch]);
     expect(shares.hasTwoSizes(watch), isTrue);
     expect(share.size, VideoQuality.LOW, reason: 'it has only 450 lines there');
+    expect(shares.canGoLight(watch), isFalse, reason: 'it is light already');
     watch.choice = PictureChoice.sharp;
     shares.applySizes();
     expect(share.size, VideoQuality.HIGH);
+    expect(shares.canGoLight(watch), isFalse, reason: 'the viewer chose that');
     shares.stop();
   });
 
@@ -240,6 +242,7 @@ void main() {
     final picture = share.track = _Picture();
     shares.update([watch]);
     expect(share.size, VideoQuality.HIGH);
+    expect(shares.canGoLight(watch), isTrue);
     Future<void> pass({required int frames}) async {
       picture.receiver.frames += frames;
       await Future<void>.delayed(const Duration(milliseconds: 500));

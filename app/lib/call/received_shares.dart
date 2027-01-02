@@ -33,6 +33,9 @@ abstract interface class ShareReceiver {
   /// Whether the picture of a share comes in two sizes, of which this viewer gets one.
   bool hasTwoSizes(Watch watch);
 
+  /// Whether it gets the sharp size now, but may get the light one to save something.
+  bool canGoLight(Watch watch);
+
   /// Asks for the size of each picture that its [Watch] wants now.
   void applySizes();
 
@@ -293,6 +296,12 @@ class ReceivedShares implements ShareReceiver {
   bool hasTwoSizes(Watch watch) =>
       _open[(watch, WatchTrack.picture)]?.hasTwoSizes ?? false;
 
+  @override
+  bool canGoLight(Watch watch) =>
+      hasTwoSizes(watch) &&
+      watch.choice == PictureChoice.automatic &&
+      !_open[(watch, WatchTrack.picture)]!.isLight;
+
   Iterable<(Watch, _Received)> get _inTwoSizes => [
     for (final MapEntry(key: (watch, track), value: received) in _open.entries)
       if (track == WatchTrack.picture && received.hasTwoSizes)
@@ -316,6 +325,7 @@ class ReceivedShares implements ShareReceiver {
         mustSave: watch.mustSave,
         now: _clock.elapsed,
       );
+      received.isLight = wantsLight;
       received.publication
           .setVideoQuality(wantsLight ? VideoQuality.LOW : VideoQuality.HIGH)
           .ignore();
@@ -425,10 +435,13 @@ class _Received {
   final String sender;
   final RemoteTrackPublication publication;
 
-  /// The sharer's app has to send H.264 for that. The kit takes a wish for a size only once
+  /// The sharer's app has to send H.264 or AV1 for that. The kit takes a wish for a size only once
   /// the picture is there.
   bool get hasTwoSizes => publication.simulcasted && publication.track != null;
   final picker = SizePicker();
+
+  /// Whether it asked for the light size last.
+  bool isLight = false;
 
   /// How many lines the picture has in a place of this [size], which it fills in one
   /// direction only.

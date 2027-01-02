@@ -149,6 +149,10 @@ class _Receiver implements ShareConnection {
   bool inTwoSizes = false;
   @override
   bool hasTwoSizes(Watch watch) => trackOf(watch) != null && inTwoSizes;
+  bool isLight = false;
+  @override
+  bool canGoLight(Watch watch) =>
+      hasTwoSizes(watch) && watch.choice == PictureChoice.automatic && !isLight;
   int sizesAsked = 0;
   @override
   void applySizes() => sizesAsked++;
@@ -506,7 +510,17 @@ void main() {
     hear(8, losing: 0);
     expect(watch.mustSave, isFalse);
 
-    // Someone who chose the light size has nothing left to save.
+    // One that is small on the screen is light already, so nothing waits for that.
+    there.isLight = true;
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    there.isLight = false;
+    for (var i = 0; i < 40 && (watch.mustSave || shown().isPaused); i++) {
+      hear(1, losing: 0);
+    }
+    expect((watch.mustSave, shown().isPaused), (false, false));
+
+    // Someone who chose a size keeps it, so there is nothing to save.
     watching.chooseSize(shown(), PictureChoice.light);
     expect(watch.choice, PictureChoice.light);
     expect(shown().choice, PictureChoice.light);

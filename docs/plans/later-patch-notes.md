@@ -114,7 +114,7 @@ without the switch "Try what comes after 0.5.0", which
 - **A light picture for slow connections.** When your graphics card encodes your share or stream and your upload has
   room, Null9 sends a second, smaller picture of 540 lines. Viewers with a slow connection get that one, and all others
   stay sharp. The small pictures of several streams use it too. To choose yourself, press the button for sharpness while
-  you watch: "Automatic", "Sharp" or "Light". Not for AV1, or streams from OBS.
+  you watch: "Automatic", "Sharp" or "Light". Not for H.265, or streams from OBS.
 - **Cover your screen with a card.** While you share or stream, press "Cover", or a key of your own. Viewers stay and see
   a card instead of your screen: a few words on a color, or a picture of yours, from the page "Streams" in the settings. Null9
   says "Viewers see the pause card" once it is up. Look for that before you open something private. The sound of your computer

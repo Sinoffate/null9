@@ -371,11 +371,14 @@ void main() {
       int? steps,
       Set<ShareEncoder> encoders = const {ShareEncoder.nvenc},
       bool mayHaveLight = true,
+      Set<ShareFormat> formats = const {},
+      SharePicks picks = const SharePicks(),
     }) async {
       var tests = 0;
-      calls.encoders = {for (final one in encoders) one: {}};
+      calls.encoders = {for (final one in encoders) one: formats};
       await open(
         tester,
+        startsWithPicks: picks,
         mayHaveLight: mayHaveLight,
         startsWithEncoder: const EncoderChoice(),
         limits: const ShareLimits(maxKbps: 5000),
@@ -413,6 +416,22 @@ void main() {
       await shareWith(tester);
       await share(tester);
       expect(choice?.encoder?.inTwoSizes, isTrue);
+    });
+
+    testWidgets('with AV1, and not with H.265', (tester) async {
+      for (final (format, isTwo) in [
+        (ShareFormat.av1, true),
+        (ShareFormat.h265, false),
+      ]) {
+        await shareWith(
+          tester,
+          formats: {format},
+          picks: SharePicks(format: format),
+        );
+        await share(tester);
+        expect(choice?.encoder?.format, format);
+        expect(choice?.encoder?.inTwoSizes, isTwo);
+      }
     });
 
     testWidgets('only with the switch and a graphics card', (tester) async {

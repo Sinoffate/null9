@@ -230,11 +230,7 @@ class WatchingShares implements Watching, WatchHost {
       lost: lost,
       pictures: canWait.length,
       sharp: canWait
-          .where(
-            (watch) =>
-                watch.choice != PictureChoice.light &&
-                (_receiverOf(watch)?.hasTwoSizes(watch) ?? false),
-          )
+          .where((watch) => _receiverOf(watch)?.canGoLight(watch) ?? false)
           .length,
     );
     if ((_allowance.paused, _allowance.isLighter) == before) return;

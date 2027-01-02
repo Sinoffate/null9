@@ -48,7 +48,7 @@ class WatchAllowance {
   /// Takes in how the voice of the call does at the time [now]: how long it takes to the
   /// server and back, and how many packets have arrived and got lost so far. Call this
   /// every few seconds, also without a picture that could wait. [pictures] counts those, and
-  /// [sharp] those of them that come in the larger of two sizes.
+  /// [sharp] those of them that could go from the sharp of two sizes to the light one.
   void look({
     required Duration now,
     required Duration? delay,
