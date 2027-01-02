@@ -235,12 +235,20 @@ void TestManyAtOnce(const std::shared_ptr<hw_show::Card>& card, IDXGIAdapter* ad
       std::thread webrtc([&] {
         while (!is_over) {
           newest.Put([raw](hw_show::Picture& picture) { return picture.Draw(raw->planes(), 0); });
+          // Without a pause, nobody else gets the lock.
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
       });
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
       int most = 0;
       int looks = 0;
       while (looks < 30) {
+        if (std::chrono::steady_clock::now() > deadline) {
+          most = 256;
+          break;
+        }
         const auto shown = newest.Take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
         if (!shown.handle) continue;
         most = std::max(most, Difference(viewer.Read(shown), wanted));
         ++looks;
