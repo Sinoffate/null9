@@ -525,6 +525,7 @@ class _Places extends StatelessWidget {
       hotkeys: places.hotkeys,
       table: places.table,
       settings: places.settings,
+      people: places.people,
       openCall: places.openCall,
       openVerified: places.openVerified,
       openSound: places.openSound,

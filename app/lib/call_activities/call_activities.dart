@@ -23,8 +23,9 @@ typedef CallActivity = ({
 /// Some of them under one heading.
 typedef ActivityGroup = ({String title, List<CallActivity> activities});
 
-/// Whether this person's call has activities at all.
+/// Whether this person's call has activities at all. A guest only talks and listens.
 bool _hasActivities(Session session) =>
+    !session.isGuest &&
     session.triesLater &&
     session.callChannel != null &&
     session.calls.state.value.phase == CallPhase.inCall;

@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME}
   "links.cc"
   "main.cc"
   "my_application.cc"
+  "screenshots.cc"
   "stream_windows.cc"
   "tray.cc"
   "window_frame.cc"

@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/guests/models.dart';
 import 'package:null9/state/code_checks.dart';
 import 'package:null9/state/known_devices.dart';
 
@@ -490,4 +491,75 @@ void main() {
       );
     });
   });
+
+  group('a guest', () {
+    final gus = person('gus:1', 'g');
+    late Set<String> guests;
+
+    setUp(() {
+      checks.dispose();
+      guests = {'gus'};
+      personCodes = {gus.id: '1 2 3', ben.id: '4 5 6'};
+      checks = CodeChecks(
+        state,
+        usernameOf: (userId) => guests.contains(userId) ? null : '$userId.name',
+        known: known,
+        personCodeOf: (person) => personCodes[person.id],
+        canRemember: (userId) => !guests.contains(userId),
+        guestSignOf: (userId) =>
+            guests.contains(userId) ? const GuestSign(host: 'Ann') : null,
+      );
+    });
+
+    test('can be compared, but never remembered', () async {
+      show('1', [gus, ben]);
+      final check = checks.checkOf(gus)!;
+      expect((check.code, check.canRemember), ('1 2 3', false));
+      expect(checks.checkOf(ben)!.canRemember, isTrue);
+      expect(await checks.confirm(check), isFalse);
+      expect(known.verified, isEmpty);
+    });
+
+    test('is not noted for later calls', () async {
+      show('1', [gus, ben]);
+      state.value = const CallState();
+      await pumpEventQueue();
+      expect(known.hasMet('ben', 'b'), isTrue);
+      expect(known.hasMet('gus', 'g'), isFalse);
+      expect(store.saved, isNot(contains('gus')));
+    });
+
+    test('is told apart from someone with the same name', () {
+      final other = CallPerson(
+        id: 'ben:1',
+        name: 'Gus',
+        isMe: false,
+        isMuted: false,
+        isEncrypted: true,
+        deviceKey: 'b',
+      );
+      show('1', [gus.named('Gus'), other]);
+      expect(checks.personName(checks.others.first), 'Gus (guest of Ann)');
+      expect(checks.personName(checks.others.last), 'Gus (@ben.name)');
+    });
+
+    test('is announced by name, also if that comes after the key', () {
+      show('1', [ben]);
+      show('2', [ben, gus.named('Someone')]);
+      expect(checks.news, 'Someone joined');
+      show('2', [ben, gus.named('Gus')]);
+      expect(checks.news, 'Gus joined');
+    });
+  });
+}
+
+extension on CallPerson {
+  CallPerson named(String name) => CallPerson(
+    id: id,
+    name: name,
+    isMe: isMe,
+    isMuted: isMuted,
+    isEncrypted: isEncrypted,
+    deviceKey: deviceKey,
+  );
 }

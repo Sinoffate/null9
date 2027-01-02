@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -10,10 +11,12 @@ import '../call/cameras.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
+import '../guests/guest_mark.dart';
 import '../call_activities/call_activities.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
+import '../places/places_window.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -113,7 +116,7 @@ class _Join extends StatelessWidget {
   List<String> get _recorders => [
     for (final MapEntry(key: id, value: caller)
         in session.callers(channel.id).entries)
-      if (caller.isRecording) session.nameOf(id),
+      if (caller.isRecording) session.nameInWords(id),
   ];
 
   /// Whether a message above says that the encryption of this call did not work.
@@ -189,7 +192,7 @@ class _Join extends StatelessWidget {
                       Avatar(id: id, name: session.nameOf(id)),
                       Expanded(
                         child: Text(
-                          '${session.nameOf(id)} shares a screen',
+                          '${session.nameInWords(id)} shares a screen',
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
@@ -420,6 +423,7 @@ class _InCallState extends State<_InCall> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      ?GuestMark.of(session, id),
                       Text(
                         words,
                         style: TextStyle(fontSize: 14, color: palette.muted),
@@ -485,7 +489,7 @@ class _InCallState extends State<_InCall> {
   Widget _run(double height) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: RunOnPage(
-      open: CallPlaces.of(context).openRun,
+      open: CallPlaces.of(context).openRun!,
       isCard: true,
       child: Align(
         alignment: AlignmentDirectional.topStart,
@@ -521,7 +525,7 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
-    final hasRun = !isJoining && CallPlaces.of(context).openRun.timer != null;
+    final hasRun = !isJoining && CallPlaces.of(context).openRun?.timer != null;
     // For one thumb, the button to talk is in the panel of the call.
     final isTalkBelow =
         isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
@@ -552,6 +556,14 @@ class _InCallState extends State<_InCall> {
             load: calls.speakers,
             onPicked: (device) =>
                 voice.change(voice.settings.withSpeaker(device.id)),
+            more: [
+              if (CallPlaces.maybeOf(context)?.people case final people?
+                  when people.isOffered)
+                PlacesEntry(
+                  people: people,
+                  onPressed: () => unawaited(showPlaces(context)),
+                ),
+            ],
           ),
           if (session.signs.isOffered)
             SignButtons(session: session, isPhone: isPhone),
@@ -593,110 +605,124 @@ class _InCallState extends State<_InCall> {
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
-      child: LayoutBuilder(
-        builder: (context, box) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            if (state.isForMusic) const _ForMusic(),
-            if (isJoining)
-              const CallMessage(
-                isError: false,
-                title: 'Checking encryption',
-                text:
-                    'Your microphone is off and you hear nothing until this is '
-                    'done. It usually takes a moment.',
-              ),
-            if (state.phase == CallPhase.reconnecting)
-              const Note(
-                text:
-                    'Reconnecting. Sound and sharing start again by themselves '
-                    'once encryption is checked.',
-              ),
-            if (state.phase == CallPhase.inCall && !maySpeak)
-              Note(
-                icon: Icons.mic_off_outlined,
-                text:
-                    '${session.muteReason(channel)}. You can still listen'
-                    '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
-                    '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
-              ),
-            if (!isJoining && session.signs.hands.isNotEmpty)
-              HandsUp(session: session, channel: channel),
-            // Beside something large, a line has to do.
-            if (hasRun && (cameras.isNotEmpty || state.shares.isNotEmpty))
-              RunOnPage(
-                open: CallPlaces.of(context).openRun,
-                isCard: false,
-                child: RunSign(color: palette.text),
-              ),
-            if (widget.table case final table?
-                when table.isOn && table.turns.current != null)
-              TurnSign(table: table, onOpen: widget.onTable),
-            if (cameras.isNotEmpty) ...[
-              Expanded(child: _cameraRoom(context, cameras, above: blocked)),
-              below(box),
-            ] else if (voice.usesButton) ...[
-              for (final share in state.shares)
-                Expanded(flex: 3, child: _picture(share)),
-              Expanded(
-                child: ListView(
-                  children: [
-                    ?blocked,
-                    if (hasRun && state.shares.isEmpty)
-                      // The button to talk stands below the list.
-                      _run(box.maxHeight - 120),
-                    if (isJoining)
-                      ..._waitingFor(context)
-                    else
-                      for (final person in state.people) _person(person),
-                    CallLimits(session: session, channel: channel),
-                    // The button to talk needs the room below the list.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Outside the other column, where it would leave a gap while nobody arrives.
+          GuestArrivals(session: session, channel: channel),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  if (state.isForMusic) const _ForMusic(),
+                  if (isJoining)
+                    const CallMessage(
+                      isError: false,
+                      title: 'Checking encryption',
+                      text:
+                          'Your microphone is off and you hear nothing until this is '
+                          'done. It usually takes a moment.',
+                    ),
+                  if (state.phase == CallPhase.reconnecting)
+                    const Note(
+                      text:
+                          'Reconnecting. Sound and sharing start again by themselves '
+                          'once encryption is checked.',
+                    ),
+                  if (state.phase == CallPhase.inCall &&
+                      !maySpeak &&
+                      !session.isGuest)
+                    Note(
+                      icon: Icons.mic_off_outlined,
+                      text:
+                          '${session.muteReason(channel)}. You can still listen'
+                          '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
+                          '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
+                    ),
+                  if (!isJoining && session.signs.hands.isNotEmpty)
+                    HandsUp(session: session, channel: channel),
+                  // Beside something large, a line has to do.
+                  if (hasRun && (cameras.isNotEmpty || state.shares.isNotEmpty))
+                    RunOnPage(
+                      open: CallPlaces.of(context).openRun!,
+                      isCard: false,
+                      child: RunSign(color: palette.text),
+                    ),
+                  if (widget.table case final table?
+                      when table.isOn && table.turns.current != null)
+                    TurnSign(table: table, onOpen: widget.onTable),
+                  if (cameras.isNotEmpty) ...[
+                    Expanded(
+                      child: _cameraRoom(context, cameras, above: blocked),
+                    ),
+                    below(box),
+                  ] else if (voice.usesButton) ...[
+                    for (final share in state.shares)
+                      Expanded(flex: 3, child: _picture(share)),
+                    Expanded(
+                      child: ListView(
                         children: [
-                          ...about,
-                          if (!isPhone) ActivitiesButton(session: session),
-                          if (hasLargeText(context) && !isTalkBelow)
-                            TalkModeSwitch(voice: voice),
+                          ?blocked,
+                          if (hasRun && state.shares.isEmpty)
+                            // The button to talk stands below the list.
+                            _run(box.maxHeight - 120),
+                          if (isJoining)
+                            ..._waitingFor(context)
+                          else
+                            for (final person in state.people) _person(person),
+                          CallLimits(session: session, channel: channel),
+                          // The button to talk needs the room below the list.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 12,
+                              children: [
+                                ...about,
+                                if (!isPhone)
+                                  ActivitiesButton(session: session),
+                                if (hasLargeText(context) && !isTalkBelow)
+                                  TalkModeSwitch(voice: voice),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
+                  ] else ...[
+                    Expanded(
+                      child: isJoining
+                          ? ListView(children: _waitingFor(context))
+                          : hasRun && state.shares.isEmpty
+                          ? _withRun(blocked, people: room)
+                          : room,
+                    ),
+                    below(box),
                   ],
-                ),
+                  if (voice.usesButton && !isTalkBelow) ...[
+                    TalkButton(
+                      voice: voice,
+                      state: state,
+                      refusal: isJoining
+                          ? 'You can talk once this is done'
+                          : maySpeak
+                          ? null
+                          : session.muteReason(channel),
+                    ),
+                    if (!hasLargeText(context))
+                      Padding(
+                        // So that a thumb does not hit it by accident.
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Center(child: TalkModeSwitch(voice: voice)),
+                      ),
+                  ],
+                ],
               ),
-            ] else ...[
-              Expanded(
-                child: isJoining
-                    ? ListView(children: _waitingFor(context))
-                    : hasRun && state.shares.isEmpty
-                    ? _withRun(blocked, people: room)
-                    : room,
-              ),
-              below(box),
-            ],
-            if (voice.usesButton && !isTalkBelow) ...[
-              TalkButton(
-                voice: voice,
-                state: state,
-                refusal: isJoining
-                    ? 'You can talk once this is done'
-                    : maySpeak
-                    ? null
-                    : session.muteReason(channel),
-              ),
-              if (!hasLargeText(context))
-                Padding(
-                  // So that a thumb does not hit it by accident.
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Center(child: TalkModeSwitch(voice: voice)),
-                ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -710,7 +736,9 @@ class _PhoneCamera extends StatelessWidget {
   Widget build(BuildContext context) {
     final places = CallPlaces.of(context);
     final CallPlaces(:session, :settings, :priority) = places;
-    if (session.callCameraLimits == null) return const SizedBox.shrink();
+    if (session.isGuest || session.callCameraLimits == null) {
+      return const SizedBox.shrink();
+    }
     if (session.isCameraOn) {
       return FilledButton.tonalIcon(
         onPressed: session.calls.cameras.turnAround,

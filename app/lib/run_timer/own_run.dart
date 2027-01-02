@@ -17,7 +17,7 @@ import 'run_window.dart';
 
 /// Shows the timer that the person has open, or sets one up. Needs [CallPlaces].
 Future<void> showRunTimer(BuildContext context) async {
-  final open = CallPlaces.of(context).openRun;
+  final open = CallPlaces.of(context).openRun!;
   if (open.timer == null) {
     await showRunSetup(context);
     // The page shows it by then, if it has room.
@@ -47,7 +47,9 @@ class OwnRun extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final CallPlaces(:session, openRun: open) = CallPlaces.of(context);
+    final places = CallPlaces.of(context);
+    final session = places.session;
+    final open = places.openRun!;
     final windows = StreamWindows.maybeOf(context);
     final channels = channelsForRuns(session);
     return RunCard(
@@ -90,7 +92,7 @@ class _RunPage extends StatefulWidget {
 }
 
 class _RunPageState extends State<_RunPage> {
-  late final OpenRun _open = CallPlaces.of(context).openRun;
+  late final OpenRun _open = CallPlaces.of(context).openRun!;
 
   @override
   void initState() {
@@ -128,6 +130,7 @@ class RunSign extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final open = CallPlaces.of(context).openRun;
+    if (open == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: open,
       builder: (context, _) {

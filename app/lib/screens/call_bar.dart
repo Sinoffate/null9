@@ -219,7 +219,9 @@ class CallActions {
   final PrioritySpeakers _priority;
 
   CallService get _calls => _session.calls;
-  CallState get _state => _calls.state.value;
+
+  /// Nothing while the call on this device is that of another session.
+  CallState get _state => _session.callState.value;
 
   /// While joining, this decides how the call begins.
   bool get _hasSound => _state.phase != CallPhase.idle;
@@ -257,7 +259,8 @@ class CallActions {
 
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
-      _state.phase == CallPhase.inCall &&
+      !_session.isGuest &&
+          _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
           canShare(_calls, _settings)
@@ -270,7 +273,8 @@ class CallActions {
 
   /// Shows the person their own picture. Nothing is sent before they say so there.
   Future<void> Function()? get camera =>
-      _state.phase == CallPhase.inCall &&
+      !_session.isGuest &&
+          _state.phase == CallPhase.inCall &&
           _session.callCameraLimits != null &&
           !_session.isCameraOn &&
           _session.cameraRefusal == null
@@ -372,29 +376,32 @@ List<CallControl> callControls(
   final maySpeak = actions.maySpeak;
   final isJoining =
       state.phase == CallPhase.joining || state.phase == CallPhase.idle;
+  // The server takes neither from a guest.
+  final sends = !session.isGuest;
   return [
-    (
-      icon: state.isMuted || !maySpeak
-          ? Icons.mic_off_outlined
-          : state.isMicrophoneOpen
-          ? Icons.mic
-          : Icons.mic_none,
-      text: !maySpeak || actions.isPhoneBusy
-          ? 'Muted'
-          : state.isMuted
-          ? 'Unmute'
-          : 'Mute',
-      command: state.isMuted ? 'unmute' : 'mute',
-      label: !maySpeak
-          ? session.muteReason(channel)
-          : actions.isPhoneBusy
-          ? 'Muted while your phone is in use'
-          : null,
-      isOn: state.isMuted,
-      isLeave: false,
-      isTaken: !maySpeak,
-      onTap: actions.mute,
-    ),
+    if (!session.isHereToListen)
+      (
+        icon: state.isMuted || !maySpeak
+            ? Icons.mic_off_outlined
+            : state.isMicrophoneOpen
+            ? Icons.mic
+            : Icons.mic_none,
+        text: !maySpeak || actions.isPhoneBusy
+            ? 'Muted'
+            : state.isMuted
+            ? 'Unmute'
+            : 'Mute',
+        command: state.isMuted ? 'unmute' : 'mute',
+        label: !maySpeak
+            ? session.muteReason(channel)
+            : actions.isPhoneBusy
+            ? 'Muted while your phone is in use'
+            : null,
+        isOn: state.isMuted,
+        isLeave: false,
+        isTaken: !maySpeak,
+        onTap: actions.mute,
+      ),
     (
       icon: state.isDeafened
           ? Icons.headset_off_outlined
@@ -416,7 +423,7 @@ List<CallControl> callControls(
       isTaken: false,
       onTap: actions.deafen,
     ),
-    if (hasCamera && session.callCameraLimits != null)
+    if (sends && hasCamera && session.callCameraLimits != null)
       if (actions.stopCamera case final stop?)
         (
           icon: Icons.videocam_off_outlined,
@@ -439,7 +446,7 @@ List<CallControl> callControls(
           isTaken: channel.isCameraStoppedHere,
           onTap: actions.camera,
         ),
-    if (hasShare && actions.canShareHere)
+    if (sends && hasShare && actions.canShareHere)
       // The panel about the share has the same button.
       if (actions.isSharing && calls.watching.state.value.own == null)
         (
@@ -612,6 +619,7 @@ class CallBar extends StatelessWidget {
     this.isCallOpen = true,
     this.isStreamOpen = false,
     this.hasButtons = true,
+    this.above,
     this.hasActivities = true,
     this.hasShares = true,
   });
@@ -654,6 +662,9 @@ class CallBar extends StatelessWidget {
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
 
+  /// Stands right above the buttons. A guest reads there when their pass ends.
+  final Widget? above;
+
   /// False where the screen has [callControls] of its own.
   final bool hasButtons;
 
@@ -694,7 +705,10 @@ class CallBar extends StatelessWidget {
         if (actions.camera case final open?)
           MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
       // Whatever is set can be changed, also without the switch for new things.
-      if (isIn && (settings.triesLater || sleepTimer.plan != null))
+      // A guest would use up their pass with it.
+      if (isIn &&
+          !session.isGuest &&
+          (settings.triesLater || sleepTimer.plan != null))
         MoreEntry(
           icon: sleepIcon,
           text: 'Sleep timer…',
@@ -721,7 +735,7 @@ class CallBar extends StatelessWidget {
           text: 'Who hears your whispers',
           onTap: () => showWhoHears(context),
         ),
-      if (isIn && calls.canRecord && recordings.own == null)
+      if (isIn && !session.isGuest && calls.canRecord && recordings.own == null)
         MoreEntry(
           icon: Icons.radio_button_checked,
           text: record != null
@@ -739,6 +753,8 @@ class CallBar extends StatelessWidget {
     // The last minute before it leaves, or that it did.
     final sleepNews = SleepNews(timer: sleepTimer, session: session);
     if (channel == null) {
+      // Then all of this belongs to the call of a guest.
+      if (session.isCallElsewhere) return const SizedBox.shrink();
       return ValueListenableBuilder(
         valueListenable: session.calls.viewerVoice.state,
         builder: (context, voice, _) => Column(
@@ -904,13 +920,18 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
-        final run = openRun.timer != null && !openRun.isOnPage
+        final run = openRun?.timer != null && !openRun!.isOnPage
             ? RunSign(color: palette.listText)
             : null;
         final started = isIn && (starter?.hasJustJoined ?? false)
             ? const StartSign()
             : null;
         final cameraProblems = CameraProblems(session: session);
+        final backgroundNote = BackgroundNote(
+          session: session,
+          settings: settings,
+          onChange: actions.changeCamera,
+        );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
         final question = isIn && session.signs.question != null
             ? SignQuestionPanel(
@@ -995,6 +1016,7 @@ class CallBar extends StatelessWidget {
             if (isLarge && !isPhone) ?more,
           ],
         );
+        final above = this.above;
         final phone = phoneLine(calls, actions);
         final recorded = !recordings.isShown
             ? null
@@ -1099,7 +1121,7 @@ class CallBar extends StatelessWidget {
                 child: OneHandPanel(
                   thumb: thumb,
                   isTyping: isTyping,
-                  fixed: [?recorded],
+                  fixed: [?recorded, ?above],
                   news: [
                     if (isLastMinute) sleepNews,
                     if (!isTyping)
@@ -1175,10 +1197,12 @@ class CallBar extends StatelessWidget {
                         )
                       : null,
                   buttons: [
-                    button(controls[0]),
-                    button(controls[1]),
-                    more,
-                    button(controls[2]),
+                    for (final control in controls)
+                      if (!control.isLeave) button(control),
+                    // Nothing of it is for a guest.
+                    if (!session.isGuest) more,
+                    for (final control in controls)
+                      if (control.isLeave) button(control),
                   ],
                 ),
               );
@@ -1208,6 +1232,7 @@ class CallBar extends StatelessWidget {
             cameraProblems,
             if (!isTyping) ...[?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
+            if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
                 isTyping &&
                 (!maySpeak ||
@@ -1245,12 +1270,14 @@ class CallBar extends StatelessWidget {
                     if (isLastMinute) sleepNews,
                     ?phone,
                     ?recorded,
+                    ?above,
                     ...signs,
                   ]),
                 ] else ...[
                   if (isLastMinute) sleepNews,
                   ?phone,
                   ?recorded,
+                  ?above,
                   if (!isTyping && !isRoomy) ?sleeps,
                 ],
                 if (!isTyping)
@@ -1294,6 +1321,7 @@ class CallBar extends StatelessWidget {
             WhisperPanel(whispers: whispers, session: session),
           // Never out of sight.
           if (!isRoomy) ?recorded,
+          if (backgroundNote.hasNews) backgroundNote,
           ...shares,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
@@ -1327,6 +1355,7 @@ class CallBar extends StatelessWidget {
                     ...shares,
                     ?question,
                     ?seenLine,
+                    ?above,
                     ?sleeps,
                     ?run,
                     ?started,
@@ -1413,6 +1442,7 @@ class CallBar extends StatelessWidget {
                       ...panels,
                     ],
                     ?seenLine,
+                    ?above,
                     if (sends.isNotEmpty)
                       Row(
                         spacing: 6,
@@ -1528,6 +1558,7 @@ class MicrophoneSign extends StatelessWidget {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isChecking) return 'Muted during the check';
     if (state.isMuted) {
+      if (voice.mutedBecause case final why?) return 'Muted, because $why';
       return isStillMuted ? 'You are still muted' : 'You are muted';
     }
     if (isSilent(state)) return noSound;

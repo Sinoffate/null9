@@ -405,10 +405,9 @@ class _LeftOutTab extends StatelessWidget {
     final rows = [
       (
         'People, messages, files and bans',
-        switch (plan.source) {
-          MoveSource.discord => 'Not in the template.',
-          MoveSource.teamspeak => 'Null9 did not ask for them.',
-        },
+        plan.source == MoveSource.discord
+            ? 'Not in the template.'
+            : 'Null9 did not ask for them.',
       ),
       for (final note in plan.notes) (null, note),
       for (final MapEntry(key: name, value: who) in choices.unmatched.entries)

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 import 'package:null9/call/even_voices.dart';
+import 'package:null9/call/placed_tracks.dart';
 
 /// Someone who talks into a call, with the numbers that the media library has for them.
 class _Voice {
@@ -13,6 +14,10 @@ class _Voice {
   /// How loud they are before any volume, where 1 is as loud as sound gets.
   double level;
   double chosen = 1;
+
+  /// How much louder their place makes them, and how much louder the app takes them for.
+  double atEar = 1;
+  double counted = 1;
   bool isTalking = true;
   double energy = 0;
   double seconds = 0;
@@ -29,7 +34,7 @@ void main() {
       final played = voice.chosen * even.of(voice.name);
       final level = voice.isTalking ? voice.level : 0.001;
       voice.seconds += 0.15;
-      voice.energy += pow(level * played, 2) * 0.15;
+      voice.energy += pow(level * played * voice.atEar, 2) * 0.15;
     }
     even.look(
       [
@@ -45,7 +50,7 @@ void main() {
         for (final voice in voices)
           'track of ${voice.name}': (
             person: voice.name,
-            volume: voice.chosen * even.of(voice.name),
+            volume: voice.chosen * even.of(voice.name) * voice.counted,
             isTalking: voice.isTalking,
           ),
       },
@@ -139,6 +144,21 @@ void main() {
     talk(voices, seconds: 20);
     // It evens out what came before that volume.
     expect(apart(voices), lessThan(1.5));
+  });
+
+  test('someone heard from the side is not taken for louder or quieter', () {
+    final tracks = PlacedTracks(
+      tell: (_, _) async => 2,
+      channels: () async => 2,
+    )..place({'side': 85, 'middle': 0});
+    // What recorded speech measured through placed_voice.h: how much louder the near ear hears
+    // someone who talks from there.
+    final side = _Voice('side', 0.1)
+      ..atEar = 1.38
+      ..counted = tracks.louder('side');
+    talk([side, _Voice('ann', 0.1)]);
+    expect(_decibels(even.of('side')).abs(), lessThan(0.5));
+    expect(_decibels(even.of('ann')).abs(), lessThan(0.5));
   });
 
   test('someone who is turned off counts for nothing', () {

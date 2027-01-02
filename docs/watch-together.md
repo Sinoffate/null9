@@ -1,9 +1,9 @@
 # Watching videos together
 
 How people in a channel can watch the same video at the same moment. Someone starts it as they
-start a [stream](streams.md), and pausing or skipping counts for everyone. **This is a
-proposal for [#529](https://github.com/Sinoffate/null9/issues/529). Nothing of it is
-built.** It builds on [streams](streams.md), so read that first.
+start a [stream](streams.md), and pausing or skipping counts for everyone. The design is
+for [#529](https://github.com/Sinoffate/null9/issues/529). **Only the server's part for YouTube is
+built,** and no app uses it yet. It builds on [streams](streams.md), so read that first.
 
 ## What people get
 
@@ -68,6 +68,12 @@ server's time at which that was true, and a number that grows with each change.
   picture is back.
 - **A position is a number** from 0 to 24 hours. The server and the app both refuse any other.
 - The record is in the database, so a restart of the server doesn't lose the moment.
+- **A video starts paused,** so that nobody misses the beginning. Each person has one at a time.
+- **It ends by itself** once nobody has watched it for a minute, or when the person who started it may
+  not stream in that channel any more, such as after a ban or a timeout. The chat stays. The
+  server forgets which video it was.
+
+The requests and messages are in [the server's interface](server-api.md#watching-a-video-together).
 
 ## YouTube's player
 

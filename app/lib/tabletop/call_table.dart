@@ -115,9 +115,10 @@ class CallTable extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The people in the call, by their id.
+  /// The people in the call who can have a turn, by their id. Dice and turns are not for guests.
   Map<String, String> get people => {
-    for (final id in _session.callersInCall.keys) id: nameOf(id),
+    for (final id in _session.callersInCall.keys)
+      if (_session.guestSignOf(id) == null) id: nameOf(id),
   };
 
   bool isMe(String? userId) => userId == _me;

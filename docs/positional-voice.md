@@ -2,7 +2,29 @@
 
 A trial for [#594](https://github.com/Sinoffate/null9/issues/594), on 30 December 2026: can each
 listener hear the others from the side where they put them? **Yes, with the media library as it
-is, and without a delay that can be measured.** Nothing of it is in the app yet.
+is, and without a delay that can be measured.**
+
+The app does it on Windows and Linux, in test versions with "Try what comes after 0.5.0". Android
+comes later. The rest of this page is the trial, but for the next part.
+
+## In the app
+
+- **Where:** "Place people around you" in the menu of the speaker during a call. It is off until
+  someone turns it on. [The screens](design/sound-screens.md#placing-people-around-you) say how it works.
+- **Places stay on the device,** with the app's other settings, and go away with the account.
+- **The server can't tell who was placed.** It sees how many channels someone asks for. So the app
+  asks for two for every voice of a call or for none, whether anyone has a place or not. It
+  does see that someone's app has this feature.
+- **The sound** changes in `app/native/placed_voice.h`, with a fade of 10 ms after each move.
+  Recordings get the original.
+- **A speaker with one channel** switches it off for as long as it lasts. The app looks every 2
+  seconds.
+- **Checked in real encrypted calls** through LiveKit on Linux, with a virtual speaker, by
+  `app/integration_test/places_test.dart`. A tone of 1,500 Hz was 2.5 times as loud in the near ear, as the model
+  says it should be.
+- **After each new version of `flutter_webrtc` or the media library,** run
+  `app/integration_test/placed_voice_test.dart`, on Windows too. It needs no server. On a GitHub
+  machine with Windows and a virtual sound cable it measured the same as on Linux, 2.5 times.
 
 ## What works
 
@@ -82,4 +104,4 @@ a limiter of its own.
 - Real headphones and ears: whether left and right are clear, and whether front and back need more.
 - Real computers with Windows and real sound cards.
 - Real phones, with wired and with Bluetooth headsets.
-- A call through LiveKit in the app itself, with its encryption, on all three systems.
+- A call through LiveKit in the app itself, with its encryption, on Windows and Android.

@@ -6,6 +6,29 @@ takes them over with the release that they come out in. Until then, the app show
 without the switch "Try what comes after 0.5.0", which
 [only test versions have](step-5-social.md#keeping-it-out-of-040).
 
+## Screenshots
+
+- Take a screenshot with a key of your choice, also while a game is in front. Pick a part, draw
+  on it, and send it to a channel or save it. Choose the key under Hotkeys, or use the
+  plus beside a message.
+- Cover what nobody should see. It is painted over, so nothing of it is in the picture you send.
+- Mark up any picture before you send it, on Android too.
+- Null9's own windows can be left out of your screenshots, on Windows and on most Linux desktops
+  with X11.
+
+## Every day
+
+- Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
+  Arrow keys choose, and Enter goes there. On Android, the search button opens it.
+  "Jump to a channel or person" on the search page opens it without the key.
+- Before you type, it lists where you were last and what is unread.
+- A voice channel first shows who is there and whether your microphone will be on. A second press
+  joins.
+- To search messages, choose the last line of the box or press the search button at the top.
+- Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
+  Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
+  full date, or press it on a phone. Nobody sees which time zone is yours.
+
 ## Calls
 
 - **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
@@ -16,6 +39,11 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Blur what is behind you.** On Windows and Linux, the window "Your camera" has the choice "Behind
+  you": your room as it is, blurred, or one plain color. It happens on your computer, before anything
+  is sent. It is no promise of privacy. Parts of your room, people behind you and what you hold can
+  still show clearly. The plain color hides the most. If your computer can't keep up, others see
+  nothing instead of your room, and Null9 tells you.
 - **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
   settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
   Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
@@ -91,6 +119,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send in a
+  channel, and Search finds it for everyone who can see the channel. Press "Words" beside the picture to see them or to
+  take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
@@ -132,6 +163,10 @@ without the switch "Try what comes after 0.5.0", which
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
 
+- Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
+  messages, threads, pictures and files. Any browser opens them, without Null9 and without a
+  connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
+
 ## At the table
 
 - **Dice in a call.** "Activities" has "Dice and turns". Type dice such as `2d6+3 climbing`, or press them
@@ -150,12 +185,25 @@ without the switch "Try what comes after 0.5.0", which
 - **Invites as picture codes.** A new invite shows a code for a phone's camera, next to its link. The
   code goes away once the invite is used up or has ended. New invites work for one person and for a
   day unless you pick something else. Streamer mode hides the code and the link.
+- **Guests.** Let a friend into one call without an account. Pick "Invite a guest" in the menu of a voice channel, or "To one
+  call, as a guest" when you invite people, and send the link. Your friend opens it in Null9, types a name and is in the call, muted at first.
+  Everyone sees "Guest of" and your name next to theirs. The pass ends when you say, after a day at most, or once you end it.
+- Guests hear the call and see shares and cameras. They can't see your other channels, messages or members. Making passes is a
+  permission of its own, "Invite guests", which only the owner and administrators have at first.
 - Move in from Discord or TeamSpeak. Null9 copies the channels, their order and topics, and the
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- **Start from a ready-made server.** "Make a server" asks what it is for: gaming, a project or a
+  family. You see its channels and roles first, and what each role can do. Rename or untick what you
+  like.
 - Bring both your Discord and your TeamSpeak server into one Null9 server. Each goes into a group of its
   own with its old groups inside, so they stay apart.
+
+- **Sign in with your own login.** If your server has a login service, such as Authentik, Keycloak or
+  Authelia, you can sign in there instead of with a Null9 password. Null9 opens your browser for it and
+  never sees that password. An account that you have already can be tied to your login, under "Account"
+  in the settings. Its Null9 password ends with that, and all its other sign-ins.
 
 ## Make it yours
 
@@ -172,6 +220,12 @@ without the switch "Try what comes after 0.5.0", which
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
   A notification, a link or an update joins nothing.
+- **Settings for each game:** give a game its own talk key, its own way to open your microphone, and
+  its own volumes. Null9 switches when the game starts, and back when it ends. Turn it on under
+  "Games" in the settings, on Windows and Linux. If a switch would let your voice open the
+  microphone, you are muted first and Null9 says why. On Linux with Wayland, only volumes switch.
+- One theme for the day, one for the night. Null9 changes with your system, or at two times that you
+  set, and never while you type or have a menu open. You find it under Look, in the settings.
 
 ## For hosts
 
@@ -182,3 +236,21 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- People can sign in with the login that your group has for everything. Set it up on the machine, as
+  the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
+  is removed there is out of Null9 within an hour, with Authelia within a day.
+
+## Memories
+
+- Make up badges for your group and give them to people, each with a few words about what it is
+  for. They show on a person's profile in that server, below the roles.
+- You are asked first. A badge that you were given is on no profile until you say "Show it", and you
+  can hide it or give it back later. Whoever gave it isn't told.
+- A new permission, "Make and give badges". At first only the owner and administrators have it. Roles
+  get it on the page "Roles", and the badges of a server have their own page in its settings.
+
+## Sound
+
+- **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
+  side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
+  headphones. Only your device knows where you put them.

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../guests/passes.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
@@ -59,12 +60,12 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
-class GifsPlace extends ServerPlace {
-  const GifsPlace();
-}
-
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
+}
+
+class BadgesPlace extends ServerPlace {
+  const BadgesPlace();
 }
 
 class LogPlace extends ServerPlace {
@@ -82,6 +83,11 @@ class HealthPlace extends ServerPlace {
 
   /// Whether a phone shows the charts, which have a page of their own there.
   final bool showsWeek;
+}
+
+/// Who signs in at the login service of the server, for the people who run it.
+class AccountsPlace extends ServerPlace {
+  const AccountsPlace();
 }
 
 /// Which version the server runs, for the people who run it.
@@ -168,23 +174,26 @@ extension Openable on Session {
     }),
     RolesPlace() => _mayAny(const {'manage_roles'}),
     PreviewPlace() => _mayAny(const {'explain_access'}),
-    PeoplePlace() => _mayAny(const {
-      'give_roles',
-      'time_out_members',
-      'kick_members',
-      'ban_members',
-      'view_bans',
-    }),
+    PeoplePlace() =>
+      _mayAny(const {
+            'give_roles',
+            'time_out_members',
+            'kick_members',
+            'ban_members',
+            'view_bans',
+          }) ||
+          (server?.roles.any(mayGive) ?? false),
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
-    GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
-    InvitesPlace() => _mayAny(const {'create_invites'}),
+    InvitesPlace() =>
+      _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
+    BadgesPlace() => mayGiveBadges,
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
-    HealthPlace() => account.isAdmin && triesLater,
+    HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -196,12 +205,13 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
-    EmojiPlace() => 'Emoji',
-    GifsPlace() => 'GIFs',
+    EmojiPlace() => 'Emoji and GIFs',
     InvitesPlace() => 'Invites',
+    BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
+    AccountsPlace() => 'Accounts',
     UpdatesPlace() => 'Updates',
   };
 
@@ -216,14 +226,16 @@ extension Openable on Session {
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
     EmojiPlace() =>
-      'Pictures for messages and reactions on this server. The limit is about '
-          'space on its disk, and whoever runs the server can change it.',
-    GifsPlace() =>
-      'Moving pictures for everyone on this server to send. The limit is about space '
-          'on its disk, and whoever runs the server can change it.',
+      'Pictures for messages and reactions, and GIFs for everyone here to send. '
+          'The limits are about space on the disk of the server, and whoever '
+          'runs it can change them.',
     InvitesPlace() => 'Ways to join that still work.',
+    BadgesPlace() =>
+      'Badges that your group makes up. Give one from the menu of a person. '
+          'Null9 never gives any by itself.',
     ReportsPlace() => "You don't see who sent a report.",
     HealthPlace() ||
+    AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '

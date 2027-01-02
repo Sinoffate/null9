@@ -15,6 +15,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
+import 'package:null9/times/moment.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -314,6 +315,24 @@ void main() {
     expect(system.visible, isEmpty);
   });
 
+  test('a time shows as it is here, with the switch', () async {
+    await connect();
+    final sent = writeMoment(DateTime(2019, 3, 3, 20));
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was ${momentWords(DateTime(2019, 3, 3, 20))}.',
+    );
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was 3 March 2019, 8:00 PM.',
+    );
+  });
+
   test('a poll that mentions someone is shown by its question', () async {
     await connect();
     await arrive(
@@ -371,6 +390,7 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
@@ -458,6 +478,32 @@ void main() {
       expect(system.visible.values.single.title, 'Bob poked you');
       expect(system.visible.values.single.body, 'Raid time');
       notifications.pokesSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of a badge while the app is not in front', () async {
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.badgeOffered('Bob gave you a badge on crew');
+      await pumpEventQueue();
+      expect(
+        system.visible.values.single.title,
+        'Bob gave you a badge on crew',
+      );
+      expect(system.visible.values.single.body, 'Open Null9 to answer.');
+      notifications.badgeSeen();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('tells of no badge during do not disturb', () async {
+      api.notifications = const NotificationSettings(doNotDisturb: true);
+      isInFront = false;
+      await connect();
+      await notifications.badgeOffered('Bob gave you a badge on crew');
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });

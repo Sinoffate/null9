@@ -100,6 +100,7 @@ class WatchesHere extends StatelessWidget {
       hotkeys: places.hotkeys,
       table: places.table,
       settings: places.settings,
+      people: places.people,
       openCall: places.openCall,
       openVerified: places.openVerified,
       openSound: places.openSound,
@@ -110,6 +111,7 @@ class WatchesHere extends StatelessWidget {
       openEvent: places.openEvent,
       openTable: places.openTable,
       sheet: places.sheet,
+      guestCall: places.guestCall,
       child: child,
     );
   }

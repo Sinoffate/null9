@@ -29,7 +29,7 @@ Future<void> showRunSetup(BuildContext context) {
   return showCallWindow(
     context,
     RunSetup(
-      open: places.openRun,
+      open: places.openRun!,
       settings: places.settings,
       hotkeys: places.hotkeys,
     ),

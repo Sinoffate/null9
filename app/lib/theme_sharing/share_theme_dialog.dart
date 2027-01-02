@@ -9,8 +9,12 @@ import '../theme/look.dart';
 import 'theme_attachment.dart';
 
 /// The channels where the person may post a file, on the server on screen.
-List<Channel> channelsForThemes(Session session) => [
-  if (session.server case final server? when server.maxFileBytes != null)
+List<Channel> channelsForThemes(Session session) =>
+    channelsForFiles(session.server);
+
+/// The channels of [server] where the person may post a file.
+List<Channel> channelsForFiles(ServerDetails? server) => [
+  if (server != null && server.maxFileBytes != null)
     for (final channel in server.channels)
       if (channel.kind == ChannelKind.text &&
           channel.may('send_messages') &&

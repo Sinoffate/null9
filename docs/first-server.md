@@ -24,7 +24,8 @@ Run the three commands under [Start it](self-hosting.md#start-it). `setup.sh` as
 which people see before they make an account. At the end it shows a **setup code**. Keep that to yourself.
 
 Open your address in a browser, such as `https://voice.example.org`. Go on once it says "This is a Null9
-server."
+server." If it doesn't, or to be sure, run `./check.sh` in the same folder. It [says what is wrong and what to
+do](self-hosting.md#check-your-setup).
 
 ## 3. Make your own account
 
@@ -64,7 +65,7 @@ Send this along, because they need the app first:
 ## 6. Try a call with someone outside your home
 
 Press "Lounge", and ask a friend on another internet connection to do the same. This finds the most common
-mistake: a port that isn't open.
+mistake: a port that isn't open. `./check.sh` can't see that, because the router is in front of it.
 
 | What happens | What to look at |
 | --- | --- |

@@ -125,6 +125,9 @@ ended. The app makes it with `POST /channels/{channel}/streams` and ends it with
 group in that channel for a minute, or when the channel is deleted. The page lists the
 running ones, then those that ended.
 
+A [video that people watch together](watch-together.md) has such a row too, without a session: no
+device shares it, so the server ends it by other rules.
+
 ## The chat
 
 **A stream's chat is a thread.** Making a stream also makes the message that the thread hangs

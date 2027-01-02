@@ -49,7 +49,10 @@ Future<ThemePicture> makeThemePicture(
   }
   try {
     for (final (side, bits) in _tries) {
-      final (width, height, pixels) = await _draw(image, side, behind);
+      final scale = min(1, side / max(image.width, image.height));
+      final width = max(1, (image.width * scale).round());
+      final height = max(1, (image.height * scale).round());
+      final pixels = await drawPixels(image, width, height, behind: behind);
       final picture = await _pack(pixels, width, height, bits);
       if (picture != null) return picture;
     }
@@ -70,14 +73,14 @@ Future<ThemePicture?> _pack(
   return png.length > maxBackdropBytes ? null : ThemePicture.check(png);
 });
 
-Future<(int, int, Uint8List)> _draw(
+/// The pixels of [image] in another size: red, green, blue and opacity for each, a byte
+/// each. [behind] shows where it is see-through.
+Future<Uint8List> drawPixels(
   ui.Image image,
-  int side,
-  ui.Color behind,
-) async {
-  final scale = min(1, side / max(image.width, image.height));
-  final width = max(1, (image.width * scale).round());
-  final height = max(1, (image.height * scale).round());
+  int width,
+  int height, {
+  required ui.Color behind,
+}) async {
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder)
     ..drawColor(behind, ui.BlendMode.src)
@@ -92,5 +95,5 @@ Future<(int, int, Uint8List)> _draw(
   drawing.dispose();
   final data = await small.toByteData();
   small.dispose();
-  return (width, height, data!.buffer.asUint8List());
+  return data!.buffer.asUint8List();
 }
