@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ use crate::{
     game_news,
     game_votes::{self, GameVote},
     incidents::{self, WriteUp},
+    later,
     link_previews::{self, Preview},
     log::Entry,
     overrides::Place,
@@ -989,6 +990,8 @@ pub struct Parts {
     was_decided: bool,
     /// The channel and id of each timeline that has one of them.
     incidents: Vec<(Uuid, Uuid)>,
+    /// Who kept one of them for later.
+    kept_by: HashSet<Uuid>,
 }
 
 /// Erases everything that hangs on these messages, once they are deleted ones. It leaves what a
@@ -1018,11 +1021,13 @@ pub async fn erase_parts(db: &mut PgConnection, messages: &[Uuid]) -> Result<Par
         tasks: tasks::forget_messages(db, messages).await?,
         was_decided: decisions::forget_messages(db, messages).await?,
         incidents: incidents::with_messages(db, messages).await?,
+        kept_by: later::forget_messages(db, messages).await?,
     })
 }
 
 impl Parts {
-    /// Tells everyone about the tasks, timelines and decisions that changed with messages of this channel.
+    /// Tells everyone about the tasks, timelines and decisions that changed with messages of this
+    /// channel, and whoever kept one for later about their list.
     pub async fn announce(
         &self,
         db: &mut PgConnection,
@@ -1037,6 +1042,9 @@ impl Parts {
         }
         if self.was_decided {
             events::emit(db, server_id, Event::DecisionsChanged { channel }).await?;
+        }
+        for &person in &self.kept_by {
+            events::tell_person(db, person, Personal::LaterChanged).await?;
         }
         Ok(())
     }
@@ -1067,6 +1075,54 @@ pub async fn mark_read(
     .await?;
     if let Some(seq) = read {
         let change = Personal::ChannelRead { channel_id, seq };
+        events::tell_person(&mut tx, caller.user_id, change).await?;
+        tx.commit().await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sets how far the person has read back to just before this message: in its thread if it is a
+/// reply, and in its channel otherwise. Never moves forwards, because then something in between
+/// would count as read that they never saw.
+pub async fn mark_unread(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    if message.deleted {
+        return Err(Error::NotFound);
+    }
+    if message.is_closed() {
+        return Err(Error::Conflict("Open this talk first, to mark something in it as unread."));
+    }
+    let before = message.seq - 1;
+    if let Some(root_id) = message.thread_root_id {
+        threads::mark_unread(&mut tx, &access, root_id, before).await?;
+        tx.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if message.is_stream {
+        return Err(Error::Conflict("A stream is never unread, only what people write about it."));
+    }
+    // Without a marker, they read nothing since they joined.
+    let read: Option<i64> = sqlx::query_scalar(
+        "UPDATE read_markers r SET seq = greatest($3, m.joined_seq),
+             seen_seq = greatest(r.seq, r.seen_seq)
+         FROM members m
+         WHERE r.user_id = $1 AND r.channel_id = $2 AND m.user_id = $1 AND m.server_id = $4
+             AND r.seq > greatest($3, m.joined_seq)
+         RETURNING r.seq",
+    )
+    .bind(caller.user_id)
+    .bind(message.channel_id)
+    .bind(before)
+    .bind(access.server_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(seq) = read {
+        let change = Personal::ChannelRead { channel_id: message.channel_id, seq };
         events::tell_person(&mut tx, caller.user_id, change).await?;
         tx.commit().await?;
     }
