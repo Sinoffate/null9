@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
@@ -142,6 +144,42 @@ void main() {
     // Little moves, so it does not need more.
     expect(limit(kbps: 900, goal: 6000), isNull);
     expect(limit(kbps: 5800, goal: null), isNull);
+  });
+
+  test('what arrives by itself gives null for as long as nothing comes', () {
+    fakeAsync((time) {
+      final counts = StreamController<List<StatsReport>>.broadcast();
+      final seen = <StreamDetails?>[];
+      var isOver = false;
+      void arrive() => counts.add([
+        _report('outbound-rtp', {'bytesSent': 1000}),
+      ]);
+      measureCounts(counts.stream)
+          .listen(seen.add, onDone: () => isOver = true);
+      for (var second = 0; second < 5; second++) {
+        arrive();
+        time.elapse(const Duration(seconds: 1));
+      }
+      expect(seen, hasLength(5));
+      expect(seen, everyElement(isNotNull));
+      seen.clear();
+      time.elapse(const Duration(seconds: 30));
+      expect(seen.length, inInclusiveRange(11, 13));
+      expect(seen, everyElement(isNull));
+      arrive();
+      time.flushMicrotasks();
+      expect(seen.last, isNotNull);
+      unawaited(counts.close());
+      time.flushMicrotasks();
+      expect(isOver, isTrue);
+      expect(time.pendingTimers, isEmpty);
+
+      final others = StreamController<List<StatsReport>>.broadcast();
+      unawaited(measureCounts(others.stream).listen((_) {}).cancel());
+      time.flushMicrotasks();
+      expect(others.hasListener, isFalse);
+      expect(time.pendingTimers, isEmpty);
+    });
   });
 
   test('it asks only while someone listens, and survives an error', () {

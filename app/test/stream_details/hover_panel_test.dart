@@ -14,6 +14,7 @@ void main() {
     WidgetTester tester, {
     Alignment at = Alignment.topRight,
     int lines = 1,
+    bool isAbove = false,
   }) async {
     log = [];
     await tester.pumpWidget(
@@ -29,6 +30,7 @@ void main() {
                   label: 'Details',
                   icon: Icons.info_outline,
                   onOpen: log.add,
+                  isAbove: isAbove,
                   builder: (_) => Column(
                     children: [
                       const Text('inside'),
@@ -150,6 +152,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(node.hasFocus, isTrue);
     expect(panel, findsNothing);
+  });
+
+  testWidgets('it can leave free what is below, and scrolls', (tester) async {
+    await show(tester, at: const Alignment(1, -0.5), lines: 40, isAbove: true);
+    await tester.tap(icon);
+    await tester.pumpAndSettle();
+    final inside = find.ancestor(
+      of: panel,
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(
+      tester.getRect(inside).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(HoverPanel)).top),
+    );
+    expect(tester.getRect(inside).top, greaterThanOrEqualTo(0));
+    await tester.ensureVisible(find.text('line 39'));
+    await tester.pumpAndSettle();
+    expect(find.text('line 39').hitTestable(), findsOneWidget);
   });
 
   testWidgets('something inside can be used', (tester) async {

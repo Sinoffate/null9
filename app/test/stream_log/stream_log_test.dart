@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
@@ -126,6 +129,35 @@ void main() {
       final one = log.summaries.single.picture!.times.single;
       expect(one.trouble, PictureTrouble.lostConnection);
       expect(one.length, const Duration(seconds: 20));
+    });
+  });
+
+  test('so is one of the program that sends for a graphics card', () {
+    timed((time) {
+      final counts = StreamController<List<StatsReport>>.broadcast();
+      calls.streaming.says = () => measureCounts(counts.stream);
+      begin(time);
+      watchedBy(['mako:1']);
+      void send({required int seconds}) {
+        for (var second = 0; second < seconds; second++) {
+          counts.add([
+            StatsReport('out', 'outbound-rtp', 0, {'bytesSent': 1000}),
+          ]);
+          time.elapse(const Duration(seconds: 1));
+        }
+      }
+
+      send(seconds: 60);
+      // It says nothing at all meanwhile.
+      become(StreamPhase.reconnecting);
+      time.elapse(const Duration(seconds: 30));
+      become(StreamPhase.live);
+      send(seconds: 60);
+      end();
+      final one = log.summaries.single.picture!.times.single;
+      expect(one.trouble, PictureTrouble.lostConnection);
+      expect(one.length.inSeconds, inInclusiveRange(27, 32));
+      unawaited(counts.close());
     });
   });
 

@@ -98,6 +98,8 @@ class StreamingPanel extends StatelessWidget {
                   sharer: null,
                   colour: palette.listText,
                   isSmall: Theme.of(context).platform != TargetPlatform.android,
+                  // "Encrypted" and "Stop streaming" are below.
+                  isAbove: true,
                   measure: measure,
                   viewers: StreamViewers(
                     session: session,

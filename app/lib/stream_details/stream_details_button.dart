@@ -17,6 +17,7 @@ class StreamDetailsButton extends StatelessWidget {
     this.viewers,
     this.showsCount = false,
     this.isSmall = false,
+    this.isAbove = false,
     this.colour,
     this.onHold,
   });
@@ -35,6 +36,9 @@ class StreamDetailsButton extends StatelessWidget {
 
   /// As for [HoverPanel].
   final bool isSmall;
+
+  /// As for [HoverPanel].
+  final bool isAbove;
   final Color? colour;
 
   /// Hears whether the details are open.
@@ -49,6 +53,7 @@ class StreamDetailsButton extends StatelessWidget {
     text: showsCount ? viewersInWords(viewers!.viewersNow().length) : null,
     colour: colour,
     isSmall: isSmall,
+    isAbove: isAbove,
     onOpen: onHold,
     builder: (context) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

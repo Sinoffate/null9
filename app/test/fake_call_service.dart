@@ -145,12 +145,16 @@ class FakeStreaming implements Streaming {
   StreamDetails? details;
   bool canMeasure = true;
 
+  /// Set to have it say by itself how it does, as the share part does.
+  Stream<StreamDetails?> Function()? says;
+
   /// Whether someone asks how it does.
   bool isMeasured = false;
 
   @override
   Stream<StreamDetails?>? measure({required Duration every}) {
     if (!canMeasure) return null;
+    if (says case final says?) return says();
     late final StreamController<StreamDetails?> looks;
     Timer? timer;
     looks = StreamController(

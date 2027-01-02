@@ -298,14 +298,42 @@ Stream<StreamDetails?> measureStream({
   return details.stream;
 }
 
-/// The same for a program of its own, whose [counts] arrive by themselves while it sends.
+/// The same for a program of its own, whose [counts] arrive by themselves while it sends. Ends
+/// with them.
 Stream<StreamDetails?> measureCounts(Stream<List<StatsReport>> counts) {
   final meter = StreamMeter(isMine: true);
   final clock = Stopwatch()..start();
-  return counts
-      .map<StreamDetails?>((newest) => meter.read(newest, clock.elapsed))
-      .timeout(
-        const Duration(milliseconds: 2500),
-        onTimeout: (details) => details.add(null),
+  late final StreamController<StreamDetails?> details;
+  StreamSubscription<List<StatsReport>>? arriving;
+  Timer? silence;
+
+  // Again and again, because whoever listens counts how long nothing went out.
+  void wait() {
+    silence?.cancel();
+    silence = Timer.periodic(
+      const Duration(milliseconds: 2500),
+      (_) => details.add(null),
+    );
+  }
+
+  details = StreamController(
+    onListen: () {
+      wait();
+      arriving = counts.listen(
+        (newest) {
+          wait();
+          details.add(meter.read(newest, clock.elapsed));
+        },
+        onDone: () {
+          silence?.cancel();
+          unawaited(details.close());
+        },
       );
+    },
+    onCancel: () {
+      silence?.cancel();
+      unawaited(arriving?.cancel());
+    },
+  );
+  return details.stream;
 }

@@ -579,6 +579,24 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('on a phone, the details leave free how to stop', (tester) async {
+    await open(tester, size: _phone);
+    calls.streaming.state.value = const StreamState(
+      phase: StreamPhase.live,
+      channelId: 'workshop',
+      streamId: 'mine',
+      isEncrypted: true,
+    );
+    calls.streaming.details = const StreamDetails(isMine: true, kbps: 4800);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.info_outline).first);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Connection').hitTestable(), findsOneWidget);
+    for (final free in ['Encrypted', 'Stop streaming']) {
+      expect(find.text(free).hitTestable(), findsOneWidget, reason: free);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   _testDesktop('starting one asks for the encoder too, and keeps it', (
     tester,
   ) async {

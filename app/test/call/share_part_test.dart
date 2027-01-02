@@ -367,7 +367,7 @@ void main() {
           expect(seen.last!.usesHardware, usesHardware);
           // Nothing goes out any more.
           time.elapse(const Duration(seconds: 5));
-          expect(seen, [isNotNull, isNotNull, isNull]);
+          expect(seen, [isNotNull, isNotNull, isNull, isNull]);
           measuring.cancel();
         });
       });

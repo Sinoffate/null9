@@ -87,6 +87,8 @@ class OwnSharePanel extends StatelessWidget {
                   StreamDetailsButton(
                     sharer: null,
                     colour: palette.listText,
+                    // "Stop" and the buttons of the call are below.
+                    isAbove: true,
                     measure: () => session.calls.detailsOf(share),
                     viewers: StreamViewers(
                       session: session,

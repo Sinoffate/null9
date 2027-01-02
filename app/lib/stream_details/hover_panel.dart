@@ -21,6 +21,7 @@ class HoverPanel extends StatefulWidget {
     this.colour,
     this.onOpen,
     this.isSmall = false,
+    this.isAbove = false,
   });
 
   /// What a screen reader calls the icon. There is no tooltip, because the panel would
@@ -44,8 +45,21 @@ class HoverPanel extends StatefulWidget {
   /// Whether it is no higher than a line of text. Too small for a finger.
   final bool isSmall;
 
+  /// Whether it always opens above the icon, because what is below may not be covered.
+  final bool isAbove;
+
   @override
   State<HoverPanel> createState() => _HoverPanelState();
+}
+
+/// What a [HoverPanel] inside it leaves free on a phone, if it opens above.
+class NeverCovered extends StatelessWidget {
+  const NeverCovered({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 class _HoverPanelState extends State<HoverPanel> {
@@ -186,7 +200,25 @@ class _HoverPanelState extends State<HoverPanel> {
     ),
   );
 
-  /// Below the icon, or above it where there is more room, and never outside the window.
+  /// How far the icon is below the top of what may not be covered. Only on a phone, because a
+  /// mouse could not get from the icon to a panel that is further away.
+  double _belowTop() {
+    if (!widget.isAbove ||
+        Theme.of(context).platform != TargetPlatform.android) {
+      return 0;
+    }
+    RenderObject? whole;
+    context.visitAncestorElements((element) {
+      if (element.widget is! NeverCovered) return true;
+      whole = element.findRenderObject();
+      return false;
+    });
+    final icon = context.findRenderObject();
+    if (whole == null || icon is! RenderBox) return 0;
+    return max(0, icon.localToGlobal(Offset.zero, ancestor: whole).dy);
+  }
+
+  /// Below the icon, or above it where there is more room or [HoverPanel.isAbove], and never outside the window.
   Widget _place(BuildContext context, OverlayChildLayoutInfo info) {
     final palette = context.palette;
     final room = info.overlaySize;
@@ -200,12 +232,13 @@ class _HoverPanelState extends State<HoverPanel> {
       max(_margin, room.width - width - _margin),
     );
     final below = room.height - icon.bottom - _margin;
-    final isBelow = below >= icon.top - _margin;
+    final top = icon.top - _belowTop();
+    final isBelow = !widget.isAbove && below >= icon.top - _margin;
     return Positioned(
       left: left.toDouble(),
       width: width,
       top: isBelow ? icon.bottom : null,
-      bottom: isBelow ? null : room.height - icon.top,
+      bottom: isBelow ? null : room.height - top,
       child: TapRegion(
         groupId: this,
         child: MouseRegion(
@@ -215,7 +248,7 @@ class _HoverPanelState extends State<HoverPanel> {
             onPointerDown: (_) => _isPinned = true,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: max(0, isBelow ? below : icon.top - _margin),
+                maxHeight: max(0, isBelow ? below : top - _margin),
               ),
               child: Material(
                 color: palette.panel,
