@@ -24,6 +24,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
 | Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, who has a camera on, and when | Encrypted in transit | Yes |
+| How many game nights a voice channel with a [pet](server-api.md#pets) had, and when the last one counted | Encrypted in transit, stored on your server without who was there. Apps get only the number | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | Reactions to a stream, and who sends them | Encrypted in transit, never stored or logged | Yes. Other people only see how many there were |
 | The ping and packet loss of people in a call, rounded | Encrypted in transit, never stored or logged. Only the owner and administrators of the server get them | Yes, during the call |
@@ -38,6 +39,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | [Bingo](server-api.md#bingo): the list, the cards and what is marked | Encrypted in transit, never stored or logged. Only people with an account in the call or watching the stream get anything. Each person gets their own card, and of the others only how many marked a thing. People who only watch are named once they call bingo | Yes, until 10 minutes after the last mark. The server shuffles the cards |
 | [Dice and turns](server-api.md#dice-and-turns) in a call | Encrypted in transit, never stored or logged. Only people in the call get them, and a hidden roll only the game master who made it | Yes, during the call. The server rolls the dice |
 | Who is friends with whom, and who asked | Encrypted in transit, stored on your server. Only the two people are told | Yes |
+| What someone ticked off in the list of what they missed | Encrypted in transit, stored on your server for 30 days. Nobody else is told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
 | [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
@@ -392,10 +394,10 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft and Factorio. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
-- **It only reads,** and only small files with facts about a mod. It never runs or writes anything.
+- **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
   Everything is unpacked in memory.
 - **A reader of its own.** The one for shared saves takes only zip files that Null9 made. Most
   mods are written by Java or other programs, which it refuses. This one goes by the list at the end of the zip
@@ -448,6 +450,21 @@ and so can everyone who can read the channel. The app says so each time someone 
   loudspeakers, the microphone can still pick it up, as it does any sound in the room.
 - **The file says only its length and what was said,** not the device or the system. Its name has
   the length, so that an older app shows it too.
+
+## The photo wall
+
+People can put pictures from the channels of a server on its photo wall.
+
+- **Nobody sees more than before.** A picture stays in its message. The server shows it on the wall
+  only to people who can see that channel now, and leaves no gap for the others. A picture from a
+  private message can't go there.
+- **The server goes by the name of a file,** and never looks into it. The app checks a picture before
+  it draws it, as in a channel.
+- **The person who posted it is told,** and can take it off. Nobody else can put it back then.
+- **Anyone who can see a picture can say that it shows them,** which takes it off for good. Nobody has
+  to prove it, so each person can do it for 20 pictures, then 20 a day. The server keeps who it was in memory
+  for 15 seconds, so that they can undo it. The server's log says that it happened, and not who it was.
+- A moderator who takes off a picture of someone else is in the server's log.
 
 ## Trouble with the microphone
 

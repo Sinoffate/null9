@@ -22,6 +22,7 @@ use crate::{
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    pets::{self, Pet},
     place_roles::{self, Settings},
     previews::{self, Trial},
     slow_mode,
@@ -116,6 +117,9 @@ pub struct Channel {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     incident: Option<Incident>,
+    /// Only a voice channel can have one.
+    #[sqlx(skip)]
+    pet: Option<Pet>,
 }
 
 #[derive(Deserialize)]
@@ -245,8 +249,10 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
     let mut incidents = incidents::among(&mut *db, access, &ids).await?;
+    let mut pets = pets::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
     for channel in &mut channels {
+        channel.pet = pets.remove(&channel.id);
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
         channel.temporary = temporary.remove(&channel.id);
         channel.incident = incidents.remove(&channel.id);
@@ -489,6 +495,7 @@ pub async fn create(
         removed: false,
         temporary,
         incident: None,
+        pet: None,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }

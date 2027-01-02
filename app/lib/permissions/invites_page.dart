@@ -21,17 +21,21 @@ class InviteRolePicker extends StatefulWidget {
     super.key,
     required this.session,
     required this.onChanged,
+    this.roleId,
   });
 
   final Session session;
   final ValueChanged<String?> onChanged;
+
+  /// The role that is chosen at first. Null for none.
+  final String? roleId;
 
   @override
   State<InviteRolePicker> createState() => _InviteRolePickerState();
 }
 
 class _InviteRolePickerState extends State<InviteRolePicker> {
-  String? _roleId;
+  late String? _roleId = widget.roleId;
 
   @override
   Widget build(BuildContext context) {

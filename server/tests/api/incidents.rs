@@ -745,6 +745,7 @@ const REFUSED: &[&str] = &[
     "PUT /messages/{message}/reactions",
     "PUT /messages/{message}/pin",
     "DELETE /messages/{message}/pin",
+    "PUT /messages/{message}/wall",
     "POST /channels/{channel}/tasks",
     "PATCH /tasks/{task}",
     "POST /channels/{channel}/counters",
@@ -805,6 +806,8 @@ const STILL_WORKS: &[&str] = &[
     "POST /incidents/{incident}/end",
     "POST /incidents/{incident}/open-again",
     // Only in voice channels.
+    "PUT /channels/{channel}/pet",
+    "DELETE /channels/{channel}/pet",
     "PATCH /channels/{channel}/temporary",
     "POST /channels/{channel}/call",
     "POST /channels/{channel}/whisper",
@@ -953,6 +956,14 @@ fn every_address_that_writes_to_a_channel_is_known_here() {
     }
 }
 
+/// Sends a message with a picture, and answers with its id.
+async fn with_picture(who: &Client, channel: &str) -> String {
+    let file = who.announce(channel, "a.png", 5).await;
+    assert_eq!(who.upload(&file, b"hello".to_vec()).await, 204);
+    let message = json!({ "body": "x", "file_ids": [file] });
+    text(&who.post_message(channel, message).await.ok(201)["id"])
+}
+
 #[sqlx::test]
 async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     let s = Scene::start(db).await;
@@ -970,10 +981,11 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     // Something of each kind to change, for the owner and an administrator.
     let mut sets = Vec::new();
     for who in [ann, &gus] {
-        let message = text(&who.say(channel, "x").await["id"]);
+        let message = with_picture(who, channel).await;
         let reaction = json!({ "emoji": "👍", "reacted": true });
         who.put(&format!("/messages/{message}/reactions"), reaction).await.ok(200);
-        let pinned = text(&who.say(channel, "pinned").await["id"]);
+        let pinned = with_picture(who, channel).await;
+        who.put(&format!("/messages/{pinned}/wall"), json!({ "up": true })).await.ok(200);
         who.put(&format!("/messages/{pinned}/pin"), Value::Null).await.ok(200);
         let body = json!({ "title": "x", "assigned_to": who.id });
         let task = who.post(&format!("/channels/{channel}/tasks"), body).await.ok(201);
@@ -1065,6 +1077,11 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
             ("PUT /messages/{message}/pin", format!("/messages/{message}/pin"), Value::Null),
             ("DELETE /messages/{message}/pin", format!("/messages/{pinned}/pin"), Value::Null),
             (
+                "PUT /messages/{message}/wall",
+                format!("/messages/{message}/wall"),
+                json!({ "up": true }),
+            ),
+            (
                 "POST /channels/{channel}/tasks",
                 format!("/channels/{channel}/tasks"),
                 json!({ "title": "y" }),
@@ -1151,7 +1168,8 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
     typing.say(json!({ "type": "typing", "channel_id": channel })).await;
 
     // Deleting still works.
-    for (who, message, _, task, counter, cup, file, entry, poll, _) in &sets {
+    for (who, message, pinned, task, counter, cup, file, entry, poll, _) in &sets {
+        who.put(&format!("/messages/{pinned}/wall"), json!({ "up": false })).await.ok(200);
         let no_vote = json!({ "answers": [] });
         who.put(&format!("/messages/{poll}/vote"), no_vote).await.ok(200);
         who.delete(&format!("/tasks/{}", text(&task["id"]))).await.ok(204);

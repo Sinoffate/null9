@@ -46,6 +46,10 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("boards.opened_by", "emptied"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("caught_up_mentions.user_id", "goes with the row"),
+    ("caught_up_polls.user_id", "goes with the row"),
+    ("caught_up_servers.user_id", "goes with the row"),
+    ("caught_up_threads.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
@@ -192,6 +196,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
+    ("wall.put_by", "emptied. The picture is someone else's"),
     ("whisper_blocks.blocked_id", "goes with the row"),
     ("whisper_blocks.user_id", "goes with the row"),
 ];
@@ -212,9 +217,14 @@ const OTHERS: &str = "
     boards: id channel_id grid is_open kept last_position created_at opened_at
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
+    caught_up_mentions: message_id at
+    caught_up_polls: message_id at
+    caught_up_servers: server_id seq at
+    caught_up_threads: root_id seq at
     certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position parent_id follows_parent
     channel_notify: channel_id server_id level muted
+    channel_pets: channel_id name kind game_nights last_counted_at
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds allows_visitors form_only
     event_notices: event_id id kind old_starts_at told
@@ -239,7 +249,7 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup shelf_of section_id
-    hidden_messages: message_id report_id emoji free_times
+    hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
@@ -336,6 +346,7 @@ const OTHERS: &str = "
     two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
         accepts_pokes event_reminders who_may_write connect_directly name_effect frame
+    wall: file_id for_good put_at stays_off seen
 ";
 
 fn others() -> Vec<String> {
@@ -448,7 +459,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     // The name too, because the search index splits some ids into pieces.
     let ask = format!("ask zanzibar, <@{}>", zan.id);
     let mention = json!({ "body": ask, "thread_root_id": root });
-    ann.post_message(channel, mention).await.ok(201);
+    let asked = text(&ann.post_message(channel, mention).await.ok(201)["id"]);
+    let tick = format!("/me/catch-up/mentions/{asked}");
+    zan.put(&tick, json!({ "seen": true })).await.ok(204);
+    zan.put(&format!("/me/catch-up/threads/{root}"), json!({ "seq": 1000 })).await.ok(204);
+    let all_seen = json!({ "servers": { id: { "seq": 1 } } });
+    zan.put("/me/catch-up/servers", all_seen).await.ok(204);
     for (message, person) in [(&theirs, zan), (&root, ann)] {
         let body = json!({ "emoji": "👍", "reacted": true });
         person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
@@ -458,6 +474,8 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let poll = json!({ "answers": answers, "several": false, "minutes": 60 });
         let poll = json!({ "body": "a poll", "poll": poll });
         let poll = text(&maker.post_message(channel, poll).await.ok(201)["id"]);
+        let tick = json!({ "seen": true });
+        voter.put(&format!("/me/catch-up/polls/{poll}"), tick).await.ok(204);
         let answer = json!({ "answers": [0] });
         voter.put(&format!("/messages/{poll}/vote"), answer).await.ok(200);
         let question = free_times::ask(maker, channel).await;
@@ -541,6 +559,15 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let mut calling = Phone::private(zan, &pair).await;
     calling.join().await;
     calling.hear_of("call_create_group").await;
+
+    // A picture of someone else that they put on the wall, and one of their own.
+    for person in [ann, zan] {
+        let picture = person.announce(channel, "a.png", 5).await;
+        assert_eq!(person.upload(&picture, b"hello".to_vec()).await, 204);
+        let sent = person.post_message(channel, json!({ "file_ids": [picture] })).await.ok(201);
+        let wall = format!("/messages/{}/wall", text(&sent["id"]));
+        zan.put(&wall, json!({ "up": true })).await.ok(200);
+    }
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
@@ -732,6 +759,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(left, [0]);
+    // Ann's picture is still on the wall. Hers is the only file left, so it goes last.
+    let on_wall: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT w.put_by, f.message_id FROM wall w JOIN files f ON f.id = w.file_id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!((on_wall.len(), on_wall[0].0), (1, None));
+    ann.delete(&format!("/messages/{}", on_wall[0].1)).await.ok(204);
     wait_until_empty(&server.files).await;
 
     // Theirs is gone, and the one that they called off stays that way.
