@@ -34,6 +34,7 @@ const commandNames = {
   'streams',
   'threads',
   'time',
+  'timer',
   'tournaments',
   'undeafen',
   'unmute',

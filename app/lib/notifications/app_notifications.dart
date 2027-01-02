@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../timer/call_timers.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../channel_copy/channel_copies.dart';
@@ -315,6 +316,7 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.timer.news.listen(_onTimer),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.readyMatches.listen(_onMatch),
@@ -650,6 +652,14 @@ class AppNotifications {
       LiveNews(stream, isNamed: !_app.streamerMode.isOn, isAsked: isAsked),
     ];
     _liveNews.value = all.sublist(max(0, all.length - _mostCards));
+  }
+
+  /// Tells someone who is looking at another app that the time is up.
+  void _onTimer(TimerNews news) {
+    if (news != TimerNews.timeUp || _isInFront() || phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.timeIsUp());
   }
 
   /// The person closed the window about their pokes.
