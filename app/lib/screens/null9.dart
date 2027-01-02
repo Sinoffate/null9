@@ -12,6 +12,9 @@ import '../invites/invite_question.dart';
 import '../keep_light/stillness.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../own_login/paused_cover.dart';
+import '../picture_words/outgoing_words.dart';
+import '../picture_words/words_scope.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -43,6 +46,7 @@ class Null9 extends StatefulWidget {
     this.streamWindows,
     this.voiceWidgets,
     this.frame,
+    this.words,
   });
 
   final AppModel app;
@@ -62,6 +66,9 @@ class Null9 extends StatefulWidget {
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
+  /// Null reads no words in pictures.
+  final WordsReader? words;
+
   @override
   State<Null9> createState() => _Null9State();
 }
@@ -74,7 +81,7 @@ class _Null9State extends State<Null9> {
       settings: widget.settings,
       child: Stillness(
         isLight: widget.settings.keepsLight,
-        child: _app(context),
+        child: WordsScope(reader: widget.words, child: _app(context)),
       ),
     ),
   );
@@ -162,14 +169,18 @@ class _Null9State extends State<Null9> {
               session: session,
               player: SoundPlayer.forThisSystem(),
             ),
-            child: HomeScreen(
+            child: PausedCover(
               key: ObjectKey(session),
               app: app,
               session: session,
-              settings: settings,
-              updates: updates,
-              notifications: notifications,
-              voiceWidgets: widget.voiceWidgets,
+              child: HomeScreen(
+                app: app,
+                session: session,
+                settings: settings,
+                updates: updates,
+                notifications: notifications,
+                voiceWidgets: widget.voiceWidgets,
+              ),
             ),
           );
           return UpdateQuestion(

@@ -7,8 +7,11 @@ import 'package:voice_messages/voice_messages.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../keep_light/waiting.dart';
+import '../picture_words/sent_words.dart';
 import '../profiles/person_picture.dart';
-import '../screens/parts.dart' show Problem;
+import '../screens/menu_gestures.dart';
+import '../screens/menu_parts.dart';
+import '../screens/parts.dart' show Problem, dayInWords;
 import '../sound_packs/pack_card.dart';
 import '../sound_packs/sound_pack.dart';
 import '../sound_packs/sound_packs.dart';
@@ -47,14 +50,17 @@ String sizeText(int bytes) {
 /// Whether a file calls itself a picture that is small enough to load. Only its content
 /// proves that it is one.
 bool mayBePicture(SharedFile file) =>
-    file.size <= maxImageBytes &&
+    isNamedLikePicture(name: file.name, size: file.size);
+
+bool isNamedLikePicture({required String name, required int size}) =>
+    size <= maxImageBytes &&
     const {
       'jpg',
       'jpeg',
       'png',
       'gif',
       'webp',
-    }.contains(file.name.split('.').last.toLowerCase());
+    }.contains(name.split('.').last.toLowerCase());
 
 /// The files that came with a message. Pictures, themes, sound packs, text and voice
 /// messages show as what they are.
@@ -66,6 +72,7 @@ class FileList extends StatelessWidget {
     this.author,
     this.linkTo,
     this.saver = const SystemFileSaver(),
+    this.words,
   });
 
   final FileSource api;
@@ -79,14 +86,26 @@ class FileList extends StatelessWidget {
 
   final FileSaver saver;
 
+  /// Leads to the words in the pictures. Null where the server has none.
+  final SentWords? words;
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
     children: [
       for (final file in files)
-        if (mayBePicture(file))
-          _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
+        if (file.isGone)
+          FileRow(file, note: 'No longer on the server')
+        else if (mayBePicture(file))
+          _Picture(
+            key: ValueKey(file.id),
+            api: api,
+            file: file,
+            saver: saver,
+            author: author,
+            words: FileSettings.of(context)?.triesLater ?? false ? words : null,
+          )
         else if (mayBeTheme(file))
           _Theme(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else if ((
@@ -129,23 +148,26 @@ class FileList extends StatelessWidget {
             save: SaveFileButton(api, file, saver: saver),
           )
         else
-          FileRow(file, save: SaveFileButton(api, file, saver: saver)),
+          FileRow(
+            file,
+            note: switch (file.loadBy) {
+              final day? when day.isAfter(DateTime.now()) =>
+                'Save it before ${dayInWords(day)}',
+              _? => 'No longer on the server. Another device may have it',
+              null => null,
+            },
+            save: SaveFileButton(api, file, saver: saver),
+          ),
     ],
   );
 }
 
 /// A file as its name and size.
 class FileRow extends StatelessWidget {
-  const FileRow(
-    this.file, {
-    super.key,
-    required this.save,
-    this.note,
-    this.action,
-  });
+  const FileRow(this.file, {super.key, this.save, this.note, this.action});
 
   final SharedFile file;
-  final Widget save;
+  final Widget? save;
   final String? note;
   final Widget? action;
 
@@ -178,10 +200,36 @@ class FileRow extends StatelessWidget {
             ),
           ),
           ?action,
-          save,
+          ?save,
         ],
       ),
     );
+  }
+}
+
+/// Saves a file where the person wants it, and answers with what to tell them. Null if they
+/// picked no place.
+Future<String?> _saveFile(
+  FileSource api,
+  SharedFile file,
+  FileSaver saver, {
+  void Function(int received)? onProgress,
+}) async {
+  try {
+    final isSaved = await saver.save(
+      file.name,
+      (target) => api.downloadFile(
+        file.id,
+        target,
+        size: file.size,
+        onProgress: onProgress,
+      ),
+    );
+    return isSaved ? '${file.name} is saved.' : null;
+  } on ApiException catch (error) {
+    return '${file.name} was not saved. ${error.message}';
+  } on IOException {
+    return '${file.name} could not be saved there.';
   }
 }
 
@@ -213,25 +261,14 @@ class _SaveFileButtonState extends State<SaveFileButton> {
       _isBusy = true;
       _progress = 0;
     });
-    String? result;
-    try {
-      final isSaved = await widget.saver.save(
-        file.name,
-        (target) => widget.api.downloadFile(
-          file.id,
-          target,
-          size: file.size,
-          onProgress: (received) {
-            if (mounted) setState(() => _progress = received / file.size);
-          },
-        ),
-      );
-      if (isSaved) result = '${file.name} is saved.';
-    } on ApiException catch (error) {
-      result = '${file.name} was not saved. ${error.message}';
-    } on IOException {
-      result = '${file.name} could not be saved there.';
-    }
+    final result = await _saveFile(
+      widget.api,
+      file,
+      widget.saver,
+      onProgress: (received) {
+        if (mounted) setState(() => _progress = received / file.size);
+      },
+    );
     if (mounted) setState(() => _isBusy = false);
     if (result != null) {
       messenger.showSnackBar(SnackBar(content: Text(result)));
@@ -270,11 +307,15 @@ class _Picture extends StatefulWidget {
     required this.api,
     required this.file,
     required this.saver,
+    required this.author,
+    required this.words,
   });
 
   final FileSource api;
   final SharedFile file;
   final FileSaver saver;
+  final String? author;
+  final SentWords? words;
 
   @override
   State<_Picture> createState() => _PictureState();
@@ -288,8 +329,88 @@ class _PictureState extends State<_Picture> {
 
   void _ask() => setState(() => _asked++);
 
+  final _menu = MenuController();
+  final _anchor = GlobalKey();
+
+  /// Shows the words in the picture. Null if there are none.
+  void Function(BuildContext context)? get _showWords => switch (widget.words) {
+    final words? when widget.file.hasWords => (context) => unawaited(
+      showSentWords(
+        context,
+        words: words,
+        fileId: widget.file.id,
+        author: widget.author,
+      ),
+    ),
+    _ => null,
+  };
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await _saveFile(widget.api, widget.file, widget.saver);
+    if (result != null) {
+      messenger.showSnackBar(SnackBar(content: Text(result)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final picture = _picture(context);
+    final isFound = widget.words?.found.contains(widget.file.id) ?? false;
+    if (!isFound) return picture;
+    final colour = context.palette.muted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        picture,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Icon(Icons.document_scanner_outlined, size: 16, color: colour),
+            Flexible(
+              child: Text(
+                'Found in a picture',
+                style: TextStyle(fontSize: 14, color: colour),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// A menu for a picture with words.
+  Widget _withMenu(Widget picture) {
+    final showWords = _showWords;
+    if (showWords == null) return picture;
+    return MenuGestures(
+      onOpen: (position) {
+        final box = _anchor.currentContext!.findRenderObject()! as RenderBox;
+        _menu.open(position: box.globalToLocal(position));
+      },
+      child: MenuAnchor(
+        key: _anchor,
+        controller: _menu,
+        menuChildren: [
+          MenuRow(
+            icon: Icons.download_outlined,
+            text: 'Save the picture',
+            onPressed: () => unawaited(_save()),
+          ),
+          MenuRow(
+            icon: Icons.document_scanner_outlined,
+            text: 'Words in this picture',
+            onPressed: () => showWords(context),
+          ),
+        ],
+        child: picture,
+      ),
+    );
+  }
+
+  Widget _picture(BuildContext context) {
     final file = widget.file;
     final save = SaveFileButton(widget.api, file, saver: widget.saver);
     if (!FileSettings.loadsPictures(context) && _asked == 0) {
@@ -338,32 +459,41 @@ class _PictureState extends State<_Picture> {
         }
         PictureMotionControl.sawFrame(context, frame, of: picture.frames);
         final isMoving = button != null && picture.isMoving;
-        final shown = Semantics(
-          label: 'Picture ${file.name}. Open larger',
-          button: true,
-          child: Material(
-            color: palette.panel,
-            borderRadius: palette.corners,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => showDialog<void>(
-                context: context,
-                builder: (_) =>
-                    _LargePicture(api: widget.api, file: file, save: save),
-              ),
-              child: Padding(
-                // Leaves room to see that it has the focus.
-                padding: const EdgeInsets.all(3),
-                child: ConstrainedBox(
-                  // Even a picture one pixel wide can be pressed.
-                  constraints: BoxConstraints(
-                    // With room beside the button.
-                    minWidth: isMoving ? 96 : 48,
-                    minHeight: 48,
-                    maxWidth: _width,
-                    maxHeight: _height,
+        final showWords = _showWords;
+        final shown = _withMenu(
+          Semantics(
+            label: showWords == null
+                ? 'Picture ${file.name}. Open larger'
+                : 'Picture ${file.name}, with words. Open larger',
+            button: true,
+            child: Material(
+              color: palette.panel,
+              borderRadius: palette.corners,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => _LargePicture(
+                    api: widget.api,
+                    file: file,
+                    save: save,
+                    showWords: showWords,
                   ),
-                  child: image,
+                ),
+                child: Padding(
+                  // Leaves room to see that it has the focus.
+                  padding: const EdgeInsets.all(3),
+                  child: ConstrainedBox(
+                    // Even a picture one pixel wide can be pressed.
+                    constraints: BoxConstraints(
+                      // With room beside the button.
+                      minWidth: isMoving ? 96 : 48,
+                      minHeight: 48,
+                      maxWidth: _width,
+                      maxHeight: _height,
+                    ),
+                    child: image,
+                  ),
                 ),
               ),
             ),
@@ -511,11 +641,15 @@ class _LargePicture extends StatelessWidget {
     required this.api,
     required this.file,
     required this.save,
+    required this.showWords,
   });
 
   final FileSource api;
   final SharedFile file;
   final Widget save;
+
+  /// Null for a picture without words.
+  final void Function(BuildContext context)? showWords;
 
   Widget _show(Widget? button) {
     final picture = SharedPicture(api, file.id, maxSide: 4096);
@@ -547,6 +681,12 @@ class _LargePicture extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(file.name, overflow: TextOverflow.ellipsis)),
+              if (showWords case final showWords?)
+                IconButton(
+                  tooltip: 'Words in this picture',
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  onPressed: () => showWords(context),
+                ),
               save,
               IconButton(
                 autofocus: true,

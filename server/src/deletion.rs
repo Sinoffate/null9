@@ -168,6 +168,7 @@ pub async fn close(
         "DELETE FROM banners WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",
         "DELETE FROM statuses WHERE user_id = $1",
+        "DELETE FROM settings WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         "DELETE FROM sound_packs WHERE shared_by = $1",
         "DELETE FROM owner_changes WHERE $1 IN (old_owner_id, new_owner_id)",
@@ -239,6 +240,7 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         while !erase_some(db, server_id, user_id).await? {}
     }
     let mut tx = db.begin().await?;
+    lock_all_servers(&mut tx).await?;
     reports::forget(&mut tx, user_id).await?;
     for query in [
         // Moderators may have named the person in it.
@@ -252,6 +254,21 @@ pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
         sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+
+/// What is left of a person can be in any server, also in one that they left long ago. Without
+/// this, whoever deletes or changes such a server could wait for the erasing and it for them.
+/// It takes the servers in the same order as everything else.
+async fn lock_all_servers(db: &mut PgConnection) -> Result<()> {
+    for query in [
+        // While it waits for one that is busy for long, nobody can change the others. So it
+        // gives up soon, and `watch` tries again later.
+        "SET LOCAL lock_timeout = '2s'",
+        "SELECT FROM servers ORDER BY id FOR NO KEY UPDATE",
+    ] {
+        sqlx::query(query).execute(&mut *db).await?;
+    }
     Ok(())
 }
 

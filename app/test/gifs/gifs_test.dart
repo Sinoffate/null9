@@ -120,7 +120,7 @@ void main() {
       it.settings.triesNext = false;
       await it.open(tester);
       expect(find.byTooltip('Add an emoji'), findsNothing);
-      expect(it.session.mayOpen(const GifsPlace()), isFalse);
+      expect(it.session.mayOpen(const EmojiPlace()), isFalse);
       it.settings.triesNext = true;
       it.api.serverList = [
         serverWith(held: {'view_channel', 'send_messages'}),
@@ -129,7 +129,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapOn(tester, find.byTooltip('Add an emoji'));
       expect(find.text('GIFs'), findsNothing);
-      expect(it.session.mayOpen(const GifsPlace()), isFalse);
+      expect(it.session.mayOpen(const EmojiPlace()), isFalse);
     });
   });
 
@@ -264,7 +264,8 @@ void main() {
     final picker = _Picker();
 
     Future<void> openPage(WidgetTester tester) async {
-      await it.openSettings(tester, 'GIFs');
+      await it.openSettings(tester, 'Emoji and GIFs');
+      await tapOn(tester, find.text('GIFs'));
       final page = tester.element(find.byType(GifsPage));
       Navigator.of(page)
           .push(

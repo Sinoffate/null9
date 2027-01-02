@@ -199,6 +199,7 @@ fi
 
 echo "Null9 will be at https://$domain, with calls on $ip."
 echo "Start it with: docker compose up -d"
+echo "A minute later, see whether all is well with: ./check.sh"
 # An older server has its first account already.
 if [ "$is_new" = true ]; then
     echo

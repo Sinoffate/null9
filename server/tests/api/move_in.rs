@@ -385,6 +385,112 @@ async fn it_takes_what_the_app_sends(db: PgPool) {
     assert_eq!(names(&made, "channels").len(), 9);
 }
 
+/// What someone new with this role, or with none, may do in each channel that they see.
+async fn seen_with(s: &TestServer, ann: &Client, id: &str, role: &str) -> Vec<(String, Value)> {
+    let which = text(&details(ann, id).await["name"]);
+    let person = s.join(ann, id, &format!("{which}_{}", role.to_lowercase())).await;
+    if !role.is_empty() {
+        let role = text(&named(&details(ann, id).await, "roles", role)["id"]);
+        let path = format!("/servers/{id}/members/{}/roles/{role}", person.id);
+        ann.put(&path, Value::Null).await.ok(204);
+    }
+    let seen = details(&person, id).await;
+    let channels = seen["channels"].as_array().unwrap().iter();
+    let mut channels: Vec<_> =
+        channels.map(|one| (text(&one["name"]), one["permissions"].clone())).collect();
+    channels.sort_by(|a, b| a.0.cmp(&b.0));
+    channels
+}
+
+/// The app's own tests check that it writes this file.
+fn ready_made(which: &str) -> Value {
+    let all: Value = serde_json::from_str(include_str!("files/ready_made_from_app.json")).unwrap();
+    all[which].clone()
+}
+
+#[sqlx::test]
+async fn a_ready_made_server_says_so_in_the_log(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    assert_eq!(ann.get("/me").await.ok(200)["moves_in_ready_made"], true);
+    let move_in = json!({ "from": "ready_made", "rows": [] });
+    let made = ann.post("/servers", json!({ "name": "New", "move_in": move_in })).await.ok(201);
+    let path = format!("/servers/{}/log?action=moved_in", text(&made["id"]));
+    let log = ann.get(&path).await.ok(200);
+    assert_eq!(log["entries"][0]["details"], json!({ "from": "ready_made" }));
+}
+
+#[sqlx::test]
+async fn each_ready_made_server_opens_only_what_it_says(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let make = async |which: &str| {
+        let body = json!({ "name": which, "move_in": ready_made(which) });
+        let made = ann.post("/servers", body).await.ok(201);
+        for role in made["roles"].as_array().unwrap() {
+            let holds = role["permissions"].as_array().unwrap();
+            for never in [
+                "administrator",
+                "manage_roles",
+                "give_roles",
+                "manage_server",
+                "ban_members",
+                "kick_members",
+                "delete_channels",
+            ] {
+                assert!(!holds.contains(&json!(never)), "{which}: {} can {never}", role["name"]);
+            }
+        }
+        made
+    };
+    let writes = json!(["view_channel", "send_messages", "add_reactions"]);
+    let all_with = |names: &[&str], permissions: &Value| -> Vec<(String, Value)> {
+        names.iter().map(|name| ((*name).to_owned(), permissions.clone())).collect()
+    };
+
+    let made = make("gaming").await;
+    assert_eq!(names(&made, "roles"), ["Moderator", "Member", "everyone"]);
+    let id = text(&made["id"]);
+    let channels = ["Away", "Play 1", "Play 2", "chat", "clips", "looking for players", "welcome"];
+    assert_eq!(seen_with(&server, &ann, &id, "").await, all_with(&channels, &writes));
+    let member = seen_with(&server, &ann, &id, "Member").await;
+    assert_eq!(member.len(), channels.len());
+    assert!(member[0].1.as_array().unwrap().contains(&json!("speak")));
+
+    let made = make("project").await;
+    assert_eq!(names(&made, "roles"), ["Lead", "Member", "Visitor", "everyone"]);
+    let id = text(&made["id"]);
+    // Someone without a role gets no further than a visitor.
+    for role in ["Visitor", ""] {
+        let seen = seen_with(&server, &ann, &id, role).await;
+        assert_eq!(seen, all_with(&["chat", "questions", "welcome"], &writes), "{role}");
+    }
+    for role in ["Lead", "Member"] {
+        assert_eq!(seen_with(&server, &ann, &id, role).await.len(), 7, "{role}");
+    }
+
+    let made = make("family").await;
+    assert_eq!(names(&made, "roles"), ["Parent", "Child", "everyone"]);
+    let id = text(&made["id"]);
+    let channels = ["Living room", "chat", "photos", "shopping"];
+    assert_eq!(seen_with(&server, &ann, &id, "").await, all_with(&channels, &writes));
+    let child = json!([
+        "view_channel",
+        "send_messages",
+        "connect",
+        "speak",
+        "attach_files",
+        "add_reactions",
+    ]);
+    assert_eq!(seen_with(&server, &ann, &id, "Child").await, all_with(&channels, &child));
+
+    let made = make("empty").await;
+    assert_eq!(names(&made, "roles"), ["everyone"]);
+    let mut channels = names(&made, "channels");
+    channels.sort();
+    assert_eq!(channels, ["Lounge", "general"]);
+}
+
 #[sqlx::test]
 async fn it_follows_the_rules_for_always_and_never(db: PgPool) {
     let server = TestServer::start(db.clone()).await;

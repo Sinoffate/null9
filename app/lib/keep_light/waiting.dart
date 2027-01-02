@@ -22,22 +22,29 @@ class WaitingRing extends StatelessWidget {
     super.key,
     this.value,
     this.strokeWidth,
+    this.color,
     this.semanticsLabel,
   });
 
   final double? value;
   final double? strokeWidth;
+  final Color? color;
   final String? semanticsLabel;
 
   @override
   Widget build(BuildContext context) => _isStill(context, value)
       ? _unsaid(
           semanticsLabel,
-          CircularProgressIndicator(value: _still, strokeWidth: strokeWidth),
+          CircularProgressIndicator(
+            value: _still,
+            strokeWidth: strokeWidth,
+            color: color,
+          ),
         )
       : CircularProgressIndicator(
           value: value,
           strokeWidth: strokeWidth,
+          color: color,
           semanticsLabel: semanticsLabel,
         );
 }
