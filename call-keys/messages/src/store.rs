@@ -127,7 +127,10 @@ fn create(path: &Path) -> Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     match options.open(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(Error::Storage),
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+            eprintln!("TRIAL create {error:?}");
+            Err(Error::Storage)
+        }
         _ => Ok(()),
     }
 }

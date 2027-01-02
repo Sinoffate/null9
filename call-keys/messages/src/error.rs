@@ -56,7 +56,10 @@ impl From<null9_call_keys::Error> for Error {
 }
 
 impl From<rusqlite::Error> for Error {
+    #[track_caller]
     fn from(error: rusqlite::Error) -> Self {
+        let code = error.sqlite_error().map(|one| one.extended_code);
+        eprintln!("TRIAL sqlite {code:?} at {}", std::panic::Location::caller());
         match error.sqlite_error_code() {
             Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
                 Self::InUse

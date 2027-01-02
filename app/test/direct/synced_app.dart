@@ -151,7 +151,10 @@ class DirectApp {
       news: device.news.stream,
       reconnections: _reconnections.stream,
       onProblem: problems.add,
-      onRetry: (error) => retries.add('$error'),
+      onRetry: (error) {
+        retries.add('$error');
+        print('TRIAL retry ${DateTime.now()} $error');
+      },
       ways: ways,
       isBlocked: blocked.contains,
       blocks: blocks,
