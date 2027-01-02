@@ -18,6 +18,7 @@ import '../state/session.dart';
 import '../status/own_menu.dart' show statusProblem;
 import '../status/person_status.dart';
 import '../times/moment.dart';
+import '../timer/call_timer.dart';
 
 /// What came of a command, in words.
 typedef Said = ({String words, bool isProblem});
@@ -549,6 +550,47 @@ List<Command> commandsFor(
     };
   }
 
+  final timers = session.timer;
+  Future<Said> startTimer(int minutes) async {
+    if (timers.isRunning) {
+      return _cannot(
+        timers.isMine
+            ? 'Your timer is still running.'
+            : "${timers.starter}'s timer is still running.",
+      );
+    }
+    final plan = TimerPlan(round: Duration(minutes: minutes));
+    final problem = await timers.start(plan);
+    return problem == null
+        ? _did('You started a timer, ${minutesText(minutes)}.')
+        : _cannot(problem);
+  }
+
+  List<Suggestion> timerLengths(String typed) {
+    final digits = typed.trim();
+    final number = int.tryParse(digits);
+    if (digits.isNotEmpty && number == null) return const [];
+    final least = TimerPlan.shortestRound.inMinutes;
+    final most = TimerPlan.longestRound.inMinutes;
+    if (number != null && (number < least || number > most)) {
+      return [
+        Suggestion(
+          '/timer $digits',
+          'It can take $least to $most minutes',
+          null,
+        ),
+      ];
+    }
+    return [
+      for (final minutes in number == null ? const [15, 5, 25, 45] : [number])
+        Suggestion(
+          '/timer $minutes',
+          '${minutesText(minutes)}, for everyone in the call',
+          () => startTimer(minutes),
+        ),
+    ];
+  }
+
   /// Its page then says how it goes on, and has the button to join.
   Future<Said> knock(Channel channel) async {
     final knocks = session.knocks;
@@ -787,6 +829,13 @@ List<Command> commandsFor(
           ),
           '',
         ),
+      ),
+    if (timers.isOffered)
+      Command.about(
+        'timer',
+        'minutes',
+        'Start a timer that everyone in the call sees',
+        timerLengths,
       ),
     if (to.soundboard case final soundboard?)
       Command(

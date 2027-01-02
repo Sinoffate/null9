@@ -23,6 +23,7 @@ import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/soundboard/sound_files.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -231,6 +232,7 @@ class OpenApp {
   MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+  void Function(Tone tone)? playTimerSound;
   void Function({required bool worked})? counted;
 
   /// The clock of the sleep timer. Null for the real one.
@@ -355,6 +357,7 @@ class OpenApp {
       askStillThere: askStillThere,
       counted: counted,
       sayHandUp: () => handSounds++,
+      playTimerSound: playTimerSound,
       sayKnock: () => knockSounds++,
       games: games,
       screenCamera: screenCamera,
