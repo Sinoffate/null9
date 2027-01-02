@@ -310,7 +310,7 @@ void main() {
       await goLive(tester);
       expect(find.byType(LiveCard), findsNothing);
 
-      StreamerMode.setTellingLive(it.settings, isOn: true);
+      StreamerMode.setTellingNews(it.settings, isOn: true);
       await goLive(tester);
       expect(find.text('Someone you follow is live'), findsOne);
       Finder on(String words) => find.descendant(
@@ -337,8 +337,11 @@ void main() {
       await it.open(tester);
       await tapOn(tester, find.text('Settings'));
       await tapOn(tester, find.text(streamerPage.title));
-      await tapOn(tester, find.text('Still tell me about people going live'));
-      expect(StreamerMode.tellsLive(it.settings), isTrue);
+      await tapOn(
+        tester,
+        find.text('Still tell me about knocks and people going live'),
+      );
+      expect(StreamerMode.tellsNews(it.settings), isTrue);
     });
   });
 

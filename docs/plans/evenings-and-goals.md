@@ -34,7 +34,8 @@ Seven people want to play, and the game takes five.
   the next one instead.
 - **Everyone joins by themselves.** Someone who waits in "Ask for players" is offered a place in the line when the evening starts.
 - **Who may press:** everyone on the list. The app shows who pressed, and the last step can be taken back.
-- **The server keeps** the order, and deletes it 10 minutes after the call is empty.
+- **The server keeps** the order, and deletes it 10 minutes after the call is empty. Someone who is out of the call for 10 minutes is
+  taken off.
 - **How it differs:** [who picks next](quiz-nights-and-reading.md#who-picks-next) remembers over many
   evenings who chose a game. The list of turns from [dice and tabletop](game-nights.md#dice-and-tabletop) is for turns within a game.
 - **Left out:** noticing by itself that a round ended, scores, and choosing by skill.
@@ -51,7 +52,8 @@ Seven people want to play, and the game takes five.
 - **On the last day** a message says what the group reached, without the names of those who weren't done. One press sets the same
   goal for the next week.
 - **Up to 3 goals at once** in a channel. Everyone who may write there can set one. Whoever set it, or someone with
-  `manage_messages`, can change or end it.
+  `manage_messages`, can change or end it. Only whoever set it can change its words, because they stand under that person's name. New words for
+  a goal that each person reaches alone clear who said what.
 - **The server keeps** what each person said until a week after the last day, or until they take it back, leave or delete their
   account. Then only the goal and the group's result stay.
 - **How it differs:** the [game club](club-nights-and-backgrounds.md#game-club) is for one long game with talks without

@@ -5,6 +5,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
@@ -78,11 +79,52 @@ void main() {
   String nameOf(Object? command) =>
       command is Map ? command.keys.single as String : '$command';
 
+  group('is covered', () {
+    const cover = Cover(color: CoverColor(1, 2, 3));
+
+    test('only once the program says that viewers see it', () {
+      run((time) {
+        connect(time);
+        expect(share.covering, Covering.off);
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(nameOf(program.commands.last), 'cover');
+        expect(share.covering, Covering.coming);
+        final before = changes;
+        program.say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(share.covering, Covering.shown);
+        expect(changes, greaterThan(before));
+        // The program keeps it while the connection comes back.
+        program.say({'is': 'lost'});
+        time.elapse(const Duration(seconds: 2));
+        expect(share.covering, Covering.shown);
+        share.cover(null);
+        time.flushMicrotasks();
+        expect(program.commands.last, {'cover': null});
+        expect(share.covering, Covering.off);
+      });
+    });
+
+    test('not if it is a stream from OBS, which the program would end', () {
+      run((time) {
+        share.receive(_limits, port: 47009, password: 'p').ignore();
+        program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+        time.flushMicrotasks();
+        share.cover(cover);
+        time.flushMicrotasks();
+        expect(program.commands.map(nameOf), isNot(contains('cover')));
+        expect(share.covering, Covering.off);
+      });
+    });
+  });
+
   test('says what encodes the picture, also when that changes', () {
     run((time) {
       program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
       connect(time);
       expect(share.encoder, ShareEncoder.nvenc);
+      expect(share.sentAs, ShareFormat.h264);
       final before = changes;
       program
         ..say({'is': 'encoded_by', 'encoder': 'processor'})
@@ -93,6 +135,101 @@ void main() {
       expect(changes, greaterThan(before));
       time.elapse(const Duration(seconds: 1));
       expect(asked, 2);
+    });
+  });
+
+  group('in a newer format', () {
+    const h265 = {ShareFormat.h265};
+    const choice = EncoderChoice(ShareEncoder.nvenc, 5, ShareFormat.h265);
+    List<Object?> changes() => [
+      for (final command in program.commands)
+        if (command case {'format': final String format}) format,
+    ];
+
+    void begin(FakeAsync time) {
+      share.start(_limits, encoder: choice).then((_) => share.use(keys));
+      program
+        ..say({'is': 'chosen', 'width': 1920, 'height': 1080})
+        ..say({'is': 'encoded_by', 'encoder': 'nvenc', 'format': 'h265'});
+      time.flushMicrotasks();
+      program
+        ..say({'is': 'connected'})
+        ..say({'is': 'encrypted'});
+      time.flushMicrotasks();
+    }
+
+    test('goes on as H.264 at once for a viewer who needs that', () {
+      run((time) {
+        begin(time);
+        share.fitViewers(h265);
+        expect(share.format!.now, ShareFormat.h265);
+        expect(share.sentAs, ShareFormat.h265);
+        expect(changes(), isEmpty);
+        share
+          ..fitViewers(const {ShareFormat.av1})
+          ..fitViewers(const {});
+        time.flushMicrotasks();
+        expect(changes(), ['h264']);
+        expect(share.format!.isForViewers, isTrue);
+        program
+          ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
+          ..say({'is': 'lost'});
+        time.flushMicrotasks();
+        expect(share.isEncrypted, isFalse);
+        expect(share.format!.now, ShareFormat.h264);
+        expect(share.sentAs, ShareFormat.h264);
+        // It needs a new token.
+        time.elapse(const Duration(seconds: 1));
+        expect(asked, 2);
+      });
+    });
+
+    test('comes back to it once nobody needs H.264 for a while', () {
+      run((time) {
+        begin(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(seconds: 29));
+        // Someone else came, so the time starts again.
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(seconds: 29));
+        expect(changes(), ['h264']);
+        time.elapse(const Duration(seconds: 1));
+        expect(changes(), ['h264', 'h265']);
+        expect(share.format!.isForViewers, isFalse);
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), hasLength(2));
+      });
+    });
+
+    test('changes nothing after its end', () {
+      run((time) {
+        begin(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265)
+          ..stop();
+        time.flushMicrotasks();
+        share.fitViewers(const {});
+        program.end();
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), ['h264']);
+      });
+    });
+
+    test('is only for those who chose one', () {
+      run((time) {
+        connect(time);
+        share
+          ..fitViewers(const {})
+          ..fitViewers(h265);
+        time.elapse(const Duration(minutes: 1));
+        expect(changes(), isEmpty);
+        expect(share.format, isNull);
+      });
     });
   });
 

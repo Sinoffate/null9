@@ -65,6 +65,39 @@ void main() {
     expect(find.textContaining('Off in this call'), findsOneWidget);
   });
 
+  testWidgets('says that night voice removes less noise', (tester) async {
+    final calls = FakeCallService();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    final voice = voiceFor(calls);
+    addTearDown(voice.dispose);
+    await show(
+      tester,
+      VoiceScope(
+        voice: voice,
+        child: SoundPage(settings: Settings(FakeSettingsStore())),
+      ),
+    );
+    Set<NoiseSuppression> chosen() => tester
+        .widget<SegmentedButton<NoiseSuppression>>(
+          find.byType(SegmentedButton<NoiseSuppression>),
+        )
+        .selected;
+    expect(chosen(), {NoiseSuppression.strong});
+    calls.nightVoice.turnOn();
+    await tester.pump();
+    expect(chosen(), {NoiseSuppression.builtIn});
+    expect(find.textContaining('while night voice is on'), findsOneWidget);
+    expect(voice.settings.noise, NoiseSuppression.strong);
+
+    await tester.tap(find.text('Keep'));
+    await tester.pump();
+    expect(chosen(), {NoiseSuppression.off});
+    expect(find.textContaining('while night voice is on'), findsNothing);
+    calls.nightVoice.turnOff();
+    await tester.pump();
+    expect(chosen(), {NoiseSuppression.off});
+  });
+
   testWidgets('the call bar names the button where there are no keys', (
     tester,
   ) async {

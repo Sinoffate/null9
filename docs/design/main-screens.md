@@ -223,7 +223,8 @@ channel, and from "Channel permissions" in the server's settings.
 A press on a heading closes the channels below it, and another one opens them. "Voice" and
 "Text" work the same. Everyone can do this for themselves, without any permission.
 
-- **Remembered** on the device, for each server and group. Everything is open at first.
+- **Remembered** for each server and group, on [all of the person's
+  devices](../security-model.md#settings-on-all-devices). Everything is open at first.
 - **What stays** in a closed group: the channel on the screen, and the call that this person is in
   or joins, with everyone in it.
 - **What is new** stands on the closed heading: it is bold when something is unread, and it has
@@ -334,6 +335,11 @@ as the sounds for muting.
   person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
+- **They can have a speaker of their own,** as "Null9's own sounds" under "Voice and sound".
+  "Streams and the soundboard" is the choice beside it, on Windows and Linux.
+  So can the sound that a recording begins with and messages that are read out, because this
+  is one choice for all of them. At first they play where the call does. If their speaker is
+  unplugged during a call, they go back there within 2 seconds.
 
 ### How the built-in sounds sound
 
@@ -508,6 +514,11 @@ other screens, and the full call screen has a large hold-to-talk button.
   ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
+- On Windows and Linux, "Microphone" on the page of the call also has the switch "Night voice", below the
+  microphones, for who tries what comes after 0.5.0. While it is on, the call panel says "Night voice is on" with
+  "Turn off", or "Night voice did not start"
+  or "Night voice stopped" with "Try again". Its rules are in
+  [voice-settings.md](../voice-settings.md#night-voice).
 
 ### The buttons of a call for one thumb
 
@@ -645,7 +656,7 @@ then has one sentence with what is wrong, what to do and a button that leads the
 - A press beside the window doesn't close it. "Stop", the cross and Escape end the check at once.
 - On a phone it is a page, with the call panel below it.
 - "Copy the result" copies text without names, addresses or the names of devices.
-- It doesn't say yet that a voice is distorted.
+- It can't tell on Android that a voice is distorted.
 
 Its drawings and all its sentences are in [screens for bad sound](third-calls-and-streams-screens.md#find-out-why-it-sounds-bad).
 Its rules are in [security-model.md](../security-model.md#hearing-oneself-back), and its limits in
@@ -986,6 +997,13 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app/test/interfaces/every_interface_test.dart` then run for it too. If it has colours of its
 own, give it `pages`, a `PageLook` for the pages that the app draws. The tests in
 `page_look_test.dart` check that their text is easy to read.
+
+One of them is for a TV and a gamepad: the
+[big screen mode](big-screen-and-control-pad.md#big-screen-mode). It differs from the others. It
+draws every message and warning itself, in a large form, and `BigShell` keeps the panel of the call
+beside every window. A new message goes into `_noticeList` of the main screen, and with it into
+`app/test/big_screen/big_notices_test.dart`, which checks that it can be read and closed with four
+directions, "select" and "back".
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to
@@ -1350,7 +1368,7 @@ window, in every view, have a button "More below" while there is more to read.
 - The reflection in the glass is this person. It has no mouth while they are muted. The usual panel
   about the call says the same in words.
 - Text channels are small monitors. Noise and a number mean something new, and those come first.
-- The light switch changes between day and night in the street, on this device only.
+- The light switch changes between day and night in the street, for this person only.
 - On the way to another wire, a short line shows on black over the street for 1.7 seconds. It lets
   clicks through. It stays away with less motion, and while anyone records or has a warning.
 - That line and the one beside the light switch are only for the mood. They are about places,

@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
+import '../permissions/navigation.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/emoji.dart';
+import '../short_commands/short_commands.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
 
@@ -20,6 +23,7 @@ class _Choice {
     required this.text,
     required this.isComplete,
     required this.row,
+    this.cursor,
   });
 
   _Choice.person(Member person, String typed)
@@ -53,6 +57,15 @@ class _Choice {
         ),
       );
 
+  _Choice.shortCommand(ShortCommand command)
+    : this(
+        id: command.word,
+        text: command.written.text,
+        cursor: command.written.cursor,
+        isComplete: false,
+        row: _ShortCommandRow(command),
+      );
+
   final String id;
 
   /// What it writes.
@@ -60,27 +73,35 @@ class _Choice {
 
   /// Whether it is written in full already, and needs no other Enter to be sent.
   final bool isComplete;
+
+  /// Where in [text] the person goes on typing. Null for after it, and after a space.
+  final int? cursor;
   final Widget row;
 }
 
-/// Offers names above a text field once someone types `@` in it, and emoji after `:` and two
-/// letters.
+/// Offers names above a text field once someone types `@` in it, emoji after `:` and two
+/// letters, and the person's short commands after `/` at the start.
 class MentionPicker extends StatefulWidget {
   const MentionPicker({
     super.key,
     required this.session,
     required this.channelId,
     required this.controller,
+    this.hasShortCommands = false,
     required this.child,
   });
 
   final Session session;
 
-  /// Only people who can see this channel are offered. Nobody else would hear of it.
-  final String channelId;
+  /// Only people who can see this channel are offered. Nobody else would hear of it. Null
+  /// where there is nobody to mention.
+  final String? channelId;
 
   /// Of the text field in [child].
   final TextEditingController controller;
+
+  /// Whether the text field is a message box, which takes them.
+  final bool hasShortCommands;
   final Widget child;
 
   @override
@@ -143,16 +164,36 @@ class _MentionPickerState extends State<MentionPicker> {
     final value = widget.controller.value;
     final canBegin = _hasFocus && value.selection.isCollapsed;
     final cursor = value.selection.baseOffset;
-    final mention = canBegin ? mentionBefore(value.text, cursor) : null;
     final session = widget.session;
-    final own = canBegin ? session.emojiIn(widget.channelId) : null;
+    final channelId = widget.channelId;
+    final commands = canBegin && widget.hasShortCommands
+        ? session.shortCommands
+        : null;
+    final command = commands == null
+        ? null
+        : shortCommandBefore(value.text, cursor);
+    final mention = canBegin && channelId != null
+        ? mentionBefore(value.text, cursor)
+        : null;
+    final own = canBegin && channelId != null
+        ? session.emojiIn(channelId)
+        : null;
     final begun =
-        mention ?? (own == null ? null : emojiBefore(value.text, cursor));
+        command ??
+        mention ??
+        (own == null ? null : emojiBefore(value.text, cursor));
     if (begun?.start != _closedAt) _closedAt = null;
     if (begun == null || _closedAt != null) {
       _show(null);
       if (_choices.isEmpty) return;
       return _set(null, const []);
+    }
+    if (command != null) {
+      _show(null);
+      return _set(begun, [
+        for (final one in commands!.called(command.name))
+          _Choice.shortCommand(one),
+      ]);
     }
     if (mention == null) {
       _show(null);
@@ -166,8 +207,8 @@ class _MentionPickerState extends State<MentionPicker> {
         ].take(_most).toList(),
       );
     }
-    _show(widget.channelId);
-    final viewers = session.channelPeople.of(widget.channelId);
+    _show(channelId);
+    final viewers = session.channelPeople.of(channelId!);
     _set(begun, [
       for (final person in peopleCalled(begun.name, [
         for (final person in session.members)
@@ -211,8 +252,17 @@ class _MentionPickerState extends State<MentionPicker> {
   void _pick(_Choice choice) {
     final text = widget.controller.text;
     final (:start, :name) = _begun!;
-    final before = '${text.substring(0, start)}${choice.text} ';
     final after = text.substring(start + 1 + name.length);
+    if (choice.cursor case final cursor?) {
+      // The text can begin with a slash itself, and must not open the list again.
+      _closedAt = start;
+      widget.controller.value = TextEditingValue(
+        text: '${text.substring(0, start)}${choice.text}$after',
+        selection: TextSelection.collapsed(offset: start + cursor),
+      );
+      return;
+    }
+    final before = '${text.substring(0, start)}${choice.text} ';
     widget.controller.value = TextEditingValue(
       text: before + (after.startsWith(' ') ? after.substring(1) : after),
       selection: TextSelection.collapsed(offset: before.length),
@@ -276,22 +326,36 @@ class _MentionPickerState extends State<MentionPicker> {
             child: Semantics(
               container: true,
               explicitChildNodes: true,
-              label: widget.controller.text.startsWith('@', _begun!.start)
-                  ? 'People to mention'
-                  : 'Emoji to choose',
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final (index, choice) in _choices.indexed)
-                      _Row(
-                        key: index == _chosen ? _chosenRow : null,
-                        isChosen: index == _chosen,
-                        onTap: () => _pick(choice),
-                        child: choice.row,
+              label: switch (widget.controller.text[_begun!.start]) {
+                '@' => 'People to mention',
+                '/' => 'Your short commands',
+                _ => 'Emoji to choose',
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (index, choice) in _choices.indexed)
+                            _Row(
+                              key: index == _chosen ? _chosenRow : null,
+                              isChosen: index == _chosen,
+                              onTap: () => _pick(choice),
+                              child: choice.row,
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                  if (_choices.first.cursor != null &&
+                      defaultTargetPlatform != TargetPlatform.android)
+                    _ShortCommandKeys(
+                      onChange: ServerNavigation.openShortCommandsOf(context),
+                    ),
+                ],
               ),
             ),
           ),
@@ -381,6 +445,73 @@ class _PersonRow extends StatelessWidget {
       ),
     ],
   );
+}
+
+class _ShortCommandRow extends StatelessWidget {
+  const _ShortCommandRow(this.command);
+
+  final ShortCommand command;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 10,
+    children: [
+      Flexible(child: _Name('/${command.word}')),
+      Expanded(
+        flex: 3,
+        child: Text(
+          StreamerScope.hidesDetails(context) ? hiddenText : command.summary,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      if (command.needsNewWord)
+        Flexible(
+          flex: 2,
+          child: Text(
+            needsNewWord,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: context.palette.warning,
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Says below the short commands what the keys do, and leads to where to change them.
+class _ShortCommandKeys extends StatelessWidget {
+  const _ShortCommandKeys({required this.onChange});
+
+  final VoidCallback? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.line)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Enter puts it in the box. Escape closes this.',
+                style: TextStyle(fontSize: 13, color: palette.muted),
+              ),
+            ),
+            if (onChange != null)
+              TextButton(onPressed: onChange, child: const Text('Change them')),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _EmojiRow extends StatelessWidget {

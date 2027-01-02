@@ -11,16 +11,20 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{self, Access, require_changes},
+    ai,
     auth::Caller,
+    backgrounds::{self, Background},
     color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query, present},
     forms, guests,
+    incidents::{self, Incident},
     log::{self, Entry},
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    pets::{self, Pet},
     place_roles::{self, Settings},
     previews::{self, Trial},
     slow_mode,
@@ -76,6 +80,9 @@ pub struct Channel {
     emoji: Option<String>,
     /// The color of its icon in the list.
     color: Option<Color>,
+    /// What stands behind its messages.
+    #[sqlx(skip)]
+    background: Option<Background>,
     /// How long everyone waits between two messages. 0 when slow mode is off.
     slow_mode_seconds: i32,
     /// How many seconds this person still has to wait before they can write here.
@@ -110,7 +117,17 @@ pub struct Channel {
     removed: bool,
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
-    temporary: Option<Temporary>,
+    pub temporary: Option<Temporary>,
+    /// Set where the host's own AI is allowed.
+    #[sqlx(skip)]
+    ai: Option<ai::Allowed>,
+    /// Set for the text channel of something broken. Left out otherwise.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    incident: Option<Incident>,
+    /// Only a voice channel can have one.
+    #[sqlx(skip)]
+    pet: Option<Pet>,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +216,8 @@ pub async fn listed(db: &mut PgConnection, access: &Access) -> Result<Listed> {
     // A group without anything to open in it is left out, and so are its spacers.
     spacers.retain(|s| s.group_id.is_none_or(|id| groups.iter().any(|g| g.id == id)));
     order::number(&mut channels, &mut spacers);
+    // Apps show them in this order, and the channels of teams are stored last.
+    channels.sort_by_key(|channel| channel.position);
     Ok(Listed { groups, channels, spacers })
 }
 
@@ -224,7 +243,11 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
                  WHERE x.channel_id = c.id AND x.thread_root_id IS NULL AND x.seq > read.seq
                      -- A new stream makes nothing unread.
                      AND c.kind = 'text'
-                     AND x.deleted_at IS NULL AND x.author_id <> $2
+                     AND x.deleted_at IS NULL
+                     -- Nobody wrote the message that starts a talk of a game club.
+                     AND NOT x.is_talk
+                     -- The server's own lines are news to all but whoever caused them.
+                     AND coalesce(x.author_id, x.by_id) IS DISTINCT FROM $2
                  LIMIT 100) few) unread
          CROSS JOIN LATERAL (
              SELECT count(*) FROM (
@@ -239,10 +262,19 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let mut backgrounds = backgrounds::among(&mut *db, &ids).await?;
+    let mut incidents = incidents::among(&mut *db, access, &ids).await?;
+    let mut pets = pets::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
+    let mut allowed = ai::allowed_in(&mut *db, &ids).await?;
     for channel in &mut channels {
+        let ai = allowed.iter().position(|ai| ai.channel_id == channel.id);
+        channel.ai = ai.map(|at| allowed.swap_remove(at));
+        channel.pet = pets.remove(&channel.id);
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
+        channel.background = backgrounds.remove(&channel.id);
         channel.temporary = temporary.remove(&channel.id);
+        channel.incident = incidents.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
         channel.camera_stopped = access.has_camera_stopped_in(channel.id);
@@ -289,6 +321,18 @@ async fn groups(
         group.position = place;
     }
     Ok(groups)
+}
+
+/// Checks that this many more channels fit. Lock the server first.
+pub async fn require_room(db: &mut PgConnection, server_id: Uuid, more: i64) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    if count + more > CHANNELS_PER_SERVER {
+        return Err(Error::Conflict("This server has too many channels."));
+    }
+    Ok(())
 }
 
 /// Gives a new server somewhere to start.
@@ -404,13 +448,7 @@ pub async fn create(
     {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
-        .bind(server_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= CHANNELS_PER_SERVER {
-        return Err(Error::Conflict("This server has too many channels."));
-    }
+    require_room(&mut tx, server_id, 1).await?;
     if let Some(temporary) = &body.temporary {
         temporary.check(&app, &mut tx, &access).await?;
     }
@@ -461,6 +499,7 @@ pub async fn create(
         sound,
         emoji: None,
         color: None,
+        background: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
         allows_visitors: false,
@@ -475,6 +514,9 @@ pub async fn create(
         camera_stopped: false,
         removed: false,
         temporary,
+        ai: None,
+        incident: None,
+        pet: None,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }
@@ -483,7 +525,7 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-    Query(trial): Query<Trial>,
+    Query(mut trial): Query<Trial>,
     Json(body): Json<Update>,
 ) -> Result<Response> {
     let name = body.name.map(|n| text::name("The channel name", &n, 60)).transpose()?;
@@ -520,7 +562,7 @@ pub async fn update(
     let slow_mode = slow_mode.unwrap_or(old_slow_mode);
     let allows_visitors = body.allows_visitors.unwrap_or(allowed_visitors);
     let form_only = body.form_only.unwrap_or(old_form_only);
-    let before = Settings::of_channel(&mut tx, channel_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Channel(channel_id)).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
     // A move alone never changes who can get in: the channel keeps what it had.
@@ -670,7 +712,7 @@ pub async fn update(
     let after = Settings::of_channel(&mut tx, channel_id).await?;
     let closes = allowed_visitors && !allows_visitors && !trial.dry_run;
     let place = Place::Channel(channel_id);
-    let done = previews::finish(tx, &access, trial, &before, &after, place).await?;
+    let done = previews::finish(tx, &access, trial, before, &after, place).await?;
     if closes {
         // Those inside have to go already. This is for when it is allowed again at once.
         app.knocks.end_visits(channel_id);
@@ -724,6 +766,63 @@ pub async fn remove(
     Ok(())
 }
 
+/// Fails if this person can't have another temporary channel now. Whoever calls this checks the
+/// permission, and locks the server first.
+pub async fn check_temporary(app: &App, db: &mut PgConnection, access: &Access) -> Result<()> {
+    require_room(db, access.server_id, 1).await?;
+    temporary::Create::default().check(app, db, access).await?;
+    app.limits.temporary_channel(access.user_id)
+}
+
+/// Makes a temporary channel for a game, as if this person had made it themselves. Call
+/// `check_temporary` first.
+pub async fn make_temporary(
+    db: &mut PgConnection,
+    access: &Access,
+    group_id: Uuid,
+    game: &str,
+) -> Result<Uuid> {
+    // As long as a name can be.
+    let name: String = game.chars().take(60).collect();
+    let new = New {
+        group_id: Some(group_id),
+        name: name.trim_end(),
+        topic: "",
+        position: i32::MAX,
+        kind: Kind::Voice,
+        sound: Sound::default(),
+    };
+    let id = new.insert(db, access.server_id).await?;
+    temporary::Create::default().save(db, id, access.user_id).await?;
+    new.entry(id).detail("temporary", true).add(db, access).await?;
+    place_roles::give_to_maker(db, access.server_id, id, access.user_id).await?;
+    events::emit(db, access.server_id, Event::ChannelsChanged).await?;
+    Ok(id)
+}
+
+/// Makes a temporary channel in the same group as another one, with the same sound. It
+/// belongs to nobody. Whoever calls this copies the overrides that the other one has.
+pub async fn insert_like(db: &mut PgConnection, id: Uuid, other: Uuid, name: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO channels
+             (id, server_id, group_id, name, topic, position, kind, follows_group,
+              sound_mode, sound_kbps)
+         SELECT $1, server_id, group_id, $3, '', $4, kind, follows_group, sound_mode, sound_kbps
+         FROM channels WHERE id = $2",
+    )
+    .bind(id)
+    .bind(other)
+    .bind(name)
+    .bind(i32::MAX)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("INSERT INTO temporary_channels (channel_id) VALUES ($1)")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub fn require_voice(kind: Kind) -> Result<()> {
     if kind != Kind::Voice {
         return invalid("Only voice channels have that.");
@@ -744,6 +843,14 @@ async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind
             .fetch_one(db)
             .await?;
     Ok((row.kind, row.sound))
+}
+
+pub async fn kind(db: &mut PgConnection, channel_id: Uuid) -> Result<Kind> {
+    let kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(db)
+        .await?;
+    Ok(kind)
 }
 
 /// The server that a channel is in. It never changes.
@@ -832,7 +939,7 @@ pub async fn update_group(
     app: State,
     caller: Caller,
     Path((server_id, group_id)): Path<(Uuid, Uuid)>,
-    Query(trial): Query<Trial>,
+    Query(mut trial): Query<Trial>,
     Json(body): Json<UpdateGroup>,
 ) -> Result<Response> {
     let name = body.name.map(|n| text::name("The group name", &n, 60)).transpose()?;
@@ -843,7 +950,7 @@ pub async fn update_group(
             .bind(group_id)
             .fetch_one(&mut *tx)
             .await?;
-    let before = Settings::of_group(&mut tx, group_id).await?;
+    let before = trial.start(&mut tx, &access, Place::Group(group_id)).await?;
     let parent = body.parent_id.unwrap_or(old_parent);
     let moved = parent != old_parent;
     // As for a channel, a move alone never changes who can get in.
@@ -929,7 +1036,7 @@ pub async fn update_group(
     }
     let after = Settings::of_group(&mut tx, group_id).await?;
     let place = Place::Group(group_id);
-    if let Some(effect) = previews::tried(&mut tx, &access, trial, &before, &after, place).await? {
+    if let Some(effect) = previews::tried(&mut tx, &access, trial, before, &after, place).await? {
         tx.rollback().await?;
         return Ok(Json(effect).into_response());
     }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../screens/join_call.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/panel_question.dart';
@@ -122,10 +123,12 @@ class SleepNews extends StatelessWidget {
               onPressed: timer.leaveNow,
               child: const Text('Leave now'),
             ),
-            FilledButton(
-              style: PanelQuestion.tight,
-              onPressed: timer.stay,
-              child: const Text('Stay'),
+            Careful(
+              child: FilledButton(
+                style: PanelQuestion.tight,
+                onPressed: timer.stay,
+                child: const Text('Stay'),
+              ),
             ),
           ],
         );
@@ -145,10 +148,12 @@ class SleepNews extends StatelessWidget {
             ? 'Your sleep timer ended while this $device slept.'
             : 'Your sleep timer ended.',
         buttons: [
-          OutlinedButton(
-            style: PanelQuestion.tight,
-            onPressed: timer.dismissLeft,
-            child: const Text('Close'),
+          Careful(
+            child: OutlinedButton(
+              style: PanelQuestion.tight,
+              onPressed: timer.dismissLeft,
+              child: const Text('Close'),
+            ),
           ),
           if (channel != null && session.canJoin(channel))
             FilledButton(

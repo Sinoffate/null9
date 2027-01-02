@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ["call-keys/**", ".github/workflows/call-keys.yml"]
+    paths: ["call-keys/**", "app/terminal_part/picture/**", ".github/workflows/call-keys.yml"]
   # New vulnerabilities turn up in code that has not changed.
   schedule:
     - cron: "27 6 * * 1"
@@ -18,14 +18,17 @@ defaults:
 
 # A new push to a pull request ends the jobs of the run before it. That is set for each job,
 # because the last one always runs: the new run would otherwise wait until it has.
+# On main nothing is ended, but a job that still waits makes way for the same one of a newer
+# commit. So the newest commit always gets every check.
 jobs:
   # A required check has to report on every pull request, so this workflow always
   # starts and skips the work when nothing it covers has changed.
   changes:
     concurrency:
-      group: call-keys-changes-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: call-keys-changes-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones. docs/team.md says more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
@@ -43,7 +46,7 @@ jobs:
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
-            changed=$(git diff --name-only HEAD^1 HEAD -- call-keys .github/workflows/call-keys.yml)
+            changed=$(git diff --name-only HEAD^1 HEAD -- call-keys app/terminal_part/picture .github/workflows/call-keys.yml)
             [ -n "$changed" ] || needed=false
           fi
           echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
@@ -52,7 +55,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: call-keys-test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: call-keys-test-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -77,7 +80,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.needed == 'true'
     concurrency:
-      group: call-keys-dependencies-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: call-keys-dependencies-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -110,9 +113,10 @@ jobs:
   # and said there was nothing to do.
   call-keys:
     name: Call key checks
-    if: always()
+    # Replaced on main is not a failure. In a pull request it has to count as one.
+    if: always() && (github.event_name == 'pull_request' || !contains(needs.*.result, 'cancelled'))
     needs: [changes, test, dependencies]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - name: Check the results of the other jobs

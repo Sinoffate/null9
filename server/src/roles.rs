@@ -19,7 +19,7 @@ use crate::{
     log::Entry,
     permissions::{Permissions, Rules},
     place_roles,
-    previews::{self, RoleTrial},
+    previews::{self, UpdateTrial},
     protection::{self, Protection, protection_columns, sorted},
     role_givers,
     role_limits::{Changes, Limits, limit_columns, require_settable},
@@ -365,7 +365,7 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path((server_id, role_id)): Path<(Uuid, Uuid)>,
-    Query(trial): Query<RoleTrial>,
+    Query(mut trial): Query<UpdateTrial>,
     Json(body): Json<Update>,
 ) -> Result<Response> {
     let mut tx = app.db.begin().await?;
@@ -373,6 +373,7 @@ pub async fn update(
     let mut role = find(&mut tx, server_id, role_id).await?;
     access.require_above(role.position)?;
     let old = role.clone();
+    let looking = trial.looking(&mut tx, &access).await?;
 
     // First, because the other checks compare with what the role allows now.
     if body.expected_permissions.is_some_and(|expected| expected != role.permissions) {
@@ -489,8 +490,9 @@ pub async fn update(
         // Those that the caller sees without the change, so that trying one shows no others.
         let channels = access.visible_channels(&mut tx).await?;
         let others = previews::for_others(&mut tx, server_id, &old, &role).await?;
+        let seen = previews::compare(&mut tx, looking).await?;
         tx.rollback().await?;
-        let effect = previews::role_effect(&before, &after, &channels, Some(others));
+        let effect = previews::role_effect(&before, &after, &channels, Some(others), seen);
         return Ok(Json(effect).into_response());
     }
     // Their names, because nobody could look them up once those roles are gone.
@@ -713,7 +715,10 @@ pub async fn require_for_newcomers(
     }
     let everyone = everyone(db, access.server_id).await?;
     let mut newcomer = async |role_id| -> Result<HashMap<Uuid, Access>> {
-        Ok(HashMap::from([(Uuid::nil(), Access::of_role(db, access.server_id, role_id).await?)]))
+        Ok(HashMap::from([(
+            Uuid::nil(),
+            Access::of_roles(db, access.server_id, &[role_id]).await?,
+        )]))
     };
     access.require_nobody_lifted(&newcomer(everyone).await?, &newcomer(role.id).await?)
 }

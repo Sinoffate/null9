@@ -8,10 +8,18 @@ import 'package:voice_cleaner/voice_cleaner.dart';
 /// silence meanwhile. So whatever opens the microphone has to [add] itself before, and
 /// [remove] itself only after closing it.
 class MicrophoneUse {
-  MicrophoneUse([this._rest = VoiceCleaner.rest, this._listen = _nothing]);
+  MicrophoneUse([
+    this._rest = VoiceCleaner.rest,
+    this._listen = _nothing,
+    this._setOpen = _nothing,
+  ]);
 
   /// The app has one microphone, so everything in the app shares this one.
-  static final shared = MicrophoneUse(VoiceCleaner.rest, trouble.listen);
+  static final shared = MicrophoneUse(
+    VoiceCleaner.rest,
+    trouble.listen,
+    VoiceLift.setOpen,
+  );
 
   /// Gives numbers about the microphone for as long as [shared] lets it listen.
   static final trouble = TroubleListener();
@@ -24,6 +32,9 @@ class MicrophoneUse {
   /// Listens for trouble with the microphone, or stops.
   final void Function(bool listens) _listen;
   static void _nothing(bool _) {}
+
+  /// Lifts a soft voice only while the microphone is open.
+  final void Function(bool isOpen) _setOpen;
 
   final _users = Set<Object>.identity();
   Timer? _timer;
@@ -63,21 +74,30 @@ class MicrophoneUse {
     _tellListener();
   }
 
+  /// Whether to do so for a check that the person started, whatever [wantsTrouble] says.
+  bool _isChecking = false;
+  set isChecking(bool isChecking) {
+    _isChecking = isChecking;
+    _tellListener();
+  }
+
   /// Call this after opening a [track] of the microphone, and [closing] before it closes. So
-  /// nothing ever listens for trouble while the microphone is closed.
+  /// nothing ever listens for trouble, or lifts a soft voice, while the microphone is closed.
   void opened(Object track) {
     _open.add(track);
+    _setOpen(true);
     _tellListener();
   }
 
   void closing(Object track) {
     _open.remove(track);
+    _setOpen(_open.isNotEmpty);
     _closings++;
     _tellListener();
   }
 
   void _tellListener() {
-    final listens = _wantsTrouble && _open.isNotEmpty;
+    final listens = (_wantsTrouble || _isChecking) && _open.isNotEmpty;
     if (listens == _listens) return;
     _listen(_listens = listens);
   }

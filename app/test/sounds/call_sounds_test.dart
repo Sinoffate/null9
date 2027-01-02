@@ -105,6 +105,9 @@ void main() {
       sounds.sayHandUp();
       expect(played(time), [Tone.hand]);
       expect(Tone.hand.minVolume, 0);
+      sounds.sayKnock();
+      expect(played(time), [Tone.knock]);
+      expect(Tone.knock.minVolume, 0);
       show(const [], isDeafened: true);
       played(time);
       sounds.sayHandUp();
@@ -273,6 +276,11 @@ void main() {
       calls.setMuted(true);
       time.elapse(const Duration(seconds: 1));
       expect(player.played, [(Tone.mute, 'headphones')]);
+      player.played.clear();
+      voice.change(voice.settings.withSoundsSpeaker('s1'));
+      calls.setMuted(false);
+      time.elapse(const Duration(seconds: 1));
+      expect(player.played, [(Tone.unmute, 's1')]);
     });
   });
 
@@ -293,6 +301,17 @@ void main() {
       voice.change(voice.settings.withSounds(false));
       calls.setMuted(true);
       expect(played(time), isEmpty);
+    });
+  });
+
+  test('tells whether a hotkey counted, also while deafened', () {
+    run((time) {
+      sounds.counted(worked: true);
+      expect(played(time), [Tone.counted]);
+      show([], isDeafened: true);
+      played(time);
+      sounds.counted(worked: false);
+      expect(played(time), [Tone.notCounted]);
     });
   });
 

@@ -37,6 +37,12 @@ OutputBaseFilename=null9-windows-x64
 
 [Files]
 Source: "{#AppFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; With /INSTALLEDBY=winget, the app leaves updates to winget. Its page "Updates" says so.
+Source: "installed-by\winget"; DestDir: "{app}"; DestName: "installed-by"; Flags: ignoreversion; Check: ByWinget
+
+[InstallDelete]
+; Whoever runs the installer by hand gets the app that updates itself again.
+Type: files; Name: "{app}\installed-by"
 
 [Icons]
 Name: "{autoprograms}\Null9"; Filename: "{app}\null9.exe"; AppUserModelID: "io.github.sinoffate.null9"
@@ -62,6 +68,11 @@ var
 function Relaunch: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+function ByWinget: Boolean;
+begin
+  Result := ExpandConstant('{param:INSTALLEDBY|}') = 'winget';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

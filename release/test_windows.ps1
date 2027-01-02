@@ -78,7 +78,12 @@ if ($place -ne '130,60 to 950,620') { throw "No longer maximized, the window is 
 $third | Stop-Process -Force
 $third | Wait-Process
 Remove-Item $notices
+
+# winget says that it is the one, and then the app must not replace the same files.
+Invoke-Setup $Installer ($silent + '/INSTALLEDBY=winget')
+if ((Get-Content "$app\installed-by") -ne 'winget') { throw 'The app does not know that winget installed it.' }
 Invoke-Setup $Installer $silent
+if (Test-Path "$app\installed-by") { throw 'The app still leaves updates to winget after an install by hand.' }
 
 # With the tray, minimizing and closing hide the window, and starting the app again brings
 # it back.

@@ -20,7 +20,7 @@ class Recordings extends ChangeNotifier {
     required this._playSound,
     required this._isInFront,
   }) {
-    _calls.state.addListener(_update);
+    _session.callState.addListener(_update);
     _update();
   }
 
@@ -40,7 +40,7 @@ class Recordings extends ChangeNotifier {
   final _unheard = <String>{};
 
   CallService get _calls => _session.calls;
-  CallState get _state => _calls.state.value;
+  CallState get _state => _session.callState.value;
 
   static const _folderChoice = 'recording.folder';
 
@@ -68,7 +68,7 @@ class Recordings extends ChangeNotifier {
 
   String _nameOf(String userId) => userId == _session.account.id
       ? 'Your other device'
-      : _session.nameOf(userId, serverId: _session.callServerId);
+      : _session.nameInWords(userId, serverId: _session.callServerId);
 
   List<String> _namesOf(Iterable<RecordingSign> signs) => {
     for (final sign in signs)
@@ -243,7 +243,7 @@ class Recordings extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
-    _calls.state.removeListener(_update);
+    _session.callState.removeListener(_update);
     for (final timer in _waiting.values) {
       timer.cancel();
     }

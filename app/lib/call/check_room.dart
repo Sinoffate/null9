@@ -31,8 +31,9 @@ class CheckPlace {
 }
 
 /// What a person said, as it came back, and how loud each 20 ms of it were in the
-/// microphone. It is only in memory.
-typedef Sentence = ({Int16List sound, List<double> levels});
+/// microphone. It is only in memory. [isDistorted] says whether the microphone cut off the
+/// tops of the voice, and is false where the app can't tell.
+typedef Sentence = ({Int16List sound, List<double> levels, bool isDistorted});
 
 enum CheckFailure {
   /// Someone else was in the room. Nothing goes out any more.

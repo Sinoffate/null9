@@ -6,19 +6,22 @@ use std::{
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::sync::Notify;
+use tokio::sync::{MutexGuard, Notify, watch};
 
 use crate::common::{Client, TestServer, text};
 
 /// Stands in for LiveKit. Holds the participants of each room, or nothing when it is
-/// failing. Disconnecting a device takes as long as the second part says. The last part has
-/// what the server asked for when it made a room.
+/// failing. Disconnecting a device takes as long as the second part says. The fourth part has
+/// what the server asked for when it made a room, and the fifth one how often it asked for all
+/// rooms. It gets no answer to that while a test holds the last one.
 #[derive(Clone, Default)]
 pub struct Media(
     Arc<Mutex<Option<Value>>>,
     Arc<Mutex<Duration>>,
     Arc<Notify>,
     Arc<Mutex<Vec<Value>>>,
+    watch::Sender<u64>,
+    Arc<tokio::sync::Mutex<()>>,
 );
 
 impl Media {
@@ -28,8 +31,12 @@ impl Media {
             Arc::default(),
             Arc::default(),
             Arc::default(),
+            watch::Sender::default(),
+            Arc::default(),
         );
         let rooms = async |State(media): State<Media>| {
+            media.4.send_modify(|asked| *asked += 1);
+            drop(media.5.lock().await);
             let rooms = media.0.lock().unwrap().clone().ok_or(StatusCode::BAD_GATEWAY)?;
             let names = rooms.as_object().unwrap().keys().map(|name| json!({ "name": name }));
             Ok::<_, StatusCode>(Json(json!({ "rooms": names.collect::<Vec<_>>() })))
@@ -110,6 +117,27 @@ impl Media {
         assert_eq!(self.names(), wanted);
     }
 
+    /// Waits until the server has looked at every call from start to end. It asks for all rooms
+    /// at the start of each look, and never has two looks at the same time.
+    pub async fn look_around(&self) {
+        self.wait_for_looks(2).await;
+    }
+
+    /// Waits until one look has ended, and keeps the next one from starting for as long as the
+    /// answer is held, though no longer than the server waits for an answer.
+    pub async fn between_looks(&self) -> MutexGuard<'_, ()> {
+        let held = self.5.lock().await;
+        self.wait_for_looks(1).await;
+        held
+    }
+
+    async fn wait_for_looks(&self, count: u64) {
+        let mut asked = self.4.subscribe();
+        let before = *asked.borrow();
+        let looks = asked.wait_for(|asked| *asked >= before + count);
+        tokio::time::timeout(Duration::from_secs(20), looks).await.expect("no look").unwrap();
+    }
+
     pub fn slow_down(&self, delay: Duration) {
         *self.1.lock().unwrap() = delay;
     }
@@ -130,7 +158,9 @@ impl Media {
     ) -> Result<Json<Value>, StatusCode> {
         let mut rooms = self.0.lock().unwrap();
         let rooms = rooms.as_mut().ok_or(StatusCode::BAD_GATEWAY)?;
-        let people = rooms[body["room"].as_str().unwrap()].as_array_mut().unwrap();
+        // The room can be gone by now.
+        let room = rooms.get_mut(body["room"].as_str().unwrap()).and_then(Value::as_array_mut);
+        let people = room.ok_or(StatusCode::NOT_FOUND)?;
         let at = people.iter().position(|p| p["identity"] == body["identity"]);
         change(people, at.ok_or(StatusCode::NOT_FOUND)?);
         Ok(Json(json!({})))

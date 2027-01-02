@@ -29,13 +29,14 @@ class _ProgramNewsState extends State<ProgramNews> {
   Programs? _programs;
   StreamSubscription<ProgramDeed>? _from;
   ProgramDeed? _deed;
-  (bool, bool, String?)? _then;
+  (bool, bool, bool, String?)? _then;
   Timer? _goes;
 
   CallService get _calls => widget.session.calls;
-  (bool, bool, String?) get _now => (
+  (bool, bool, bool, String?) get _now => (
     _calls.state.value.isMuted,
     _calls.state.value.isDeafened,
+    widget.session.pauseCard.covering.isOn,
     widget.session.callChannel?.id,
   );
 
@@ -90,6 +91,8 @@ class _ProgramNewsState extends State<ProgramNews> {
             Command.mute => Icons.mic_off_outlined,
             Command.deafen => Icons.headset_off_outlined,
             Command.unmute || Command.joinOpen => Icons.mic_none,
+            Command.cover => Icons.visibility_off_outlined,
+            Command.uncover => Icons.visibility_outlined,
             Command.sound => Icons.play_arrow_outlined,
             _ => Icons.terminal,
           },

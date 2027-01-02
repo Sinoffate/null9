@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../screens/mentions.dart';
 import '../screens/parts.dart' show dayInWords;
 import '../streamer_mode/streamer_mode.dart';
+import '../times/moment.dart';
 import 'task.dart';
 
 const _weekdays = [
@@ -68,7 +69,8 @@ String nameOrYou(String? id, String? name, String ownId) =>
 
 /// The first line of a message, short enough for a task.
 String titleFrom(Message message, String? Function(String id) nameOf) {
-  final line = readMentions(message.body, nameOf)
+  // Everyone reads the title, wherever they are.
+  final line = withoutMomentMarks(readMentions(message.body, nameOf))
       .split('\n')
       .map((line) => line.trim())
       .firstWhere((line) => line.isNotEmpty, orElse: () => '');

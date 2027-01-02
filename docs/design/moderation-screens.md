@@ -4,7 +4,9 @@
 ([#513](https://github.com/Sinoffate/null9/issues/513)). The project owner approved the plan on
 2026-12-30 and has not seen these screens yet. They follow the security design in
 [#512](https://github.com/Sinoffate/null9/issues/512), and the answers of `security-engineer` in
-[#524](https://github.com/Sinoffate/null9/pull/524). A person's history, automatic rules and the page for the host come later.
+[#524](https://github.com/Sinoffate/null9/pull/524). [A person's history, warnings and notes](member-history-screens.md) are on a page of their
+own. So are [automatic rules](message-rule-screens.md), [checks for new members](new-member-screens.md) and
+[the page for the host](host-account-screens.md).
 
 The rules from [main screens](main-screens.md) and [permission screens](permission-screens.md)
 hold here too. Until 0.4.0 is out, all of this is behind the switch for 0.5.0.
@@ -138,6 +140,10 @@ on "Slow mode, 30 seconds" at the top of the channel opens the window too.
 - Enter during the wait sends nothing and keeps the text. Nothing is sent by itself when the time
   is over, because the talk may have moved on.
 - Threads of the channel share its wait. A file or a poll counts as a message.
+- A GIF goes at once otherwise. During the wait it goes beside the text instead, and then with the
+  next message.
+- In a channel with a form, the line stands beside "Fill in the form", in place of who is typing. On
+  a phone it stands above that.
 - Someone who is not slowed sees only the line at the top, with "You are not slowed" as its
   tooltip.
 - If the server refuses because of another device, the text stays in the box and the countdown

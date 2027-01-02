@@ -3,8 +3,9 @@
 A small program that runs a shell for the app, works out the screen, and gives the app finished
 rows. It is for [sharing a terminal](../../docs/shared-terminal.md) in a call
 ([#747](https://github.com/Sinoffate/null9/issues/747)). Read that design before changing
-anything here. **The app doesn't start it yet,** and its builds leave it out. That comes with
-[#749](https://github.com/Sinoffate/null9/issues/749).
+anything here. The app starts it from its own folder, and only there. Its builds put it there if it
+was built with `--release` before. Without it, the app offers no terminal, but can still watch
+those of others.
 
 It never gets a key, a token or a connection. The app treats what it says like something from a
 stranger.
@@ -15,7 +16,7 @@ stranger.
 | `src/run.rs` | Starts the shell, does what the app says, and ends |
 | `src/screen.rs` | The screen, what each side has seen of it, and what the call may see |
 | `src/old_text.rs` | Notices when Windows brings back text from a pause without saying so |
-| `src/picture.rs` | The format of the rows, and the reader that checks every value |
+| `picture/` | The format of the rows, and the reader that checks every value |
 | `src/answers.rs` | The few answers that programs in the shell get |
 | `src/keys.rs` | What a key or pasted text sends to the shell |
 | `src/process/` | Starting clean, the limit on memory, and ending the shell, for each system |
@@ -47,7 +48,7 @@ stranger.
 If the program ends without saying why, it used too much memory or something in it failed. The
 call goes on.
 
-Draw the colors exactly as `Color::rgb` in `src/picture.rs` says, also for viewers. Text in the
+Draw the colors exactly as `Color::rgb` in `picture/` says, also for viewers. Text in the
 color behind it is left out, and other colors could make two of them the same.
 
 ## Build and test it
@@ -57,12 +58,21 @@ setting for Windows is in `.cargo/`. Without it, the build stops and says so.
 
 ```sh
 cargo build --examples
-cargo test
+cargo test --workspace
 ```
 
 The tests in `tests/terminal.rs` start the whole program, with a shell that does what each test
 needs. Both are in `examples/made_up_shell.rs`. `cargo test --test terminal` alone does not
 build that again after a change. The tests need 2 GB of free memory.
+
+The reader in `picture/` is what stands between a harmful sharer and everyone who watches. After a
+change there, let [cargo-fuzz](https://crates.io/crates/cargo-fuzz) look for messages that break it.
+That needs Linux. The variable allows Rust's test features in the usual version:
+
+```sh
+cd picture
+RUSTC_BOOTSTRAP=1 cargo fuzz run read -s none -- -max_len=61440 -max_total_time=300
+```
 
 The program refuses to run as an administrator. The one for the tests doesn't, because tests
 often run as one.
