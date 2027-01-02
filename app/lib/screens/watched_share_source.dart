@@ -6,19 +6,20 @@ import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/floating_reactions.dart';
 import '../stream_reactions/reactions_button.dart';
 import '../stream_windows/stream_source.dart';
+import 'only_sound.dart';
 import 'share_volume.dart';
 import 'stream_view.dart';
 import 'watching_view.dart';
 
 /// A share that this person watches.
 class WatchedShareSource implements StreamSource {
-  WatchedShareSource(this._session, this._opened, {this.canReact = true});
+  WatchedShareSource(this._session, this._opened, {this.isSmall = false});
 
   final Session _session;
   final WatchedShare _opened;
 
-  /// Whether the controls have a button for reactions. A small picture has no room for it.
-  final bool canReact;
+  /// Whether there is no room for the buttons for reactions and for only the sound.
+  final bool isSmall;
 
   Watching get _watching => _session.calls.watching;
   WatchedShare? get _share => _watching.state.value.watched
@@ -42,13 +43,15 @@ class WatchedShareSource implements StreamSource {
   String? get waiting {
     final share = _share;
     if (share == null || share.hasPicture) return null;
+    if (share.isOnlySound) return onlySoundStatus(share);
     return noteOf(share, isInCall: false)?.title ?? watchStatus(share);
   }
 
   @override
   StreamEnd? get end {
     final share = _share;
-    if (share == null) return const StreamEnd.now();
+    // Windows and the full screen close with the picture. The page keeps the rest.
+    if (share == null || share.isOnlySound) return const StreamEnd.now();
     return share.phase == WatchPhase.ended
         ? StreamEnd(noteOf(share, isInCall: false)!.title)
         : null;
@@ -69,13 +72,19 @@ class WatchedShareSource implements StreamSource {
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
     if (_share case final share? when share.hasSound)
       ShareVolumeButton(session: _session, share: share, onHold: onHold),
+    if (_share case final share?
+        when !isSmall &&
+            share.hasPicture &&
+            share.hasSound &&
+            _session.triesLater)
+      OnlySoundButton(session: _session, share: share),
     if (_share
         case WatchedShare(
           hasPicture: true,
           :final channelId,
           streamId: final streamId?,
         )
-        when canReact && _session.hasStreamReactions(channelId))
+        when !isSmall && _session.hasStreamReactions(channelId))
       ReactionsButton(
         session: _session,
         channelId: channelId,

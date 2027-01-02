@@ -10,8 +10,10 @@ import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
+import 'only_sound.dart';
 import 'parts.dart';
 import 'trust_words.dart';
+import 'share_volume.dart';
 import 'watch_parts.dart';
 import 'watched_share_source.dart';
 import 'watched_tiles.dart';
@@ -99,7 +101,9 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
 String watchStatus(WatchedShare share) => switch (share.phase) {
   WatchPhase.reconnecting => 'Reconnecting',
   _ when share.isPaused => 'Paused',
-  _ when share.hasPicture => 'Encrypted',
+  _ when share.isComplete => 'Encrypted',
+  _ when share.isOnlySound => onlySoundStatus(share),
+  _ when share.hasSound => 'Opening the picture',
   _ => 'Checking encryption',
 };
 
@@ -138,6 +142,7 @@ class WatchingView extends StatelessWidget {
     final palette = context.palette;
     final all = session.calls.watching.state.value.watched;
     final isEnded = share.phase == WatchPhase.ended;
+    final isOnlySound = share.isOnlySound;
     final isPhone = onBack != null;
     final source = WatchedShareSource(session, share);
     return ListenableBuilder(
@@ -210,7 +215,8 @@ class WatchingView extends StatelessWidget {
                                     '${isShown ? 'hide' : 'show'} the list',
                               ),
                             ),
-                          if (!isEnded && !isPhone)
+                          // The line has all that is left to do.
+                          if (!isEnded && !isPhone && !isOnlySound)
                             StreamButtons(source: source),
                         ],
                       ),
@@ -220,34 +226,45 @@ class WatchingView extends StatelessWidget {
               ],
             ),
           );
-          final picture = Padding(
-            padding: isPhone
-                ? EdgeInsets.zero
-                : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.code,
-                border: isPhone ? null : Border.all(color: palette.line),
-                borderRadius: isPhone ? null : palette.corners,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  StreamPicture(
-                    source: source,
-                    hasHeading: false,
-                    child: WatchedPicture(session: session, share: share),
-                  ),
-                  // The heading of a phone has no room for them.
-                  if (isPhone && share.hasPicture)
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: OverPicture(child: StreamButtons(source: source)),
-                    ),
-                ],
-              ),
-            ),
+          final line = Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: OnlySoundLine(session: session, share: share),
           );
+          final picture = isOnlySound
+              ? Align(
+                  alignment: Alignment.topCenter,
+                  child: SingleChildScrollView(child: line),
+                )
+              : Padding(
+                  padding: isPhone
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.code,
+                      border: isPhone ? null : Border.all(color: palette.line),
+                      borderRadius: isPhone ? null : palette.corners,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        StreamPicture(
+                          source: source,
+                          hasHeading: false,
+                          child: WatchedPicture(session: session, share: share),
+                        ),
+                        // The heading of a phone has no room for them.
+                        if (isPhone && share.hasPicture)
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: OverPicture(
+                              child: StreamButtons(source: source),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
           final others = [
             for (final other in all)
               if (other.id != share.id) other,
@@ -259,7 +276,10 @@ class WatchingView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   heading,
-                  AspectRatio(aspectRatio: 16 / 9, child: picture),
+                  if (isOnlySound)
+                    line
+                  else
+                    AspectRatio(aspectRatio: 16 / 9, child: picture),
                   if (others.isNotEmpty)
                     SmallTiles(
                       session: session,
@@ -272,21 +292,26 @@ class WatchingView extends StatelessWidget {
               ),
             );
           }
+          final hasViewersBelow =
+              !isEnded && (isPhone || isShown) && !hasRoomBeside;
           final main = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               heading,
-              Expanded(
-                flex: 3,
-                child: WithSmallTiles(
-                  session: session,
-                  shares: others,
-                  onLarge: onSelected,
-                  child: picture,
+              // The viewers get the room of the picture.
+              if (isOnlySound && others.isEmpty && hasViewersBelow)
+                line
+              else
+                Expanded(
+                  flex: 3,
+                  child: WithSmallTiles(
+                    session: session,
+                    shares: others,
+                    onLarge: onSelected,
+                    child: picture,
+                  ),
                 ),
-              ),
-              if (!isEnded && (isPhone || isShown) && !hasRoomBeside)
-                Expanded(flex: 2, child: viewers),
+              if (hasViewersBelow) Expanded(flex: 2, child: viewers),
             ],
           );
           return Row(
@@ -418,7 +443,38 @@ class WatchedPicture extends StatelessWidget {
         ],
       );
     }
+    if (share.isOnlySound) {
+      return PictureMessage(
+        icon: Icon(
+          Icons.hide_image_outlined,
+          size: 36,
+          color: context.palette.text,
+        ),
+        title: onlySoundStatus(share),
+        text: 'You closed the picture.',
+        buttons: [
+          FilledButton(
+            onPressed: () => watching.openPicture(share),
+            child: const Text('Show the picture'),
+          ),
+        ],
+      );
+    }
     final isBack = share.phase == WatchPhase.reconnecting;
+    if (!share.hasPicture && !isBack && share.hasSound) {
+      return PictureMessage(
+        icon: CheckingRing(colour: context.palette.text, size: 36),
+        title: 'Opening the picture',
+        text: 'The sound goes on meanwhile.',
+        buttons: [
+          if (session.triesLater)
+            OutlinedButton(
+              onPressed: () => watching.closePicture(share),
+              child: const Text('Only the sound'),
+            ),
+        ],
+      );
+    }
     if (!share.hasPicture && !isBack) {
       return PictureMessage(
         icon: CheckingRing(colour: context.palette.text, size: 36),
@@ -552,9 +608,27 @@ class WatchPanel extends StatelessWidget {
         if (now.isEmpty) return const SizedBox.shrink();
         final palette = context.palette;
         final first = now.first;
-        final title = now.length == 1
-            ? 'Watching ${screenOf(first)}'
-            : 'Watching ${now.length} screens';
+        final isListening = now.every((one) => one.isOnlySound);
+        final title = [
+          isListening ? 'Listening to' : 'Watching',
+          now.length == 1 ? screenOf(first) : '${now.length} screens',
+        ].join(' ');
+        final stopTitle = isListening ? 'Stop listening' : 'Stop watching';
+        void showPicture() {
+          watching.openPicture(first);
+          onOpen();
+        }
+
+        final volume = isListening && now.length == 1
+            ? IconButtonTheme(
+                data: IconButtonThemeData(
+                  style: IconButton.styleFrom(
+                    foregroundColor: palette.listText,
+                  ),
+                ),
+                child: ShareVolumeButton(session: session, share: first),
+              )
+            : null;
         void stop() => now.forEach(watching.close);
         final call = session.callChannel;
         final place = session.loadedChannel(first.channelId);
@@ -612,8 +686,17 @@ class WatchPanel extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (volume != null) ...[
+                  volume,
+                  IconButton(
+                    tooltip: 'Show the picture',
+                    color: palette.listText,
+                    onPressed: showPicture,
+                    icon: const Icon(Icons.image_outlined),
+                  ),
+                ],
                 IconButton(
-                  tooltip: 'Stop watching',
+                  tooltip: stopTitle,
                   color: palette.listText,
                   onPressed: stop,
                   icon: const Icon(Icons.close),
@@ -624,7 +707,7 @@ class WatchPanel extends StatelessWidget {
         }
         // It says "Encrypted" only when that holds for all of them.
         final shown = now.firstWhere(
-          (one) => !one.hasPicture,
+          (one) => !one.isComplete,
           orElse: () => first,
         );
         final isWaiting =
@@ -653,7 +736,7 @@ class WatchPanel extends StatelessWidget {
                       Row(
                         spacing: 6,
                         children: [
-                          if (shown.hasPicture)
+                          if (shown.isComplete)
                             Icon(
                               Icons.lock_outline,
                               size: 16,
@@ -683,6 +766,27 @@ class WatchPanel extends StatelessWidget {
                           color: palette.listMuted,
                         ),
                       ),
+                      if (volume != null)
+                        Row(
+                          spacing: 8,
+                          children: [
+                            volume,
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: palette.listText,
+                                  side: BorderSide(color: palette.listMuted),
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                onPressed: showPicture,
+                                child: const Text(
+                                  'Show the picture',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       Row(
                         spacing: 8,
                         children: [
@@ -719,7 +823,7 @@ class WatchPanel extends StatelessWidget {
                               child: Text(
                                 isWaiting && now.length == 1
                                     ? 'Cancel'
-                                    : 'Stop watching',
+                                    : stopTitle,
                                 textAlign: TextAlign.center,
                               ),
                             ),

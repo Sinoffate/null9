@@ -268,8 +268,9 @@ the call panel.
 
 | Where | What |
 | --- | --- |
-| **Below the picture** | Volume, 10 seconds back, clip, react, more, own window, full screen |
-| **"More"** | Draw on it, a lighter picture, cast, details, hide what lies on the picture |
+| **Below the picture** | Volume, 10 seconds back, clip, react, more, own window, full screen. Until "More" is there, [only the sound](watch-screens.md#only-the-sound) stands beside the volume |
+| **In place of the picture** | One line for each stream of which only the sound goes on |
+| **"More"** | Draw on it, only the sound, a lighter picture, cast, details, hide what lies on the picture |
 | **On the picture** | One corner that the person who streams picks, for a counter and the run timer together. Reactions float up at the other side. A warning always wins |
 | **Beside the picture** | The chat, and above it one open block, a prediction or bingo. If both run, the second is a single line that opens with a press |
 

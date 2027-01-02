@@ -53,8 +53,12 @@ class ReceivedShares implements ShareReceiver {
       for (final watch in watches)
         if (watch.mayReceive)
           for (final track in WatchTrack.values)
-            // Nobody hears the same person twice.
-            if (track != WatchTrack.voice || !watch.isHeardInCall)
+            if (switch (track) {
+              WatchTrack.picture => !watch.isPictureClosed,
+              WatchTrack.sound => true,
+              // Nobody hears the same person twice.
+              WatchTrack.voice => !watch.isHeardInCall,
+            })
               (watch, track),
     };
     for (final MapEntry(:key, value: received) in _open.entries.toList()) {

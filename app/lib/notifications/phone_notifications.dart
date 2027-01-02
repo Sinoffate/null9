@@ -33,7 +33,11 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._onEvents,
     required this._onTurnedOff,
   }) {
-    _phone.listen(onWake: _onWake, onStopped: _onStopped);
+    _phone.listen(
+      onWake: _onWake,
+      onStopped: _onStopped,
+      onStopListening: _stopListening,
+    );
     unawaited(_phone.hideWhenLocked(!showsWhenLocked));
     WidgetsBinding.instance.addObserver(this);
     _lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -111,11 +115,12 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   void use(Session? session) {
     if (_isKnown && session == _session) return;
     _isKnown = true;
-    _session?.calls.state.removeListener(_apply);
+    _unhear();
     _quiet?.stop();
     _quiet = null;
     _session = session;
     session?.calls.state.addListener(_apply);
+    session?.calls.watching.state.addListener(_apply);
     unawaited(refresh());
   }
 
@@ -138,6 +143,13 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  void _unhear() {
+    _session?.calls.state.removeListener(_apply);
+    _session?.calls.watching.state.removeListener(_apply);
+  }
+
+  void _stopListening() => _session?.calls.watching.stopListening();
+
   void _apply() {
     final session = _session;
     if (session == null) return;
@@ -151,7 +163,9 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
           _ => false,
         };
     final inCall = session.calls.state.value.phase != CallPhase.idle;
-    final isQuiet = _isHeld && isAway && !inCall;
+    // Its keys come over the usual connection too.
+    final isListening = session.calls.watching.state.value.isListening;
+    final isQuiet = _isHeld && isAway && !inCall && !isListening;
     if (isQuiet == (_quiet != null)) return;
     if (isQuiet) {
       final known = session.pause();
@@ -192,7 +206,10 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycle = state;
     // The app now outlives its screen, but nobody should be heard without one.
-    if (state == AppLifecycleState.detached) unawaited(_session?.leaveCall());
+    if (state == AppLifecycleState.detached) {
+      unawaited(_session?.leaveCall());
+      _stopListening();
+    }
     _apply();
     // The person may come back from the phone's settings.
     if (state == AppLifecycleState.resumed) unawaited(refresh());
@@ -201,7 +218,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _session?.calls.state.removeListener(_apply);
+    _unhear();
     _quiet?.stop();
     super.dispose();
   }

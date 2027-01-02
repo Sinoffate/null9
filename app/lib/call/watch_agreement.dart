@@ -779,6 +779,10 @@ class Watch {
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 
+  /// Whether the person wants only the sound, so that the picture must not come in. Nobody
+  /// else is told.
+  bool isPictureClosed = false;
+
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
   bool get _mustAsk =>

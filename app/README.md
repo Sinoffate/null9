@@ -66,6 +66,8 @@ computer.
 - `BackgroundService.kt` keeps running during a share, with the notification that Android
   wants. It holds the microphone too, or the person would go silent as soon as they opened
   the app that they want to show.
+- The same service keeps the sound of a stream going while its picture is closed, also with the
+  screen off. Its notification then has a button that stops the sound.
 - The share ends when the screen turns off. Newer versions of Android do that by themselves,
   and on older ones the app does, so that nobody shares from a pocket.
 - The sound of other apps is not shared. Android needs a second recorder for that, and lets

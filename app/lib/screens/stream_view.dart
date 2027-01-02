@@ -14,6 +14,7 @@ import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import 'call_bar.dart';
+import 'only_sound.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'streams_view.dart';
@@ -182,7 +183,13 @@ class _StreamPageState extends State<StreamPage> {
       final stream = _stream;
       final isEnded = stream.streamEndedAt != null;
       final share = isEnded ? null : watchedStream(_session, stream.id);
-      final source = share == null ? null : WatchedShareSource(_session, share);
+      final onlySound = share != null && share.isOnlySound
+          ? OnlySoundLine(session: _session, share: share)
+          : null;
+      // The line has all that is left to do.
+      final source = share == null || onlySound != null
+          ? null
+          : WatchedShareSource(_session, share);
       final others = [
         for (final other in _session.calls.watching.state.value.watched)
           if (other.streamId != stream.id) other,
@@ -241,33 +248,45 @@ class _StreamPageState extends State<StreamPage> {
           ],
         ),
       );
+      const inset = EdgeInsets.fromLTRB(16, 0, 16, 16);
       final inside = _picture(stream, share);
-      final picture = Padding(
-        padding: isPhone
-            ? EdgeInsets.zero
-            : const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: palette.code,
-            border: isPhone ? null : Border.all(color: palette.line),
-            borderRadius: isPhone ? null : palette.corners,
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (source == null)
-                inside
-              else
-                StreamPicture(source: source, hasHeading: false, child: inside),
-              if (isPhone && source != null && (share?.hasPicture ?? false))
-                Align(
-                  alignment: Alignment.topRight,
-                  child: OverPicture(child: StreamButtons(source: source)),
+      final picture = onlySound != null
+          ? Align(
+              alignment: Alignment.topCenter,
+              child: SingleChildScrollView(padding: inset, child: onlySound),
+            )
+          : Padding(
+              padding: isPhone ? EdgeInsets.zero : inset,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.code,
+                  border: isPhone ? null : Border.all(color: palette.line),
+                  borderRadius: isPhone ? null : palette.corners,
                 ),
-            ],
-          ),
-        ),
-      );
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (source == null)
+                      inside
+                    else
+                      StreamPicture(
+                        source: source,
+                        hasHeading: false,
+                        child: inside,
+                      ),
+                    if (isPhone &&
+                        source != null &&
+                        (share?.hasPicture ?? false))
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: OverPicture(
+                          child: StreamButtons(source: source),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
       Widget side({VoidCallback? onClose}) =>
           StreamSide(session: _session, stream: stream, onClose: onClose);
       return LayoutBuilder(
@@ -286,6 +305,23 @@ class _StreamPageState extends State<StreamPage> {
                   child: LayoutBuilder(
                     builder: (context, box) {
                       if (!isSideOpen) return picture;
+                      if (onlySound != null) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: max(0, box.maxHeight - least),
+                              ),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                                child: onlySound,
+                              ),
+                            ),
+                            Expanded(child: side(onClose: close)),
+                          ],
+                        );
+                      }
                       final height = min(
                         box.maxHeight * 0.42,
                         box.maxHeight - least,

@@ -64,6 +64,10 @@ without the switch "Try what comes after 0.5.0", which
   also if that is early. Others see that you want to watch.
 - **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
 - Hearing of streams and planning them need an update of the server.
+- **Only the sound.** Close the picture of a stream or a shared screen and go on listening, with the
+  new button beside the volume. It saves data, and "Show the picture" brings it back. You stay one of the
+  viewers, and nobody is told. On a phone the sound goes on with the screen off, and its notification
+  has a button that stops it.
 - **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
   own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
   their stream and over their preview. You can turn reactions off for yourself. The person who runs

@@ -84,6 +84,16 @@ abstract interface class Watching {
   void close(WatchedShare share);
   Widget pictureOf(WatchedShare share);
 
+  /// Stops receiving the picture of a share, while its sound goes on. The person stays one
+  /// of its viewers, and nobody is told.
+  void closePicture(WatchedShare share);
+
+  /// Receives the picture again after [closePicture].
+  void openPicture(WatchedShare share);
+
+  /// Stops watching every share of which only the sound is there.
+  void stopListening();
+
   /// Measures a share while someone listens. It gives null while no picture comes in.
   Stream<StreamDetails?> detailsOf(WatchedShare share);
 
@@ -109,6 +119,9 @@ class WatchState {
 
   /// What this device watches, in the order in which it was opened.
   final List<WatchedShare> watched;
+
+  /// Whether the person listens to a share without its picture.
+  bool get isListening => watched.any((one) => one.isOnlySound);
 
   // The same again tells nobody anything, and this is made anew several times a second.
   @override
@@ -212,6 +225,7 @@ class WatchedShare {
     this.volume = 1,
     this.volumeBefore = 1,
     this.isPaused = false,
+    this.isPictureClosed = false,
     this.streamId,
   });
 
@@ -247,10 +261,24 @@ class WatchedShare {
   /// comes back by itself.
   final bool isPaused;
 
+  /// Whether the person closed the picture to have only the sound.
+  final bool isPictureClosed;
+
+  /// Whether only the sound is there, or comes back. A question or an end still needs the
+  /// place of the picture.
+  bool get isOnlySound =>
+      isPictureClosed &&
+      phase != WatchPhase.asking &&
+      phase != WatchPhase.ended;
+
+  /// Whether all of it that the person wants is there now, and encrypted.
+  bool get isComplete => isPictureClosed ? hasSound : hasPicture;
+
   /// The stream that this is the picture of. Null for a share that belongs to a call.
   final String? streamId;
 
   (
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -278,6 +306,7 @@ class WatchedShare {
     volume,
     volumeBefore,
     isPaused,
+    isPictureClosed,
     streamId,
   );
   @override

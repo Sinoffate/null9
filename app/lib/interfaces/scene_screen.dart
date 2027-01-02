@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../call/watching.dart';
 import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
+import '../screens/only_sound.dart';
 import '../screens/watch_parts.dart';
 import '../screens/watched_share_source.dart';
 import '../screens/watching_view.dart';
@@ -210,13 +211,16 @@ class _SceneScreenState extends State<SceneScreen> {
 
   Widget _small(BuildContext context, WatchedShare share) {
     final open = CallPlaces.of(context).openWatched;
+    final status = share.isOnlySound
+        ? onlySoundStatus(share)
+        : watchStatus(share);
     final isChecked =
         share.hasPicture &&
         share.phase == WatchPhase.watching &&
         !share.isPaused;
     return Semantics(
       button: true,
-      label: '${screenOf(share)}. ${watchStatus(share)}. Open',
+      label: '${screenOf(share)}. $status. Open',
       onTap: open,
       excludeSemantics: true,
       child: InkWell(
@@ -230,7 +234,7 @@ class _SceneScreenState extends State<SceneScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(6),
                   child: Text(
-                    '${screenOf(share)}: ${watchStatus(share)}',
+                    '${screenOf(share)}: $status',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,

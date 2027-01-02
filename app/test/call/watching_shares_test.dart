@@ -118,9 +118,10 @@ class _Receiver implements ShareConnection {
   void update(Iterable<Watch> watches) => this.watches = [...watches];
   @override
   VideoTrack? trackOf(Watch watch) =>
-      watches.contains(watch) && watch.mayReceive ? picture : null;
+      _has(watch) && !watch.isPictureClosed ? picture : null;
+  bool _has(Watch watch) => watches.contains(watch) && watch.mayReceive;
   @override
-  bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
+  bool hasSound(Watch watch) => _has(watch) && isLoud;
   bool isLoud = false;
 
   /// The volume of each share when it was last asked for.
@@ -285,6 +286,47 @@ void main() {
     expect((shown().volume, shown().volumeBefore), (0, 0.5));
   });
 
+  testWatching('closes the picture, and the sound goes on', (tester) async {
+    await open(tester);
+    final there = alone['here']!
+      ..picture = _Picture()
+      ..isLoud = true;
+    pictureChanged();
+    final viewers = shown().viewers;
+    server.sent.clear();
+
+    watching.closePicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+    expect((shown().isOnlySound, shown().isComplete), (true, true));
+    expect(watching.state.value.isListening, isTrue);
+    expect(there.watches.single.isPictureClosed, isTrue);
+    // We stay a viewer, and the server hears nothing.
+    expect(shown().viewers, viewers);
+    expect(server.sent, isEmpty);
+    expect(there.isClosed, isFalse);
+
+    // Also over the connection of a call.
+    final call = _Call('here');
+    call.receiver
+      ..picture = _Picture()
+      ..isLoud = true;
+    watching.useCall(call);
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+
+    watching.openPicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (true, true));
+    expect(watching.state.value.isListening, isFalse);
+    expect(server.sent, isEmpty);
+
+    // "Stop" in the notification of a phone.
+    watching.stopListening();
+    expect(watching.state.value.watched, hasLength(1));
+    watching.closePicture(shown());
+    watching.stopListening();
+    expect(watching.state.value.watched, isEmpty);
+    expect(server.sent, ['watch_leave']);
+  });
+
   testWatching('uses the connection of the call, and goes on after it', (
     tester,
   ) async {
@@ -373,6 +415,14 @@ void main() {
     hear(8, losing: 0);
     expect(there.watches, hasLength(1));
     expect((shown().hasPicture, shown().isPaused), (true, false));
+
+    // Without its picture there is nothing to pause, and the sound must not.
+    watching.closePicture(shown());
+    hear(4, losing: 30);
+    expect(there.watches, hasLength(1));
+    expect(shown().isPaused, isFalse);
+    hear(2, losing: 0);
+    watching.openPicture(shown());
 
     // In the same call, the connection itself puts the voice first.
     hear(2, losing: 30);

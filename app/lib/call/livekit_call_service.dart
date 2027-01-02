@@ -127,6 +127,9 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
+      this.watching.state.addListener(
+        () => PhoneCall.tellListening(this.watching.state.value.isListening),
+      );
     }
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
