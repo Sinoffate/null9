@@ -1,0 +1,104 @@
+diff --git a/include/rtc_peerconnection.h b/include/rtc_peerconnection.h
+index db72550..417ece7 100644
+--- a/include/rtc_peerconnection.h
++++ b/include/rtc_peerconnection.h
+@@ -29,6 +29,14 @@ enum RTCPeerConnectionState {
+   RTCPeerConnectionStateClosed,
+ };
+ 
++// Kinds of networks that a device can use. kAnyNetwork prefers none of them.
++enum RTCNetworkKind {
++  kAnyNetwork = 0,
++  kEthernetNetwork,
++  kWifiNetwork,
++  kCellularNetwork,
++};
++
+ enum RTCSignalingState {
+   RTCSignalingStateStable,
+   RTCSignalingStateHaveLocalOffer,
+@@ -281,6 +289,16 @@ class RTCPeerConnection : public RefCountInterface {
+ 
+   virtual RTCIceGatheringState ice_gathering_state() = 0;
+ 
++  /**
++   * @brief Sends over a network of this kind whenever one works, and gives up
++   * a way that doesn't answer after that many milliseconds and two checks.
++   *
++   * With 0 it waits as long as WebRTC does by itself. Everything else about
++   * the connection stays as it is. Returns false if the connection is closed
++   * or didn't take it.
++   */
++  virtual bool PreferNetwork(RTCNetworkKind kind, int give_up_after_ms) = 0;
++
+  protected:
+   virtual ~RTCPeerConnection() {}
+ };
+diff --git a/src/rtc_peerconnection_impl.cc b/src/rtc_peerconnection_impl.cc
+index 2c71473..047556f 100644
+--- a/src/rtc_peerconnection_impl.cc
++++ b/src/rtc_peerconnection_impl.cc
+@@ -1,6 +1,7 @@
+ #include "rtc_peerconnection_impl.h"
+ 
+ #include <functional>
++#include <optional>
+ #include <utility>
+ #include <vector>
+ 
+@@ -8,6 +9,7 @@
+ #include "api/jsep.h"
+ #include "pc/media_session.h"
+ #include "rtc_base/logging.h"
++#include "rtc_base/network_constants.h"
+ #include "rtc_data_channel_impl.h"
+ #include "rtc_ice_candidate_impl.h"
+ #include "rtc_media_stream_impl.h"
+@@ -673,6 +675,34 @@ void RTCPeerConnectionImpl::RestartIce() {
+   }
+ }
+ 
++bool RTCPeerConnectionImpl::PreferNetwork(RTCNetworkKind kind,
++                                          int give_up_after_ms) {
++  if (!rtc_peerconnection_.get())
++    return false;
++  auto config = rtc_peerconnection_->GetConfiguration();
++  switch (kind) {
++    case kEthernetNetwork:
++      config.network_preference = webrtc::ADAPTER_TYPE_ETHERNET;
++      break;
++    case kWifiNetwork:
++      config.network_preference = webrtc::ADAPTER_TYPE_WIFI;
++      break;
++    case kCellularNetwork:
++      config.network_preference = webrtc::ADAPTER_TYPE_CELLULAR;
++      break;
++    default:
++      config.network_preference = std::nullopt;
++  }
++  if (give_up_after_ms > 0) {
++    config.ice_unwritable_timeout = give_up_after_ms;
++    config.ice_unwritable_min_checks = 2;
++  } else {
++    config.ice_unwritable_timeout = std::nullopt;
++    config.ice_unwritable_min_checks = std::nullopt;
++  }
++  return rtc_peerconnection_->SetConfiguration(config).ok();
++}
++
+ void RTCPeerConnectionImpl::Close() {
+   RTC_LOG(LS_INFO) << __FUNCTION__;
+   if (rtc_peerconnection_.get()) {
+diff --git a/src/rtc_peerconnection_impl.h b/src/rtc_peerconnection_impl.h
+index 67fb1a9..2c822de 100644
+--- a/src/rtc_peerconnection_impl.h
++++ b/src/rtc_peerconnection_impl.h
+@@ -135,6 +135,8 @@ class RTCPeerConnectionImpl : public RTCPeerConnection,
+   virtual void GetStats(OnStatsCollectorSuccess success,
+                         OnStatsCollectorFailure failure) override;
+ 
++  bool PreferNetwork(RTCNetworkKind kind, int give_up_after_ms) override;
++
+  public:
+   RTCPeerConnectionImpl(
+       const RTCConfiguration& configuration,
