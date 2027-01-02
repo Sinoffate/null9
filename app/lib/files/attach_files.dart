@@ -197,7 +197,7 @@ class AttachedFiles extends StatefulWidget {
     super.key,
     required this.files,
     this.asText,
-    this.wordsFor,
+    this.wordsNote,
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
@@ -205,9 +205,8 @@ class AttachedFiles extends StatefulWidget {
   /// See [PasteChoices.asText].
   final VoidCallback? Function(OutgoingFile file)? asText;
 
-  /// The name of the channel whose people can search for the words in pictures. Null where the
-  /// server can't have them, as in a private chat.
-  final String? wordsFor;
+  /// Who finds a picture by the words in it. Null where nobody can, so nobody reads them.
+  final String? wordsNote;
 
   @override
   State<AttachedFiles> createState() => _AttachedFilesState();
@@ -244,7 +243,7 @@ class _AttachedFilesState extends State<AttachedFiles> {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: widget.files,
     builder: (context, all, _) {
-      final place = widget.wordsFor;
+      final note = widget.wordsNote;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
@@ -265,7 +264,7 @@ class _AttachedFilesState extends State<AttachedFiles> {
             children: [
               for (final file in all.where((file) => file.pastedText == null))
                 // Nobody gives the server words for a GIF that it keeps.
-                if (place != null &&
+                if (note != null &&
                     file.gifId == null &&
                     isNamedLikePicture(name: file.name, size: file.size))
                   Wrap(
@@ -286,12 +285,12 @@ class _AttachedFilesState extends State<AttachedFiles> {
                   _chip(file),
             ],
           ),
-          if ((_open, _open?.words, place)
-              case (final open?, final words?, final place?)
+          if ((_open, _open?.words, note)
+              case (final open?, final words?, final note?)
               when all.contains(open))
             AttachedWordsPanel(
               words: words,
-              place: place,
+              note: note,
               onTakenOut: () => setState(() => _open = null),
             ),
           if (all.any((file) => file.isCleaned))

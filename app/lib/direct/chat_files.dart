@@ -8,6 +8,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
+import 'direct_words.dart';
 
 /// The files of a conversation that are on this device, the newest first.
 class ChatFiles extends StatefulWidget {
@@ -129,7 +130,15 @@ class _ChatFilesState extends State<ChatFiles> {
             ),
           ),
           if (session.direct case final direct?)
-            FileList(api: direct, files: message.files, author: name),
+            FileList(
+              api: direct,
+              files: message.files,
+              author: name,
+              words: wordsIn(
+                message,
+                isOwn: message.authorId == session.account.id,
+              ),
+            ),
         ],
       ),
     );

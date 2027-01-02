@@ -49,7 +49,7 @@ pub use conversation::State;
 pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
 pub use groups::{Joining, NewGroup, Offered};
-pub use history::{KnownFile, Message, Page, Reaction, Shown, Summary};
+pub use history::{Found, KnownFile, Message, Page, Reaction, Shown, Summary};
 pub use line::{Entry, EntryKind, Event};
 pub use news::{News, NewsKind};
 pub use outbox::{Next, Outgoing, Post, Wait, What};
@@ -340,9 +340,9 @@ impl Messages {
         self.store.look(|change| change.files())
     }
 
-    /// Finds messages with all of these whole words, the newest first. Words in quotation
-    /// marks have to stand together.
-    pub fn search(&self, words: &str, most: u32) -> Result<Vec<(Uuid, Message)>> {
+    /// Finds messages with all of these whole words in their text or in one of their pictures,
+    /// the newest first. Words in quotation marks have to stand together.
+    pub fn search(&self, words: &str, most: u32) -> Result<Vec<Found>> {
         self.store.look(|change| change.search(words, most))
     }
 
@@ -641,6 +641,8 @@ impl Messages {
             ("outbox", "plan"),
             ("word_content", "c0"),
             ("word_data", "block"),
+            ("picture_word_content", "c0"),
+            ("picture_word_data", "block"),
         ];
         places.iter().any(|(table, column)| {
             let question = format!(
@@ -648,6 +650,14 @@ impl Messages {
             );
             self.store.look(|change| Ok(change.db.prepare(&question)?.exists([text])?)).unwrap()
         })
+    }
+
+    /// Turns the file into one from before it kept the words in pictures.
+    pub fn make_older(&mut self) {
+        self.change(|change| {
+            Ok(change.db.execute_batch("DROP TABLE picture_word; PRAGMA user_version = 1;")?)
+        })
+        .expect("the file can be written");
     }
 
     /// Seals anything with the key of the backup.

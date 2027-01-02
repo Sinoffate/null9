@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import '../files/outgoing_file.dart';
+import '../picture_words/outgoing_words.dart';
 import '../random_id.dart';
 import '../voice_messages/voice_draft.dart';
 import '../voice_messages/voice_file.dart';
@@ -328,6 +329,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       id: file.id,
       name: file.name,
       size: file.size,
+      hasWords: file.words != null,
       loadBy: loadBy,
       // Otherwise another device may still give it to this one.
       isGone: isOver && (isGroup || _direct.connectDirectly != true),
@@ -351,6 +353,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       body: text.body ?? '',
       replyTo: text.replyTo,
       files: [for (final file in text.files) _fileOf(file, at)],
+      words: {for (final file in text.files) file.id: ?file.words},
       voiceLength: switch (text.voiceMs) {
         final ms? => Duration(milliseconds: ms),
         null => null,
@@ -547,6 +550,8 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
         _changed();
       });
     }
+    if (_direct.isClosed) giveUpWords();
+    await waitForWords(one.files);
     if (!_unwritten.contains(one)) {
       return _direct.deleteFiles(one.sealed.values.map((file) => file.id));
     }
@@ -556,7 +561,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       text: WrittenText(
         body: one.body.isEmpty ? null : one.body,
         replyTo: one.replyTo,
-        files: [for (final file in one.files) one.sealed[file]!],
+        files: [for (final file in one.files) _withWords(one, file)],
         voiceMs: switch (one.files) {
           [final file] when one.body.isEmpty => claimedLength(
             SharedFile(id: '', name: file.name, size: file.size),
@@ -569,6 +574,30 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     _filesOf[one.id] = one.files;
     _unwritten.remove(one);
     await refresh();
+  }
+
+  /// The words go inside the message, so that the server never has them.
+  SealedFile _withWords(_Outgoing one, OutgoingFile file) {
+    final sealed = one.sealed[file]!;
+    final words = file.words?.toSend ?? '';
+    if (words.isEmpty) return sealed;
+    return SealedFile(
+      id: sealed.id,
+      name: sealed.name,
+      size: sealed.size,
+      mediaType: sealed.mediaType,
+      key: sealed.key,
+      words: words,
+    );
+  }
+
+  /// Sends what waits without the words that nobody has read yet, because the app closes.
+  void giveUpWords() {
+    for (final one in _unwritten) {
+      for (final file in one.files) {
+        file.words?.giveUp();
+      }
+    }
   }
 
   /// Takes what waits in [other], which turned out to be this same conversation.

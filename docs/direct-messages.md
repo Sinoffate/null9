@@ -363,7 +363,8 @@ A message is a small JSON text inside the encrypted part, described in
   number, and the server takes it once.
 - **One program at a time** opens the file. On Android, the background service that waits for
   notices doesn't.
-- **Search** happens in this file, whole words as in channels. The server hears nothing of it.
+- **Search** happens in this file, whole words as in channels. The server hears nothing of it. It also
+  finds [words in pictures](security-model.md#words-in-pictures), which the sender's device put into the sealed message.
 - Deleted rows are overwritten in the file. On a flash disk, old copies can last longer, still sealed.
 - The file is never in a backup of the system, and never copied.
 - **Without a key store,** there is nowhere safe for the key. That device then has no direct messages, and the

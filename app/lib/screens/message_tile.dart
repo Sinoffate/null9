@@ -503,7 +503,10 @@ class MessageContent extends StatelessWidget {
             line: line,
           ),
           words: (
-            api: session.api,
+            read: session.api.pictureWords,
+            remove: message.authorId == session.account.id
+                ? session.api.removePictureWords
+                : null,
             isOwn: message.authorId == session.account.id,
             found: foundInPictures,
           ),

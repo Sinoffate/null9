@@ -19,6 +19,7 @@ import '../files/line_link.dart' show countText;
 import '../forms/form_line.dart';
 import '../permissions/navigation.dart';
 import '../permissions/timeouts.dart';
+import '../picture_words/attached_words.dart';
 import '../short_commands/short_command_window.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
@@ -1210,14 +1211,15 @@ class Composer extends StatelessWidget {
               AttachedFiles(
                 files: files,
                 asText: pastes.asText,
-                wordsFor: switch (channelId) {
-                  final id? =>
+                wordsNote: switch (channelId) {
+                  final id? => channelWordsNote(
                     session.server?.channels
                             .where((channel) => channel.id == id)
                             .firstOrNull
                             ?.name ??
                         'this channel',
-                  null => null,
+                  ),
+                  null => privateWordsNote,
                 },
               ),
             CallbackShortcuts(

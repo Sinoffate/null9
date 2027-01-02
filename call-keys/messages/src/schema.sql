@@ -1,4 +1,5 @@
--- Version 1. Next to these are the tables of OpenMLS, with the states of the groups.
+-- Version 1. `schema-2.sql` adds to it. Next to these are the tables of OpenMLS, with the
+-- states of the groups.
 
 -- Whose file this is. `approved` is whether another approved device, or being the first
 -- one, made this device one of the person's own.

@@ -1,4 +1,5 @@
 import '../permissions/names.dart';
+import '../picture_words/sent_words.dart';
 import 'direct_messages.dart';
 
 /// What a conversation is called: after the other person, by the name of the group, or
@@ -8,6 +9,19 @@ String nameOfChat(DirectChat chat) => switch (chat) {
   DirectChat(others: []) => 'Only you',
   _ => listed([for (final person in chat.others) person.name]),
 };
+
+/// The words in the pictures of [message], which are on this device. They stay with everyone who
+/// has the message, so nobody can take them out.
+SentWords wordsIn(
+  DirectMessage message, {
+  required bool isOwn,
+  Set<String> found = const {},
+}) => (
+  read: (fileId) async => message.words[fileId] ?? '',
+  remove: null,
+  isOwn: isOwn,
+  found: found,
+);
 
 /// The name of someone in [chat], or who was in it. [elsewhere] knows more people.
 String nameIn(

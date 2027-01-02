@@ -512,10 +512,18 @@ class FoundMessage {
   final String conversationId;
   final StoredMessage message;
 
-  const FoundMessage({required this.conversationId, required this.message});
+  /// The ids of its pictures in which the words are.
+  final List<String> inPictures;
+
+  const FoundMessage({
+    required this.conversationId,
+    required this.message,
+    required this.inPictures,
+  });
 
   @override
-  int get hashCode => conversationId.hashCode ^ message.hashCode;
+  int get hashCode =>
+      conversationId.hashCode ^ message.hashCode ^ inPictures.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -523,7 +531,8 @@ class FoundMessage {
       other is FoundMessage &&
           runtimeType == other.runtimeType &&
           conversationId == other.conversationId &&
-          message == other.message;
+          message == other.message &&
+          inPictures == other.inPictures;
 }
 
 /// A copy of the history that waits for this device.
@@ -952,12 +961,17 @@ class SealedFile {
   final String mediaType;
   final Uint8List key;
 
+  /// What the sender's device read in a picture, as plain text from a stranger. Nothing in
+  /// it is a link or a mention.
+  final String? words;
+
   const SealedFile({
     required this.id,
     required this.name,
     required this.size,
     required this.mediaType,
     required this.key,
+    this.words,
   });
 
   @override
@@ -966,7 +980,8 @@ class SealedFile {
       name.hashCode ^
       size.hashCode ^
       mediaType.hashCode ^
-      key.hashCode;
+      key.hashCode ^
+      words.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -977,7 +992,8 @@ class SealedFile {
           name == other.name &&
           size == other.size &&
           mediaType == other.mediaType &&
-          key == other.key;
+          key == other.key &&
+          words == other.words;
 }
 
 /// What to put in place of the old index.

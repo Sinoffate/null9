@@ -6334,11 +6334,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FoundMessage dco_decode_found_message(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return FoundMessage(
       conversationId: dco_decode_String(arr[0]),
       message: dco_decode_stored_message(arr[1]),
+      inPictures: dco_decode_list_String(arr[2]),
     );
   }
 
@@ -6721,14 +6722,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SealedFile dco_decode_sealed_file(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return SealedFile(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       size: dco_decode_i_64(arr[2]),
       mediaType: dco_decode_String(arr[3]),
       key: dco_decode_list_prim_u_8_strict(arr[4]),
+      words: dco_decode_opt_String(arr[5]),
     );
   }
 
@@ -7498,9 +7500,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_conversationId = sse_decode_String(deserializer);
     var var_message = sse_decode_stored_message(deserializer);
+    var var_inPictures = sse_decode_list_String(deserializer);
     return FoundMessage(
       conversationId: var_conversationId,
       message: var_message,
+      inPictures: var_inPictures,
     );
   }
 
@@ -8070,12 +8074,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_size = sse_decode_i_64(deserializer);
     var var_mediaType = sse_decode_String(deserializer);
     var var_key = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_words = sse_decode_opt_String(deserializer);
     return SealedFile(
       id: var_id,
       name: var_name,
       size: var_size,
       mediaType: var_mediaType,
       key: var_key,
+      words: var_words,
     );
   }
 
@@ -8877,6 +8883,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.conversationId, serializer);
     sse_encode_stored_message(self.message, serializer);
+    sse_encode_list_String(self.inPictures, serializer);
   }
 
   @protected
@@ -9387,6 +9394,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_64(self.size, serializer);
     sse_encode_String(self.mediaType, serializer);
     sse_encode_list_prim_u_8_strict(self.key, serializer);
+    sse_encode_opt_String(self.words, serializer);
   }
 
   @protected

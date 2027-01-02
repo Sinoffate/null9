@@ -60,7 +60,7 @@ class OutgoingWords extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What the server gets. Nothing if this is empty.
+  /// What goes with the picture. Nothing if this is empty.
   String get toSend => _areOut ? '' : _text;
 
   /// Goes on without words if they are not there yet.
@@ -72,4 +72,20 @@ class OutgoingWords extends ChangeNotifier {
     _settled.complete();
     notifyListeners();
   }
+}
+
+const _patience = Duration(seconds: 3);
+
+/// Waits until the device read the pictures among [files]. It gives up on all of them together,
+/// so that many pictures don't take longer than one.
+Future<void> waitForWords(List<OutgoingFile> files) async {
+  final all = [for (final file in files) ?file.words];
+  if (all.isEmpty) return;
+  final patience = Timer(_patience, () {
+    for (final words in all) {
+      words.giveUp();
+    }
+  });
+  await Future.wait([for (final words in all) words.settled]);
+  patience.cancel();
 }

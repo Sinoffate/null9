@@ -76,6 +76,15 @@ pub struct Page {
     pub has_older: bool,
 }
 
+/// A message that a search found.
+#[derive(Clone)]
+pub struct Found {
+    pub conversation: Uuid,
+    pub message: Message,
+    /// The pictures of it in which the words are.
+    pub in_pictures: Vec<Uuid>,
+}
+
 /// A conversation in the list.
 #[derive(Clone)]
 pub struct Summary {
@@ -137,6 +146,10 @@ const SHOWS: &str =
 /// The columns that [`Change::shown`] reads.
 const COLUMNS: &str = "conversation, number, sent_at, user, session, key, id, kind, content";
 
+/// How many rows of the table `picture_word` a message has.
+const PLACES: i64 = 16;
+const _: () = assert!(content::MAX_FILES <= PLACES as usize);
+
 struct Stored {
     conversation: Uuid,
     number: u64,
@@ -177,12 +190,14 @@ impl Change<'_> {
         kept: &Kept,
     ) -> Result<()> {
         // What is there already came with a copy. The line counts for more.
-        self.db
-            .prepare_cached(
-                "DELETE FROM word WHERE rowid IN
-                    (SELECT seq FROM message WHERE conversation = ?1 AND number = ?2)",
-            )?
-            .execute(params![conversation.id, entry.number])?;
+        let there: Option<i64> = self
+            .db
+            .prepare_cached("SELECT seq FROM message WHERE conversation = ?1 AND number = ?2")?
+            .query_row(params![conversation.id, entry.number], |row| row.get(0))
+            .optional()?;
+        if let Some(seq) = there {
+            self.set_words(seq, None)?;
+        }
         self.db
             .prepare_cached("DELETE FROM message WHERE conversation = ?1 AND number = ?2")?
             .execute(params![conversation.id, entry.number])?;
@@ -285,12 +300,44 @@ impl Change<'_> {
 
     fn set_words(&self, seq: i64, opened: Option<&Opened>) -> Result<()> {
         self.db.prepare_cached("DELETE FROM word WHERE rowid = ?1")?.execute([seq])?;
-        if let Some(Opened { content: Some(Content::Text(text)), .. }) = opened
-            && let Some(body) = &text.body
-        {
+        self.db
+            .prepare_cached("DELETE FROM picture_word WHERE rowid BETWEEN ?1 AND ?2")?
+            .execute([seq * PLACES, seq * PLACES + PLACES - 1])?;
+        let Some(Opened { content: Some(Content::Text(text)), .. }) = opened else {
+            return Ok(());
+        };
+        if let Some(body) = &text.body {
             self.db
                 .prepare_cached("INSERT INTO word (rowid, body) VALUES (?1, ?2)")?
                 .execute(params![seq, body])?;
+        }
+        self.set_picture_words(seq, text)
+    }
+
+    fn set_picture_words(&self, seq: i64, text: &Text) -> Result<()> {
+        for (place, file) in (0..PLACES).zip(&text.files) {
+            if let Some(words) = &file.words {
+                self.db
+                    .prepare_cached("INSERT INTO picture_word (rowid, words) VALUES (?1, ?2)")?
+                    .execute(params![seq * PLACES + place, words])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets search find the words in pictures that an earlier version of the app kept without
+    /// knowing them.
+    pub fn find_picture_words(&self) -> Result<()> {
+        let mut found = self.db.prepare(
+            "SELECT seq, content FROM message
+             WHERE kind = 'text' AND instr(content, CAST('\"words\"' AS BLOB)) > 0",
+        )?;
+        let mut rows = found.query([])?;
+        while let Some(row) = rows.next()? {
+            let content: Vec<u8> = row.get(1)?;
+            if let Some(Content::Text(text)) = content::open(&content).content {
+                self.set_picture_words(row.get(0)?, &text)?;
+            }
         }
         Ok(())
     }
@@ -556,23 +603,36 @@ impl Change<'_> {
         Ok(all)
     }
 
-    pub fn search(&self, words: &str, most: u32) -> Result<Vec<(Uuid, Message)>> {
+    pub fn search(&self, words: &str, most: u32) -> Result<Vec<Found>> {
         let words = question(words);
         if words.is_empty() {
             return Ok(vec![]);
         }
         let question = format!(
-            "SELECT {COLUMNS} FROM message WHERE seq IN (SELECT rowid FROM word WHERE word MATCH ?1)
+            "SELECT {COLUMNS}, seq FROM message WHERE seq IN
+                (SELECT rowid FROM word WHERE word MATCH ?1 UNION
+                 SELECT rowid / {PLACES} FROM picture_word WHERE picture_word MATCH ?1)
              ORDER BY sent_at DESC, seq DESC LIMIT ?2"
         );
+        let mut places = self.db.prepare_cached(
+            "SELECT rowid - ?2 FROM picture_word
+             WHERE picture_word MATCH ?1 AND rowid BETWEEN ?2 AND ?3 ORDER BY rowid",
+        )?;
         let mut found = self.db.prepare_cached(&question)?;
-        let rows = found.query_map(params![words, most], stored)?;
+        let rows = found.query_map(params![words, most], |row| Ok((stored(row)?, row.get(9)?)))?;
         let mut all = Vec::new();
         for row in rows {
-            let row = row?;
+            let (row, seq): (_, i64) = row?;
             let conversation = row.conversation;
             if let Shown::Message(message) = self.shown(row)? {
-                all.push((conversation, message));
+                let first = seq * PLACES;
+                let in_pictures = places
+                    .query_map(params![words, first, first + PLACES - 1], |row| row.get(0))?
+                    .collect::<rusqlite::Result<Vec<usize>>>()?
+                    .into_iter()
+                    .filter_map(|place| Some(message.text.files.get(place)?.id))
+                    .collect();
+                all.push(Found { conversation, message, in_pictures });
             }
         }
         Ok(all)
@@ -663,6 +723,13 @@ impl Change<'_> {
         self.db.execute(
             "DELETE FROM word WHERE rowid IN (SELECT seq FROM message WHERE conversation = ?1)",
             [id],
+        )?;
+        self.db.execute(
+            "DELETE FROM picture_word WHERE rowid IN
+                (SELECT picture_word.rowid FROM message JOIN picture_word
+                    ON picture_word.rowid BETWEEN seq * ?2 AND seq * ?2 + ?2 - 1
+                 WHERE conversation = ?1)",
+            params![id, PLACES],
         )?;
         Ok(())
     }

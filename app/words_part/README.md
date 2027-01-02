@@ -8,7 +8,7 @@ pictures come from strangers. So it runs apart from the app and can reach nothin
 in the [security model](../../docs/security-model.md#words-in-pictures).
 
 The app's side is in `app/lib/picture_words/`. It asks for the words once someone adds a picture to a
-message in a channel, only with the switch "Try what comes after 0.5.0". One picture is read after another.
+message, only with the switch "Try what comes after 0.5.0". One picture is read after another.
 
 ```text
 app: opens the picture ──grey pixels──▶ null9-words ──▶ null9-words locked: Tesseract

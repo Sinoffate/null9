@@ -10,6 +10,7 @@ import 'package:null9/own_login/models.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/direct/synced_chat.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/random_id.dart';
 import 'package:null9/voice_messages/voice_draft.dart';
 
@@ -205,6 +206,84 @@ void main() {
     expect(found.single.message.body, 'Dinner at eight?');
     expect(await a.direct.search('lunch'), isEmpty);
     expect(asked(), before);
+  });
+
+  group('words in pictures', () {
+    /// A picture whose words come out as [read].
+    OutgoingFile picture(String name, Future<String> read) {
+      final file = OutgoingFile(
+        name: name,
+        size: 1,
+        open: () => Stream.value([name.length]),
+      );
+      return file..words = OutgoingWords(WordsReader((_) => read), file);
+    }
+
+    test('go inside the message, and only these devices find them', () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, there) = await talk(a, t);
+      final out = picture('b.png', Future.value('Secret plan'));
+      await out.words!.settled;
+      out.words!.areOut = true;
+      chat.send(
+        'Look',
+        files: [picture('a.png', Future.value('Dinner at\neight')), out],
+      );
+      await there.shows(['Hello', 'Look']);
+      final message = there.message('Look');
+      final [withWords, without] = message.files;
+      expect((withWords.hasWords, without.hasWords), (true, false));
+      expect(message.words, {withWords.id: 'Dinner at\neight'});
+
+      expect(a.api.words, isEmpty);
+      t.goOffline();
+      final asked = server.log.length;
+      final found = (await t.direct.search('eight')).single;
+      expect(found.message.id, message.id);
+      expect(found.inPictures, {withWords.id});
+      expect((await t.direct.search('look')).single.inPictures, isEmpty);
+      expect(await t.direct.search('secret'), isEmpty);
+      expect(server.log, hasLength(asked));
+
+      // They are still there after the app was closed.
+      final again = await t.restart();
+      again.goOffline();
+      await until(() => again.direct.chats.isNotEmpty, 'the history is open');
+      final kept = (await again.direct.search('eight')).single;
+      expect(kept.message.words, message.words);
+    });
+
+    test('hold a message back for 3 seconds at most', () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, there) = await talk(a, t);
+      final watch = Stopwatch()..start();
+      chat.send(
+        'Look',
+        files: [
+          picture('a.png', Completer<String>().future),
+          picture('b.png', Completer<String>().future),
+        ],
+      );
+      await there.shows(['Hello', 'Look']);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(there.message('Look').words, isEmpty);
+    });
+
+    test('do not hold the app back when it closes', () async {
+      final a = signIn(ann), t = signIn(tess);
+      final (chat, _) = await talk(a, t);
+      final file = picture('a.png', Completer<String>().future);
+      chat.send('Look', files: [file]);
+      await until(() => server.files.isNotEmpty, 'the file is on the server');
+      final watch = Stopwatch()..start();
+      final again = await a.restart();
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(file.words!.isReading, isFalse);
+      // The message was not lost.
+      await again.ready();
+      final there = t.chatWith(ann);
+      await there.shows(['Hello', 'Look']);
+    });
   });
 
   test('a new device waits until the codes were compared', () async {

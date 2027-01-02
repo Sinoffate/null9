@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
 import '../direct/direct_words.dart';
+import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
@@ -124,7 +125,12 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _resultHere(DirectFound found) {
     final session = widget.session;
-    final (:chat, :message) = found;
+    final (:chat, :message, :inPictures) = found;
+    final pictures = [
+      if (session.triesLater)
+        for (final file in message.files)
+          if (inPictures.contains(file.id)) file,
+    ];
     return OpenableMessage(
       onTap: () => widget.onOpenChat(chat, message),
       child: MessageFrame(
@@ -143,6 +149,24 @@ class _SearchViewState extends State<SearchView> {
               mentionName: (id) => session.nameInChat(chat, id),
             ),
           ),
+          if (pictures.isNotEmpty)
+            if (chat.state == DirectState.request)
+              // As in the chat itself.
+              Text(
+                'Found in a picture. You can open files once you accept.',
+                style: TextStyle(fontSize: 14, color: context.palette.muted),
+              )
+            else if (session.direct case final direct?)
+              FileList(
+                api: direct,
+                files: pictures,
+                author: session.nameInChat(chat, message.authorId),
+                words: wordsIn(
+                  message,
+                  isOwn: message.authorId == session.account.id,
+                  found: inPictures,
+                ),
+              ),
         ],
       ),
     );
@@ -240,10 +264,7 @@ class _SearchViewState extends State<SearchView> {
               style: TextStyle(fontSize: 15, color: context.palette.muted),
             ),
           ),
-        if (!_isHere &&
-            found != null &&
-            found.isEmpty &&
-            widget.session.triesLater)
+        if (found != null && found.isEmpty && widget.session.triesLater)
           Text(
             'Pictures are found only by words that a device could read.',
             style: TextStyle(fontSize: 14, color: context.palette.muted),

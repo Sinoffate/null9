@@ -465,6 +465,8 @@ class _ChatMessageState extends State<ChatMessage> {
                   FileList(
                     api: direct,
                     files: message.files,
+                    author: session.nameInChat(_chat, message.authorId),
+                    words: wordsIn(message, isOwn: isMine),
                     linkTo: (file, line) => LineLink(
                       server: session.address.authority,
                       // The server gave it one before it had any message.

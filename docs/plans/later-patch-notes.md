@@ -91,9 +91,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
-- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send in a
-  channel, and Search finds it for everyone who can see the channel. Press "Words" beside the picture to see them or to
-  take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
+- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send, and
+  Search finds it for everyone who can see the channel. In a private chat the words stay between you, and each
+  of you finds them with "On this device". Press "Words" beside the picture to see them or to
+  take them out. In a channel that also works after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done

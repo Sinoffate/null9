@@ -11,6 +11,7 @@ import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/channel_list.dart';
@@ -217,6 +218,9 @@ class OpenApp {
   /// The clock of the sleep timer. Null for the real one.
   DateTime Function()? now;
 
+  /// Null as on a phone, unless a test sets it before it opens the app.
+  WordsReader? words;
+
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
 
@@ -327,6 +331,7 @@ class OpenApp {
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        words: words,
       ),
     );
     beforeStart?.call(app);
