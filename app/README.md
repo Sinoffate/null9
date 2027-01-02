@@ -268,6 +268,10 @@ first.
   sign of its own for the card of the share part, which looks like any picture.
 - `lib/zoom/` enlarges one's own share for viewers, around the mouse. `ShareZoom` follows the button and the key, and the
   [share part](share_part/README.md#the-zoom) does it. It is off where `CallService.canZoom` says so.
+- `lib/screen_part/` is for sharing only [a part of a screen](share_part/README.md#a-part-of-the-screen). `PartPage` has the
+  frame, and `ShareFrame` keeps the pause card up while the frame moves or after the screen has changed. Whoever takes
+  the card away has to go through `PauseCard.uncover`, which refuses meanwhile. `ScreenPart` in `lib/call/` is the part itself.
+  Nothing may share the whole screen in its place, so a share with `pickPart` fails where the share part can't do it.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.

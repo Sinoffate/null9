@@ -197,6 +197,7 @@ class Streams extends ChangeNotifier {
     bool withSound = false,
     bool tellFollowers = false,
     bool isPlanned = true,
+    PickPart? pickPart,
   }) async {
     final server = _StreamServer(
       this,
@@ -215,6 +216,7 @@ class Streams extends ChangeNotifier {
       maxKbps: maxKbps,
       encoder: encoder,
       withSound: withSound,
+      pickPart: pickPart,
     );
     return _ownId == server.stream?.id ? server.stream : null;
   }

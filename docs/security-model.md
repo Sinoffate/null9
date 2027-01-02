@@ -898,6 +898,20 @@ A person can cover what they share or stream with a card, and the app says when 
   yet. The card of the share part looks like any other picture to a viewer, so before something keeps them, viewers need a
   sign that it is on.
 
+### A part of a screen
+
+A person can share [only a part of a screen](../app/share_part/README.md#a-part-of-the-screen). The rest never leaves the share part.
+
+- **Each picture is cut before it is scaled, encoded or encrypted.** Without a frame, or if the app isn't sure where it is, nothing goes out, and never the
+  whole screen. Where the share part can't cut, the share fails.
+- **The person draws the frame on a picture of their whole screen.** That goes from the share part to the app only. It is made only while the page
+  with the frame or, under Wayland, the preview of one's own share is open. It is in no log and no file.
+- **While the frame moves, viewers see the pause card.** If the screen changes its size, the share part stops by itself at once, and the app
+  puts the card up until the person has looked at the frame. No key and no other program takes the card away before that.
+- **It doesn't protect from what moves into the frame,** such as a notification or another window. The app says so beside the frame.
+- **Viewers aren't told** that it is a part. The size of the picture can give it away, because it is not that of an ordinary screen.
+- **Sound isn't cut.** Viewers hear what the whole computer plays, if the person shares sound.
+
 ## Watching a share
 
 An app that asks to watch says which picture formats it can play besides H.264 and VP8, H.265

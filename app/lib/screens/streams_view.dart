@@ -18,6 +18,7 @@ import '../stream_log/summary_parts.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../screen_part/part_choice.dart';
 import '../ui/share_dialog.dart';
 import '../permissions/person_menu.dart';
 import 'call_bar.dart';
@@ -71,6 +72,7 @@ Future<Message?> startStream(
           sendTest: session.api.testUpload,
           offersFormats: session.triesLater,
           mayHaveLight: session.triesLater,
+          offersPart: session.triesLater,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),
@@ -117,6 +119,7 @@ Future<Message?> startStream(
         withSound: choice.withSound ?? false,
         tellFollowers: choice.tellsFollowers,
         isPlanned: choice.isPlanned,
+        pickPart: pickPartOf(context, choice),
       );
     });
     return made;

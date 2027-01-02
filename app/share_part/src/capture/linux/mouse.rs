@@ -4,6 +4,7 @@
 use livekit::webrtc::desktop_capturer::MouseLooks;
 
 use crate::cover::bytes_of;
+use crate::zoom::Pixels;
 
 /// The mouse as the desktop last told of it.
 #[derive(Default)]
@@ -27,14 +28,16 @@ impl Mouse {
         self.place = place.filter(|_| self.looks.is_some());
     }
 
-    /// Where it is in a picture of this size, from 0 to 1, if it is in there.
-    pub fn place_in(&self, (width, height): (u32, u32)) -> Option<(f64, f64)> {
+    /// Where it is in this part of the picture, from 0 to 1, if it is in there.
+    pub fn place_in(&self, part: Pixels) -> Option<(f64, f64)> {
         let (x, y) = self.place?;
-        let of = |at: i32, length: u32| {
+        let (width, height) = part.size;
+        let of = |at: i32, from: u32, length: u32| {
+            let at = at.checked_sub_unsigned(from)?;
             let at = u32::try_from(at).ok().filter(|at| *at < length)?;
             Some((f64::from(at) + 0.5) / f64::from(length))
         };
-        Some((of(x, width)?, of(y, height)?))
+        Some((of(x, part.left, width)?, of(y, part.top, height)?))
     }
 
     /// What to draw on a picture that begins at this pixel of the captured one.
@@ -196,11 +199,19 @@ pub(super) mod tests {
 
     #[test]
     fn is_nowhere_while_it_can_not_be_seen() {
-        let size = (200, 100);
+        let size = Pixels { left: 0, top: 0, size: (200, 100) };
         let mut mouse = at((20, 50), looks((8, 8), (0, 0), SOLID));
         assert_eq!(mouse.place_in(size), Some((0.1025, 0.505)));
         mouse.is_now(Some((199, 99)), None);
         assert!(mouse.place_in(size).is_some() && mouse.from((0, 0)).is_some());
+        // Seen from a part, it is somewhere else.
+        mouse.is_now(Some((120, 60)), None);
+        let part = Pixels { left: 100, top: 50, size: (40, 20) };
+        assert_eq!(mouse.place_in(part), Some((0.5125, 0.525)));
+        for outside in [(99, 60), (140, 60), (120, 49), (120, 70)] {
+            mouse.is_now(Some(outside), None);
+            assert_eq!(mouse.place_in(part), None);
+        }
         for outside in [(200, 50), (20, 100), (-1, 50)] {
             mouse.is_now(Some(outside), None);
             assert_eq!(mouse.place_in(size), None);
