@@ -175,15 +175,13 @@ class CallSounds {
   /// Says that someone else raised a hand.
   void sayHandUp() => _announce(Tone.hand);
 
+  /// Says that someone knocks on the call.
+  void sayKnock() => _announce(Tone.knock);
+
   /// Asks whether the person is still there.
   void askStillThere() {
     if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));
   }
-
-  /// Tells whether a hotkey changed a counter. It answers what the person did just now, so
-  /// they hear it also while deafened, and without a call.
-  void counted({required bool worked}) =>
-      unawaited(_play([if (worked) Tone.counted else Tone.notCounted]));
 
   /// Says that a round or a break of a timer is over. Only this person hears it, and it
   /// never goes into the call.
@@ -195,6 +193,11 @@ class CallSounds {
       unawaited(play(louder(tone.samples(choice.style), choice.volume)));
     }
   }
+
+  /// Tells whether a hotkey changed a counter. It answers what the person did just now, so
+  /// they hear it also while deafened, and without a call.
+  void counted({required bool worked}) =>
+      unawaited(_play([if (worked) Tone.counted else Tone.notCounted]));
 
   void dispose() {
     _settling?.cancel();

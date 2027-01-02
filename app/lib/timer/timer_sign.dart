@@ -3,13 +3,14 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../permissions/timeouts.dart' show momentText;
 import '../screens/call_places.dart';
 import '../screens/sign_row.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'call_timer.dart';
 import 'call_timers.dart';
+import 'end_text.dart';
 
 const _soundName = 'timer.sound';
 
@@ -20,26 +21,33 @@ bool playsTimerSound(Settings settings) =>
 void setTimerSound(Settings settings, {required bool isOn}) =>
     settings.setChoice(_soundName, isOn ? null : false);
 
-/// What the timer is at now, in words. [title] is that of the round.
+/// What the timer is at now, in words. [title] is that of the round. Streamer mode hides
+/// addresses and invites in its name.
 typedef _Words = ({String text, String detail, String title});
 
-_Words _wordsOf(CallTimers timers, CallTimer timer, TimerMoment now) {
+_Words _wordsOf(
+  BuildContext context,
+  CallTimers timers,
+  CallTimer timer,
+  TimerMoment now,
+) {
   final plan = timer.plan;
+  String safe(String text) => StreamerScope.safeText(context, text);
   if (timer.isStopped) {
     final words = '${timers.stopper} stopped the timer';
     return (text: words, detail: '', title: words);
   }
-  final title = plan.titleOf(now.number);
+  final title = safe(plan.titleOf(now.number));
   return switch (now.phase) {
     TimerPhase.over => (
       text: 'Time is up',
-      detail: plan.rounds == 1 ? plan.name : '${plan.rounds} rounds',
+      detail: plan.rounds == 1 ? title : '${plan.rounds} rounds',
       title: 'Time is up',
     ),
     TimerPhase.pause => (
       text: clockText(now.seconds),
       detail:
-          'Break, then ${plan.name.isEmpty ? 'round' : plan.name} '
+          'Break, then ${plan.name.isEmpty ? 'round' : safe(plan.name)} '
           '${now.number + 1}',
       title: 'Break',
     ),
@@ -64,7 +72,7 @@ class TimerSign extends StatelessWidget {
       final timer = timers.timer;
       final now = timers.moment.value;
       if (timer == null || now == null) return const SizedBox.shrink();
-      final words = _wordsOf(timers, timer, now);
+      final words = _wordsOf(context, timers, timer, now);
       final isCounting = timers.isRunning;
       final detail = isCounting && !timers.isConnected
           ? 'Reconnecting'
@@ -189,15 +197,15 @@ class _TimerPanelState extends State<_TimerPanel> {
         return const Text('There is no timer any more.');
       }
       final palette = context.palette;
-      final ends = momentText(context, endsAt).replaceFirst('Today ', '');
+      final ends = endText(context, endsAt);
       final isOver = now.phase == TimerPhase.over;
       final about = timer.isStopped
           ? '${timers.starter} started it.'
           : isOver
           ? '${timer.plan.rounds == 1 ? 'Ended' : '${timer.plan.rounds} rounds, ended'} '
-                'at $ends.'
-          : '${timers.starter} started it. '
-                '${timer.plan.rounds == 1 ? 'It' : 'All of it'} ends at $ends.';
+                '$ends.'
+          : '${timers.starter} started it${timers.isForTeams ? ' for all teams' : ''}. '
+                '${timer.plan.rounds == 1 ? 'It' : 'All of it'} ends $ends.';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -207,7 +215,7 @@ class _TimerPanelState extends State<_TimerPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _wordsOf(timers, timer, now).title,
+                _wordsOf(context, timers, timer, now).title,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -273,7 +281,7 @@ class TimerLine extends StatelessWidget {
       final timer = timers.timer;
       final now = timers.moment.value;
       if (timer == null || now == null) return const SizedBox.shrink();
-      final words = _wordsOf(timers, timer, now);
+      final words = _wordsOf(context, timers, timer, now);
       final style = TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.bold,

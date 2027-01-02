@@ -56,6 +56,7 @@ class InterfaceHost {
     required this.openPage,
     required this.showDecisions,
     required this.showCounters,
+    required this.signOut,
     required this.closePage,
     required this.toggleSoundboard,
     required this.closeBoard,
@@ -109,6 +110,9 @@ class InterfaceHost {
 
   /// Shows what is counted in a channel.
   final void Function(Channel channel) showCounters;
+
+  /// Ends the sign-in on this device, after a question.
+  final VoidCallback signOut;
   final VoidCallback closePage;
 
   /// Null where there is no soundboard.

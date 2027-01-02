@@ -90,8 +90,10 @@ lists them for each brand.
 
 ## On an Android TV
 
-The Android file also works on a TV, or a box for one, with Android 7 or newer. For now it shows
-the normal view, moved through with the remote. A view made for the couch comes later.
+The Android file also works on a TV, or a box for one, with Android 7 or newer. It shows
+the normal view, moved through with the remote. Test versions also have a view made for the couch. Turn on
+"Try what comes after 0.5.0" under **Settings > Updates**, and start Null9 again. There you only listen, and Null9 never
+asks for a microphone.
 
 1. Install **Downloader** by AFTVnews from the TV's Play Store, and open it.
 2. Go to `github.com/Sinoffate/null9/releases`, and choose `null9-android.apk` under the newest

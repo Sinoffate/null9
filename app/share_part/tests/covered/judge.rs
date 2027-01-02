@@ -26,12 +26,14 @@ pub struct Seen {
     pub screen: f64,
     /// Which picture of the screen it is, if it is a whole one.
     pub number: Option<u16>,
+    /// The mean of U and V.
+    pub shade: [f64; 2],
 }
 
 impl Seen {
     pub fn new(picture: &I420Buffer, at: u64) -> Self {
         let (width, height) = (picture.width() as usize, picture.height() as usize);
-        let (y, u, _) = picture.data();
+        let (y, u, v) = picture.data();
         let (line, color_line, _) = picture.strides();
         let mean = |plane: &[u8], line: u32, (width, height): (usize, usize), column, row| {
             // Without the edge of the square, which the encoder and a smaller size smear.
@@ -62,7 +64,16 @@ impl Seen {
         });
         // A card with one brightness would have a number, too.
         let is_whole = screen > CLEAR && numbers.iter().all(|number| *number == numbers[0]);
-        Self { at, screen, number: numbers[0].filter(|_| is_whole) }
+        let shade = [u, v].map(|plane| {
+            plane.iter().map(|p| u64::from(*p)).sum::<u64>() as f64 / plane.len() as f64
+        });
+        Self { at, screen, number: numbers[0].filter(|_| is_whole), shade }
+    }
+
+    /// Whether it is a card that has this mean of U and V, and nothing else.
+    pub fn is_card(&self, shade: [f64; 2]) -> bool {
+        let is_near = |(one, other): (f64, f64)| (one - other).abs() < 3.0;
+        !self.shows_the_screen() && self.shade.into_iter().zip(shade).all(is_near)
     }
 
     pub fn shows_the_screen(&self) -> bool {
@@ -117,7 +128,7 @@ pub struct Leak {
 impl fmt::Debug for Leak {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let after = |at: u64| (at as f64 - self.from as f64) / 1000.0;
-        let Seen { at, screen, number } = self.seen;
+        let Seen { at, screen, number, .. } = self.seen;
         write!(f, "seen {:.0} ms after \"covered\", contrast {screen:.0} of 60", after(at))?;
         if let (Some(number), Some(given)) = (number, self.given) {
             write!(f, ", picture {number} from {:.0} ms", after(given))?;

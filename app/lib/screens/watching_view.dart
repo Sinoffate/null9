@@ -61,7 +61,7 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
         "You can't watch it again until $name starts a new one."
             '${isInCall ? '' : ' You can still join voice.'}',
       ),
-      WatchEnd.removed => note(
+      WatchEnd.removed || WatchEnd.notInCall => note(
         "You can't watch this any more",
         'You no longer have access to this channel, or a moderator took you '
             'out.',

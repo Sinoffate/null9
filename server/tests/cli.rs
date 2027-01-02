@@ -308,6 +308,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     let check = || run(program(&["healthcheck"], &[("NULL9_LISTEN", &listen)]), "");
 
     let config = null9_server::config::Config {
+        time_zone: "UTC".into(),
         listen: listener.local_addr().unwrap(),
         trusted_proxies: vec![],
         calls: None,
@@ -324,7 +325,8 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         own_login: None,
         machine: null9_server::health::Machine::real(None, None, None, None),
         spare: None,
-        time_zone: "UTC".into(),
+        ai: None,
+        steam: None,
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));
@@ -437,6 +439,8 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
     let secret = "test-only-secret-that-is-32-chars-or-more";
     let calls = ("LIVEKIT_PUBLIC_URL", "wss://calls.example");
     let key = ("LIVEKIT_API_KEY", "key");
+    let ai = ("NULL9_AI_URL", "http://127.0.0.1:11434");
+    let model = ("NULL9_AI_MODEL", "llama-test");
     for (settings, reason) in [
         (vec![], "Set DATABASE_URL"),
         (vec![("DATABASE_URL", "nonsense")], "not a valid PostgreSQL address"),
@@ -447,6 +451,14 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         (vec![("NULL9_YOUNGEST_AGE", "none")], "NULL9_YOUNGEST_AGE must be"),
         (vec![("NULL9_SETUP_CODE", "too-short")], "NULL9_SETUP_CODE must be"),
         (vec![("NULL9_TWO_FACTOR_KEY", "too-short")], "NULL9_TWO_FACTOR_KEY must be 64"),
+        (vec![("NULL9_GAME_NEWS", "steam.example")], "NULL9_GAME_NEWS must be on or off"),
+        (vec![ai], "Set both or none of NULL9_AI_URL"),
+        (vec![ai, model, ("NULL9_AI", "yes")], "NULL9_AI must be on or off"),
+        (vec![("NULL9_AI_URL", "127.0.0.1:11434"), model], "NULL9_AI_URL must look like"),
+        (vec![ai, model, ("NULL9_AI_KEY_FILE", "/nowhere")], "cannot read /nowhere"),
+        // An address on the internet is shown as a problem on the page for the host, and never
+        // connected to.
+        (vec![("NULL9_AI_URL", "https://ai.example"), model], "Set DATABASE_URL"),
         (vec![calls, key], "Set all or none"),
         (vec![calls, key, ("LIVEKIT_API_SECRET", "short")], "at least 32 characters"),
         // Complete call settings are fine, so the next problem is the missing database.
@@ -455,6 +467,90 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         fails_with(run(program(&[], &settings), "").await, reason);
     }
     fails_with(run(program(&["help"], &[]), "").await, "Usage: null9-server");
+}
+
+/// Asks a made-up model through the server's own program, and reads all that it logs.
+#[sqlx::test]
+async fn no_log_holds_a_question_or_an_answer(db: PgPool) {
+    use serde_json::{Value, json};
+
+    // It answers, then fails with a text of its own.
+    let model = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ai = format!("http://{}", model.local_addr().unwrap());
+    let replies = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reply = async move || {
+        let is_first = replies.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+        let message = json!({ "choices": [{ "message": { "content": "secret answer" } }] });
+        let status = if is_first { 200 } else { 500 };
+        (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(message))
+    };
+    let app = axum::Router::new().fallback(reply);
+    tokio::spawn(async { axum::serve(model, app).await });
+
+    let url = address(&db);
+    let free = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+    let listen = free.to_string();
+    let settings = [
+        ("DATABASE_URL", url.as_str()),
+        ("NULL9_LISTEN", &listen),
+        ("NULL9_AI_URL", &ai),
+        ("NULL9_AI_MODEL", "llama-test"),
+        ("NULL9_AI_KEY", "secret-key"),
+        ("RUST_LOG", "debug"),
+    ];
+    let made = run(program(&["create-admin", "ann"], &settings[..1]), PASSWORD).await;
+    assert!(made.status.success());
+    let mut server = program(&[], &settings).stderr(Stdio::piped()).spawn().unwrap();
+    // Read all the time, because the server stops when nobody does.
+    let mut log = server.stderr.take().unwrap();
+    let log = std::thread::spawn(move || {
+        let mut all = String::new();
+        std::io::Read::read_to_string(&mut log, &mut all).map(|_| all)
+    });
+
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let send = async |method: &str, path: &str, token: &str, body: Value| -> Option<Value> {
+        let request =
+            http.request(method.parse().unwrap(), format!("http://{listen}/api/v1{path}"));
+        let response = request.bearer_auth(token).json(&body).send().await.ok()?;
+        assert!(response.status().is_success(), "{method} {path}: {}", response.status());
+        Some(response.json().await.unwrap_or_default())
+    };
+    let sign_in = json!({ "username": "ann", "password": PASSWORD, "device_name": "test" });
+    let mut signed_in = None;
+    for _ in 0..200 {
+        signed_in = send("POST", "/sign-in", "", sign_in.clone()).await;
+        if signed_in.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let token = signed_in.unwrap()["token"].as_str().unwrap().to_owned();
+    let made = send("POST", "/servers", &token, json!({ "name": "Home" })).await.unwrap();
+    let channel = format!("/channels/{}", made["channels"][0]["id"].as_str().unwrap());
+    send("PUT", &format!("{channel}/ai"), &token, json!({ "allowed": true })).await.unwrap();
+    for wanted in ["answered", "no_answer"] {
+        let nonce = made["channels"][usize::from(wanted == "answered")]["id"].clone();
+        let question = json!({ "body": "@ai secret question", "ask_ai": true, "nonce": nonce });
+        let asked = send("POST", &format!("{channel}/messages"), &token, question).await.unwrap();
+        let path = format!("/messages/{}", asked["id"].as_str().unwrap());
+        let mut state = Value::Null;
+        for _ in 0..100 {
+            let message = send("GET", &path, &token, Value::Null).await.unwrap();
+            state = message["ai_question"].clone();
+            if state != "waiting" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(state, wanted);
+    }
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let log = log.join().unwrap().unwrap();
+    // The log is there, and says that there was a problem.
+    assert!(log.contains("/channels/{channel}/messages") && log.contains("NoAnswer"), "{log}");
+    assert!(!log.contains("secret"), "{log}");
 }
 
 #[sqlx::test]

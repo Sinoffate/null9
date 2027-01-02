@@ -429,6 +429,18 @@ std::vector<uint8_t> AsShared(const std::vector<uint8_t>& frame) {
   return rest;
 }
 
+// The app that shares gives up AV1 that the gate of viewers refuses, and goes on with H.264. So
+// the card never gets any, and its filter needs not take it.
+bool IsShared(const Test& test) {
+  null9::Gate gate;
+  for (const Frame& frame : test.frames) {
+    if (gate.Pass({frame.data.data(), frame.data.size()})) continue;
+    std::printf("  not tried: no share uses this AV1, because viewers refuse it\n");
+    return false;
+  }
+  return true;
+}
+
 // Without `pictures`, it draws them itself.
 Test Encode(const Maker& maker, const Wanted& wanted, int count,
             const std::vector<Picture>* pictures = nullptr) {
@@ -962,6 +974,7 @@ void CheckNewer(const Maker& maker, hw_share::Format format) {
   if (!IsThere(maker, full)) return;
   const Test first = Encode(maker, full, 30);
   hw_share::PrintParts(first.frames, format);
+  if (format == hw_share::Format::kAv1 && !IsShared(first)) return;
   CheckOrder(first, EncodeUneven(maker, format));
   CheckDamage(first);
   for (const Wanted& large : {wanted(2560, 1440, 20000), wanted(3840, 2160, 40000)}) {
@@ -1001,6 +1014,7 @@ void CompareBitrates(const Maker& maker) {
   Wanted newer = kFull;
   newer.format = hw_share::Format::kAv1;
   if (!IsThere(maker, kFull) || !IsThere(maker, newer)) return;
+  if (!IsShared(Encode(maker, newer, 2))) return;
   constexpr int kPictures = 30;
   // Before this one, the first key frame still shows.
   constexpr int kSettled = 12;

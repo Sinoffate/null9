@@ -238,6 +238,7 @@ class ServerDetails extends ServerSummary {
     this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasTasks = false,
+    this.hasSharedList = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
@@ -289,6 +290,7 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
+      hasSharedList = json['has_shared_list'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
@@ -396,6 +398,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough for tasks.
   final bool hasTasks;
+
+  /// Whether the server is new enough to list the files and links of a channel.
+  final bool hasSharedList;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
@@ -518,6 +523,7 @@ class ServerDetails extends ServerSummary {
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasSharedList: hasSharedList,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
@@ -624,26 +630,31 @@ enum ChannelKind { text, voice }
 /// What a channel has that goes away by itself, 5 minutes after the last person leaves.
 @immutable
 class Temporary {
-  const Temporary({this.madeBy, this.maxPeople});
+  const Temporary({this.madeBy, this.maxPeople, this.splitFrom});
 
   Temporary.fromJson(Json json)
     : madeBy = json['made_by'] as String?,
-      maxPeople = json['max_people'] as int?;
+      maxPeople = json['max_people'] as int?,
+      splitFrom = json['split_from'] as String?;
 
-  /// Null once they have deleted their account.
+  /// Null once they have deleted their account, and for the channel of a team.
   final String? madeBy;
 
   /// Null without a limit.
   final int? maxPeople;
 
+  /// The channel that was split, if this belongs to one of its teams.
+  final String? splitFrom;
+
   @override
   bool operator ==(Object other) =>
       other is Temporary &&
       other.madeBy == madeBy &&
-      other.maxPeople == maxPeople;
+      other.maxPeople == maxPeople &&
+      other.splitFrom == splitFrom;
 
   @override
-  int get hashCode => Object.hash(madeBy, maxPeople);
+  int get hashCode => Object.hash(madeBy, maxPeople, splitFrom);
 
   @override
   String toString() => 'Temporary($madeBy, $maxPeople)';
@@ -729,6 +740,7 @@ class Channel implements ListRow {
     this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
+    this.allowsVisitors,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -765,6 +777,7 @@ class Channel implements ListRow {
       slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
+      allowsVisitors = json['allows_visitors'] as bool?,
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -820,6 +833,10 @@ class Channel implements ListRow {
 
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
+
+  /// Whether people in the call here can let in someone who knocks and may not join. Null on
+  /// a server that knows no knocking.
+  final bool? allowsVisitors;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -858,6 +875,7 @@ class Channel implements ListRow {
     slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
+    allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
   );
 }
@@ -878,6 +896,8 @@ class Caller {
     this.watchGroups = const [],
     this.raisedHand,
     this.breakMinutes,
+    this.letInBy,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -896,7 +916,11 @@ class Caller {
           id as String,
       ],
       raisedHand = json['raised_hand'] as int?,
-      breakMinutes = json['break_minutes'] as int?;
+      breakMinutes = json['break_minutes'] as int?,
+      letInBy = json['let_in_by'] as String?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -934,6 +958,12 @@ class Caller {
   /// For how many full minutes they have been on a break. Null without one.
   final int? breakMinutes;
 
+  /// Who let them in after a knock. Null for who is there without that.
+  final String? letInBy;
+
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -948,7 +978,9 @@ class Caller {
       other.isCameraStopped == isCameraStopped &&
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
-      listEquals(other.watchGroups, watchGroups);
+      other.letInBy == letInBy &&
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -964,13 +996,15 @@ class Caller {
     Object.hashAll(watchGroups),
     raisedHand,
     breakMinutes,
+    letInBy,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes)';
+      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
 }
 
 @immutable
@@ -1801,6 +1835,67 @@ class DecisionPage {
   final bool hasMore;
 }
 
+/// The kinds of things that people share in a channel.
+enum SharedKind {
+  pictures('pictures'),
+  voiceMessages('voice_messages'),
+  links('links'),
+  files('files');
+
+  const SharedKind(this.id);
+
+  /// As the server calls it.
+  final String id;
+}
+
+/// A message with files or links in it that someone asked for.
+class SharedEntry {
+  const SharedEntry(
+    this.message, {
+    required this.fileIds,
+    required this.hasLinks,
+  });
+
+  SharedEntry.fromJson(Json json)
+    : message = Message.fromJson(json['message'] as Json),
+      fileIds = {...(json['file_ids'] as List).cast<String>()},
+      hasLinks = json['links'] as bool;
+
+  final Message message;
+
+  /// Those of its files that were asked for.
+  final Set<String> fileIds;
+
+  /// Whether to look for links in its text. There may still be none.
+  final bool hasLinks;
+}
+
+class SharedPage {
+  const SharedPage(this.entries, {this.next});
+
+  SharedPage.fromJson(Json json)
+    : entries = listOf(json['entries'], SharedEntry.fromJson),
+      next = json['next'] as String?;
+
+  /// The newest first.
+  final List<SharedEntry> entries;
+
+  /// Where the next page begins. Null at the end.
+  final String? next;
+}
+
+/// Someone who shared something in a channel. They may have left the server.
+class SharedBy {
+  const SharedBy({required this.id, required this.name});
+
+  SharedBy.fromJson(Json json)
+    : id = json['user_id'] as String,
+      name = json['name'] as String;
+
+  final String id;
+  final String name;
+}
+
 class MessagePage {
   const MessagePage(
     this.messages, {
@@ -2012,6 +2107,7 @@ class CallGrant {
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
     this.hasTimer = false,
+    this.hasTeams = false,
   });
 
   CallGrant.fromJson(Json json)
@@ -2019,7 +2115,8 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
-      hasTimer = json['has_timer'] as bool? ?? false;
+      hasTimer = json['has_timer'] as bool? ?? false,
+      hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
   final String token;
@@ -2030,7 +2127,41 @@ class CallGrant {
 
   /// Whether the server can run a timer in a call.
   final bool hasTimer;
+
+  /// Whether the server can split a call into teams. Older ones can't.
+  final bool hasTeams;
 }
+
+/// Someone who knocks on the call that this device is in.
+class Knock {
+  const Knock({
+    required this.userId,
+    required this.name,
+    required this.username,
+    required this.message,
+    required this.secondsLeft,
+  });
+
+  Knock.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      name = json['user_name'] as String,
+      username = json['username'] as String,
+      message = json['message'] as String,
+      secondsLeft = json['seconds_left'] as int;
+
+  final String userId;
+  final String name;
+
+  /// Nobody else can take this one, unlike [name].
+  final String username;
+
+  /// One line, or nothing.
+  final String message;
+  final int secondsLeft;
+}
+
+/// Where this person's own knock stands. [letInBy] is null while they wait.
+typedef OwnKnockNews = ({String? letInBy, int secondsLeft});
 
 /// Whose whispers this person accepts, on every server and device of theirs.
 class WhisperChoices {

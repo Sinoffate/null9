@@ -230,14 +230,17 @@ class OpenApp {
   MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
-  void Function({required bool worked})? counted;
   void Function(Tone tone)? playTimerSound;
+  void Function({required bool worked})? counted;
 
   /// The clock of the sleep timer. Null for the real one.
   DateTime Function()? now;
 
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
+
+  /// How often the sound for a knock played.
+  int knockSounds = 0;
 
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
@@ -352,6 +355,7 @@ class OpenApp {
       counted: counted,
       sayHandUp: () => handSounds++,
       playTimerSound: playTimerSound,
+      sayKnock: () => knockSounds++,
       games: games,
       screenCamera: screenCamera,
       gameSwitcher: gameSwitcher,

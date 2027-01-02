@@ -1,0 +1,120 @@
+name: YouTube trial
+
+on:
+  pull_request:
+    paths: ["tests/youtube/**", ".github/workflows/youtube-trial.yml", "scripts/scan_for_viruses.ps1"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it.
+concurrency:
+  group: youtube-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the header and the loader of WebView2
+        shell: bash
+        env:
+          VERSION: 1.0.4443.33
+          SHA256: a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b
+        run: |
+          curl -fsSLo webview2.zip "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$VERSION/microsoft.web.webview2.$VERSION.nupkg"
+          echo "$SHA256  webview2.zip" | sha256sum -c
+          mkdir webview2
+          # This machine has no unzip, and the tar of Git opens no zip file.
+          "$SYSTEMROOT/System32/tar.exe" -xf webview2.zip -C webview2
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir out
+          rc /nologo /fo %RUNNER_TEMP%\windows.res tests\youtube\windows.rc || exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /external:W0 /external:I webview2\build\native\include tests\youtube\windows.cpp %RUNNER_TEMP%\windows.res /Fe:out\youtube-trial.exe /Fo:%RUNNER_TEMP%\ webview2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib shlwapi.lib advapi32.lib version.lib || exit /b 1
+          copy webview2\LICENSE.txt out\WebView2-LICENSE.txt
+      - name: Scan for viruses
+        run: scripts/scan_for_viruses.ps1 out/youtube-trial.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: youtube-trial-windows
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Test without YouTube
+        shell: pwsh
+        working-directory: out
+        run: |
+          $trial = Start-Process .\youtube-trial.exe "--fake --quit" -PassThru -Wait
+          Get-Content youtube-trial.txt
+          exit $trial.ExitCode
+      # YouTube may refuse machines like this one, so this only shows what happens.
+      - name: Try it with YouTube
+        shell: pwsh
+        working-directory: out
+        run: |
+          $trial = Start-Process .\youtube-trial.exe "--quit" -PassThru -Wait
+          Get-Content youtube-trial.txt
+          "Exit code $($trial.ExitCode)"
+          exit 0
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb gstreamer1.0-libav gstreamer1.0-plugins-good imagemagick tesseract-ocr
+      - name: Build
+        working-directory: tests/youtube
+        run: g++ -std=c++17 -O2 -Wall -Wextra -Werror -o youtube-trial linux.cpp $(pkg-config --cflags --libs webkit2gtk-4.1)
+      # Ubuntu keeps programs like this one from making the sandbox, except for those it knows.
+      - name: Test without YouTube
+        working-directory: tests/youtube
+        run: xvfb-run -a ./youtube-trial --no-sandbox --quit --fake fake.js page.html
+      # The player says only on the screen why it refuses a video, and a page can't read that.
+      - name: Try it with YouTube
+        working-directory: tests/youtube
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" bash -c '
+            ./youtube-trial --no-sandbox --quit page.html &
+            sleep 6
+            import -window root screen.png && tesseract screen.png - 2>/dev/null | sed "/^ *$/d; s/^/on the screen: /"
+            wait $!' || echo "Exit code $?"
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tools of Android are on this machine already. The key is made up here and thrown away.
+      - name: Build
+        working-directory: tests/youtube
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          platform=$(ls -d "$ANDROID_HOME"/platforms/android-*/ | sort -V | tail -1)android.jar
+          mkdir -p out/assets out/classes
+          cp page.html out/assets/
+          javac -Xlint:all -Werror --release 17 -cp "$platform" -d out/classes android/Trial.java
+          "$tools/d8" --release --min-api 26 --lib "$platform" --output out $(find out/classes -name '*.class')
+          "$tools/aapt2" link -o out/plain.apk -I "$platform" --manifest android/AndroidManifest.xml -A out/assets
+          (cd out && zip -q plain.apk classes.dex)
+          "$tools/zipalign" 4 out/plain.apk out/aligned.apk
+          keytool -genkeypair -keystore out/key -storepass trial1 -alias trial -keyalg RSA -keysize 2048 -validity 90 -dname CN=trial
+          "$tools/apksigner" sign --ks out/key --ks-pass pass:trial1 --out youtube-trial.apk out/aligned.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: youtube-trial-android
+          path: tests/youtube/youtube-trial.apk
+          if-no-files-found: error
+          retention-days: 30

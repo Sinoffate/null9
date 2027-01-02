@@ -17,6 +17,12 @@ class FakeSteam implements SteamApi {
   /// Holds back every list of games until it completes.
   Completer<void>? hold;
 
+  /// Those for several people.
+  Set<int> several = const {};
+
+  /// The games that each question without a key was about.
+  final askedAbout = <List<int>>[];
+
   /// The keys that came with each question.
   final keys = <String>[];
 
@@ -33,6 +39,14 @@ class FakeSteam implements SteamApi {
     _check(key);
     await hold?.future;
     return [...games];
+  }
+
+  @override
+  Future<Set<int>> forSeveral(List<int> games) async {
+    askedAbout.add(games);
+    if (failure case final failure?) throw failure;
+    await hold?.future;
+    return several.intersection({...games});
   }
 
   @override

@@ -23,6 +23,7 @@ import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
@@ -506,6 +507,19 @@ abstract interface class Null9Api implements FileSource {
   /// What is pinned in a channel, the newest pin first.
   Future<List<Pin>> pins(String channelId);
 
+  /// The files and links of a channel, the newest first. [name] is a part of the name of a
+  /// file or of the text around a link, and [before] the `next` of the page before.
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  });
+
+  /// Everyone whose files and links are in a channel, by name.
+  Future<List<SharedBy>> sharedBy(String channelId);
+
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
@@ -578,6 +592,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> cancelFile(String fileId);
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// Moves people of the call in a channel into teams, each in a channel of its own. Answers
+  /// what came of each of them.
+  Future<Map<String, MoveResult>> splitCall(String channelId, List<Team> teams);
+
+  /// Brings back everyone from the teams of a channel.
+  Future<Map<String, MoveResult>> endTeams(String channelId);
+
+  /// Says whether this person moves too, after being asked.
+  Future<void> answerTeams(String channelId, {required bool go});
+
+  /// Shows [teams] to everyone in the call, and moves nobody.
+  Future<void> showTeams(String channelId, List<Team> teams);
+  Future<void> hideTeams(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
@@ -675,6 +703,21 @@ abstract interface class Null9Api implements FileSource {
   /// Starts a timer for everyone in a call that this device is in.
   Future<void> startTimer(String channelId, TimerPlan plan);
   Future<void> stopTimer(String channelId);
+
+  /// Asks the people in a call to let this person in. They read [message].
+  Future<void> knock(String channelId, {String message = ''});
+
+  Future<void> takeKnockBack(String channelId);
+
+  /// Where this person's knock stands. Null once it is over, or they have joined.
+  Future<OwnKnockNews?> ownKnock(String channelId);
+
+  /// Who knocks on the call that this device is in, the first one first.
+  Future<List<Knock>> knocks(String channelId);
+
+  /// Lets someone who knocks into the call for one visit. Only the first one who does it
+  /// counts, and it is a [ApiProblem.conflict] for the others.
+  Future<void> letIn(String channelId, String userId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

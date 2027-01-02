@@ -13,6 +13,7 @@ import '../live_alerts/live_follows.dart';
 import '../call/encryption_status.dart';
 import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_signs.dart';
 import '../cameras/camera_window.dart';
@@ -33,6 +34,8 @@ import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
 import '../start/start_parts.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_places.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../tabletop/table_parts.dart';
@@ -139,9 +142,11 @@ Future<void> pickShare(
   );
   final plan = ownPlanAbout(session, session.callChannel?.id);
   final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
+  final terminal = terminalOf(context, session);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
+      onTerminal: terminal,
       calls: session.calls,
       plannedFor: plannedFor,
       // Often meant for the people there, as with [tellsFollowers].
@@ -236,7 +241,8 @@ class CallActions {
   /// While the phone rings or is in use, nothing opens the microphone or the sound.
   bool get isPhoneBusy => _state.phone.isBusy;
 
-  Future<void> Function()? get mute => _hasSound && maySpeak && !isPhoneBusy
+  Future<void> Function()? get mute =>
+      _hasSound && maySpeak && !isPhoneBusy && !_state.isOnlyListening
       ? () => attemptCall(_context, _toggleMute)
       : null;
 
@@ -266,9 +272,13 @@ class CallActions {
           _state.phase == CallPhase.inCall &&
           !isSharing &&
           !_calls.streaming.state.value.isOn &&
-          canShare(_calls, _settings)
+          canShare(_calls, _settings) &&
+          !_session.isVisiting
       ? () => pickShare(_context, _session, _settings)
       : null;
+
+  /// Opens a terminal that nobody else sees yet.
+  Future<void> Function()? get terminal => terminalOf(_context, _session);
 
   Future<void> Function()? get stopCamera => _session.isCameraOn
       ? () => attemptCall(_context, _calls.cameras.turnOff)
@@ -382,7 +392,7 @@ List<CallControl> callControls(
   // The server takes neither from a guest.
   final sends = !session.isGuest;
   return [
-    if (!session.isHereToListen)
+    if (!session.isHereToListen && !state.isOnlyListening)
       (
         icon: state.isMuted || !maySpeak
             ? Icons.mic_off_outlined
@@ -538,6 +548,11 @@ List<Widget> _shares(
       OwnSharePanel(session: session, onStop: stopSharing)
     else if (session.streamLog case final log? when log.news != null)
       StreamEndedLine(log: log),
+    for (final opened in calls.watching.terminals.watched)
+      if (!opened.isEnded)
+        WatchedTerminalPanel(session: session, opened: opened),
+    if (calls.watching.terminals.own case final own? when own.isShared)
+      OwnTerminalPanel(terminals: calls.watching.terminals),
   ];
 }
 
@@ -719,6 +734,10 @@ class CallBar extends StatelessWidget {
       if (hasCamera)
         if (actions.camera case final open?)
           MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
+      // Otherwise the window for sharing offers it.
+      if (actions.share == null)
+        if (actions.terminal case final open?)
+          MoreEntry(icon: Icons.terminal, text: 'Open a terminal', onTap: open),
       // Whatever is set can be changed, also without the switch for new things.
       // A guest would use up their pass with it.
       if (isIn &&
@@ -805,11 +824,13 @@ class CallBar extends StatelessWidget {
       listenable: Listenable.merge([
         calls.state,
         calls.watching.state,
+        calls.watching.terminals,
         calls.streaming.state,
         calls.viewerVoice.state,
         calls.cameras,
         calls.nightVoice.state,
         session.signs,
+        session.knocks,
         priority,
         recordings,
         whispers,
@@ -958,7 +979,12 @@ class CallBar extends StatelessWidget {
           onChange: actions.changeCamera,
         );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
-        final question = isIn && session.signs.question != null
+        final question =
+            isIn &&
+                (!isCallOpen || !session.knocks.isPageOpen) &&
+                KnockPanel.isFor(context, session)
+            ? KnockPanel(session: session, channel: channel, onOpen: onOpen)
+            : isIn && session.signs.question != null
             ? SignQuestionPanel(
                 session: session,
                 stopCamera: actions.stopCamera,
@@ -1031,8 +1057,8 @@ class CallBar extends StatelessWidget {
             ProgramNews(session: session),
             if (!isTitleAbove) ?started,
             ?seen,
-            ?reading,
             if (!isTitleAbove) ?timer,
+            ?reading,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
@@ -1648,7 +1674,11 @@ class MicrophoneSign extends StatelessWidget {
       spacing: 6,
       children: [
         Icon(
-          isOpen ? Icons.mic : Icons.mic_off_outlined,
+          isOpen
+              ? Icons.mic
+              : state.isOnlyListening
+              ? Icons.headset_outlined
+              : Icons.mic_off_outlined,
           size: 16,
           color: colour,
         ),

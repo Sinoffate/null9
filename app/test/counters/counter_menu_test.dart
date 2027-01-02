@@ -159,6 +159,15 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f9);
       await tester.pumpAndSettle();
       await tapOn(tester, button('Done'));
+      // Someone else who signs in on this computer has one too.
+      const other = CounterHotkey('o', CounterStep.more);
+      it.settings.setChoice(
+        'counters.tess',
+        '[{"id":"o","channel":"c","name":"Secret","hotkey":true}]',
+      );
+      await hotkeys.change(
+        hotkeys.choices.having(other, const Hotkey(HoldKey.f8)),
+      );
       await tapOn(tester, find.text('Settings'));
       await tapOn(
         tester,
@@ -180,6 +189,8 @@ void main() {
       );
       expect(find.text('Your counters'), findsOneWidget);
       expect(find.text('One less for Deaths'), findsNothing);
+      expect(find.text('One more for a counter'), findsOneWidget);
+      expect(find.textContaining('Secret'), findsNothing);
       await tapOn(
         tester,
         find.byWidgetPredicate(
@@ -190,7 +201,7 @@ void main() {
       );
       expect(hotkeys.choices[more], isNull);
       expect(row, findsNothing);
-      expect(find.text('Your counters'), findsNothing);
+      expect(hotkeys.choices[other], isNotNull);
     });
 
     testDesktop('not without the right to count', (tester) async {

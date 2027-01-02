@@ -41,6 +41,7 @@ import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
 import '../start/start_choice.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_socket.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
@@ -82,6 +83,7 @@ class AppModel extends ChangeNotifier {
     this.now = DateTime.now,
     this.sayHandUp,
     this.playTimerSound,
+    this.sayKnock,
     this.games,
     this.screenCamera,
     this._steamKey,
@@ -179,6 +181,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays a sound of a timer to this person alone.
   final void Function(Tone tone)? playTimerSound;
+
+  /// Plays the sound for someone who knocks on the call.
+  final void Function()? sayKnock;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
@@ -301,6 +306,8 @@ class AppModel extends ChangeNotifier {
   late final _visitTools = VisitTools(
     makeApi: makeApi,
     connect: connectGuest,
+    connectTerminal: (address, token, groupId) =>
+        connectTerminal(address, token, groupId, isGuest: true),
     voice: voice,
     store: guestStore,
     makeRoom: _makeRoom,
@@ -360,7 +367,6 @@ class AppModel extends ChangeNotifier {
   ]);
 
   /// So that no key goes on for a counter that is gone.
-  /// To call for a counter that is gone for good.
   void _dropCounterKeys(String counterId) {
     final hotkeys = this.hotkeys;
     if (hotkeys == null) return;
@@ -548,6 +554,8 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectTerminal: (groupId) =>
+          connectTerminal(address, api.token!, groupId),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),

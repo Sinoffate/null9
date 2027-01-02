@@ -48,6 +48,13 @@ class PersonInCall {
   CodeChecks get checks => session.codeChecks;
 
   late final Caller? _caller = session.callersIn(channel.id)[person.userId];
+
+  /// The name of who let them in after a knock. Null for who is there without that.
+  late final String? letInBy = switch (_caller?.letInBy) {
+    final by? when session.triesLater =>
+      by == session.account.id ? 'you' : session.nameOf(by),
+    _ => null,
+  };
   late final int? hand = session.signs.handOf(channel.id, person.userId);
   late final int? breakMinutes = session.signs.breakOf(
     channel.id,
@@ -101,13 +108,15 @@ class PersonInCall {
       person.isSilent && !person.isMuted ||
       recordings.isMissing(person.id) ||
       (_caller?.isSharing ?? false) ||
-      (_caller?.watchGroups.isNotEmpty ?? false);
+      (_caller?.watchGroups.isNotEmpty ?? false) ||
+      session.triesLater && (_caller?.terminals.isNotEmpty ?? false);
 
   String _about() {
     final volume = (person.volume * 100).round();
     final maySpeak = state.maySpeak && !channel.isMutedHere;
     final isSilent = person.isSilent && !person.isMuted;
     return [
+      if (letInBy case final by?) 'Here for this visit, let in by $by',
       if (isTalking) 'Talking',
       if (breakMinutes case final minutes?) breakWords(minutes),
       if (isDeafened) 'Deafened',

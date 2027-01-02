@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/screens/sign_row.dart';
 import 'package:null9/sounds/tones.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/timer/server_clock.dart';
 import 'package:null9/timer/start_timer.dart';
 import 'package:null9/timer/timer_sign.dart';
@@ -22,6 +23,7 @@ CallGrant grant({required bool hasTimer}) => CallGrant(
   url: 'wss://calls.example',
   token: FakeNull9Api.callToken('ann:1'),
   hasTimer: hasTimer,
+  hasTeams: true,
 );
 
 void main() {
@@ -44,16 +46,22 @@ void main() {
     int pause = 0,
     int rounds = 1,
     String? stoppedBy,
+    String name = '',
   }) => {
     'by': by,
     'started_at': startedAt,
     'round_seconds': minutes * 60,
     'break_seconds': pause * 60,
     'rounds': rounds,
+    'name': name,
     if (stoppedBy != null) ...{'stopped': true, 'stopped_by': stoppedBy},
   };
 
-  Future<void> tell(WidgetTester tester, Map<String, Object?>? timer) async {
+  Future<void> tell(
+    WidgetTester tester,
+    Map<String, Object?>? timer, {
+    Map<String, Object?> splits = const {},
+  }) async {
     it.live.push({
       'type': 'presence',
       'server_id': 's1',
@@ -62,6 +70,7 @@ void main() {
         'room': {'ann': <String, Object>{}, 'mako': <String, Object>{}},
       },
       if (timer != null) 'timers': {'room': timer},
+      'splits': splits,
     });
     await tester.pump();
     await tester.pump();
@@ -188,6 +197,79 @@ void main() {
     expect(it.session.timer.moment.value!.seconds, before - 1);
   });
 
+  testDesktop('It waits longer each time that the server does not tell its '
+      'time, and not at all without a timer', (tester) async {
+    await join(tester);
+    var asked = 0;
+    var isDown = true;
+    final works = it.api.clock;
+    it.api.clock = () {
+      asked++;
+      return isDown
+          ? throw const ApiException(ApiProblem.offline, 'No answer.')
+          : works();
+    };
+    await tell(tester, timer(minutes: 60));
+    expect(asked, 1);
+    // Whatever else happens in the call is no reason to ask.
+    for (var n = 0; n < 5; n++) {
+      await tell(tester, timer(minutes: 60));
+    }
+    expect(asked, 1);
+    Future<void> wait(int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pump();
+    }
+
+    await wait(6);
+    expect(asked, 2);
+    await wait(6);
+    expect(asked, 2);
+    await wait(5);
+    expect(asked, 3);
+
+    await tell(tester, null);
+    await wait(600);
+    expect(asked, 3);
+
+    isDown = false;
+    await tell(tester, timer(startedAt: works(), minutes: 60));
+    await tester.pump();
+    expect(find.byType(TimerSign), findsOneWidget);
+    expect(it.session.timer.moment.value!.seconds, closeTo(3600, 2));
+    await tell(tester, null);
+  });
+
+  testDesktop('Streamer mode hides an invite in its name', (tester) async {
+    final handle = tester.ensureSemantics();
+    const name = 'null9.example/#abcdef';
+    await join(tester);
+    await tell(tester, timer(name: name, rounds: 3, pause: 1, minutes: 1));
+    expect(find.textContaining('abcdef'), findsWidgets);
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pump();
+    void expectHidden() {
+      expect(find.textContaining('(invite hidden)'), findsWidgets);
+      expect(find.textContaining('abcdef'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('abcdef')), findsNothing);
+    }
+
+    expectHidden();
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    expectHidden();
+    tester.takeAnnouncements();
+    for (var n = 0; n < 125; n++) {
+      await tester.pump(const Duration(seconds: 1));
+      if (n == 65) expectHidden();
+    }
+    final said = [for (final one in tester.takeAnnouncements()) one.message];
+    expect(said, contains('(invite hidden) 2 of 3'));
+    expect(said.join(), isNot(contains('abcdef')));
+    await tell(tester, null);
+    handle.dispose();
+  });
+
   testDesktop('It is not there without the switch', (tester) async {
     it.settings.triesLater = false;
     await join(tester);
@@ -225,6 +307,34 @@ void main() {
     expect(find.text('How long'), findsNothing);
   });
 
+  testDesktop('In a team, it says that it runs for all teams', (tester) async {
+    await join(tester);
+    await tell(
+      tester,
+      timer(),
+      splits: {
+        'room': {
+          'teams': ['netcode'],
+          'is_ending': false,
+        },
+      },
+    );
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    expect(
+      find.textContaining('Mako started it for all teams.'),
+      findsOneWidget,
+    );
+  });
+
+  testDesktop('It is in the same group as the teams', (tester) async {
+    await join(tester);
+    await tapOn(tester, find.text('Activities'));
+    expect(find.text('For the evening'), findsOneWidget);
+    expect(find.text('Start a timer'), findsOneWidget);
+    expect(find.text('Split into teams'), findsOneWidget);
+  });
+
   testDesktop('Starting one remembers how long it was', (tester) async {
     await join(tester);
     await openWindow(tester);
@@ -239,6 +349,25 @@ void main() {
     );
     expect(find.text('How long'), findsNothing);
     expect(lastPlan(it.settings).round, const Duration(minutes: 25));
+  });
+
+  testDesktop('A timer over several days names the day that it ends on', (
+    tester,
+  ) async {
+    await join(tester);
+    await tell(tester, timer(minutes: 240, rounds: 20));
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    final day = RegExp(r'ends on \w+, \w+ \d+ at \d+:\d+ [AP]M\.');
+    expect(find.textContaining(day), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tell(tester, null);
+
+    it.settings
+      ..setChoice('timer.minutes', 240)
+      ..setChoice('timer.rounds', 20);
+    await openWindow(tester);
+    expect(find.textContaining(day), findsOneWidget);
   });
 
   testDesktop('What went wrong stays in the window', (tester) async {

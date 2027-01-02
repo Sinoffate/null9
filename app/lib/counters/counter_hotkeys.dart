@@ -7,20 +7,17 @@ import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../permissions/parts.dart' show Muted;
 import '../screens/call_places.dart';
-import '../state/settings.dart';
 import '../streamer_mode/streamer_mode.dart';
 import 'counter_words.dart';
+import 'counters_scope.dart';
 import 'kept_counters.dart';
 
 /// The counters that have a key on this device, by the names that may be on screen now.
-List<CounterHotkey> counterKeys(
-  BuildContext context,
-  Hotkeys hotkeys,
-  Settings settings,
-) => [
+/// Another account on this device may have some too, and its names stay with it.
+List<CounterHotkey> counterKeys(BuildContext context, Hotkeys hotkeys) => [
   for (final use in hotkeys.choices.uses)
     if (use is CounterHotkey)
-      switch (settings.nameOfCounter(use.counterId)) {
+      switch (CountersScope.of(context)?.kept?.nameOf(use.counterId)) {
         final name? => CounterHotkey(
           use.counterId,
           use.step,
