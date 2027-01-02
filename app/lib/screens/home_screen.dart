@@ -27,6 +27,8 @@ import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
 import '../events/stream_plans.dart';
+import '../finding/find_box.dart';
+import '../finding/mark.dart';
 import '../files/file_list.dart';
 import '../files/file_source.dart';
 import '../files/line_link.dart';
@@ -178,13 +180,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// On a phone, whether a channel is open instead of the list.
   bool _isChannelOpen = false;
 
-  _Pane _pane = _Pane.channel;
+  _Pane _openPane = _Pane.channel;
+  _Pane get _pane => _openPane;
+  set _pane(_Pane pane) {
+    if (pane == _openPane) return;
+    _openPane = pane;
+    // What someone looked for in the settings is forgotten with them.
+    _finding.clear();
+    _mark = null;
+  }
 
   /// The page of the settings on screen. On a phone, null shows the list.
   SettingsPage? _settingsPage;
 
   /// What is open in the server's settings. On a phone, null shows the list.
   ServerPlace? _serverPlace;
+
+  /// What someone types to find a setting, and the one they chose.
+  final _finding = Finding();
+  SettingMark? _mark;
 
   /// Whether it was opened from the list of channels, which stays then.
   bool _isTool = false;
@@ -652,6 +666,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _finding.dispose();
     widget.settings.removeListener(_onSettings);
     _watching.state.removeListener(_onWatching);
     _sheet.dispose();
@@ -1274,6 +1289,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _isTool = _isTool && _pane == _Pane.server && place != null;
     _pane = _Pane.server;
     _serverPlace = place;
+    _mark = null;
   });
 
   /// Opens a page of the settings beside the list of channels.
@@ -1296,10 +1312,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _openVerified() => _showSettings(verifiedPage);
   void _openSound() => _showSettings(soundPage);
 
-  void _showSettings(SettingsPage page) => setState(() {
+  void _showSettings(SettingsPage page, [SettingMark? mark]) => setState(() {
     _pane = _Pane.settings;
     _settingsPage = page;
+    _mark = mark;
   });
+
+  void _showFoundPlace(ServerPlace place, [SettingMark? mark]) {
+    _openServer(place);
+    _mark = mark;
+  }
 
   /// The channel whose people are listed. Null for everyone on the server.
   Channel? get _peopleChannel =>
@@ -2107,7 +2129,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ? (_isTool ? 'Close this page' : 'Close server settings')
               : 'Close ${_pane.name}',
         ),
-        Expanded(child: body!),
+        Expanded(
+          child: _pane == _Pane.settings || _pane == _Pane.server
+              ? MarkedPage(mark: _mark, child: body!)
+              : body!,
+        ),
       ],
     );
   }
@@ -2156,7 +2182,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 Expanded(
                   child: _pane == _Pane.server
-                      ? ServerSettingsList(session: _session)
+                      ? ServerSettingsList(
+                          session: _session,
+                          finding: _finding,
+                          onFound: _showFoundPlace,
+                          onClose: _closePane,
+                        )
                       : SettingsList(
                           hasHotkeys: _hotkeys != null,
                           hasSoundboard: _board != null,
@@ -2169,8 +2200,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasStatuses: _session.showsStatuses,
                           hasControl: _hasControl,
                           hasShortCommands: _session.shortCommands != null,
-                          onSelected: (page) =>
-                              setState(() => _settingsPage = page),
+                          finding: _finding,
+                          settings: widget.settings,
+                          serverName: _session.server?.name,
+                          onClose: _closePane,
+                          onSelected: _showSettings,
                         ),
                 ),
               ],
@@ -2625,7 +2659,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           children: [
             Expanded(
               child: _pane == _Pane.server && !_isTool
-                  ? ServerSettingsList(session: _session, open: _serverPlace)
+                  ? ServerSettingsList(
+                      session: _session,
+                      finding: _finding,
+                      onFound: _showFoundPlace,
+                      onClose: _closePane,
+                      open: _serverPlace,
+                    )
                   : _pane == _Pane.settings
                   ? SettingsList(
                       hasHotkeys: _hotkeys != null,
@@ -2640,8 +2680,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasControl: _hasControl,
                       hasShortCommands: _session.shortCommands != null,
                       selected: _settingsPage ?? settingsPages.first,
-                      onSelected: (page) =>
-                          setState(() => _settingsPage = page),
+                      finding: _finding,
+                      settings: widget.settings,
+                      serverName: _session.server?.name,
+                      onClose: _closePane,
+                      onSelected: _showSettings,
                     )
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),

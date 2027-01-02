@@ -191,7 +191,13 @@ first.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
+  Then add what it holds to the search, as below.
   `temporary_channel.dart` has all of what a temporary channel shows.
+- `lib/finding/` is the search of the settings. `app_settings.dart` and `server_settings_words.dart`
+  name every setting, with other words that people use for it. Whoever adds, moves or renames a
+  setting changes it there too, or `test/finding/` fails: it opens every page, looks for each
+  switch, and presses each result. `MarkedPage` finds the words of a setting on its page, so a
+  page needs nothing for this. Nothing may send or write down what someone types there.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
   not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
   secret.

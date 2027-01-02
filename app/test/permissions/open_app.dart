@@ -12,6 +12,7 @@ import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
+import 'package:null9/read_aloud/read_aloud.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
@@ -211,6 +212,9 @@ class OpenApp {
   Hotkeys? hotkeys;
   HeadsetButtons? headset;
   MakingWay? makingWay;
+
+  /// Makes what reads messages aloud. Null for none.
+  ReadAloud Function(AppModel app)? readAloud;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
@@ -317,6 +321,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
+      readAloud: readAloud?.call(app),
       connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);

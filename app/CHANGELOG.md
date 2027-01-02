@@ -36,6 +36,11 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
+- Find a setting by typing what you call it. The box is at the top of Null9 settings and of a
+  server's settings, and Ctrl+F goes there. "Echo" finds the noise remover, and small typing
+  mistakes don't matter. Press a result, and the page opens with a frame around the setting.
+  What doesn't work on your device says why. What you type stays in the box: Null9 doesn't send
+  it or write it down.
 - When something goes wrong, open the debug log under Updates, also before you sign in. The app
   writes down errors and how it is doing, but never messages, names, keys or sound. You can read
   all of it, and save it to a file to give to someone. Null9 never sends it anywhere, and you can

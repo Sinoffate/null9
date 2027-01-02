@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/card_decoding.dart';
+import 'package:null9/finding/find_box.dart';
 import 'package:null9/screens/settings_view.dart';
 import 'package:null9/screens/streams_page.dart';
 import 'package:null9/state/settings.dart';
@@ -57,7 +58,11 @@ void main() {
           theme: Palette.of(Look.standard).theme,
           home: Scaffold(
             body: SettingsList(
-              onSelected: (_) {},
+              onSelected: (_, [_]) {},
+              onClose: () {},
+              finding: Finding(),
+              settings: Settings(FakeSettingsStore()),
+              serverName: null,
               hasHotkeys: false,
               hasSoundboard: false,
               hasWhispers: false,

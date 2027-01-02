@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/finding/find_box.dart';
 import 'package:null9/permissions/server_settings.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/settings_view.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
+import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
 
 /// The headings in [list] with the pages below each, from the top.
@@ -45,7 +48,11 @@ Future<void> _pump(
       theme: Palette.of(Look.standard).theme,
       home: Scaffold(
         body: SettingsList(
-          onSelected: (_) {},
+          onSelected: (_, [_]) {},
+          onClose: () {},
+          finding: Finding(),
+          settings: Settings(FakeSettingsStore()),
+          serverName: null,
           hasHotkeys: has,
           hasSoundboard: has,
           hasWhispers: has,

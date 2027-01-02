@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../finding/find_box.dart';
+import '../finding/found.dart';
+import '../finding/mark.dart';
 import '../gifs/emoji_and_gifs_page.dart';
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
@@ -72,27 +75,32 @@ bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
 
 /// The parts to choose from, in place of the channels.
 class ServerSettingsList extends StatelessWidget {
-  const ServerSettingsList({super.key, required this.session, this.open});
+  const ServerSettingsList({
+    super.key,
+    required this.session,
+    required this.finding,
+    required this.onFound,
+    required this.onClose,
+    this.open,
+  });
 
   final Session session;
+  final Finding finding;
+
+  /// Opens a part, and shows where the setting of [SettingMark] is.
+  final void Function(ServerPlace place, [SettingMark? mark]) onFound;
+  final VoidCallback onClose;
   final ServerPlace? open;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
-      children: [
-        Semantics(
-          header: true,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
-            child: Text(
-              '${session.server?.name ?? 'Server'} settings',
-              style: palette.heading(20, colour: palette.listText),
-            ),
-          ),
-        ),
+    return FindList(
+      title: '${session.server?.name ?? 'Server'} settings',
+      finding: finding,
+      all: () => foundOnServer(session: session, open: onFound),
+      onClose: onClose,
+      pages: [
         for (final (heading, parts) in _headings)
           ...underHeading(heading, [
             for (final (title, icon, place) in parts)
