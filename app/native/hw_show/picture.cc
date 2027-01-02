@@ -4,7 +4,7 @@
 #include <cstring>
 #include <utility>
 
-#include "failure.h"
+#include "card_failure.h"
 
 namespace hw_show {
 

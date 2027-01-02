@@ -10,7 +10,7 @@ import 'debug_log.dart';
 import 'log_entry.dart';
 
 /// What the graphics card was doing when it refused a picture. `Step` in
-/// `native/hw_show/failure.h` has the same list.
+/// `native/hw_show/card_failure.h` has the same list.
 enum PictureFault {
   opening,
   shaders,

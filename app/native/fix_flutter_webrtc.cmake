@@ -1012,7 +1012,7 @@ namespace flutter_webrtc_plugin {
 #include "flutter_video_renderer.h"
 
 #include "card_video_renderer.h"
-#include "failure.h"
+#include "card_failure.h"
 
 namespace flutter_webrtc_plugin {
 

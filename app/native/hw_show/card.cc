@@ -4,7 +4,7 @@
 
 #include <utility>
 
-#include "failure.h"
+#include "card_failure.h"
 #include "picture.h"
 
 namespace hw_show {

@@ -1,4 +1,5 @@
 // What went wrong with the card, for the app's log.
+// hw_watch has a failure.h, and flutter_webrtc is built with both folders.
 #pragma once
 
 #include <windows.h>

@@ -59,7 +59,7 @@ program of its own.
 | `picture.h` | One video: its planes, and the three pictures |
 | `newest.h` | When to draw, and on which thread |
 | `card_video_renderer.h` | Connects this to flutter_webrtc |
-| `failure.h` | What the card refused, for the app's log |
+| `card_failure.h` | What the card refused, for the app's log |
 | `hw_show_test.cc` | The test, also for numbers from a real card |
 
 It uses nothing but Windows, so there is no licence to add.

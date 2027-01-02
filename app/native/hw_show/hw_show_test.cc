@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-#include "failure.h"
+#include "card_failure.h"
 #include "newest.h"
 #include "rtc_video_frame.h"
 
