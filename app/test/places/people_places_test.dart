@@ -126,6 +126,31 @@ void main() {
     expect((places.isOffered, calls.places), (false, null));
   });
 
+  test('the place of a guest lasts for the call, and nothing is kept', () {
+    calls = FakeCallService();
+    places = PeoplePlaces(
+      calls,
+      settings,
+      server: () => server,
+      canKeep: (userId) => userId != 'guest',
+    );
+    addTearDown(places.dispose);
+    come(['ben:1', 'guest:1']);
+    places
+      ..isOn = true
+      ..move('guest', 30)
+      ..keep('guest')
+      ..nudge('guest', toTheLeft: true);
+    expect(calls.places, {'ben': -85, 'guest': 15});
+    expect(
+      settings.choicesWith('place.'),
+      unorderedEquals(['place.on', 'place.s1.ben']),
+    );
+    calls.state.value = const CallState();
+    come(['ben:1', 'guest:1']);
+    expect(calls.places, {'ben': -85, 'guest': 85});
+  });
+
   test('forgetting removes all of it', () {
     come(['ben:1']);
     places.isOn = true;

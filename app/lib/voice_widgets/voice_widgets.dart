@@ -263,7 +263,14 @@ class VoiceWidgets extends ChangeNotifier implements WidgetListener {
         final people = [
           if (!_showsNumbers)
             for (final id in ids)
-              (id: id, name: session.nameOf(id, serverId: serverId)),
+              (
+                id: id,
+                name: [
+                  session.nameOf(id, serverId: serverId),
+                  // As the server says it when nobody has the app open.
+                  if (session.guestSignOf(id) != null) '(guest)',
+                ].join(' '),
+              ),
         ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         calls[channelId] = {
           'count': ids.length,

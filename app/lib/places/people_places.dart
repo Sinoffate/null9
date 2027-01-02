@@ -8,9 +8,18 @@ import '../state/settings.dart';
 /// Where this person hears the others from, on the server that they are in a call on. It
 /// stays on this device: neither the server nor anyone else learns it.
 class PeoplePlaces extends ChangeNotifier {
-  /// The [server] is the id of the one with the call, or null outside one.
-  PeoplePlaces(this._calls, this._settings, {required this._server}) {
-    _calls.state.addListener(_update);
+  /// The [server] is the id of the one with the call, or null outside one. With [state],
+  /// only while the call there is the one that they are for. Those whom [canKeep] denies have
+  /// their place until the call ends.
+  PeoplePlaces(
+    this._calls,
+    this._settings, {
+    required this._server,
+    ValueListenable<CallState>? state,
+    bool Function(String userId)? canKeep,
+  }) : _state = state ?? _calls.state,
+       _canKeep = canKeep ?? ((_) => true) {
+    _state.addListener(_update);
     _calls.placingProblem.addListener(notifyListeners);
     _settings.addListener(_update);
     _update();
@@ -31,6 +40,11 @@ class PeoplePlaces extends ChangeNotifier {
   final CallService _calls;
   final Settings _settings;
   final String? Function() _server;
+  final ValueListenable<CallState> _state;
+  final bool Function(String userId) _canKeep;
+
+  /// The places of those who are not kept, by user id.
+  final _forNow = <String, double>{};
 
   /// What was chosen and not kept yet, by user id.
   final _moving = <String, double>{};
@@ -69,15 +83,22 @@ class PeoplePlaces extends ChangeNotifier {
   double of(String userId) =>
       _moving[userId] ?? _kept(userId) ?? _planned[userId] ?? 0;
 
-  double? _kept(String userId) => _settings
-      .choice<num>('$_prefix${_server()}.$userId')
-      ?.toDouble()
-      .clamp(-farthest, farthest);
+  double? _kept(String userId) =>
+      _forNow[userId] ??
+      _settings
+          .choice<num>('$_prefix${_server()}.$userId')
+          ?.toDouble()
+          .clamp(-farthest, farthest);
 
-  void _keep(String userId, double degrees) => _settings.setChoice(
-    '$_prefix${_server()}.$userId',
-    degrees.roundToDouble().clamp(-farthest, farthest),
-  );
+  void _keep(String userId, double degrees) {
+    final place = degrees.roundToDouble().clamp(-farthest, farthest);
+    if (_canKeep(userId)) {
+      _settings.setChoice('$_prefix${_server()}.$userId', place);
+    } else {
+      _forNow[userId] = place;
+      _update();
+    }
+  }
 
   /// Moves someone for now, such as while they are dragged. It is heard at once.
   void move(String userId, double degrees) {
@@ -150,10 +171,11 @@ class PeoplePlaces extends ChangeNotifier {
     if (_isUpdating) return;
     _isUpdating = true;
     _calls.preparesPlaces = isOffered;
+    if (_state.value.phase == CallPhase.idle) _forNow.clear();
     final seen = <String>{};
     _people = [
       if (_server() != null)
-        for (final person in _calls.state.value.people)
+        for (final person in _state.value.people)
           if (!person.isMe && seen.add(person.userId)) person,
     ];
     _planned = _planForNewcomers();
@@ -198,7 +220,7 @@ class PeoplePlaces extends ChangeNotifier {
 
   @override
   void dispose() {
-    _calls.state.removeListener(_update);
+    _state.removeListener(_update);
     _calls.placingProblem.removeListener(notifyListeners);
     _settings.removeListener(_update);
     super.dispose();

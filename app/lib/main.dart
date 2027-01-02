@@ -14,7 +14,9 @@ import 'api/live_updates.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
+import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
@@ -37,6 +39,8 @@ import 'interfaces/scene_fonts.dart';
 import 'message_body/message_body.dart' show openInBrowser;
 import 'phone_call/making_way.dart';
 import 'phone_call/phone_system.dart';
+import 'picture_words/outgoing_words.dart';
+import 'picture_words/picture_words.dart';
 import 'plex/plex_account.dart';
 import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
@@ -54,6 +58,7 @@ import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
+import 'link_previews/link_fetcher.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
@@ -141,6 +146,7 @@ Future<void> main(List<String> arguments) async {
   final phone = defaultTargetPlatform == TargetPlatform.android
       ? AndroidPhone()
       : null;
+  final links = InviteLinks(settings, arguments: arguments);
   late final AppNotifications notifications;
   late final AppModel app;
   final tones = TonePlayer.forThisSystem();
@@ -180,10 +186,19 @@ Future<void> main(List<String> arguments) async {
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
+    steamKey: SystemSecret.steamKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
+    findPreview: (link) => const LinkFetcher().find(
+      link,
+      // Whoever does not load pictures does not want them for others either.
+      withPicture: FileSettings.loadsPicturesIn(settings),
+    ),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
+    loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
     eraseDirect: messages.erase,
@@ -271,10 +286,14 @@ Future<void> main(List<String> arguments) async {
       settings: settings,
       updates: updates,
       notifications: notifications,
-      links: InviteLinks(settings, arguments: arguments),
+      links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       voiceWidgets: voiceWidgets,
       frame: frame,
+      words: switch (PictureWords.installed()) {
+        final program? => WordsReader(PictureWords(program: program).read),
+        null => null,
+      },
     ),
   );
   unawaited(updates.start());

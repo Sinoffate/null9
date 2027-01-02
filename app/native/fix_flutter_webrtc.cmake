@@ -739,6 +739,45 @@ replace_code([[
       SwitchMoved(track_id, is_on);
 ]])
 
+# The last seconds of a stream. stream_buffer/README.md says what for. Only our own build of
+# WebRTC hands over what it needs, and the app looks whether it is there.
+if(EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_encoded_video.h")
+  replace_code([[
+#include "second_device.h"
+]] [[
+#include "connect.h"
+#include "second_device.h"
+]])
+  replace_code([[
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]] [[
+  } else if (method_call.method_name().compare("null9KeepTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    if (null9::KeepTrack(findLongInt(params, "id"),
+                         MediaTrackForId(findString(params, "trackId")))) {
+      result->Success();
+    } else {
+      result->Error("Can't keep this track");
+    }
+  } else if (method_call.method_name().compare("null9LookAfterKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::LookAfterKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("null9ForgetKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::ForgetKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]])
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/stream_buffer" stream_buffer)
+  target_sources(flutter_webrtc_plugin PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/stream_buffer/connect.cc")
+  target_link_libraries(flutter_webrtc_plugin PRIVATE stream_buffer)
+endif()
+
 compile_instead(flutter_webrtc.cc)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/second_device" second_device)
 target_link_libraries(flutter_webrtc_plugin PRIVATE second_device)
@@ -936,6 +975,6 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
   # Only for integration_test/card_decoding_test.dart. Never set it for a build that people use.
   if(DEFINED ENV{NULL9_TEST_DECODE_ON_PROCESSOR})
     target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
-    target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+    target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
   endif()
 endif()

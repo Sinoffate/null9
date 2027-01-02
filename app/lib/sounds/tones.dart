@@ -60,6 +60,13 @@ Int16List whisperSound() => _make(const [1235, 1649], ToneStyle.original);
 /// The person holds the key of a whisper, and nobody hears them.
 Int16List nobodyHearsSound() => _make(const [294, 294], ToneStyle.retro);
 
+/// Dice fall. Uneven notes, unlike the others.
+Int16List diceSound() =>
+    _make(const [1175, 988, 1319, 880, 1047], ToneStyle.mallet);
+
+/// It is this person's turn at the table.
+Int16List yourTurnSound() => _make(const [659, 988], ToneStyle.mallet);
+
 Int16List _make(List<double> notes, ToneStyle style) {
   final spacing = (style.spacing * toneRate).round();
   final sound = Float64List(

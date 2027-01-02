@@ -7,7 +7,7 @@
 <title>Join on Null9</title>
 <link rel="icon" href="data:,">
 <!--
-  What an invite's picture code opens. The invite stands behind the "#", which browsers keep to
+  What the picture code of an invite or a guest pass opens. The invite stands behind the "#", which browsers keep to
   themselves, so it reaches no server and no log. Everything is in this one file and it loads
   nothing. The Caddyfile allows exactly this style and this script by their hashes, so after a
   change in either, run test_invite.py, which prints the new ones.
@@ -69,9 +69,10 @@
     <p>Scan the code again, or ask for a new invite.</p>
   </div>
   <div id="invited" hidden>
-    <h1>You are invited to <span class="host" id="host"></span></h1>
+    <h1>You are invited to <span class="guest">a call on </span><span class="host" id="host"></span></h1>
     <p class="muted">Null9 is an app for talking, sharing screens and chatting. This server belongs
       to the people who invited you.</p>
+    <p class="guest" id="pass">You come as a guest, so you need the app but no account.</p>
     <a class="button" id="open">I have Null9 already</a>
     <a class="button second" href="https://github.com/Sinoffate/null9/releases" target="_blank" rel="noopener noreferrer">Get Null9</a>
     <section class="files" id="android" hidden>
@@ -92,9 +93,9 @@
     </section>
     <section>
       <h2>Nothing happens?</h2>
-      <p>Copy the invite, and paste it in Null9 under "I have an invite".</p>
+      <p>Copy this, and paste it in Null9 under "I have an invite".</p>
       <code id="invite"></code>
-      <button class="button second" id="copy" type="button">Copy invite</button>
+      <button class="button second" id="copy" type="button">Copy</button>
       <p class="muted" id="copied" role="status"></p>
     </section>
   </div>
@@ -102,6 +103,9 @@
 <script>
   "use strict";
   const at = id => document.getElementById(id);
+  // A guest pass has a page of its own, so that the app knows which of the two it got.
+  const kind = location.pathname === "/guest" ? "guest" : "invite";
+  for (const part of document.querySelectorAll(".guest")) part.hidden = kind !== "guest";
   function show() {
     // Codes are made by the server from these characters only. Anything else is not an invite.
     const code = /^#([A-Za-z0-9_-]{16,64})$/.exec(location.hash)?.[1];
@@ -109,8 +113,9 @@
     at("broken").hidden = !!code;
     at("copied").textContent = "";
     at("host").textContent = location.host;
-    at("invite").textContent = code ? `${location.host}#${code}` : "";
-    if (code) at("open").href = `null9://${location.host}/invite#${code}`;
+    at("invite").textContent = !code ? "" : kind === "guest"
+      ? `${location.origin}/guest#${code}` : `${location.host}#${code}`;
+    if (code) at("open").href = `null9://${location.host}/${kind}#${code}`;
     else at("open").removeAttribute("href");
   }
   const system = navigator.userAgent;

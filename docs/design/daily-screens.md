@@ -45,7 +45,9 @@ For [#605](https://github.com/Sinoffate/null9/issues/605).
 - **The keyboard** stays in the box. The arrow keys move the mark, Enter goes there, and Escape or a second
   Ctrl+K closes it. The focus then goes back to where it was. Ctrl+K also works while writing a message, and what was
   typed stays.
-- **Finding it:** the tooltip of the search button and the list of hotkeys name Ctrl+K.
+- **Finding it:** the search page has "Jump to a channel or person" at the top until someone searches, with the key
+  at its right, or without one if the person cleared it. The tooltip of the search button and the list of hotkeys name
+  Ctrl+K too.
 - **"Search messages for…"** is always the last row once something is typed. It opens the search with the words filled in. Nothing is sent
   before that press.
 - **During a call** the box never covers the call panel, and mute, deafen and leave work while it is open.
@@ -86,7 +88,8 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 - **In a message** the time has a border and a clock, so that it doesn't look like something someone typed. "Today", "tomorrow"
   and "yesterday" are in words, and up to 6 days ahead or back the weekday stands first.
-- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message.
+- **Hovering, the keyboard's focus or a long press** shows the full date. "Copy the time" is in the menu of the message, and gives
+  the time with its zone.
 - **In the message box** it is one piece: one press of Backspace takes it out, and a click opens the window
   again.
 - **On a narrow screen** it breaks between the time and "in 3 days", never inside either.
@@ -102,7 +105,7 @@ For [#606](https://github.com/Sinoffate/null9/issues/606).
 
 | From | What |
 | --- | --- |
-| The app | The text of the time with its zone, and the exact moment beside it |
+| The app | The text of the time in UTC, which is all that says when it is |
 | The server | Nothing new. It stores the message as typed |
 
 ## Files and links

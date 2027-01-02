@@ -57,7 +57,7 @@ class _PlacesWindowState extends State<_PlacesWindow> {
   @override
   void initState() {
     super.initState();
-    _places = CallPlaces.of(context).people;
+    _places = CallPlaces.of(context).people!;
     _newestBefore = _places.newest?.userId;
     unawaited(_places.look());
     // A headset can change to one channel at any time. While this is on, the call looks.

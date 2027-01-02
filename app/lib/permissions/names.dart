@@ -145,8 +145,10 @@ class PermissionGroup {
     if (const {
       _poke,
       _camera,
+      _guests,
       makeEvents,
       giveBadges,
+      _copies,
       handleReports,
     }.contains(parts.first.name)) {
       return const [];
@@ -203,8 +205,10 @@ class PermissionGroup {
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const giveBadges = 'give_badges';
+const _guests = 'invite_guests';
 const makeEvents = 'make_events';
 const _camera = 'use_camera';
+const _copies = 'save_copies';
 
 /// Lets someone read what people report.
 const handleReports = 'handle_reports';
@@ -288,6 +292,18 @@ const _groups = [
       'Remove themes',
       detail: 'Those that other people shared',
       alsoFor: 'delete',
+    ),
+  ]),
+  PermissionGroup._(_messages, 'Save copies of channels', [
+    PermissionInfo._(
+      _copies,
+      _Reach.text,
+      'Save copies of channels',
+      here: 'Save copies of the channel',
+      detail:
+          'For channels that they can read. The channel is told. It is a promise of '
+          'the app, not a lock: whoever can read a channel can also copy it by hand.',
+      alsoFor: 'export download backup archive',
     ),
   ]),
   PermissionGroup._(_calls, 'Join calls', [
@@ -444,6 +460,15 @@ const _groups = [
       _Reach.serverOnly,
       'Invite people',
       alsoFor: 'create link',
+    ),
+  ]),
+  PermissionGroup._(_people, 'Invite guests', [
+    PermissionInfo._(
+      _guests,
+      _Reach.voice,
+      'Invite guests',
+      detail: 'Into one call, without an account, for a day at most',
+      alsoFor: 'guest pass visitor link',
     ),
   ]),
   PermissionGroup._(_people, 'Give and end timeouts', [

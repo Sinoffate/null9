@@ -15,6 +15,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
+import 'package:null9/times/moment.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -286,6 +287,52 @@ void main() {
     },
   );
 
+  test(
+    'an own turn is told without names, to someone who looks away',
+    () async {
+      await connect();
+      await notifications.myTurn(isIt: true);
+      // It stands in the panel of the call.
+      expect(system.visible, isEmpty);
+      isInFront = false;
+      await notifications.myTurn(isIt: true);
+      expect(system.visible.values.single.title, 'It is your turn');
+      await notifications.myTurn(isIt: false);
+      expect(system.visible, isEmpty);
+      await notifications.store.setDoNotDisturb(true);
+      await notifications.myTurn(isIt: true);
+      expect(system.visible, isEmpty);
+    },
+  );
+
+  test('an own turn that ends at once is not told afterwards', () async {
+    await connect();
+    isInFront = false;
+    await Future.wait([
+      notifications.myTurn(isIt: true),
+      notifications.myTurn(isIt: false),
+    ]);
+    expect(system.visible, isEmpty);
+  });
+
+  test('a time shows as it is here, with the switch', () async {
+    await connect();
+    final sent = writeMoment(DateTime(2019, 3, 3, 20));
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was ${momentWords(DateTime(2019, 3, 3, 20))}.',
+    );
+    device
+      ..isTestVersion = true
+      ..triesLater = true;
+    await arrive('<@ann> It was $sent.');
+    expect(
+      system.visible.values.single.body,
+      '@Ann It was 3 March 2019, 8:00 PM.',
+    );
+  });
+
   test('a poll that mentions someone is shown by its question', () async {
     await connect();
     await arrive(
@@ -343,6 +390,7 @@ void main() {
   test('ending the session from another device clears it', () async {
     await connect();
     await arrive('<@ann>');
+    api.ended = ApiProblem.signedOut;
     live.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);

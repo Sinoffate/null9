@@ -36,6 +36,7 @@ class Notifier {
     this._openDirect,
     required this._textOf,
     this._openHealth,
+    this._openCopy,
     this._openTask = _ignore,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
@@ -58,6 +59,9 @@ class Notifier {
 
   /// For a warning about the machine.
   final void Function()? _openHealth;
+
+  /// For a copy of a channel that ended.
+  final void Function()? _openCopy;
 
   /// Opens the private conversation with this id.
   final void Function(String chatId)? _openDirect;
@@ -491,6 +495,23 @@ class Notifier {
     _others[id]?.call(action);
   }
 
+  static const _turnId = -9;
+
+  /// Says that it is this person's turn at the table of their call.
+  Future<void> yourTurn() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _turnId,
+        title: 'It is your turn',
+        body: 'Open Null9 to see the table.',
+        // There is nothing about anyone in it.
+        isPrivate: false,
+      ),
+    ),
+  );
+
+  Future<void> clearYourTurn() => _inOrder(() => _system.clear(_turnId));
+
   static const _pokeId = -3;
 
   /// Says that [name] poked this person. The newest poke replaces the one before.
@@ -569,6 +590,21 @@ class Notifier {
     );
   }
 
+  static const _copyId = -20;
+
+  /// Says how saving a copy of a channel ended, while its window was closed.
+  Future<void> copyEnded(String title, String channel) => _inOrder(
+    () => _system.show(
+      Notice(
+        id: _copyId,
+        title: title,
+        body: _settings.value.hideText
+            ? 'Open Null9 to see it.'
+            : noticeText(channel),
+      ),
+    ),
+  );
+
   Future<void> clearWarning(HealthPart about) =>
       _inOrder(() => _system.clear(_healthId(about)));
 
@@ -614,6 +650,7 @@ class Notifier {
 
   void _opened(int id) {
     if (id == _badgeId) return _openBadge();
+    if (id == _copyId) return _openCopy?.call();
     if (_others[id] case final press?) return press(NoticeAction.open.id);
     if (HealthPart.values.any((about) => _healthId(about) == id)) {
       return _openHealth?.call();

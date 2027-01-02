@@ -5,10 +5,12 @@ import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/control/programs.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/channel_copy/copy_places.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/headset/headset_buttons.dart';
 import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
@@ -32,8 +34,10 @@ import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_releases.dart';
+import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../games_in_common/fake_steam.dart';
 import '../notifications/fake_notices.dart';
 import '../recording/fake_recording_files.dart';
 import '../notifications/fake_phone.dart';
@@ -98,6 +102,7 @@ ServerDetails serverWith({
   int? maxFileBytes,
   bool hasParts = false,
   bool hasTournaments = false,
+  bool hasPins = false,
   bool hasEvents = false,
   bool hasStreamPlans = false,
   bool hasFreeTimes = false,
@@ -105,6 +110,7 @@ ServerDetails serverWith({
   CameraLimits? cameraLimits,
   String? seerrAddress,
   bool knowsSeerr = true,
+  bool? hasLinkPreviews,
   bool knowsPlaceRoles = false,
   String? temporaryRoleId,
   int? slowMode,
@@ -115,6 +121,7 @@ ServerDetails serverWith({
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
+  hasLinkPreviews: hasLinkPreviews,
   hasEvents: hasEvents,
   hasStreamPlans: hasStreamPlans,
   hasFreeTimes: hasFreeTimes,
@@ -122,6 +129,8 @@ ServerDetails serverWith({
   temporaryRoleId: temporaryRoleId,
   hasPermissionParts: hasParts,
   limits: limits,
+  hasDice: true,
+  hasPins: hasPins,
   hasTournaments: hasTournaments,
   id: 's1',
   name: name,
@@ -226,6 +235,11 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   GameSharing? games;
+  final steamKey = FakeSecretStore();
+  final steam = FakeSteam();
+
+  /// Looks at the pages behind links. Null finds none.
+  FindPreview? findPreview;
 
   /// The same.
   Programs? programs;
@@ -244,6 +258,9 @@ class OpenApp {
   void Function(AppModel app)? beforeStart;
   final recordingFiles = FakeRecordingFiles();
 
+  /// Where copies of channels go. Null as on a phone, unless a test sets it.
+  CopyPlaces? copyPlaces;
+
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
 
@@ -255,6 +272,13 @@ class OpenApp {
 
   /// Null leaves the frame of the window to the system.
   WindowFrame? frame;
+
+  /// The server that this person can be a guest on, at `friends.example.org`.
+  final guestApi = FakeNull9Api();
+  final guestLive = FakeLive();
+  final guestStore = FakeSecretStore();
+  InviteLinks? links;
+  bool isSignedIn = true;
 
   final store = FakeSettingsStore();
   late final settings = Settings(store);
@@ -282,12 +306,15 @@ class OpenApp {
     addTearDown(tester.view.reset);
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
+      findPreview: findPreview,
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = isSignedIn
+            ? SavedSession(
+                ServerAddress.parse('voice.example.org'),
+                'token',
+                api.account,
+              )
+            : null,
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
@@ -295,18 +322,23 @@ class OpenApp {
       makingWay: makingWay,
       idleTime: idleTime,
       askStillThere: askStillThere,
-      now: now ?? DateTime.now,
       sayHandUp: () => handSounds++,
       games: games,
+      steamKey: steamKey,
+      steam: steam,
       programs: programs,
       soundFiles: soundFiles,
       plex: plex,
       seerr: seerr,
       makeDirect: direct == null ? null : (_) => direct!,
-      makeApi: (_) => api,
+      makeApi: (address) => '$address'.startsWith('friends') ? guestApi : api,
       connectLive: (_, _) => live.connect(),
+      connectGuest: (_, _) => guestLive.connect(),
+      guestStore: guestStore,
+      now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
+      copyPlaces: copyPlaces,
       playRecordingSound: () async {
         recordingSounds++;
         return await recordingSound?.call() ?? true;
@@ -327,12 +359,13 @@ class OpenApp {
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        links: links,
       ),
     );
     beforeStart?.call(app);
     await app.start();
     await tester.pumpAndSettle();
-    // There is none while the server can't be reached.
+    // There is none while the server can't be reached, or nobody is signed in.
     if (live.sockets.isNotEmpty) live.ready({'s1': 100});
     await tester.pumpAndSettle();
     addTearDown(app.dispose);
