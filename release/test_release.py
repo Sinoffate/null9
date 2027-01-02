@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import fdroid_list  # noqa: E402
 import sign  # noqa: E402
 import test_builds  # noqa: E402
 import version  # noqa: E402
@@ -800,6 +801,14 @@ test_builds.sign_files(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         self.assertIn("The key in GitHub is not the one", done.stderr)
         done, _ = self.make_list(TEST_FDROID_KEY="")
         self.assertIn("The secret TEST_FDROID_KEY is missing", done.stderr)
+
+
+class FdroidGuideTest(unittest.TestCase):
+    def test_the_guide_has_the_fingerprint_that_the_job_demands(self):
+        fingerprint = (HERE / "fdroid-test.sha256").read_text().strip().upper()
+        guide = (HERE.parent / "docs/installing.md").read_text()
+        self.assertIn(f"{fdroid_list.ADDRESS}?fingerprint={fingerprint}", guide)
+        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("Comparethefingerprint")[1])
 
 
 class VersionTest(unittest.TestCase):

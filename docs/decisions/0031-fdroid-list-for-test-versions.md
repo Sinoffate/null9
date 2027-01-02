@@ -36,7 +36,7 @@ at `https://sinoffate.github.io/null9/fdroid/repo`.
 | The owner's keys | Stable versions | Offline, with the owner |
 
 People compare the F-Droid key's fingerprint with the one in
-[the guide](../installing.md). It is in `release/fdroid-test.sha256` too, and the job stops if the
+[the guide](../installing.md#test-versions-through-f-droid). It is in `release/fdroid-test.sha256` too, and the job stops if the
 key in GitHub is another one. Without that file there is no list.
 
 ## Who updates the app

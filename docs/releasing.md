@@ -156,8 +156,8 @@ Everyone with a test version then has to install one by hand once.
 
 ### The F-Droid list
 
-The same workflow can keep [a list for F-Droid](decisions/0031-fdroid-list-for-test-versions.md) up to
-date. You turn it on once:
+The same workflow keeps [a list for F-Droid](decisions/0031-fdroid-list-for-test-versions.md) up to
+date. This is how it was turned on:
 
 1. In the repository's settings, open **Pages**, and choose **GitHub Actions** as the source.
 2. Make the key of the list. It also goes straight to GitHub, and leaves no copy with you:

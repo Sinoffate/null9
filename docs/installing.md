@@ -27,6 +27,40 @@ first, and sign in again afterwards.
 Test versions are less protected than stable ones: whoever took over our GitHub account could
 send a harmful one. [Decision 0009](decisions/0009-test-versions.md) explains why.
 
+### Test versions through F-Droid
+
+On Android, [F-Droid](https://f-droid.org) can keep the test versions up to date. It reads our own
+list, which is not part of F-Droid's.
+
+1. Install F-Droid.
+2. In its settings, open the repositories, add a new one, and scan this picture code:
+
+   ![Picture code with the address of the list](pictures/fdroid-test-versions.png)
+
+   Without a second screen, open the address below on the phone and press **Add it to F-Droid**:
+
+   ```text
+   https://sinoffate.github.io/null9/fdroid/repo?fingerprint=B6ADBF8BBD9E48E52591DF96C23A5E975FCE4246051233B0831766013A2C88DF
+   ```
+
+3. Compare the fingerprint that F-Droid shows with this one, before you add the list:
+
+   ```text
+   B6AD BF8B BD9E 48E5 2591 DF96 C23A 5E97
+   5FCE 4246 0512 33B0 8317 6601 3A2C 88DF
+   ```
+
+4. Look for Null9 in F-Droid and install it. If you have a test version already, F-Droid updates it, and you
+   stay signed in.
+
+F-Droid then also updates Null9, and Null9's own Updates page leaves it to F-Droid. F-Droid looks
+for new versions every few hours. To go back to updates in the app, install the file from the releases page by
+hand.
+
+The list is on GitHub Pages. GitHub sees your internet address each time F-Droid reads it. The list is as
+protected as the test versions themselves, and no better. [Decision
+0031](decisions/0031-fdroid-list-for-test-versions.md) says which key signs what.
+
 ## Linux
 
 ```sh
