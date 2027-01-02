@@ -32,8 +32,8 @@ the server stores boards, as the [security model](../security-model.md#whiteboar
 
 ![Opening a whiteboard](desktop-board-start.png)
 
-- **Only the name is asked,** and it is filled in: "Board", or the name of the picture. "Open" is one
-  press away with an empty board.
+- **Only the name is asked,** and it is filled in: "Board", or the name of the picture. A name with four digits or
+  more stays out, because cameras name pictures after their time. "Open" is one press away with an empty board.
 - **A picture** can be a PNG, JPEG or WebP of up to 10 MB. It goes through the same check as other
   pictures, and loses where it was taken.
 - **One board for each voice channel is open at a time.** While one is open, "Whiteboard" in

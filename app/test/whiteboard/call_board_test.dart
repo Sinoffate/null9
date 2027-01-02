@@ -10,6 +10,7 @@ import 'package:null9/cameras/camera_room.dart';
 import 'package:null9/cameras/camera_tile.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/whiteboard/board.dart';
 import 'package:null9/whiteboard/board_in_call.dart';
 import 'package:null9/whiteboard/board_picture.dart';
@@ -64,6 +65,7 @@ void main() {
     WidgetTester tester, {
     Size size = desktop,
     bool hasBoard = true,
+    String name = 'Raid plan',
   }) async {
     if (size != phone) it.watcher = FakeWatcher();
     await it.open(tester, size: size);
@@ -77,7 +79,7 @@ void main() {
           'board': {
             'id': 'b1',
             'channel_id': 'room',
-            'name': 'Raid plan',
+            'name': name,
             'opened_by': 'tess',
             'grid': false,
             'kept': false,
@@ -90,6 +92,37 @@ void main() {
       await tester.pumpAndSettle();
     }
   }
+
+  final address = find.textContaining('voice.example.org', findRichText: true);
+
+  testDesktop('its name shows no address while someone streams', (
+    tester,
+  ) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    final windows = FakeWindows(tester);
+    it.streamWindows = StreamWindows(windows);
+    await join(tester, name: 'voice.example.org');
+    expect(large, findsOneWidget);
+    expect(find.text('(address hidden)'), findsOneWidget);
+    expect(address, findsNothing);
+    await tapOn(tester, find.byTooltip('More'));
+    await tapOn(tester, find.text('Change the name…'));
+    expect(address, findsNothing);
+    await tapOn(tester, button('Cancel'));
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    expect(windows.log, ['open (address hidden)']);
+    expect(address, findsNothing);
+    await tapOn(tester, button('Show it here'));
+    it.calls.cameras.all = [
+      const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
+    ];
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.byType(CameraTile));
+    expect(tile, findsOneWidget);
+    expect(find.text('The server can read it'), findsOneWidget);
+    expect(address, findsNothing);
+    expect(find.bySemanticsLabel(RegExp('voice.example')), findsNothing);
+  });
 
   Future<void> share(WidgetTester tester, List<CallShare> shares) async {
     it.calls.state.value = CallState(
@@ -341,17 +374,18 @@ void main() {
   });
 
   group('kept here', () {
-    BoardDetails kept({bool isOpen = false}) => BoardDetails(
-      id: 'k1',
-      channelId: 'room',
-      name: 'Base layout',
-      openedBy: 'ann',
-      hasGrid: false,
-      isKept: true,
-      isOpen: isOpen,
-      background: null,
-      createdAt: DateTime(2026, 12, 12, 18),
-    );
+    BoardDetails kept({bool isOpen = false, String name = 'Base layout'}) =>
+        BoardDetails(
+          id: 'k1',
+          channelId: 'room',
+          name: name,
+          openedBy: 'ann',
+          hasGrid: false,
+          isKept: true,
+          isOpen: isOpen,
+          background: null,
+          createdAt: DateTime(2026, 12, 12, 18),
+        );
 
     testDesktop('has a button only once a board was kept', (tester) async {
       await join(tester, hasBoard: false);
@@ -391,6 +425,40 @@ void main() {
       await tester.pumpAndSettle();
       expect(it.calls.state.value.isDeafened, isTrue);
       expect(find.text('Delete this whiteboard?'), findsOneWidget);
+    });
+
+    testDesktop('shows no address while someone streams', (tester) async {
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      it.api.boardList['k1'] = (
+        kept(name: 'voice.example.org'),
+        [
+          {
+            'id': 't1',
+            'user_id': 'tess',
+            'kind': 'text',
+            'color': 'white',
+            'width': 'medium',
+            'points': [100, 100],
+            'words': 'Or friends.example.org#Abc123',
+          },
+        ],
+      );
+      await join(tester, hasBoard: false);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      final said = find.bySemanticsLabel(RegExp('example.org'));
+      expect(
+        find.bySemanticsLabel(RegExp('address hidden.*Or .invite hidden')),
+        findsOneWidget,
+      );
+      expect(address, findsNothing);
+      expect(said, findsNothing);
+      await tapOn(tester, find.byType(BoardPreview));
+      expect(address, findsNothing);
+      expect(said, findsNothing);
+      await tapOn(tester, button('Close'));
+      await tapOn(tester, find.byTooltip('More about (address hidden)'));
+      await tapOn(tester, find.text('Delete…'));
+      expect(address, findsNothing);
     });
 
     testDesktop('the side closes with the last one', (tester) async {

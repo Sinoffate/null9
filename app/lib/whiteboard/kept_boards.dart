@@ -8,6 +8,7 @@ import '../files/file_saver.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../ui/in_reach.dart';
 import 'board.dart';
@@ -86,6 +87,9 @@ class _KeptState extends State<_Kept> {
   Session get _session => widget.session;
   BoardDetails get _board => widget.board;
 
+  /// What may be on screen now.
+  String get _name => StreamerScope.safeText(context, _board.name);
+
   Future<void> _save() async {
     setState(() => _problem = null);
     try {
@@ -128,10 +132,12 @@ class _KeptState extends State<_Kept> {
         onAction: () => _session.api.deleteBoard(_board.id),
         isHarmful: true,
         children: [
-          Text(
-            '"${_board.name}" and the picture behind it are deleted for everyone. This '
-            "can't be undone.",
-            style: const TextStyle(fontSize: 16),
+          Builder(
+            builder: (context) => Text(
+              '"${StreamerScope.safeText(context, _board.name)}" and the picture behind '
+              "it are deleted for everyone. This can't be undone.",
+              style: const TextStyle(fontSize: 16),
+            ),
           ),
         ],
       ),
@@ -149,7 +155,7 @@ class _KeptState extends State<_Kept> {
       context,
       Builder(
         builder: (context) => AlertDialog(
-          title: Text(_board.name),
+          title: Text(StreamerScope.safeText(context, _board.name)),
           content: SizedBox(
             width: 1200,
             child: BoardPreview(
@@ -202,7 +208,7 @@ class _KeptState extends State<_Kept> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _board.name,
+                    _name,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -235,7 +241,7 @@ class _KeptState extends State<_Kept> {
                   ),
               ],
               builder: (context, menu, _) => IconButton(
-                tooltip: 'More about ${_board.name}',
+                tooltip: 'More about $_name',
                 onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                 icon: const Icon(Icons.more_horiz),
               ),

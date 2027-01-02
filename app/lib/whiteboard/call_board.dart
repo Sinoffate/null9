@@ -140,10 +140,11 @@ class CallBoard extends ChangeNotifier {
     keepPen(_settings, pen);
   }
 
-  /// Shows the board in a window of its own. With [isFullScreen] it closes when the person
+  /// Shows the board in a window of its own, which the system lists as [title]. With [isFullScreen] it closes when the person
   /// leaves full screen. Throws if the system can't open one.
   Future<void> openWindow(
     StreamWindows windows, {
+    required String title,
     bool isFullScreen = false,
   }) async {
     final room = _room;
@@ -152,7 +153,7 @@ class CallBoard extends ChangeNotifier {
     notifyListeners();
     try {
       final window = await windows.openOther(
-        title: room.name,
+        title: title,
         isFullScreen: isFullScreen,
         builder: (_) =>
             BoardWindow(room: room, onLeave: isFullScreen ? closeWindow : null),

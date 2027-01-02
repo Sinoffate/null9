@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_windows.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'board_page.dart';
 import 'board_room.dart';
@@ -42,11 +43,14 @@ class LargeBoard extends StatelessWidget {
   final CallBoard board;
 
   Future<void> _open(BuildContext context, {bool isFullScreen = false}) async {
+    final name = board.room!.name;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await board.openWindow(
         StreamWindows.maybeOf(context)!,
         isFullScreen: isFullScreen,
+        // It stays when streamer mode turns on later, so it never holds an invite.
+        title: StreamerScope.maybeOf(context)?.withoutInvites(name) ?? name,
       );
     } on PlatformException {
       messenger.showSnackBar(
@@ -64,7 +68,10 @@ class LargeBoard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 12,
           children: [
-            Text('${room.name} is open in its own window'),
+            Text(
+              '${StreamerScope.safeText(context, room.name)} is open in its own '
+              'window',
+            ),
             OutlinedButton(
               onPressed: board.closeWindow,
               child: const Text('Show it here'),
@@ -110,18 +117,23 @@ class BoardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: room,
-    builder: (context, _) => SmallTile(
-      icon: boardIcon,
-      title: room.name,
-      label: 'Whiteboard ${room.name}',
-      onPressed: onPressed,
-      child: BoardSurface(
-        controller: room.board,
-        nameOf: room.nameOf,
-        background: room.background,
-        hasGrid: room.details?.hasGrid ?? false,
-      ),
-    ),
+    builder: (context, _) {
+      final name = StreamerScope.safeText(context, room.name);
+      return SmallTile(
+        icon: boardIcon,
+        title: name,
+        // It must not look as private as the call around it.
+        note: 'The server can read it',
+        label: 'Whiteboard $name. Whoever runs this server can read it',
+        onPressed: onPressed,
+        child: BoardSurface(
+          controller: room.board,
+          nameOf: room.nameOf,
+          background: room.background,
+          hasGrid: room.details?.hasGrid ?? false,
+        ),
+      );
+    },
   );
 }
 
@@ -131,6 +143,7 @@ class SmallTile extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
+    this.note,
     required this.label,
     required this.onPressed,
     required this.child,
@@ -138,6 +151,9 @@ class SmallTile extends StatelessWidget {
 
   final IconData icon;
   final String title;
+
+  /// Stands below [title].
+  final String? note;
 
   /// For a screen reader.
   final String label;
@@ -180,15 +196,31 @@ class SmallTile extends StatelessWidget {
                       children: [
                         Icon(icon, size: 16, color: palette.text),
                         Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: palette.text,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: palette.text,
+                                ),
+                              ),
+                              if (note case final note?)
+                                Text(
+                                  note,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.text,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],

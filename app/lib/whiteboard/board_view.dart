@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../files/file_saver.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'board.dart';
 import 'board_controller.dart';
@@ -208,7 +209,10 @@ class _BoardViewState extends State<BoardView> {
 
   void _askForName() => _ask(
     _NameQuestion(
-      name: widget.name,
+      // Nothing to change would show what is hidden.
+      name: StreamerScope.safeText(context, widget.name) == widget.name
+          ? widget.name
+          : '',
       onCancel: _dropQuestion,
       onName: (name) {
         _dropQuestion();
@@ -284,7 +288,7 @@ class _BoardViewState extends State<BoardView> {
     final name = Semantics(
       header: true,
       child: Text(
-        widget.name,
+        StreamerScope.safeText(context, widget.name),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -423,7 +427,8 @@ class _BoardViewState extends State<BoardView> {
             BoardSurface(
               controller: _controller,
               nameOf: widget.nameOf,
-              label: 'Whiteboard ${widget.name}',
+              label:
+                  'Whiteboard ${StreamerScope.safeText(context, widget.name)}',
               movesView: _holdsSpace,
               onPress: _focus.requestFocus,
               background: widget.background,

@@ -59,7 +59,9 @@ class _OpenBoardWindowState extends State<OpenBoardWindow> {
     _picture = picture;
     _pictureName = name;
     final plain = name?.replaceFirst(RegExp(r'\.[^.]*$'), '').trim() ?? '';
-    final next = plain.isEmpty
+    // Cameras and screenshots name a picture after its time, which is nobody's business.
+    final isNumbered = RegExp(r'\d').allMatches(plain).length >= 4;
+    final next = plain.isEmpty || isNumbered
         ? _plainName
         : plain.characters.take(maxBoardName).string;
     if (_name.text == _filledIn) _name.text = next;

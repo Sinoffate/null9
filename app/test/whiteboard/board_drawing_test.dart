@@ -6,11 +6,16 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/whiteboard/board.dart';
 import 'package:null9/whiteboard/board_controller.dart';
 import 'package:null9/whiteboard/board_surface.dart';
+
+import '../fake_call_service.dart';
+import '../fake_settings_store.dart';
 
 void main() {
   const size = Size(803, 451);
@@ -21,6 +26,7 @@ void main() {
     Key? key,
     Size size = size,
     List<String>? asked,
+    StreamerMode? streamer,
   }) async {
     tester.view
       ..physicalSize = const Size(1000, 600)
@@ -29,6 +35,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Palette.of(Look.standard).theme,
+        builder: (_, child) => streamer == null
+            ? child!
+            : StreamerScope(mode: streamer, child: child!),
         home: Center(
           child: RepaintBoundary(
             key: key,
@@ -211,6 +220,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await show(tester, all(), key: GlobalKey());
     expect(difference(grown, await pixels(tester)), 0);
+  });
+
+  testWidgets('hides invites and the address while someone streams', (
+    tester,
+  ) async {
+    final settings = Settings(FakeSettingsStore());
+    final streamer = StreamerMode(
+      settings,
+      FakeCallService(),
+      addressOf: () => 'voice.example.org',
+    );
+    addTearDown(streamer.dispose);
+    BoardController having(String done, String draft) {
+      BoardText text(String id, double top, String words) => BoardText(
+        id: id,
+        author: 'kim',
+        colour: BoardColour.white,
+        width: BoardWidth.medium,
+        start: Offset(500, top),
+        words: words,
+      );
+      return BoardController(
+        me: 'jo',
+        send: (_) {},
+        shapes: [text('a', 500, done), text('b', 2000, 'Nest')],
+      )..showDraft('kim', text('c', 4000, draft));
+    }
+
+    final board = having(
+      'On voice.example.org',
+      'Come: friends.example.org#Abc123',
+    );
+    Future<Uint8List> look(BoardController board) async {
+      await show(tester, board, key: GlobalKey(), streamer: streamer);
+      final seen = await pixels(tester);
+      return seen;
+    }
+
+    final open = await look(board);
+    expect(find.bySemanticsLabel(RegExp('voice.example.org')), findsOneWidget);
+    StreamerMode.setUse(settings, StreamerModeUse.always);
+    await tester.pump();
+    final hidden = await pixels(tester);
+    expect(find.bySemanticsLabel(RegExp('voice.example.org')), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp('On .address hidden., Nest')),
+      findsOneWidget,
+    );
+    expect(difference(open, hidden), greaterThan(0.002));
+    await tester.pumpWidget(const SizedBox());
+    final plain = await look(
+      having('On (address hidden)', 'Come: (invite hidden)'),
+    );
+    expect(difference(hidden, plain), lessThan(0.0015));
+    expect(difference(hidden, plain, by: 96), 0);
   });
 
   testWidgets('asks for the name of each person once', (tester) async {

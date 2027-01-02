@@ -9,8 +9,10 @@ import '../files/image_check.dart';
 import '../files/outgoing_file.dart';
 import '../files/photo_details.dart';
 import '../files/shared_picture.dart';
+import '../streamer_mode/streamer_mode.dart';
 import 'board.dart';
 import 'board_connection.dart';
+import 'safe_words.dart';
 
 /// The server takes no larger picture under a board.
 const _mostBytes = 10 * 1024 * 1024;
@@ -121,6 +123,7 @@ class BoardPreview extends StatefulWidget {
 class _BoardPreviewState extends State<BoardPreview> {
   ClosedBoard? _board;
   bool _hasFailed = false;
+  final _safe = SafeWords();
 
   @override
   void initState() {
@@ -149,39 +152,57 @@ class _BoardPreviewState extends State<BoardPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: boardSize.aspectRatio,
-    child: Semantics(
-      container: true,
-      image: true,
-      label: [
-        'Whiteboard ${widget.board.name}',
-        for (final shape in _board?.shapes ?? const <BoardShape>[])
-          if (shape is BoardText) shape.words,
-      ].join(', '),
-      child: _hasFailed
-          ? const ColoredBox(
-              color: boardColour,
-              child: Icon(Icons.broken_image_outlined),
-            )
-          : CustomPaint(painter: _PreviewPainter(_board)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final streamer = StreamerScope.maybeOf(context);
+    final shapes = [
+      for (final shape in _board?.shapes ?? const <BoardShape>[])
+        _safe.of(shape, streamer),
+    ];
+    return AspectRatio(
+      aspectRatio: boardSize.aspectRatio,
+      child: Semantics(
+        container: true,
+        image: true,
+        label: [
+          'Whiteboard ${StreamerScope.safeText(context, widget.board.name)}',
+          for (final shape in shapes)
+            if (shape is BoardText) shape.words,
+        ].join(', '),
+        child: _hasFailed
+            ? const ColoredBox(
+                color: boardColour,
+                child: Icon(Icons.broken_image_outlined),
+              )
+            : CustomPaint(
+                painter: _PreviewPainter(
+                  _board,
+                  shapes,
+                  isSafe: streamer?.hidesDetails ?? false,
+                ),
+              ),
+      ),
+    );
+  }
 }
 
 class _PreviewPainter extends CustomPainter {
-  const _PreviewPainter(this.board);
+  const _PreviewPainter(this.board, this.shapes, {required this.isSafe});
 
   final ClosedBoard? board;
+
+  /// Those of [board], as they may be on screen.
+  final List<BoardShape> shapes;
+  final bool isSafe;
 
   @override
   void paint(Canvas canvas, Size size) => paintBoard(
     canvas..scale(size.width / boardSize.width),
-    board?.shapes ?? const [],
+    shapes,
     background: board?.background,
     hasGrid: board?.hasGrid ?? false,
   );
 
   @override
-  bool shouldRepaint(_PreviewPainter old) => old.board != board;
+  bool shouldRepaint(_PreviewPainter old) =>
+      old.board != board || old.isSafe != isSafe;
 }

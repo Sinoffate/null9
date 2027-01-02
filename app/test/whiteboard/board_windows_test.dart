@@ -135,13 +135,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    PickedFile photo() {
+    PickedFile photo([String name = 'cave-map.jpg']) {
       final bytes = File('test/files/pictures/plain.jpg').readAsBytesSync();
-      return (
-        name: 'cave-map.jpg',
-        size: bytes.length,
-        read: (_) => Stream.value(bytes),
-      );
+      return (name: name, size: bytes.length, read: (_) => Stream.value(bytes));
     }
 
     check('an empty board is one press away', (tester) async {
@@ -175,6 +171,16 @@ void main() {
           File('test/files/pictures/plain.jpg').readAsBytesSync(),
         ),
       );
+    });
+
+    check('does not tell when a picture was taken', (tester) async {
+      await open(tester);
+      picker.file = photo('IMG_20270102_153012.jpg');
+      await tester.tap(find.text('A picture…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Open'));
+      await tester.pumpAndSettle();
+      expect(opened.single.name, 'Board');
     });
 
     check('keeps a name that was typed', (tester) async {

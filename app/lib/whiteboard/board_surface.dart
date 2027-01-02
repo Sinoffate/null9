@@ -8,9 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/parts.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'board.dart';
 import 'board_controller.dart';
+import 'safe_words.dart';
 
 /// The board itself, to draw on with a mouse, a pen or a finger. It fills the space it gets.
 /// Two fingers, or the wheel of a mouse, zoom in on a part of the board.
@@ -57,6 +59,11 @@ class _BoardSurfaceState extends State<BoardSurface>
   late final Ticker _ticker = createTicker((_) => _fade());
   final _frame = ValueNotifier(0);
   final _finished = _FinishedPicture();
+
+  /// Hides what may not be on a stream.
+  StreamerMode? _streamer;
+  final _safe = SafeWords();
+  BoardShape _shownAs(BoardShape shape) => _safe.of(shape, _streamer);
 
   /// The fingers and the mouse button that are down, by the place they are at.
   final _down = <int, Offset>{};
@@ -346,7 +353,7 @@ class _BoardSurfaceState extends State<BoardSurface>
     final shapes = _controller.shapes;
     final words = [
       for (final shape in shapes)
-        if (shape is BoardText) shape.words,
+        if (_shownAs(shape) case BoardText(:final words)) words,
     ];
     // There are few people and thousands of shapes, and finding a name takes long.
     final authors = {for (final shape in shapes) shape.author};
@@ -367,6 +374,12 @@ class _BoardSurfaceState extends State<BoardSurface>
     return _controller.tool == BoardTool.text
         ? SystemMouseCursors.text
         : SystemMouseCursors.precise;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _streamer = StreamerScope.maybeOf(context);
   }
 
   @override
@@ -416,6 +429,8 @@ class _BoardSurfaceState extends State<BoardSurface>
                                 _finished,
                                 MediaQuery.devicePixelRatioOf(context),
                                 isMoving: _rests != null,
+                                shownAs: _shownAs,
+                                isSafe: _streamer?.hidesDetails ?? false,
                               ),
                             ),
                           ),
@@ -426,6 +441,8 @@ class _BoardSurfaceState extends State<BoardSurface>
                                 _look,
                                 widget.nameOf,
                                 Listenable.merge([_controller.live, _frame]),
+                                shownAs: _shownAs,
+                                isSafe: _streamer?.hidesDetails ?? false,
                               ),
                             ),
                           ),
@@ -498,6 +515,8 @@ class _FinishedPainter extends CustomPainter {
     this.picture,
     this.pixelRatio, {
     required this.isMoving,
+    required this.shownAs,
+    required this.isSafe,
   }) : super(repaint: controller);
 
   final BoardController controller;
@@ -507,10 +526,14 @@ class _FinishedPainter extends CustomPainter {
   final _FinishedPicture picture;
   final double pixelRatio;
   final bool isMoving;
+  final BoardShape Function(BoardShape) shownAs;
+
+  /// Whether [shownAs] hides something now.
+  final bool isSafe;
 
   @override
   void paint(Canvas canvas, Size size) =>
-      picture.paint(canvas, controller.shapes.toList(), (
+      picture.paint(canvas, controller.shapes.map(shownAs).toList(), (
         look: look,
         background: background,
         hasGrid: hasGrid,
@@ -525,7 +548,8 @@ class _FinishedPainter extends CustomPainter {
       old.background != background ||
       old.hasGrid != hasGrid ||
       old.pixelRatio != pixelRatio ||
-      old.isMoving != isMoving;
+      old.isMoving != isMoving ||
+      old.isSafe != isSafe;
 }
 
 typedef _Setup = ({
@@ -709,12 +733,20 @@ class _Layer {
 
 /// What people draw and point at right now.
 class _LivePainter extends CustomPainter {
-  _LivePainter(this.controller, this.look, this.nameOf, Listenable news)
-    : super(repaint: news);
+  _LivePainter(
+    this.controller,
+    this.look,
+    this.nameOf,
+    Listenable news, {
+    required this.shownAs,
+    required this.isSafe,
+  }) : super(repaint: news);
 
   final BoardController controller;
   final _Look look;
   final String Function(String author) nameOf;
+  final BoardShape Function(BoardShape) shownAs;
+  final bool isSafe;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -722,7 +754,7 @@ class _LivePainter extends CustomPainter {
     look.applyTo(canvas);
     canvas.clipRect(Offset.zero & boardSize);
     for (final draft in controller.drafts.values) {
-      draft.paint(canvas);
+      shownAs(draft).paint(canvas);
     }
     canvas.restore();
     controller.trails.forEach((author, trail) => _trail(canvas, author, trail));
@@ -826,5 +858,5 @@ class _LivePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LivePainter old) =>
-      old.controller != controller || old.look != look;
+      old.controller != controller || old.look != look || old.isSafe != isSafe;
 }
