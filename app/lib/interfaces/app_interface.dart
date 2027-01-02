@@ -171,9 +171,19 @@ List<AppInterface> offeredInterfaces(Settings settings) =>
       ],
       TargetPlatform.android => [
         for (final one in interfaces)
-          if (one.phone != null) one,
+          if (one.phone != null ||
+              one.isBigScreen && settings.isTv && settings.triesLater)
+            one,
       ],
       _ => const [],
+    };
+
+/// Whether the chosen interface is drawn by its [AppInterface.phone]. A TV has Android too, and
+/// the room of a computer.
+bool showsPhoneInterface(Settings settings) =>
+    switch (chosenInterface(settings)) {
+      final chosen? => usesPhoneInterfaces && !chosen.isBigScreen,
+      null => false,
     };
 
 /// Null for the normal view.

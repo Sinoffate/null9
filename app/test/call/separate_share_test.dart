@@ -83,6 +83,7 @@ void main() {
       program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
       connect(time);
       expect(share.encoder, ShareEncoder.nvenc);
+      expect(share.sentAs, ShareFormat.h264);
       final before = changes;
       program
         ..say({'is': 'encoded_by', 'encoder': 'processor'})
@@ -121,6 +122,7 @@ void main() {
         begin(time);
         share.fitViewers(h265);
         expect(share.format!.now, ShareFormat.h265);
+        expect(share.sentAs, ShareFormat.h265);
         expect(changes(), isEmpty);
         share
           ..fitViewers(const {ShareFormat.av1})
@@ -134,6 +136,7 @@ void main() {
         time.flushMicrotasks();
         expect(share.isEncrypted, isFalse);
         expect(share.format!.now, ShareFormat.h264);
+        expect(share.sentAs, ShareFormat.h264);
         // It needs a new token.
         time.elapse(const Duration(seconds: 1));
         expect(asked, 2);

@@ -81,6 +81,35 @@ class MessageLink {
   final bool showsAddress;
 }
 
+/// The links in a text, in order, each with the words that stand for it.
+List<({MessageLink link, String text})> linksIn(List<MessageBlock> blocks) {
+  final found = <MessageLink, StringBuffer>{};
+  void read(List<MessageBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case ParagraphBlock(:final runs):
+          for (final TextRun(:link, :text) in runs) {
+            if (link != null) (found[link] ??= StringBuffer()).write(text);
+          }
+        case QuoteBlock(:final blocks):
+          read(blocks);
+        case ListBlock(:final items):
+          for (final item in items) {
+            read(item.blocks);
+          }
+        case CodeBlock():
+          break;
+      }
+    }
+  }
+
+  read(blocks);
+  return [
+    for (final MapEntry(key: link, value: text) in found.entries)
+      (link: link, text: '$text'),
+  ];
+}
+
 /// The server allows no longer message, so this only guards against a faulty one.
 const _maxLength = 16000;
 

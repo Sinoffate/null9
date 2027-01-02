@@ -241,6 +241,7 @@ class HotkeysPage extends StatelessWidget {
           hotkeys: VoiceScope.hotkeysOf(context)!,
           system: KeySystem.current,
           hasCameras: settings.triesNext,
+          hasTerminal: settings.triesLater,
           hasSigns: settings.triesLater,
           sounds: hotkeysOn(SoundboardScope.of(context)),
           whispers: WhisperScope.of(context)?.keys ?? const [],

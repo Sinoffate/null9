@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../big_screen/big_screen.dart';
 import '../big_screen/big_shell.dart';
 import '../big_screen/pads.dart';
+import '../big_screen/tv_sign_in.dart';
 import '../files/file_settings.dart';
 import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
@@ -22,6 +23,7 @@ import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -51,7 +53,6 @@ class Null9 extends StatefulWidget {
     this.streamWindows,
     this.pads,
     this.asksForBigScreen = false,
-    this.isTv = false,
     this.voiceWidgets,
     this.frame,
     this.words,
@@ -73,9 +74,6 @@ class Null9 extends StatefulWidget {
 
   /// Whether to ask if this device should start in big screen mode.
   final bool asksForBigScreen;
-
-  /// Whether people use it with the remote of a TV.
-  final bool isTv;
 
   /// The channels on the home screen of a phone. Null on a computer.
   final VoiceWidgets? voiceWidgets;
@@ -99,10 +97,21 @@ class _Null9State extends State<Null9> {
   void initState() {
     super.initState();
     _dayChanger.start();
+    _session = widget.app.session;
+    widget.app.addListener(_onApp);
+  }
+
+  Session? _session;
+
+  void _onApp() {
+    if (_session == widget.app.session) return;
+    _session = widget.app.session;
+    _bigScreen.forget();
   }
 
   @override
   void dispose() {
+    widget.app.removeListener(_onApp);
     _dayChanger.dispose();
     _bigScreen.dispose();
     super.dispose();
@@ -178,7 +187,12 @@ class _Null9State extends State<Null9> {
                     motion: settings.pictureMotion,
                     showsLooks: settings.triesLater && settings.showsLooks,
                     showsBanners: settings.triesLater && settings.showsBanners,
-                    child: widget.isTv ? RemoteKeys(child: child!) : child!,
+                    child: settings.isTv
+                        ? RemoteKeys(
+                            isQuiet: () => _bigScreen.isShown,
+                            child: child!,
+                          )
+                        : child!,
                   ),
                 ),
               ),
@@ -196,7 +210,11 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: guests(WelcomeScreen(app: app, links: links)),
+              child: guests(
+                settings.isTv && (interface?.isBigScreen ?? false)
+                    ? TvSignIn(app: app, settings: settings)
+                    : WelcomeScreen(app: app, links: links),
+              ),
             );
           }
           final home = SoundPackScope(

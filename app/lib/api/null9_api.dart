@@ -12,6 +12,7 @@ import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -23,6 +24,7 @@ import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
@@ -40,6 +42,7 @@ abstract interface class Null9Api implements FileSource {
   PermissionApi get permissions;
   BadgeApi get badges;
   TournamentApi get tournaments;
+  GameNewsApi get gameNews;
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;
@@ -505,6 +508,19 @@ abstract interface class Null9Api implements FileSource {
   /// What is pinned in a channel, the newest pin first.
   Future<List<Pin>> pins(String channelId);
 
+  /// The files and links of a channel, the newest first. [name] is a part of the name of a
+  /// file or of the text around a link, and [before] the `next` of the page before.
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  });
+
+  /// Everyone whose files and links are in a channel, by name.
+  Future<List<SharedBy>> sharedBy(String channelId);
+
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
@@ -577,6 +593,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> cancelFile(String fileId);
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// Moves people of the call in a channel into teams, each in a channel of its own. Answers
+  /// what came of each of them.
+  Future<Map<String, MoveResult>> splitCall(String channelId, List<Team> teams);
+
+  /// Brings back everyone from the teams of a channel.
+  Future<Map<String, MoveResult>> endTeams(String channelId);
+
+  /// Says whether this person moves too, after being asked.
+  Future<void> answerTeams(String channelId, {required bool go});
+
+  /// Shows [teams] to everyone in the call, and moves nobody.
+  Future<void> showTeams(String channelId, List<Team> teams);
+  Future<void> hideTeams(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});

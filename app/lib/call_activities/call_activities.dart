@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../permissions/parts.dart' show attempt;
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
+import '../teams/split_window.dart';
 import '../theme/palette.dart';
 
 /// Something that the people in a call can do together.
@@ -38,6 +40,48 @@ CallActivity? _tableOf(Session session) =>
         start: (context) => CallPlaces.of(context).openTable(),
       );
 
+/// Opens the window for teams. Null if the server of the call has none.
+CallActivity? splittingOf(Session session) {
+  final teams = session.teams;
+  if (!_hasActivities(session) || !teams.isKnown) return null;
+  final channel = session.callChannel!;
+  final around = teams.around(channel);
+  final calls = session.peopleInCalls(session.callServerId!);
+  final people = {
+    ...?calls[(around?.channel ?? channel).id],
+    if (around != null)
+      for (final team in around.split.teams) ...?calls[team],
+  };
+  return (
+    icon: Icons.people_outline,
+    text: 'Split into teams',
+    whyNot: people.length < 2
+        ? 'You are the only one here'
+        : people.where(teams.canBeIn).length < 2
+        ? 'Guests can be in no team'
+        : null,
+    start: (context) => unawaited(showSplitWindow(context, session)),
+  );
+}
+
+/// Null if there is nobody to bring back, or this person may not.
+CallActivity? _endingOf(Session session) {
+  final around = session.teams.around(session.callChannel!);
+  if (around == null ||
+      around.split.isEnding ||
+      !around.channel.may('move_members')) {
+    return null;
+  }
+  return (
+    icon: Icons.home_outlined,
+    text: 'Bring everyone back',
+    whyNot: null,
+    start: (context) => unawaited(
+      attempt(context, session, () => session.teams.bringBack(around.channel)),
+    ),
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
@@ -45,6 +89,10 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     : [
         for (final ActivityGroup group in [
           (title: 'Play', activities: [?_tableOf(session)]),
+          (
+            title: 'For the evening',
+            activities: [?splittingOf(session), ?_endingOf(session)],
+          ),
         ])
           if (group.activities.isNotEmpty) group,
       ];

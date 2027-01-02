@@ -34,6 +34,7 @@ LIBRARIES = {
     "app/packages/call_recorder/rust": COMPUTERS,
     "app/packages/voice_messages/rust": COMPUTERS + PHONES,
     "app/share_part": COMPUTERS,
+    "app/terminal_part": COMPUTERS,
     "app/words_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.

@@ -74,6 +74,11 @@ fi
 
 # Both names change in one step, so there is always a database called null9.
 docker compose stop server < /dev/null
+# On a slow disk, Docker's list can still say "running" for a moment, and "up" below goes by that.
+for _ in $(seq 60); do
+    [ -n "$(docker compose ps -q --status running server < /dev/null)" ] || break
+    sleep 1
+done
 swapped=true
 in_database psql -qU postgres -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS null9_replaced" \

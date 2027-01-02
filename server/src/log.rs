@@ -22,7 +22,7 @@ use crate::{
     extract::{Json, Path, Query},
     overrides::{self, Place},
     permissions::Permissions,
-    reports, roles,
+    place_roles, reports, roles,
 };
 
 type State = axum::extract::State<App>;
@@ -167,8 +167,11 @@ pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Plac
         Place::Group(id) => (member.group(id), overrides::in_force_in_group(db, id).await?),
     };
     let view = Permissions::VIEW_CHANNEL;
-    if held.contains(view) && !rules.iter().any(|rule| rule.deny.contains(view)) {
-        let (channel_id, group_id) = place.ids();
+    let (channel_id, group_id) = place.ids();
+    if held.contains(view)
+        && !rules.iter().any(|rule| rule.deny.contains(view))
+        && !place_roles::hide(db, place).await?
+    {
         sqlx::query(
             "UPDATE log SET was_open = true
              WHERE server_id = $1 AND (channel_id = $2 OR group_id = $3)",
@@ -260,7 +263,7 @@ pub async fn list(
              group_id, role_name, place_name, details
          FROM log
          WHERE server_id = $1 AND created_at > now() - interval '90 days'
-             AND ($2 OR was_open OR num_nonnulls(channel_id, group_id) = 0
+             AND ($2 OR was_open AND $15 OR num_nonnulls(channel_id, group_id) = 0
                   OR channel_id = ANY($3) OR group_id = ANY($4))
              AND ($5::uuid IS NULL OR id < $5)
              AND ($6::uuid IS NULL OR actor_id = $6)
@@ -287,6 +290,8 @@ pub async fn list(
     .bind(reports)
     .bind(PAGE + 1)
     .bind(access.server.contains(Permissions::EDIT_SHELF))
+    // Whoever never sees channels doesn't see what became of them either.
+    .bind(access.server.contains(Permissions::VIEW_CHANNEL))
     .fetch_all(&mut *db)
     .await?;
     let has_more = entries.len() as i64 > PAGE;
