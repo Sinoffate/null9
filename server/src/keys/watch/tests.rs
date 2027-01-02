@@ -114,13 +114,28 @@ impl World {
         without: [Uuid; N],
         stream: Option<Uuid>,
     ) -> Result<Uuid, Code> {
+        self.start_kind(sharer, without, stream, false)
+    }
+
+    fn start_terminal(&mut self, sharer: Device) -> Result<Uuid, Code> {
+        self.start_kind(sharer, [], None, true)
+    }
+
+    fn start_kind<const N: usize>(
+        &mut self,
+        sharer: Device,
+        without: [Uuid; N],
+        stream: Option<Uuid>,
+        is_terminal: bool,
+    ) -> Result<Uuid, Code> {
         let id = Uuid::new_v4();
         let mut app = App::new(&sharer.to_string());
         let info = app.create(id, self.server.call(id).settings().unwrap()).into();
         let line = self.line(sharer);
         let (stream_id, outside) = (stream, stream.is_some());
         let (group_id, room, taken_out) = (id, Room::Channel(self.channel), without.into());
-        let new = Start { group_id, room, info: &info, taken_out, stream_id, outside };
+        let info = &info;
+        let new = Start { group_id, room, info, taken_out, stream_id, outside, is_terminal };
         self.watching.start(line, sharer, new, self.now)?;
         self.apps.insert(sharer, app);
         self.deliver();
@@ -512,7 +527,15 @@ fn only_someone_in_the_call_can_share() {
     world.lines.insert(bob, line);
     let info = Bytes::from(vec![]);
     let (group_id, room, taken_out) = (group, Room::Channel(world.channel), HashSet::new());
-    let new = Start { group_id, room, info: &info, taken_out, stream_id: None, outside: false };
+    let new = Start {
+        group_id,
+        room,
+        info: &info,
+        taken_out,
+        stream_id: None,
+        outside: false,
+        is_terminal: false,
+    };
     let taken = world.watching.start(line, bob, new, world.now);
     assert_eq!(taken, Err(Code::Invalid), "an id that is in use");
     let own = world.start(bob, []).unwrap();
@@ -758,4 +781,161 @@ fn a_stream_goes_on_whether_its_sharer_is_in_the_call_or_not() {
     world.watching.end_streams(&[stream]);
     assert!(!world.watching.is_sharer(ann, world.channel));
     assert!(world.watching.is_sharer(sharer, world.channel));
+}
+
+impl World {
+    /// Someone who shares a terminal with these people of the call, and the ends of all their
+    /// connections for it.
+    fn with_terminal(viewers: usize) -> (Self, Device, Uuid, Vec<(Device, Feed)>) {
+        let (mut world, sharer, _) = Self::new();
+        let group = world.start_terminal(sharer).unwrap();
+        let viewers: Vec<Device> = (0..viewers).map(|_| world.enter(someone())).collect();
+        world.watch(sharer, group, &viewers);
+        let open = |device| (device, world.watching.open_terminal(device, group).unwrap().1);
+        let feeds = viewers.into_iter().map(open).collect();
+        (world, sharer, group, feeds)
+    }
+
+    fn pass_on(&self, from: Device, group: Uuid, message: &'static str) {
+        let epoch = self.watching.groups[&group].group.epoch();
+        self.watching.pass_on(from, group, epoch, &Sealed::from(message));
+    }
+}
+
+type Feed = mpsc::Receiver<Sealed>;
+
+/// Everything that waits there, and whether more can come.
+fn drain(feed: &mut Feed) -> (Vec<Sealed>, bool) {
+    let mut all = Vec::new();
+    loop {
+        match feed.try_recv() {
+            Ok(message) => all.push(message),
+            Err(why) => return (all, why == mpsc::error::TryRecvError::Empty),
+        }
+    }
+}
+
+#[test]
+fn a_terminal_goes_on_beside_a_screen_and_never_counts_as_one() {
+    let (mut world, sharer, screen) = World::new();
+    let channel = world.channel;
+    let first = world.start_terminal(sharer).unwrap();
+    let terminal = world.start_terminal(sharer).unwrap();
+    assert!(!world.watching.groups.contains_key(&first), "one for each device");
+    assert_eq!(world.watching.shares(), [(channel, sharer.user, screen)]);
+    assert_eq!(world.watching.terminals(), [(channel, sharer.user, terminal)]);
+    let bob = world.enter(someone());
+    world.watch(sharer, screen, &[]);
+    assert!(world.watching.open_terminal(sharer, screen).is_none(), "a screen has no messages");
+
+    let second = world.start(sharer, []).unwrap();
+    assert!(world.watching.groups.contains_key(&terminal) && second != screen);
+    let line = world.lines[&sharer];
+    world.watching.leave(line, sharer, second, world.now).unwrap();
+    world.hear(sharer);
+    // Neither of them gets a way to send or receive pictures with it.
+    world.apps.insert(sharer, App::new(&sharer.to_string()));
+    let terminal = world.start_terminal(sharer).unwrap();
+    world.watch(sharer, terminal, &[bob]);
+    assert_eq!(world.members(terminal), set([sharer, bob]));
+    assert!(!world.watching.is_sharer(sharer, channel));
+    assert!(!world.watching.is_viewer(bob, channel));
+}
+
+#[test]
+fn only_devices_in_the_call_get_a_terminal() {
+    let (mut world, sharer, group, mut feeds) = World::with_terminal(2);
+    // Outside the call, and only on the way in.
+    let cas = someone();
+    world.ask(cas, group);
+    assert_eq!(world.hear(cas), [ended(WatchEnd::NotInCall)]);
+    world.enter(cas);
+    world.call.get_mut(&cas).unwrap().member = false;
+    world.set_call();
+    world.ask(cas, group);
+    assert_eq!(world.hear(cas), [ended(WatchEnd::NotInCall)]);
+
+    let (bob, _) = feeds[0];
+    world.exit(bob);
+    world.pass_on(sharer, group, "after he left");
+    assert_eq!(world.hear(bob), [ended(WatchEnd::NotInCall)]);
+    assert_eq!(drain(&mut feeds[0].1), (vec![], false));
+    assert_eq!(drain(&mut feeds[1].1), (vec!["after he left".into()], true));
+    // Without gathering, as for anyone who may not watch any more.
+    assert!(world.commit(sharer, group));
+    assert!(!world.members(group).contains(&bob));
+
+    let (_, mut own) = world.watching.open_terminal(sharer, group).unwrap();
+    world.exit(sharer);
+    assert_eq!(drain(&mut own), (vec![], false));
+    assert_eq!(drain(&mut feeds[1].1), (vec![], false));
+}
+
+#[test]
+fn a_message_goes_to_those_who_watch_now_and_to_nobody_else() {
+    let (mut world, sharer, group, mut feeds) = World::with_terminal(2);
+    let cas = world.enter(someone());
+    assert!(world.watching.open_terminal(cas, group).is_none());
+    // He asks, but nobody let him in yet.
+    world.ask(cas, group);
+    let (part, mut waiting) = world.watching.open_terminal(cas, group).unwrap();
+    assert_eq!(part, Part::Viewer);
+    let (part, mut own) = world.watching.open_terminal(sharer, group).unwrap();
+    assert_eq!(part, Part::Sharer);
+    world.pass_on(sharer, group, "one");
+    // From a viewer, and for another epoch.
+    world.pass_on(feeds[0].0, group, "a fake");
+    let epoch = world.watching.groups[&group].group.epoch();
+    for wrong in [epoch - 1, epoch + 1] {
+        world.watching.pass_on(sharer, group, wrong, &Sealed::from("late"));
+    }
+    for (_, feed) in &mut feeds {
+        assert_eq!(drain(feed), (vec!["one".into()], true));
+    }
+    assert_eq!(drain(&mut waiting), (vec![], true));
+    assert_eq!(drain(&mut own), (vec![], true));
+
+    // Someone slow misses some, and the others get all of them.
+    for _ in 0..WAITING * 3 {
+        world.pass_on(sharer, group, "more");
+        assert_eq!(drain(&mut feeds[1].1).0.len(), 1);
+    }
+    assert_eq!(drain(&mut feeds[0].1).0.len(), WAITING);
+    // A new connection takes the place of the old one.
+    let (_, mut newer) = world.watching.open_terminal(feeds[0].0, group).unwrap();
+    world.pass_on(sharer, group, "again");
+    assert_eq!(drain(&mut feeds[0].1), (vec![], false));
+    assert_eq!(drain(&mut newer), (vec!["again".into()], true));
+}
+
+#[test]
+fn a_terminal_ends_for_whoever_may_not_watch_or_share_it() {
+    for case in 0..4 {
+        let (mut world, sharer, group, mut feeds) = World::with_terminal(2);
+        let (_, mut own) = world.watching.open_terminal(sharer, group).unwrap();
+        let (bob, line) = (feeds[0].0, world.lines[&sharer]);
+        let goes_on = match case {
+            0 => {
+                world.watching.take_out(line, sharer, group, bob.user, world.now).unwrap();
+                true
+            }
+            1 => {
+                world.refused = set([bob]);
+                world.check();
+                true
+            }
+            2 => {
+                world.refused = set([sharer]);
+                world.check();
+                false
+            }
+            _ => {
+                world.watching.leave(line, sharer, group, world.now).unwrap();
+                false
+            }
+        };
+        assert_eq!(drain(&mut feeds[0].1), (vec![], false), "{case}");
+        assert_eq!(drain(&mut feeds[1].1), (vec![], goes_on), "{case}");
+        assert_eq!(drain(&mut own), (vec![], goes_on), "{case}");
+    }
 }

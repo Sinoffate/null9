@@ -2,7 +2,8 @@
 
 This tries whether Null9 can blur what is behind a person on their camera, or make it one plain color, for
 [#934](https://github.com/Sinoffate/null9/issues/934). The [plan](../../docs/plans/fourth-calls-and-streams.md#blur-what-is-behind-you)
-has the rules. Nothing here is part of the app.
+has the rules. The app has it now: what worked moved to `app/packages/camera_background/`, and the [rules for
+cameras](../../docs/cameras.md#what-is-behind-a-person) say how it behaves there. This folder still measures it, and looks for clear pictures.
 
 ## Result
 
@@ -33,7 +34,7 @@ One thread, blur, the model for wide pictures. The first number is the middle on
 
 - **The picture is late by this much,** because the library waits for the effect. Nothing else waits, so the delay is the
   time in the table.
-- **Loading the model** takes about 50 to 100 ms. Until then, the picture stays covered.
+- **Loading the model** takes about 50 to 100 ms. Until then, no picture comes out.
 - **The size matters little,** because the model always sees the same small picture of 256 x 144.
 - **Google's own program is faster:** 2.4 ms for the model on our test machine, and ours 5.4 to 6 ms. We took
   [tract](https://github.com/sonos/tract) because our noise removal already has it, it is written in Rust, and nothing has to
@@ -54,15 +55,17 @@ pictures that came too late, on machines with 4 cores. The first number in each 
 | 1080 lines, 30 a second | 0 / 0.3 / 0 % | 39 / 26 / 0 % |
 | 720 lines, 30 a second, the effect steps back | 0 / 0 / 0 % | 25 / 4 / 0.3 % |
 | 720 lines, 15 a second, the effect steps back | 0.3 / 0 / 0 % | 12 / 3 / 0 % |
+| As in the app, 720 lines, two runs on Linux | 0 and 0.3 % | 16 and 21 % |
 
 - **The second column is the worst case.** The game waits for the slowest of its four threads, so anything that runs on any
   core makes it late. Few games keep every core busy like this. The numbers vary a lot, which is why 720 lines look worse than 1080
   on Linux. On Windows, the game alone was late too.
 - **"Steps back"** means that the effect's thread has a lower priority than the game. It helps the game. On Linux and Arm, the
   camera kept its pictures. On Windows, with all 4 cores busy, it fell from 30 to 21 a second, and even without stepping back to 25. Single
-  pictures then took 50 to 280 ms. That is when the guard may cover the picture, and the app has to say why.
-- **So the 5 % hold on a computer with a core to spare,** and not on one without. For the building: run the effect
-  with a lower priority, and let the camera drop to 15 pictures a second next to a game.
+  pictures then took 50 to 280 ms. That is when the guard may hold the picture back, and the app has to say why.
+- **So the 5 % hold on a computer with a core to spare,** and not on one without.
+- **"As in the app"** steps back too, and takes only every second picture while the computer is busy. The camera gave about 20 a second
+  next to the game on all 4 cores. The same two runs without the limit of 60 pictures a second lost 16 and 17 % of the game's pictures, and with 30 from the camera 25 to 30 %.
 - No graphics card was part of this. The effect doesn't use one.
 
 ## How often something of the room shows
@@ -126,24 +129,26 @@ The plain color gives away nothing of this.
 
 ## No clear picture by mistake
 
-The guard in `src/guard.rs` gets every picture first, and gives out only what the effect changed, or a dark gray cover. An error, a
-crash or an average above 33 ms covers everything for good, until someone starts a new guard. So the clear picture never comes back by itself.
+The app's own guard, `native/guard.h` and `rust/effect/src/guard.rs` in `app/packages/camera_background/`, gets every picture first, and gives out only what
+the effect changed, or nothing. So the clear picture never comes back by itself. The [rules](../../docs/cameras.md#what-is-behind-a-person) say when it tries again.
 
 `library/through.cpp` sends a made-up camera through our own build of the media library, in a call of 7 seconds between two ends. The room is
 a checkered wall, so that a clear picture is easy to tell:
 
 | | Clear pictures in the preview | Clear pictures at the other end |
 | --- | --- | --- |
-| The effect works | 0 of 215 | 0 of 210 |
-| It never starts | 0 | 0 |
-| It gives an error, crashes or is too slow after a while | 0 | 0 |
-| Without the guard | 187 | 187 |
-| The guard comes two seconds late | 54 | 53 |
-| The guard is taken away during the call | 76 | 76 |
+| The effect works | 0 of 150 | 0 of 146 |
+| It never starts | 0 of 0 | 0 of 0 |
+| It gives an error or crashes after a second | 0 of 30 | 0 of 26 |
+| It is too slow after a while | 0 of 44 | 0 of 40 |
+| The person looks at their room in a second picture | 0 of 151 | 0 of 147 |
+| The person shows their room as it is | 187 of 213 | 186 of 208 |
+| Without the guard | 187 of 213 | 187 of 208 |
+| The guard comes two seconds late | 54 of 211 | 53 of 206 |
+| The guard is taken away during the call | 67 of 150 | 66 of 145 |
 
-The last three show that the test finds clear pictures, and what the app must never do. The preview shows the same pictures as the other end.
-The table is from Linux. On GitHub's Windows machine, the results were the same: no clear picture in the first three rows, and about as many in
-the others.
+The last four show that the test finds clear pictures, and the last three what the app must never do. The preview shows the same pictures as the other end.
+The table is from Linux. `app/integration_test/cameras_test.dart` looks for clear pictures in a real call of the app.
 
 ## Where it goes in the app
 
@@ -158,8 +163,7 @@ the others.
 For whoever builds it:
 
 - **Put the guard in before anything else gets the track.** On Windows and Linux, flutter_webrtc starts the camera before the track exists, and the
-  guard can only be added to a track. So it must be there before the app's Dart side hears of the track, which is before anything
-  shows or sends it.
+  guard can only be added to a track. The app adds it as the first thing after opening, when nothing shows or sends the track yet.
 - **If adding it fails, the camera must not start.** `AddVideoProcessor` says so only through what it returns.
 - **Stop the camera before taking the guard away.** Without it, the next picture is clear. The same goes for turning the blur off: only a
   press by the person may do that.
@@ -167,22 +171,23 @@ For whoever builds it:
 - **On Android, pictures lie on their side** and often are on the graphics chip. The effect can turn them, and a test checks that. Getting
   them off the chip costs time that we have not measured.
 - **Clean up after tract.** It leaves the processor in a state that made everything after it on the same thread slower, by about 5 ms for each
-  picture. `tidy_processor` in `src/model.rs` fixes that.
+  picture. `tidy_processor` in `model.rs` fixes that.
 
 ## The models and their library
 
 | Part | Licence | Pinned by |
 | --- | --- | --- |
-| [MediaPipe selfie segmentation](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter), wide and square, 250 KB each | Apache 2.0 | Hash in `build.rs` |
+| [MediaPipe selfie segmentation](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter), wide and square, 250 KB each | Apache 2.0 | Hash in `build.rs` of the effect |
 | [tract-tflite](https://github.com/sonos/tract) 0.23.12 | MIT or Apache 2.0 | Hash in `Cargo.lock` |
 
-Both models end with a step that only Google's program knows. `src/model.rs` leaves it out of the file and does it in Rust. The result differs from that of
+Both models end with a step that only Google's program knows. `model.rs` leaves it out of the file and does it in Rust. The result differs from that of
 Google's own program by 0.0001 on average, from 0 to 1. Nothing is sent to Google: the build downloads the models, and the program has them inside.
 
 ## Repeat it
 
+The tests of the effect and its guard are in `app/packages/camera_background/rust/`.
+
 ```sh
-cargo test --release --locked
 cargo run --release --locked -- measure
 cargo run --release --locked -- beside
 ```
@@ -245,7 +250,6 @@ target\release\blur-trial hold 720 30 5
 
 ## What is left
 
-- A real phone, a real game and a real camera.
+- A real phone, a real game and a real camera, and the app on a real Windows computer.
 - More people, in front of real rooms.
-- The place in flutter_webrtc itself, which the app's tests have to check once it is built.
 - Smoothing from one picture to the next. The edge can flicker. We left it out, because it can also make an old mistake stay longer.

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../permissions/parts.dart';
@@ -381,20 +382,18 @@ class _Preview extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  PersonName(
                     account.displayName,
+                    id: account.id,
                     semanticsLabel: nameWithSign(
                       account.displayName,
                       status.availability,
                     ),
-                    style: TextStyle(
-                      fontSize: 16,
-                      color:
-                          palette.roleOnList(
-                            session.colourRoleOf(account.id)?.color,
-                          ) ??
-                          palette.listText,
+                    style: TextStyle(fontSize: 16, color: palette.listText),
+                    roleColour: palette.roleOnList(
+                      session.colourRoleOf(account.id)?.color,
                     ),
+                    isOnList: true,
                   ),
                   if (status.line.isNotEmpty)
                     StatusLine(

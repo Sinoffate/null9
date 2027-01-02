@@ -11,6 +11,7 @@ import '../sounds/join_sounds.dart' show louder;
 import '../sounds/sound_player.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
+import '../times/read_moments.dart';
 import 'read_aloud_choices.dart';
 import 'spoken_text.dart';
 
@@ -177,7 +178,7 @@ class ReadAloud extends ChangeNotifier {
         authorId: message.authorId,
         author: spokenName(message.authorName),
         body: spokenText(
-          message.words,
+          readMoments(message.words, isLocal: _session!.triesLater),
           (id) => _session?.nameOf(id, serverId: arrival.serverId),
         ),
         files: message.files.length,
@@ -210,7 +211,10 @@ class ReadAloud extends ChangeNotifier {
         number: message.number,
         authorId: message.authorId,
         author: spokenName(nameOf(message.authorId) ?? 'Someone'),
-        body: spokenText(message.body, nameOf),
+        body: spokenText(
+          readMoments(message.body, isLocal: session.triesLater),
+          nameOf,
+        ),
         files: message.files.length,
         at: message.at,
       ),

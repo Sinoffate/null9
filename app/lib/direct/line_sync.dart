@@ -31,6 +31,9 @@ abstract interface class LineHost {
   /// New entries are in the file.
   Future<void> received(LineSync line, List<LineEvent> events);
 
+  /// Makes sure that the server has these files, before a message with them goes there.
+  Future<void> bringFiles(List<String> ids);
+
   /// A device let this one into its person's own group.
   Future<void> letIn(String identity);
 
@@ -362,7 +365,7 @@ class LineSync {
   /// too late.
   Future<bool> _deliver(int number, Uint8List sealed) async {
     if (await links.deliver(number, sealed)) return true;
-    // It has ended, so the server would refuse it. The message gets a new place.
+    // The server said already that the place has ended. The message gets a new one.
     if (_pushed[number] case final now? when !now.isPlace) return false;
     try {
       await _api.fill(id, number, sealed);
@@ -447,6 +450,7 @@ class LineSync {
         links.isComplete &&
         DirectLinks.fits(step.data);
     try {
+      if (!isDirect) await _host.bringFiles(step.fileIds);
       final placed = await _api.post(id, step, isDirect: isDirect);
       trouble = null;
       lastHeard = placed.number;

@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/big_screen.dart';
+import '../big_screen/big_shell.dart';
+import '../big_screen/pads.dart';
 import '../files/file_settings.dart';
+import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_fonts.dart';
@@ -11,6 +15,9 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../own_login/paused_cover.dart';
+import '../picture_words/outgoing_words.dart';
+import '../picture_words/words_scope.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -18,8 +25,11 @@ import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
+import '../theme/day_changer.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../theme/sign_shapes.dart';
+import '../ui/tv.dart';
 import '../ui/window_frame.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -39,8 +49,12 @@ class Null9 extends StatefulWidget {
     required this.notifications,
     this.links,
     this.streamWindows,
+    this.pads,
+    this.asksForBigScreen = false,
+    this.isTv = false,
     this.voiceWidgets,
     this.frame,
+    this.words,
   });
 
   final AppModel app;
@@ -54,22 +68,53 @@ class Null9 extends StatefulWidget {
   /// Null keeps every stream inside the app.
   final StreamWindows? streamWindows;
 
+  /// The gamepads of this computer. Null where there is no way to read them.
+  final Pads? pads;
+
+  /// Whether to ask if this device should start in big screen mode.
+  final bool asksForBigScreen;
+
+  /// Whether people use it with the remote of a TV.
+  final bool isTv;
+
   /// The channels on the home screen of a phone. Null on a computer.
   final VoiceWidgets? voiceWidgets;
 
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
+  /// Null reads no words in pictures.
+  final WordsReader? words;
+
   @override
   State<Null9> createState() => _Null9State();
 }
 
 class _Null9State extends State<Null9> {
+  late final _bigScreen = BigScreen(widget.settings, pads: widget.pads)
+    ..asksToStart = widget.asksForBigScreen;
+  late final _dayChanger = DayChanger(widget.settings);
+
+  @override
+  void initState() {
+    super.initState();
+    _dayChanger.start();
+  }
+
+  @override
+  void dispose() {
+    _dayChanger.dispose();
+    _bigScreen.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) =>
-        FileSettings(settings: widget.settings, child: _app(context)),
+    builder: (context, _) => FileSettings(
+      settings: widget.settings,
+      child: WordsScope(reader: widget.words, child: _app(context)),
+    ),
   );
 
   /// Builds everything below [context] again. What never changes, such as a title in an
@@ -89,6 +134,8 @@ class _Null9State extends State<Null9> {
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
+    Widget guests(Widget child) =>
+        GuestLayer(app: app, settings: settings, links: links, child: child);
     final reading = settings.reading;
     if (reading.hasFont) unawaited(Reading.loadFont());
     if (SceneFont.standIn != reading.appFont) {
@@ -103,6 +150,7 @@ class _Null9State extends State<Null9> {
       theme: SceneTheme.themeOf(palette),
       // Colors follow the sliders in the settings at once.
       themeAnimationStyle: AnimationStyle.noAnimation,
+      navigatorObservers: [_bigScreen.observer],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
@@ -111,22 +159,27 @@ class _Null9State extends State<Null9> {
           follows: notifications.follows,
           child: ReadingScope(
             reading: reading,
-            child: StreamerScope(
-              mode: app.streamerMode,
-              child: ListenableBuilder(
-                listenable: app,
-                child: _windows(switch (widget.frame) {
-                  final frame? => FramedWindow(
-                    frame: frame,
-                    interface: interface,
-                    child: child!,
+            child: SignShapes(
+              hasSecond: settings.triesLater,
+              child: StreamerScope(
+                mode: app.streamerMode,
+                child: ListenableBuilder(
+                  listenable: app,
+                  child: _windows(switch (widget.frame) {
+                    final frame? => FramedWindow(
+                      frame: frame,
+                      interface: interface,
+                      child: BigShell(screen: _bigScreen, child: child!),
+                    ),
+                    null => BigShell(screen: _bigScreen, child: child!),
+                  }),
+                  builder: (_, child) => ProfileScope(
+                    session: app.session,
+                    motion: settings.pictureMotion,
+                    showsLooks: settings.triesLater && settings.showsLooks,
+                    showsBanners: settings.triesLater && settings.showsBanners,
+                    child: widget.isTv ? RemoteKeys(child: child!) : child!,
                   ),
-                  null => child!,
-                }),
-                builder: (_, child) => ProfileScope(
-                  session: app.session,
-                  motion: settings.pictureMotion,
-                  child: child!,
                 ),
               ),
             ),
@@ -143,7 +196,7 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: WelcomeScreen(app: app, links: links),
+              child: guests(WelcomeScreen(app: app, links: links)),
             );
           }
           final home = SoundPackScope(
@@ -152,26 +205,32 @@ class _Null9State extends State<Null9> {
               session: session,
               player: SoundPlayer.forThisSystem(),
             ),
-            child: HomeScreen(
+            child: PausedCover(
               key: ObjectKey(session),
               app: app,
               session: session,
-              settings: settings,
-              updates: updates,
-              notifications: notifications,
-              voiceWidgets: widget.voiceWidgets,
+              child: HomeScreen(
+                app: app,
+                session: session,
+                settings: settings,
+                updates: updates,
+                notifications: notifications,
+                voiceWidgets: widget.voiceWidgets,
+              ),
             ),
           );
           return UpdateQuestion(
             checks: updates,
-            child: links == null
-                ? home
-                : InviteQuestion(
-                    key: ObjectKey(session),
-                    links: links,
-                    session: session,
-                    child: home,
-                  ),
+            child: guests(
+              links == null
+                  ? home
+                  : InviteQuestion(
+                      key: ObjectKey(session),
+                      links: links,
+                      session: session,
+                      child: home,
+                    ),
+            ),
           );
         },
       ),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/half_of_day.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/theme_picture.dart';
 
@@ -243,6 +244,146 @@ void main() {
         ..triesLater = later;
       expect((settings.triesNext, settings.triesLater), (next, later));
     }
+  });
+
+  group('a theme for the day and one for the night', () {
+    late FakeSettingsStore store;
+    late Settings settings;
+    setUp(() {
+      store = FakeSettingsStore();
+      settings = Settings(store)
+        ..isTestVersion = true
+        ..triesLater = true;
+    });
+    Look at(HalfOfDay half) => settings.themeFor(half);
+    Future<Settings> again() async {
+      await pumpEventQueue();
+      final again = Settings(store)..isTestVersion = true;
+      await again.load();
+      return again;
+    }
+
+    test('start with the theme in use, where it fits', () {
+      expect(settings.followsDay, isFalse);
+      settings
+        ..look = ember
+        ..followsDay = true;
+      expect(at(HalfOfDay.night), ember);
+      expect(at(HalfOfDay.day), Look.light);
+
+      final bright = Settings(FakeSettingsStore())
+        ..isTestVersion = true
+        ..triesLater = true
+        ..look = Look.light
+        ..followsDay = true;
+      expect(bright.themeFor(HalfOfDay.day), Look.light);
+      expect(bright.themeFor(HalfOfDay.night), Look.standard);
+    });
+
+    test('are only there with the switch for what comes later', () {
+      settings
+        ..followsDay = true
+        ..half = HalfOfDay.day;
+      expect(settings.shownLook, Look.light);
+      settings.triesLater = false;
+      expect(settings.followsDay, isFalse);
+      expect(settings.shownLook, Look.standard);
+      settings
+        ..triesLater = true
+        ..isTestVersion = false;
+      expect(settings.followsDay, isFalse);
+    });
+
+    test('leave the one theme alone, and are kept while they are off', () {
+      settings
+        ..followsDay = true
+        ..setThemeFor(HalfOfDay.night, ember)
+        ..half = HalfOfDay.night;
+      expect(settings.shownLook, ember);
+      expect(settings.look, Look.standard);
+      settings.followsDay = false;
+      expect(settings.shownLook, Look.standard);
+      settings.followsDay = true;
+      expect(settings.shownLook, ember);
+    });
+
+    test('have the layout of the day', () {
+      final layout = Look.standard.copyWith(
+        name: 'My theme',
+        side: ListSide.right,
+        spacing: Spacing.roomy,
+        textSize: TextSize.large,
+      );
+      settings
+        ..look = layout
+        ..followsDay = true;
+      expect(at(HalfOfDay.day).side, ListSide.right);
+      settings.setThemeFor(HalfOfDay.night, ember);
+      for (final half in HalfOfDay.values) {
+        settings.half = half;
+        final Look(:side, :spacing, :textSize) = settings.shownLook;
+        expect(
+          (side, spacing, textSize),
+          (ListSide.right, Spacing.roomy, TextSize.large),
+        );
+      }
+      expect(settings.shownLook.background, ember.background);
+      expect(settings.shownLook.corners, ember.corners);
+    });
+
+    test('stay after a restart', () async {
+      settings
+        ..followsDay = true
+        ..dayFollowsSystem = false
+        ..setThemeFor(HalfOfDay.night, ember);
+      expect(settings.setDayTimes(day: 390, night: 1290), isTrue);
+      final next = await again();
+      expect(next.followsDay, isTrue);
+      expect(next.dayFollowsSystem, isFalse);
+      expect((next.dayFrom, next.nightFrom), (390, 1290));
+      expect(next.themeFor(HalfOfDay.day), Look.light);
+      expect(next.themeFor(HalfOfDay.night), ember);
+    });
+
+    test('keep a picture that no other theme has', () async {
+      final picture = ThemePicture.check(
+        writeBackdrop(Uint8List.fromList(List.filled(4, 9)), 1, 1, bits: 0),
+      )!;
+      settings
+        ..followsDay = true
+        ..setThemeFor(HalfOfDay.night, ember.copyWith(picture: picture));
+      expect(settings.shownLook.picture, isNull);
+      settings.half = HalfOfDay.night;
+      expect(settings.shownLook.picture, picture);
+      final next = await again();
+      expect(next.themeFor(HalfOfDay.night).picture, picture);
+      expect(next.themeFor(HalfOfDay.day).picture, isNull);
+      expect(store.pictures, hasLength(1));
+    });
+
+    test('get a ready-made one for one that is deleted', () {
+      final own = ember.copyWith(name: 'Mine');
+      settings
+        ..followsDay = true
+        ..saveTheme(own)
+        ..setThemeFor(HalfOfDay.day, own)
+        ..setThemeFor(HalfOfDay.night, own)
+        ..deleteTheme(own);
+      expect(at(HalfOfDay.day), Look.light);
+      expect(at(HalfOfDay.night), Look.standard);
+    });
+
+    test('do not change at times that make no sense', () {
+      expect((settings.dayFrom, settings.nightFrom), (480, 1200));
+      expect(settings.setDayTimes(day: 420, night: 1200), isTrue);
+      for (final (day, night) in [(600, 600), (-1, 600), (600, 1440)]) {
+        expect(settings.setDayTimes(day: day, night: night), isFalse);
+      }
+      expect((settings.dayFrom, settings.nightFrom), (420, 1200));
+      // Such as from a damaged file.
+      settings.setChoice('look.night.from', 420);
+      expect((settings.dayFrom, settings.nightFrom), (480, 1200));
+    });
   });
 
   test('say when they could not be kept', () async {

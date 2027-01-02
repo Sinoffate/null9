@@ -158,7 +158,10 @@ impl Sharer {
         let recent = now() - 2_000_000;
         let mut seen = watcher.seen();
         seen.retain(|seen| seen.at >= recent);
-        let longest = delays(&seen, &self.given()).into_iter().max().unwrap();
+        let longest = delays(&seen, &self.given())
+            .into_iter()
+            .max()
+            .expect("there were no pictures before the cover");
 
         self.app.say(json!({ "cover": { "color": COLOR } }));
         self.app.expect(json!({ "is": "covered" }));

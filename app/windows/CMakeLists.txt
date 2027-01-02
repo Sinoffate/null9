@@ -65,6 +65,7 @@ foreach(plugin ${FLUTTER_PLUGIN_LIST})
   target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:${plugin}_plugin.dll")
 endforeach()
 include(../native/fix_flutter_webrtc.cmake)
+add_subdirectory(../native/screenshot screenshot)
 
 
 # === Installation ===
@@ -99,6 +100,10 @@ if(TARGET null9-decode)
   install(PROGRAMS "$<TARGET_FILE:null9-decode>" DESTINATION "${CMAKE_INSTALL_PREFIX}"
     COMPONENT Runtime)
 endif()
+
+# Takes screenshots. See native/screenshot/README.md.
+install(FILES "$<TARGET_FILE:null9_screenshot>" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

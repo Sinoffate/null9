@@ -46,6 +46,11 @@ TextStyle? _style(Palette palette, {required bool isMark, Found? found}) =>
     ? null
     : TextStyle(
         color: isMark ? palette.danger : null,
+        // Nobody has to tell the colours behind the letters apart.
+        decoration: isMark || found!.isCurrent
+            ? TextDecoration.underline
+            : null,
+        decorationStyle: isMark ? TextDecorationStyle.dotted : null,
         backgroundColor: found == null
             ? palette.danger.withValues(alpha: 0.16)
             : palette.warning.withValues(alpha: found.isCurrent ? 0.6 : 0.3),

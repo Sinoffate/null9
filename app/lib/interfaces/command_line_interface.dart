@@ -8,8 +8,10 @@ import '../api/models.dart';
 import '../forms/channel_form.dart';
 import '../forms/form_window.dart';
 import '../screens/call_places.dart';
+import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
+import '../screens/server_dialogs.dart';
 import '../state/line_writer.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
@@ -127,7 +129,21 @@ class _CommandLineViewState extends State<CommandLineView> {
         stopSharing: call.stopSharing,
         check: () => unawaited(showSoundCheck(context, _host.session)),
         leave: call.leave,
+        inviteGuest: (channel) => unawaited(
+          showInviteDialog(context, _host.session, guestIn: channel),
+        ),
         openCall: _host.openCall,
+        time:
+            _host.session.triesLater &&
+                _host.isChannelOpen &&
+                (_host.session.channel?.may('send_messages') ?? false)
+            ? (typed) => unawaited(
+                writeTime(context, typed, (words) {
+                  _writer.text.write(words);
+                  _writer.focus.requestFocus();
+                }),
+              )
+            : null,
         search: opens(InterfacePage.search),
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),

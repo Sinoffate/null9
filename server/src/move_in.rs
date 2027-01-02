@@ -1,5 +1,5 @@
-//! Makes the roles, groups and channels that a group brings from Discord or TeamSpeak, all
-//! at once or not at all.
+//! Makes the roles, groups and channels that a group brings from Discord or TeamSpeak, or
+//! that the app has ready-made, all at once or not at all.
 //!
 //! The app reads the old server and sends only the result. So this server never learns an
 //! address or key of the old one, and everything here is checked like something that a
@@ -44,6 +44,8 @@ const MOST_OVERRIDES: usize = 2_000;
 enum Source {
     Discord,
     Teamspeak,
+    /// Nothing old. The app has these lists itself.
+    ReadyMade,
 }
 
 #[derive(Deserialize)]

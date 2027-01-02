@@ -258,7 +258,8 @@ epochs of the voice, so whoever loses the keys of the call loses every camera wi
 - **Only the person turns it on,** after seeing their own picture, which is not published. Then
   the picture goes dark, and stays so until the app has confirmed the encryption, as under
   [Failing safely](#failing-safely). The media server can't turn it on: if it mutes the track or
-  lets go of it, the camera is off, and unmuting does nothing.
+  lets go of it, the camera is off, and unmuting does nothing. The app itself mutes the track
+  while it [holds the picture back](cameras.md#what-is-behind-a-person), and unmutes it after.
 - **It is off in every new call.** After a reconnect in the same call it goes on, once its
   encryption has been checked again.
 - **If it can't be encrypted,** only the camera goes off, and the call goes on.
@@ -541,7 +542,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   silence until encryption works. The server can't start a sound by unmuting it, and can't
   ask for pauses in it, which would give away which sound it is. The track has a name that
   marks it as a soundboard. If the media server puts that name on a voice, or takes it away
-  here, the app tries the wrong key and plays nothing.
+  here, the app tries the wrong key and plays nothing. Lines that someone typed, in a
+  computer's voice, [go out on this track too](security-model.md#typed-lines-in-calls).
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 on Android, and anything marked unencrypted.

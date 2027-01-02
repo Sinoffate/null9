@@ -7,6 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_service.dart';
+import '../channel_copy/save_copy_dialog.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
+import '../guests/passes.dart';
+import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
@@ -19,6 +25,7 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/moderation_part.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -31,6 +38,7 @@ import '../stream_details/person_connection.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
+import '../type_to_talk/reading_sign.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
@@ -98,6 +106,8 @@ class ChannelList extends StatefulWidget {
     required this.onThreads,
     required this.onEvents,
     required this.onStreams,
+    required this.onGames,
+    required this.onFindGame,
     this.onRequests,
     required this.onSettings,
     required this.onTool,
@@ -109,6 +119,7 @@ class ChannelList extends StatefulWidget {
     this.isInThreads = false,
     this.isInEvents = false,
     this.isInStreams = false,
+    this.isInGames = false,
     this.isInRequests = false,
     this.showSelection = true,
   });
@@ -137,6 +148,12 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
+  /// Opens the games in common with the people of this person's call.
+  final VoidCallback onGames;
+
+  /// The same with the people in the call of a channel.
+  final void Function(Channel channel) onFindGame;
+
   /// Opens the page to ask for films and series. Null where the server has none.
   final VoidCallback? onRequests;
 
@@ -163,6 +180,7 @@ class ChannelList extends StatefulWidget {
   final bool isInThreads;
   final bool isInEvents;
   final bool isInStreams;
+  final bool isInGames;
   final bool isInRequests;
   final bool showSelection;
 
@@ -376,6 +394,16 @@ class _ChannelListState extends State<ChannelList> {
     // A whisper can reach the other channels too.
     final isInServerCall = session.serverId == session.callServerId;
     final state = session.calls.state.value;
+    final playing = !isInCall
+        ? null
+        : state.people
+              .where(
+                (person) =>
+                    person.userId == id &&
+                    person.isPlayingSound &&
+                    person.volume > 0,
+              )
+              .firstOrNull;
     return _CallerRow(
       session: session,
       volumes: widget.volumes,
@@ -389,19 +417,16 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
-      sound:
-          isInCall &&
-              state.people.any(
-                (person) =>
-                    person.userId == id &&
-                    person.isPlayingSound &&
-                    person.volume > 0,
-              )
-          ? (id == session.account.id
-                    ? SoundboardScope.of(context)?.playing?.name
-                    : null) ??
-                'Playing a sound'
-          : null,
+      sound: switch (playing) {
+        null => null,
+        CallPerson(isReadingOut: true) => 'Reads out',
+        _ =>
+          (id == session.account.id
+                  ? SoundboardScope.of(context)?.playing?.name
+                  : null) ??
+              'Playing a sound',
+      },
+      isReadingOut: playing?.isReadingOut ?? false,
       isTalking: session.isTalkingIn(channel.id, id),
       closed: session.closedIn(channel.id, id),
       badConnection: switch (session.connectionOf(channel.id, id)) {
@@ -602,6 +627,25 @@ class _ChannelListState extends State<ChannelList> {
         ? deleter(Place.group(group.id), group.name)
         : null;
     List<List<MenuAction>> channelActions(Channel channel, Group? group) => [
+      if (session.knocks.reasonAt(channel) != null)
+        [
+          // The page has the words to send, and says what it means.
+          MenuAction(
+            knockIcon,
+            'Knock',
+            spoken: 'Knock on ${channel.name}',
+            () => widget.onShown(channel),
+          ),
+        ],
+      if (session.comparesGames && channel.kind == ChannelKind.voice)
+        [
+          MenuAction(
+            Icons.videogame_asset_outlined,
+            'Find a game',
+            spoken: 'Find a game for ${channel.name}',
+            () => widget.onFindGame(channel),
+          ),
+        ],
       if (channel.kind == ChannelKind.text)
         muteChannelActions(
           context,
@@ -609,11 +653,22 @@ class _ChannelListState extends State<ChannelList> {
           serverId: server.id,
           channel: (id: channel.id, name: channel.name),
         ),
+      if (session.mayInviteGuests(channel))
+        [
+          MenuAction(
+            guestIcon,
+            'Invite a guest',
+            spoken: 'Invite a guest into ${channel.name}',
+            () =>
+                unawaited(showInviteDialog(context, session, guestIn: channel)),
+          ),
+        ],
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
         else ...[
-          if (session.mayEdit(channel))
+          if (session.mayEdit(channel) ||
+              copiesFor(context, session, channel) != null)
             MenuAction(
               Icons.settings_outlined,
               'Settings',
@@ -733,6 +788,7 @@ class _ChannelListState extends State<ChannelList> {
         !widget.isInThreads &&
         !widget.isInEvents &&
         !widget.isInStreams &&
+        !widget.isInGames &&
         widget.openTool == null &&
         !widget.isInRequests &&
         channel.id == session.channel?.id;
@@ -1110,6 +1166,15 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
+        if (session.comparesGames)
+          ListButton(
+            icon: Icons.videogame_asset_outlined,
+            text: 'Games in common',
+            isBold: widget.isInGames,
+            isSelected: widget.isInGames,
+            colour: widget.isInGames ? palette.listText : palette.listMuted,
+            onTap: widget.onGames,
+          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1186,7 +1251,8 @@ class _ChannelListState extends State<ChannelList> {
             onTap: () =>
                 showChannelDialog(context, session, onOpen: widget.onShown),
           ),
-        if (server.permissions.contains('create_invites'))
+        if (server.permissions.contains('create_invites') ||
+            session.channelsForGuests.isNotEmpty)
           ListButton(
             icon: Icons.person_add_alt,
             text: 'Invite people',
@@ -1557,6 +1623,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.isReadingOut = false,
     this.whisper,
     this.isRecording = false,
     this.isMissing = false,
@@ -1586,8 +1653,9 @@ class _CallerRow extends StatelessWidget {
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
 
-  /// What to say while their soundboard plays.
+  /// What to say while their soundboard plays, or a line that they typed.
   final String? sound;
+  final bool isReadingOut;
 
   /// What a whisper between them and this person does now.
   final String? whisper;
@@ -1613,6 +1681,21 @@ class _CallerRow extends StatelessWidget {
           ),
         );
 
+  /// A line of its own, so that it takes no room from the name and the signs.
+  static Widget _withMark(GuestSign? guest, Widget row) => guest == null
+      ? row
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row,
+            Padding(
+              // Below the name.
+              padding: const EdgeInsets.only(left: 37, bottom: 3),
+              child: GuestMark(guest, isOnList: true),
+            ),
+          ],
+        );
+
   /// [onOpen] opens their menu for people who can't point at anything.
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
@@ -1629,7 +1712,7 @@ class _CallerRow extends StatelessWidget {
           )
         : sound != null
         ? (
-            icon: Icons.play_arrow_outlined,
+            icon: isReadingOut ? readsOutIcon : Icons.play_arrow_outlined,
             words: sound!,
             colour: palette.listAccent,
           )
@@ -1647,19 +1730,21 @@ class _CallerRow extends StatelessWidget {
           )
         : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    final guest = session.guestSignOf(id);
     final hand = session.signs.handOf(channel.id, id);
     final breakMinutes = session.signs.breakOf(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
         name,
+        ?guest?.inText,
         'in ${channel.name}',
         ?whisper,
         if (isRecording) 'recording this call',
         if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
-        if (sound != null) 'playing a sound',
+        if (sound != null) isReadingOut ? 'reads out' : 'playing a sound',
         if (isTalking) 'talking',
         ?sign?.words,
         if (caller.hasCameraOn && session.showsCameras) 'camera on',
@@ -1683,143 +1768,158 @@ class _CallerRow extends StatelessWidget {
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // Beside a button, words would leave nothing of the name.
-            final isTight = box.maxWidth < 185;
-            return Row(
-              spacing: 5,
-              children: [
-                if (palette.hasLines)
-                  Icon(
-                    isTalking
-                        ? Icons.graphic_eq
-                        : Icons.subdirectory_arrow_right,
-                    size: 16,
-                    color: isTalking ? palette.listAccent : palette.listMuted,
-                  )
-                // The ring takes its room all the time, so that nothing moves.
-                else
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        width: 2,
-                        color: isTalking
-                            ? palette.listAccent
-                            : Colors.transparent,
+        child: _withMark(
+          guest,
+          LayoutBuilder(
+            builder: (context, box) {
+              // Beside a button, words would leave nothing of the name.
+              final isTight = box.maxWidth < 185;
+              return Row(
+                spacing: 5,
+                children: [
+                  if (palette.hasLines)
+                    Icon(
+                      isTalking
+                          ? Icons.graphic_eq
+                          : Icons.subdirectory_arrow_right,
+                      size: 16,
+                      color: isTalking ? palette.listAccent : palette.listMuted,
+                    )
+                  // The ring takes its room all the time, so that nothing moves.
+                  else
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          width: 2,
+                          color: isTalking
+                              ? palette.listAccent
+                              : Colors.transparent,
+                        ),
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      borderRadius: BorderRadius.circular(9),
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: PersonPicture(id: id, name: name, size: 22),
+                      ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: PersonPicture(id: id, name: name, size: 22),
-                    ),
-                  ),
-                // The name keeps some room beside a long mark.
-                Expanded(
-                  flex: 2,
-                  child: Row(
-                    spacing: 6,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          isLeaving ? '$name, not yet removed' : name,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: colour ?? palette.listMuted,
+                  // The name keeps some room beside a long mark.
+                  Expanded(
+                    flex: 2,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        Flexible(
+                          child: PersonName(
+                            isLeaving ? '$name, not yet removed' : name,
+                            id: id,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: palette.listMuted,
+                            ),
+                            // A warning has no effects.
+                            roleColour: isLeaving
+                                ? colour ?? palette.listMuted
+                                : colour,
+                            isOnList: true,
                           ),
                         ),
-                      ),
-                      if (sign
-                          case (:final trust, :final isBlocked, :final words)?)
-                        if (trust == null && !isBlocked)
-                          // It gives way to what stands at the end of the row.
-                          Flexible(
-                            child: Text(
-                              words,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: palette.listMuted,
+                        if (sign
+                            case (
+                                  :final trust,
+                                  :final isBlocked,
+                                  :final words,
+                                )?)
+                          if (trust == null && !isBlocked)
+                            // It gives way to what stands at the end of the row.
+                            Flexible(
+                              child: Text(
+                                words,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: palette.listMuted,
+                                ),
+                              ),
+                            )
+                          else
+                            Tooltip(
+                              message: words,
+                              child: isBlocked || trust == null
+                                  ? Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 16,
+                                      color: palette.listDanger,
+                                    )
+                                  : TrustIcon(
+                                      trust,
+                                      place: SignPlace.list,
+                                      size: 16,
+                                    ),
+                            ),
+                      ],
+                    ),
+                  ),
+                  if (mark case (:final icon, :final words, :final colour)?)
+                    if (isTight)
+                      Tooltip(
+                        message: words,
+                        excludeFromSemantics: true,
+                        child: Icon(icon, size: 16, color: colour),
+                      )
+                    else
+                      Expanded(
+                        flex: 3,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          spacing: 4,
+                          children: [
+                            Icon(icon, size: 15, color: colour),
+                            Flexible(
+                              child: Text(
+                                words,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: colour),
                               ),
                             ),
-                          )
-                        else
-                          Tooltip(
-                            message: words,
-                            child: isBlocked || trust == null
-                                ? Icon(
-                                    Icons.warning_amber_rounded,
-                                    size: 16,
-                                    color: palette.listDanger,
-                                  )
-                                : TrustIcon(
-                                    trust,
-                                    place: SignPlace.list,
-                                    size: 16,
-                                  ),
-                          ),
-                    ],
-                  ),
-                ),
-                if (mark case (:final icon, :final words, :final colour)?)
-                  if (isTight)
+                          ],
+                        ),
+                      ),
+                  if (caller.hasCameraOn && session.showsCameras)
+                    ClosedSign(
+                      Icons.videocam_outlined,
+                      'Camera on',
+                      colour: palette.listMuted,
+                    ),
+                  if (badConnection case final words?)
                     Tooltip(
-                      message: words,
+                      message: 'Bad connection: $words',
                       excludeFromSemantics: true,
-                      child: Icon(icon, size: 16, color: colour),
-                    )
-                  else
-                    Expanded(
-                      flex: 3,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        spacing: 4,
-                        children: [
-                          Icon(icon, size: 15, color: colour),
-                          Flexible(
-                            child: Text(
-                              words,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, color: colour),
-                            ),
-                          ),
-                        ],
+                      child: Icon(
+                        Icons.signal_cellular_connected_no_internet_0_bar,
+                        size: 16,
+                        color: palette.listDanger,
                       ),
                     ),
-                if (caller.hasCameraOn && session.showsCameras)
-                  ClosedSign(
-                    Icons.videocam_outlined,
-                    'Camera on',
+                  ...handAndBreak(
+                    context,
+                    hand: hand,
+                    breakMinutes: breakMinutes,
+                    isOnBar: true,
+                    hasTime: !isTight && hand == null && !caller.isSharing,
+                  ),
+                  ...closedSigns(
+                    closed,
+                    isMutedByModerator: caller.isMuted,
                     colour: palette.listMuted,
+                    moderatorColour: palette.listDanger,
+                    // The name keeps some room beside a hand and a cup.
+                    isNarrow: isTight || hand != null,
                   ),
-                if (badConnection case final words?)
-                  Tooltip(
-                    message: 'Bad connection: $words',
-                    excludeFromSemantics: true,
-                    child: Icon(
-                      Icons.signal_cellular_connected_no_internet_0_bar,
-                      size: 16,
-                      color: palette.listDanger,
-                    ),
-                  ),
-                ...handAndBreak(
-                  context,
-                  hand: hand,
-                  breakMinutes: breakMinutes,
-                  isOnBar: true,
-                  hasTime: !isTight && hand == null && !caller.isSharing,
-                ),
-                ...closedSigns(
-                  closed,
-                  isMutedByModerator: caller.isMuted,
-                  colour: palette.listMuted,
-                  moderatorColour: palette.listDanger,
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

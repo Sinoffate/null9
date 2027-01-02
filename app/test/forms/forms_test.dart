@@ -476,7 +476,7 @@ void main() {
         if (isByPerson) {
           await opened.app.signOut();
         } else {
-          opened.api.onSignedOut!();
+          opened.api.onSignedOut!(ApiProblem.signedOut);
         }
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 2));

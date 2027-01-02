@@ -1,3 +1,5 @@
+import 'package:camera_background/camera_background.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_service.dart';
@@ -26,10 +28,26 @@ abstract interface class Cameras implements Listenable {
   /// Shows this person their own camera, and sends nothing. Without a [device], it takes the
   /// front camera of a phone, or the first one of a computer. Throws a [CameraException] if
   /// it can't.
+  ///
+  /// If that camera is on already and [hasBackgrounds], others go on seeing it as before.
   Future<CameraPreview> open({
     CameraDevice? device,
     CameraQuality quality = CameraQuality.normal,
+    Behind behind = Behind.asItIs,
   });
+
+  /// Whether something else than the room can be behind this person.
+  bool get hasBackgrounds;
+
+  /// The camera that is on. Null if none is, or if nobody knows which.
+  CameraDevice? get device;
+
+  /// How what is behind this person does, while their camera is on. Nobody sees them unless
+  /// it [BackgroundState.runs].
+  BackgroundState get background;
+
+  /// Starts it once more, after it has stopped.
+  void tryBackgroundAgain();
 
   /// Sends what [preview] shows to everyone in the call, in place of the camera that was on
   /// before. Only the person may ask for this. Throws a [CallException] if it can't.
@@ -89,6 +107,18 @@ abstract interface class CameraPreview {
   /// Whether there is anything to see yet.
   ValueNotifier<bool> get hasPicture;
 
+  /// What is behind the person here.
+  abstract Behind behind;
+
+  /// Null if the picture is always as the camera gives it.
+  ValueListenable<BackgroundState>? get background;
+
+  void tryBackgroundAgain();
+
+  /// Whether others see the same camera already, maybe with something else behind the
+  /// person.
+  bool get isInUse;
+
   Future<void> turnAround();
 
   /// Turns the camera off, unless it is being sent by now.
@@ -119,6 +149,10 @@ enum CameraSign {
   /// Its encryption is being checked.
   checking,
   shown,
+
+  /// This person's own one is on, but nobody gets it: what is behind them doesn't run. See
+  /// [Cameras.background].
+  heldBack,
 
   /// It did not pass the check for 5 seconds. Its picture stays away.
   problem,

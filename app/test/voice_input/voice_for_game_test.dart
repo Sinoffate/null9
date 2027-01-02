@@ -97,6 +97,39 @@ void main() {
     });
   }
 
+  test('says why the person is muted, until they unmute themselves', () {
+    run(byKey, (time) {
+      expect(input.mutedBecause, isNull);
+      input.useForGame(gameByVoice, why: 'Valheim started');
+      time.flushMicrotasks();
+      expect(input.mutedBecause, 'Valheim started');
+      expect(input.notice, contains('because Valheim started'));
+
+      // The next call starts the same way.
+      calls.leave();
+      time.flushMicrotasks();
+      input.join(access);
+      time.flushMicrotasks();
+      expect(input.mutedBecause, 'Valheim started');
+
+      calls.setMuted(false);
+      time.flushMicrotasks();
+      expect((input.mutedBecause, input.notice), (null, null));
+      calls.setMuted(true);
+      time.flushMicrotasks();
+      expect(input.mutedBecause, isNull);
+    });
+  });
+
+  test('gives no reason to someone who muted themselves', () {
+    run(byKey, (time) {
+      calls.setMuted(true);
+      input.useForGame(gameByVoice, why: 'Valheim started');
+      time.flushMicrotasks();
+      expect(input.mutedBecause, isNull);
+    });
+  });
+
   test('someone who is muted stays so, and hears nothing about it', () {
     run(byKey, (time) {
       calls.setMuted(true);

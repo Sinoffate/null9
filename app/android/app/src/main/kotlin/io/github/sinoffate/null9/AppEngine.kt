@@ -1,8 +1,10 @@
 package io.github.sinoffate.null9
 
 import android.content.Context
+import android.content.pm.PackageManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * The one Flutter engine of the app. The screen and [BackgroundService] share it, so that
@@ -60,12 +62,21 @@ object AppEngine {
         links = LinkChannel(messenger)
         widgets = madeWidgets
         ClipboardChannel(context, messenger)
+        InstalledByChannel(context, messenger)
         starts = StartChannel(messenger)
         MicrophoneChannel(context, messenger)
         SecurityKeyChannel(context, messenger)
         SmartCardChannel(context, messenger)
         ToneChannel(messenger)
         VoiceChannel(messenger)
+        MethodChannel(messenger, "null9/device").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isTv" -> result.success(
+                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK),
+                )
+                else -> result.notImplemented()
+            }
+        }
         made.addEngineLifecycleListener(
             object : FlutterEngine.EngineLifecycleListener {
                 override fun onPreEngineRestart() {}

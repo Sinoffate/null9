@@ -66,11 +66,12 @@ Future<void> chooseSpeaker(String name) async {
 }
 
 /// Adds a speaker that no microphone hears, until the test ends.
-Future<void> addSpeaker(String name) async {
+Future<void> addSpeaker(String name, {int channels = 2}) async {
   final module = await _pactl([
     'load-module',
     'module-null-sink',
     'sink_name=$name',
+    'channels=$channels',
   ]);
   addTearDown(() => _pactl(['unload-module', module]));
 }

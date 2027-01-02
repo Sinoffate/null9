@@ -61,6 +61,11 @@ The first version of the app, for testing calls between a few people.
   permissions" in the server settings. Null9 says first what they will be able to do there and
   whom they will rank above. Whoever makes a temporary channel can get such a role in it by
   itself. The person who runs the server has to update it first.
+- Choose for each role who can remove, time out, mute, move or whisper to its people, and which
+  other roles may hand it out. You can also let a role have a permission without giving it to
+  others. All of it is on the page of the role. Before others can hand out more than now, Null9
+  asks. The person who runs the server has to update it first, and nothing changes until you
+  choose something.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -78,7 +83,7 @@ The first version of the app, for testing calls between a few people.
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Close a group of channels with a press on its heading, and open it again the same way. Null9
-  remembers it on this device. A closed group still shows the channel you have open and the
+  remembers it on all your devices. A closed group still shows the channel you have open and the
   call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -121,6 +126,11 @@ The first version of the app, for testing calls between a few people.
   Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Use the same settings on all your devices. Your look, your themes, the interface you picked and
+  similar choices follow your account to every computer and phone where you sign in. The
+  microphone, hotkeys and privacy choices stay on each device, and so do the pictures in
+  themes. Turn it off for a device in Null9 settings, under Account. The person who runs the
+  server has to update it first.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
 - See the themes that people shared on a server, and share yours there, with "Themes on" at
@@ -238,9 +248,10 @@ The first version of the app, for testing calls between a few people.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
-- Watch up to four shared screens and streams at once. Click one to make it large, or open
-  each in a window of its own. If your connection is too slow for all of them, some pause so
-  that your call stays clear.
+- Watch up to 15 shared screens and streams at once. Those that you scroll out of sight don't use
+  your connection. Click one to make it large, or open each in a window of its own. If your
+  connection is too slow for all of them, some pause so that the rest stays clear. The person
+  who runs the server has to update it first.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -296,9 +307,12 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- The Android app also installs on an Android TV, stands in the TV's menu and works with the
+  remote. A large view for the couch comes later.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On

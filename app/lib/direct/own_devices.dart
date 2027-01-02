@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
+import '../own_login/models.dart';
 import '../permissions/names.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -255,8 +256,8 @@ Future<void> showStartOver(
           'of yours confirmed this one.',
       action: 'Start over',
       purpose: CardPurpose.startOver,
-      onAction: (password, proof) =>
-          direct.startOver(password: password, proof: proof),
+      aim: LoginAim.startOver,
+      onAction: (who, proof) => direct.startOver(who, proof: proof),
     ),
   );
 }
@@ -534,6 +535,19 @@ class DirectNotes extends StatelessWidget {
   /// The conversation on screen, which has its own warning.
   final DirectChat? open;
   final void Function(DirectChat chat) onChat;
+
+  /// Changes when there is something else to say.
+  static Object? newsOf(Session session) => switch (session.direct) {
+    final direct? => [
+      for (final chat in direct.chats)
+        if (chat.hold is HoldOwnDevice) chat.key,
+      for (final OwnDevice(:sessionId, :state) in direct.ownDevices)
+        (sessionId, state),
+      for (final copy in direct.copies) (copy.sessionId, copy.state),
+      direct.backup.state,
+    ].join(),
+    null => null,
+  };
 
   @override
   Widget build(BuildContext context) {
