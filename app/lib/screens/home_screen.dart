@@ -23,6 +23,7 @@ import '../files/attach_files.dart' show ScreenshotTaker;
 import '../channel_copy/channel_copies.dart';
 import '../channel_copy/save_copy_dialog.dart';
 import '../call_signs/call_signs.dart';
+import '../call_signs/knocks.dart';
 import '../control/commands.dart';
 import '../control/program_news.dart';
 import '../control/programs.dart';
@@ -269,6 +270,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<KnockNews> _fromKnocks;
+  late final StreamSubscription<String> _toChannels;
   final _pokes = ReceivedPokes();
   bool _isPokedOpen = false;
   late final OfferedBadges _offers;
@@ -466,6 +469,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _say(news.words);
       if (news.hasSound) widget.app.sayHandUp?.call();
     });
+    _fromKnocks = _session.knocks.news.listen(_onKnock);
+    _toChannels = widget.notifications.openedChannels.listen(_showVoice);
     if (_hotkeys case final hotkeys?) {
       _whispers = Whispers(
         _session,
@@ -695,6 +700,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _normally(() => _openStream(running));
   }
 
+  void _onKnock(KnockNews news) {
+    if (!mounted) return;
+    final telling = widget.app.streamerMode.knocks;
+    final isNamed = telling == KnockTelling.everything;
+    switch (news) {
+      case SomeoneKnocks(:final knock):
+        // Others may hear the sound and a screen reader too.
+        if (telling == KnockTelling.nothing) return;
+        _say(isNamed ? '${knock.name} knocks' : 'Someone knocks');
+        widget.app.sayKnock?.call();
+      case WasLetIn(:final channel, :final by):
+        if (_session.channel?.id == channel.id && _isChannelOpen) {
+          return _say('$by let you in');
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isNamed ? '$by let you in to ${channel.name}' : 'You were let in',
+            ),
+            action: SnackBarAction(
+              label: 'Show',
+              onPressed: () => _showVoice(channel.id),
+            ),
+          ),
+        );
+    }
+  }
+
+  /// Shows a voice channel of any server, and joins nothing.
+  void _showVoice(String channelId) {
+    final channel = _session.loadedChannel(channelId);
+    final serverId = _session.serverIdOf(channelId);
+    if (!mounted || channel == null || serverId == null) return;
+    if (serverId != _session.serverId) _session.selectServer(serverId);
+    _isNormalForNow = true;
+    _open(channel);
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -898,6 +941,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTasks.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromKnocks.cancel());
+    unawaited(_toChannels.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _starter.removeListener(_onStarter);
     _pokes.dispose();
