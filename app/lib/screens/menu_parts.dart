@@ -61,7 +61,8 @@ class MenuRow extends StatelessWidget {
   final String? sign;
   final VoidCallback? onPressed;
 
-  /// What someone can type to do the same.
+  /// What someone can type to do the same. Left out where a phone with large text has no room
+  /// for it beside [text].
   final String? typed;
 
   /// Shown in the colour of warnings.
@@ -73,6 +74,10 @@ class MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final danger = context.palette.danger;
+    final hasRoom =
+        MediaQuery.sizeOf(context).width /
+            MediaQuery.textScalerOf(context).scale(1) >=
+        300;
     return MenuItemButton(
       style: isHarmful
           ? MenuItemButton.styleFrom(
@@ -92,7 +97,7 @@ class MenuRow extends StatelessWidget {
             color: context.palette.warning,
           ),
         ),
-        (_, final typed?) => Text(
+        (_, final typed?) when hasRoom => Text(
           typed,
           style: TextStyle(fontSize: 13, color: context.palette.muted),
         ),
