@@ -188,7 +188,7 @@ impl Session {
                 (Command::Look(is_wanted), Some(share)) if share.is_in_part() => {
                     self.previews.look(is_wanted);
                 }
-                (Command::Apps(names), Some(_)) if may_have_apps => self.apps.set(&names),
+                (Command::Apps(apps), Some(_)) if may_have_apps => self.apps.set(apps),
                 (Command::CheckAgain, Some(_)) if may_have_apps => self.apps.try_again(),
                 (Command::Cover(None), Some(share)) if !share.is_stream() => share.uncover(),
                 (Command::Cover(Some(covering)), Some(share)) if !share.is_stream() => {
@@ -274,7 +274,7 @@ impl Session {
             self.reporter(),
         );
         let _ = self.share.set(share);
-        self.apps.set(&settings.apps);
+        self.apps.set(settings.apps.clone());
         let session = self.clone();
         thread::spawn(move || {
             let share = || session.share.get().expect("it is set before this thread starts");

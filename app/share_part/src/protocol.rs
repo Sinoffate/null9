@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::apps;
+use crate::apps::{self, CoveringApp};
 use crate::area::Area;
 use crate::previews::LONGEST;
 
@@ -86,9 +86,8 @@ pub enum Command {
     /// Make each preview of the whole screen, as it was captured, or of what viewers see again. The
     /// person draws the frame on it. Only for a share in part.
     Look(bool),
-    /// Let nothing of the screen out while a window of one of these apps is open on it. Each one is the
-    /// name of a program's file. Only for a whole screen on Windows, also if only a part of it is shared.
-    Apps(Vec<String>),
+    /// Let nothing of the screen out while a window of one of these apps is open on it. Only for a whole screen on Windows, also if only a part of it is shared.
+    Apps(Vec<CoveringApp>),
     /// Go on after [`Report::Unchecked`], once a check works and nothing was open for a while.
     CheckAgain,
     /// The app is still there.
@@ -119,7 +118,7 @@ impl Command {
             }
             Command::Preview(Some(size)) => size.makes_sense(),
             Command::Area(area) => area.makes_sense(),
-            Command::Apps(names) => apps::make_sense(names),
+            Command::Apps(apps) => apps::make_sense(apps),
             Command::Cover(Some(Covering { picture: Some(size), .. })) => size.makes_sense(),
             Command::Encoders
             | Command::Cover(_)
@@ -167,7 +166,7 @@ pub struct Settings {
     pub in_part: bool,
     /// As in [`Command::Apps`], from the first picture on.
     #[serde(default)]
-    pub apps: Vec<String>,
+    pub apps: Vec<CoveringApp>,
 }
 
 impl Settings {
@@ -614,12 +613,15 @@ mod tests {
 
     #[test]
     fn reads_which_apps_cover_the_screen() {
-        let names = vec!["Mail.exe".to_string(), "Passwords.exe".into()];
-        let list = r#"["Mail.exe","Passwords.exe"]"#;
+        let names = vec![CoveringApp { file: "olk.exe".into(), name: "Mail".into() }];
+        let list = r#"[{"file":"olk.exe","name":"Mail"}]"#;
         assert_eq!(read(&format!(r#"{{"n":1,"do":{{"apps":{list}}}}}"#)), Ok(Command::Apps(names)));
         assert_eq!(read(r#"{"n":1,"do":{"apps":[]}}"#), Ok(Command::Apps(vec![])));
         assert_eq!(read(r#"{"n":1,"do":"check_again"}"#), Ok(Command::CheckAgain));
-        assert_eq!(read(r#"{"n":1,"do":{"apps":["C:\\Mail.exe"]}}"#), Err(Refused));
+        assert_eq!(
+            read(r#"{"n":1,"do":{"apps":[{"file":"C:\\olk.exe","name":"Mail"}]}}"#),
+            Err(Refused)
+        );
         let [_, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
         let with = |more: &str| {
             let line = start.replace(r#""name""#, &format!(r#"{more}"apps":{list},"name""#));

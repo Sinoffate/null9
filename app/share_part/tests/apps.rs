@@ -47,7 +47,7 @@ impl Sharer {
             App::run(example("made_up_wall").env("WALL", &wall).env("BEHIND", behind.to_string()));
         let mut sharer = Self { app, viewer, wall, seen };
         sharer.app.say(json!({ "start": { "name": NAME, "cursor": true, "limits": limits(180),
-            "what": { "screen": 0 }, "apps": ["Mail.exe"] } }));
+            "what": { "screen": 0 }, "apps": [{ "file": "olk.exe", "name": "Mail" }] } }));
         if !found.is_empty() {
             sharer.app.expect(json!({ "is": "app_open", "app": 0 }));
         }
@@ -155,8 +155,8 @@ async fn takes_another_list_at_any_time() {
     sharer.app.say(json!({ "apps": [] }));
     sharer.find(" unknown");
     sharer.viewer.sees_more().await;
-    sharer.app.say(json!({ "apps": ["Other.exe"] }));
+    sharer.app.say(json!({ "apps": [{ "file": "other.exe", "name": "Other" }] }));
     sharer.app.expect(json!({ "is": "app_open", "app": null }));
-    sharer.app.write(json!({ "apps": ["C:\\Other.exe"] }));
+    sharer.app.write(json!({ "apps": [{ "file": "C:\\other.exe", "name": "Other" }] }));
     sharer.app.expect(json!({ "is": "ended", "why": "not_understood" }));
 }

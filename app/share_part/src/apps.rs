@@ -4,6 +4,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
+
 use crate::protocol::Report;
 
 /// How long nothing goes out after the last sign of such an app. Windows fades windows out. In the
@@ -20,29 +22,43 @@ const LONGEST_NAME: usize = 255;
 /// all the time.
 const NEVER: [&str; 2] = ["explorer.exe", "applicationframehost.exe"];
 
+/// The longest name of an app that fits on the sign.
+const LONGEST_WORDS: usize = 100;
+
+/// An app that covers the screen.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoveringApp {
+    /// The name of its program's file, and never a path: many programs move to another folder with each
+    /// update, and would go out from then on.
+    pub file: String,
+    /// What the person calls it. It is only for the sign on their own screen.
+    pub name: String,
+}
+
 /// The apps to look for, from the app to the thread that captures.
 #[derive(Default)]
 pub struct List(Mutex<Wishes>);
 
 #[derive(Default)]
 struct Wishes {
-    names: Vec<String>,
+    apps: Vec<CoveringApp>,
     is_new: bool,
     try_again: bool,
 }
 
 impl List {
     /// Looks for these from now on.
-    pub fn set(&self, names: &[String]) {
+    pub fn set(&self, apps: Vec<CoveringApp>) {
         let mut wishes = self.wishes();
-        wishes.names = names.iter().map(|name| name.to_lowercase()).collect();
+        wishes.apps = apps;
         wishes.is_new = true;
     }
 
-    /// The names in small letters, if they changed since the last call.
-    pub fn changed(&self) -> Option<Vec<String>> {
+    /// The apps, if they changed since the last call.
+    pub fn changed(&self) -> Option<Vec<CoveringApp>> {
         let mut wishes = self.wishes();
-        std::mem::take(&mut wishes.is_new).then(|| wishes.names.clone())
+        std::mem::take(&mut wishes.is_new).then(|| wishes.apps.clone())
     }
 
     /// The person wants to go on after the check failed.
@@ -66,16 +82,28 @@ pub struct Apps<'a> {
     pub tell: &'a dyn Fn(Report),
 }
 
-/// Whether the app may ask for these. Each one is the name of a program's file, and never a path: many
-/// programs move to another folder with each update, and would go out from then on.
-pub fn make_sense(names: &[String]) -> bool {
-    names.len() <= MOST
-        && names.iter().all(|name| {
-            !name.is_empty()
-                && name.encode_utf16().count() <= LONGEST_NAME
-                && !name.contains(['\\', '/', ':', '\0'])
-                && !NEVER.contains(&name.to_lowercase().as_str())
+/// Whether the app may ask for these.
+pub fn make_sense(apps: &[CoveringApp]) -> bool {
+    apps.len() <= MOST
+        && apps.iter().all(|CoveringApp { file, name }| {
+            !file.is_empty()
+                && file.encode_utf16().count() <= LONGEST_NAME
+                && !file.contains(['\\', '/', ':', '\0'])
+                && !NEVER.contains(&file.to_lowercase().as_str())
+                && name.encode_utf16().count() <= LONGEST_WORDS
+                && !name.contains('\0')
         })
+}
+
+/// What the sign on the person's own screen says.
+pub fn words_for(sign: Sign, apps: &[CoveringApp]) -> [String; 2] {
+    let why = match sign {
+        Sign::App(app) if let Some(app) = apps.get(app) => {
+            format!("Because {} is open on the screen you share", app.name)
+        }
+        _ => "Because Windows does not say whose window is open on it".into(),
+    };
+    ["Viewers see the pause card".into(), why]
 }
 
 /// A reason to let nothing out.
@@ -189,6 +217,14 @@ impl Gate {
     /// The new capture has begun, and nothing is left of the old one.
     pub fn open(&mut self) {
         self.state = State::Open;
+    }
+
+    /// What was found last, while nothing goes out because of it.
+    pub fn sign(&self) -> Option<Sign> {
+        match self.state {
+            State::Held { sign, .. } => Some(sign),
+            State::Open | State::Stopped => None,
+        }
     }
 
     /// What to tell the app, if that changed. `is_out` says whether a picture went out just now.
@@ -320,10 +356,14 @@ mod tests {
         assert!(!told(false, true, Now::Gone));
     }
 
+    fn app(file: &str) -> CoveringApp {
+        CoveringApp { file: file.into(), name: "Mail & more".into() }
+    }
+
     #[test]
     fn takes_only_names_of_files() {
         let take =
-            |names: &[&str]| make_sense(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
+            |files: &[&str]| make_sense(&files.iter().map(|file| app(file)).collect::<Vec<_>>());
         assert!(take(&[]));
         assert!(take(&["Passwords.exe", "Почта.exe"]));
         for wrong in ["", "C:\\a.exe", "a/b.exe", "a:b", "Explorer.EXE", "ApplicationFrameHost.exe"]
@@ -333,16 +373,28 @@ mod tests {
         assert!(!take(&[&"a".repeat(256)]));
         assert!(take(&["a.exe"; MOST]));
         assert!(!take(&["a.exe"; MOST + 1]));
+        let long = CoveringApp { file: "a.exe".into(), name: "a".repeat(101) };
+        assert!(!make_sense(&[long]));
+    }
+
+    #[test]
+    fn the_sign_says_which_app_it_is() {
+        let apps = [app("a.exe")];
+        let [_, why] = words_for(Sign::App(0), &apps);
+        assert_eq!(why, "Because Mail & more is open on the screen you share");
+        let [_, why] = words_for(Sign::Unknown, &apps);
+        assert!(why.contains("does not say"));
+        assert_eq!(words_for(Sign::App(1), &apps)[1], why);
     }
 
     #[test]
     fn hands_over_each_wish_once() {
         let list = List::default();
         assert_eq!(list.changed(), None);
-        list.set(&["Mail.EXE".into()]);
-        assert_eq!(list.changed(), Some(vec!["mail.exe".into()]));
+        list.set(vec![app("Mail.EXE")]);
+        assert_eq!(list.changed(), Some(vec![app("Mail.EXE")]));
         assert_eq!(list.changed(), None);
-        list.set(&[]);
+        list.set(vec![]);
         assert_eq!(list.changed(), Some(vec![]));
         assert!(!list.wants_again());
         list.try_again();

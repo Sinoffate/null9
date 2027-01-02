@@ -683,7 +683,10 @@ async fn never_shows_an_app_that_comes_and_goes() {
         let mut app = run();
         // Another app is on the list too, and counts by its place.
         let mut command = start_with(json!({ "screen": 0 }), encoder);
-        command["start"]["apps"] = json!(["Null9-not-there.exe", comer.name()]);
+        command["start"]["apps"] = json!([
+            { "file": "Null9-not-there.exe", "name": "Not there" },
+            { "file": comer.name(), "name": "Comes and goes" },
+        ]);
         app.say(command);
         join_once_chosen(&mut app, &room);
         comer.start();
@@ -729,7 +732,7 @@ async fn shares_a_screen_as_before_while_no_chosen_app_is_open() {
     let flicker = window.flicker(stop.clone());
     let mut app = run();
     let mut command = start_with(json!({ "screen": 0 }), "card");
-    command["start"]["apps"] = json!(["Null9-not-there.exe"]);
+    command["start"]["apps"] = json!([{ "file": "Null9-not-there.exe", "name": "Not there" }]);
     app.say(command);
     join_once_chosen(&mut app, &room);
     app.wait(3).await;

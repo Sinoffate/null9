@@ -36,7 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
-use crate::apps::{Failed, Now, Sign, Told};
+use crate::apps::{CoveringApp, Failed, Now, Sign, Told};
 
 /// What Windows tells about by itself: a window shows, hides, moves, or comes back from another
 /// desktop or the taskbar. Some are there for less time than one picture.
@@ -111,7 +111,8 @@ struct Program {
 
 /// Stays on the thread that made it, because Windows hands the events to that one.
 pub struct Guard {
-    names: Vec<String>,
+    /// The names of their files, in small letters.
+    files: Vec<String>,
     hooks: Vec<HWINEVENTHOOK>,
     programs: HashMap<u32, Program>,
     /// Whose the windows of each thread were at the last check.
@@ -140,10 +141,10 @@ impl Drop for RealPixels {
 }
 
 impl Guard {
-    /// Looks for programs whose files have these names, in small letters.
-    pub fn new(names: Vec<String>) -> Result<Self, Failed> {
+    /// Looks for windows of these.
+    pub fn new(apps: &[CoveringApp]) -> Result<Self, Failed> {
         let mut guard = Self {
-            names,
+            files: apps.iter().map(|app| app.file.to_lowercase()).collect(),
             hooks: vec![],
             programs: HashMap::new(),
             threads: HashMap::new(),
@@ -282,7 +283,7 @@ impl Guard {
             return Whose::Desktop;
         }
         let name = name.to_owned();
-        self.names.iter().position(|app| *app == name).map_or(Whose::Other, Whose::App)
+        self.files.iter().position(|app| *app == name).map_or(Whose::Other, Whose::App)
     }
 
     /// Nothing if Windows doesn't say.

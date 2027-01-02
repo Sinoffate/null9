@@ -1,6 +1,7 @@
 //! Captures with Windows' own means, and encodes on the graphics card. card.cc does the work.
 
 mod guard;
+mod sign;
 
 use std::ffi::c_void;
 use std::ptr::{NonNull, null};
@@ -12,7 +13,7 @@ use livekit::webrtc::prelude::{I420Buffer, VideoBuffer};
 use windows_sys::Win32::Foundation::RECT;
 
 use super::{Picture, Ruled, Show, Wanted, number_of};
-use crate::apps::{Apps, Failed, Gate};
+use crate::apps::{Apps, CoveringApp, Failed, Gate};
 use crate::area::{Area, Scope};
 use crate::cover::Mark;
 use crate::previews::{LONGEST, Previews, Small, fit};
@@ -20,6 +21,7 @@ use crate::protocol::{Encoder, Format, PreviewSize, Settings, What, Why};
 use crate::rebuild::Rebuilder;
 use crate::zoom::{Part, Zoom};
 use guard::Guard;
+use sign::Shown;
 
 // As in card.h.
 const PROCESSOR: i32 = 0;
@@ -269,29 +271,43 @@ struct Watch<'a> {
     gate: Gate,
     /// Nothing if it could not start, and then no check works.
     guard: Option<Guard>,
-    has_names: bool,
+    watched: Vec<CoveringApp>,
+    /// What viewers get now.
+    is_covered: bool,
+    shown: Option<Shown>,
 }
 
 impl<'a> Watch<'a> {
     fn new(apps: &'a Apps<'a>) -> Self {
-        Self { apps, gate: Gate::default(), guard: None, has_names: false }
+        Self {
+            apps,
+            gate: Gate::default(),
+            guard: None,
+            watched: vec![],
+            is_covered: false,
+            shown: None,
+        }
     }
 
     /// Hears what the person wants. True if it is time for a new capture.
     fn begin_turn(&mut self) -> bool {
         let now = Instant::now();
         let wants_again = self.apps.list.wants_again();
-        if let Some(names) = self.apps.list.changed() {
-            self.has_names = !names.is_empty();
+        if let Some(apps) = self.apps.list.changed() {
+            self.watched = apps;
             // The old one first, because both hear of the same windows.
             self.guard = None;
-            self.guard = if self.has_names { Guard::new(names).ok() } else { None };
+            self.guard =
+                if self.watched.is_empty() { None } else { Guard::new(&self.watched).ok() };
+            // It can say something else now.
+            self.shown = None;
             self.gate.try_again(now);
         } else if wants_again {
             self.gate.try_again(now);
         }
         let is_over = self.gate.is_over(now);
         if is_over {
+            self.shown = None;
             self.gate.open();
         }
         is_over
@@ -299,17 +315,26 @@ impl<'a> Watch<'a> {
 
     /// Without any app, nobody pays for the checks.
     fn is_needed(&self) -> bool {
-        self.has_names || !self.gate.is_open()
+        !self.watched.is_empty() || !self.gate.is_open()
     }
 
     /// Whether what was captured until now may go out.
     fn passes(&mut self, screen: Option<RECT>) -> bool {
         let found = match &mut self.guard {
             Some(guard) => guard.look(screen),
-            None if self.has_names => Err(Failed),
+            None if !self.watched.is_empty() => Err(Failed),
             None => Ok(None),
         };
-        self.gate.passes(found, Instant::now())
+        let passes = self.gate.passes(found, Instant::now());
+        // Until then, it would not be true.
+        let sign = self.gate.sign().filter(|_| self.is_covered);
+        self.shown = match (sign, screen) {
+            (Some(sign), Some(screen)) => {
+                Shown::next(self.shown.take(), sign, &self.watched, screen)
+            }
+            _ => None,
+        };
+        passes
     }
 
     fn tell(&mut self, is_out: bool) {
@@ -526,6 +551,7 @@ impl super::Source for super::Desktop {
                 }
                 None => SmallWanted::default(),
             };
+            taker.watch.is_covered = wanted.cover.is_some();
             (taker.scope, taker.small) = (wanted.scope, small);
             drawn = Drawn::next(drawn, &wanted, taker.captured);
             // Nobody needs to know where the mouse is at other times.

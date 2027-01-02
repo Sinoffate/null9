@@ -31,7 +31,7 @@ impl Source for MadeUp {
         let mut waiting = VecDeque::new();
         let mut was_covered = false;
         let mut gate = Gate::default();
-        let mut names = vec![];
+        let mut watched = vec![];
         let mut seen: Option<Instant> = None;
         let mut wanted = show(None);
         for number in 0..u32::MAX {
@@ -55,7 +55,7 @@ impl Source for MadeUp {
 
             // As on Windows.
             if let Some(new) = apps.list.changed() {
-                names = new;
+                watched = new;
                 gate.try_again(now);
             }
             if apps.list.wants_again() {
@@ -70,7 +70,7 @@ impl Source for MadeUp {
                 continue;
             }
             let found = match found {
-                _ if names.is_empty() => Ok(None),
+                _ if watched.is_empty() => Ok(None),
                 Some("app") => Ok(Some(Sign::App(0))),
                 Some("unknown") => Ok(Some(Sign::Unknown)),
                 Some(_) => Err(Failed),

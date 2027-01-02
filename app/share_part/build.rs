@@ -71,7 +71,7 @@ fn build_card(native: &Path) {
             ["media_foundation.cc", "nvenc.cc", "small_picture.cc", "to_nv12.cc"]
                 .map(|name| hw.join(name)),
         )
-        .files(["card.cc", "line.cc"].map(|name| ours.join(name)))
+        .files(["card.cc", "line.cc", "sign.cc"].map(|name| ours.join(name)))
         .warnings(true)
         .extra_warnings(true)
         .warnings_into_errors(true)
