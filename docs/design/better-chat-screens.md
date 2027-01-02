@@ -86,6 +86,8 @@ The places follow [the map of the app](where-things-go.md).
 
 - **"Mark as unread"** is in the menu itself, because it is needed often. "Keep for later" is in the group "Keep", and says "Take off the list" once it is kept.
 - **The channel stays open** after "Mark as unread", and isn't read again by itself before one leaves it and comes back. Otherwise it would be read at once.
+- **If an earlier message is unread already,** the line "New" stays there, and the app says "Already unread from further up.", without "Undo".
+- **In a thread** that the person doesn't follow, marking a reply makes them follow it.
 - **Mentions** before that message don't come back. The number in yellow counts only those after it.
 - **From a private message,** the entry has "Only on this device". The same list on another device doesn't say that something is missing.
 
