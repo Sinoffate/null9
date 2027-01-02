@@ -172,8 +172,6 @@ class StreamingPanel extends StatelessWidget {
               encodingInWords(encoder, state.format),
               style: TextStyle(fontSize: 14, color: palette.listMuted),
             ),
-          if (isMeasured)
-            SendingRate(key: ValueKey(state.streamId), measure: measure),
           if (state.soundNotice case final notice?)
             Semantics(
               liveRegion: true,
@@ -182,7 +180,18 @@ class StreamingPanel extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: palette.listText),
               ),
             ),
-          StreamMicrophone(session: session),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isMeasured)
+                SendingRate(
+                  key: ValueKey(state.streamId),
+                  measure: measure,
+                  gap: 10,
+                ),
+              StreamMicrophone(session: session),
+            ],
+          ),
           Row(
             spacing: 8,
             children: [

@@ -32,6 +32,14 @@ struct Place {
   double down;
 };
 
+// The edges of what is captured, in real pixels of the whole desktop.
+struct Bounds {
+  int32_t left;
+  int32_t top;
+  int32_t right;
+  int32_t bottom;
+};
+
 // Use it from one thread at a time.
 class HdrShare {
  public:
@@ -52,6 +60,9 @@ class HdrShare {
   // Where the mouse is in what is captured, from 0 to 1 across and down. Nothing while it is hidden
   // or outside.
   virtual std::optional<Place> Mouse() const = 0;
+
+  // Where what is captured lies on the desktop. Nothing if Windows does not say.
+  virtual std::optional<Bounds> Lies() const = 0;
 
   // Windows' code for why it last failed, or 0.
   virtual int32_t failure() const = 0;

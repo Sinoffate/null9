@@ -38,10 +38,10 @@ use crate::{
     planned, players, pokes, predictions,
     presence::Present,
     quality::{self, Qualities},
-    rounds, statuses, stream_reactions, table,
+    rounds, spots, statuses, stream_reactions, table,
     talking::{self, Talkers},
     typing::{self, Typing},
-    videos, voice_state,
+    videos, voice_state, waiting,
 };
 
 type State = axum::extract::State<App>;
@@ -152,6 +152,14 @@ enum ToApp {
     },
     /// Something that the people in this device's call do together started, changed or ended.
     RoundChanged { channel_id: Uuid, round: Box<rounds::Shown> },
+    /// The waiting list of a call changed, or is over.
+    WaitingListChanged {
+        channel_id: Uuid,
+        waiting_list: Option<Arc<waiting::Shown>>,
+        /// This device is in the call, and its person just came in and has to say so.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        your_turn: bool,
+    },
     /// A prediction that this device takes part in started, changed or ended.
     PredictionChanged { server_id: Uuid, channel_id: Uuid, prediction: predictions::Shown },
     /// Another device wants to connect directly.
@@ -174,6 +182,11 @@ enum ToApp {
     PlayersNotice {
         #[serde(flatten)]
         notice: players::Notice,
+    },
+    /// A spot opened that this person stands by for.
+    SpotNotice {
+        #[serde(flatten)]
+        notice: spots::Notice,
     },
     /// The result of a vote on a game night, or a tie that this person has to decide.
     GameVoteNotice {
@@ -344,6 +357,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut predictions = app.predictions.subscribe();
     let mut signals = app.signals.subscribe();
     let mut tables = app.tables.subscribe();
+    let mut waiting_lists = app.waiting_lists.subscribe();
     let mut counters = app.counters.subscribe();
     let mut questions = app.ai.line.news.subscribe();
     let mut warnings = app.health.warnings.subscribe();
@@ -517,6 +531,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                 },
                 Ok(news) = tables.recv() => feed.show_table(news).await?,
+                news = waiting_lists.recv() => match news {
+                    Ok(news) => feed.show_waiting_list(news).await?,
+                    // One of them may have been the end of it.
+                    Err(RecvError::Lagged(_)) => feed.resync_all().await?,
+                    Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                },
                 told = rings.recv() => match told {
                     Ok(told) => if told.to.contains(&feed.wire.caller.user_id) {
                         feed.show_call(&told.call).await?;
@@ -662,6 +682,16 @@ impl Feed {
                 }
                 Ok(())
             }
+            Personal::SpotNotice { notice_id } => {
+                let mut db = self.app.db.acquire().await?;
+                let user_id = self.wire.caller.user_id;
+                let notices = spots::notices(&mut db, user_id, Some(notice_id)).await?;
+                drop(db);
+                for notice in notices {
+                    self.wire.send(&ToApp::SpotNotice { notice }).await?;
+                }
+                Ok(())
+            }
             Personal::GameVoteNotice { notice_id } => {
                 let mut db = self.app.db.acquire().await?;
                 let user_id = self.wire.caller.user_id;
@@ -680,6 +710,7 @@ impl Feed {
         let (app, user_id) = (&self.app, self.wire.caller.user_id);
         planned::tell_devices(&app.db, &app.wakes, user_id).await?;
         players::tell_devices(&app.db, &app.wakes, user_id).await?;
+        spots::tell_devices(&app.db, &app.wakes, user_id).await?;
         Ok(game_votes::tell_devices(&app.db, &app.wakes, user_id).await?)
     }
 
@@ -841,6 +872,17 @@ impl Feed {
             self.wire.send(&*news.change).await?;
         }
         Ok(())
+    }
+
+    async fn show_waiting_list(&mut self, news: waiting::News) -> Result<(), End> {
+        let device = (self.wire.caller.user_id, self.wire.caller.session_id);
+        let channel_id = news.channel_id;
+        if !self.can_view_now(news.server_id, channel_id).await? {
+            return Ok(());
+        }
+        let your_turn = news.is_turn_of(device.0) && self.app.keys.is_in_call(device, channel_id);
+        let waiting_list = news.list;
+        self.wire.send(&ToApp::WaitingListChanged { channel_id, waiting_list, your_turn }).await
     }
 
     /// Goes to whoever would get the message, apart from the person's own devices.

@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::area::Area;
 use crate::previews::LONGEST;
 
 /// Longer than any real message. A token is the longest thing in one.
@@ -79,6 +80,13 @@ pub enum Command {
     /// without [`Settings::may_zoom`], where the share part can't know the mouse's place, and while
     /// the processor encodes on Windows. Not for a stream.
     Zoom(bool),
+    /// Let only this part of the screen out from now on. Only if the share began with
+    /// [`Settings::in_part`]. Another one may only come while the share is covered, so that viewers
+    /// never see the frame move.
+    Area(Area),
+    /// Make each preview of the whole screen, as it was captured, or of what viewers see again. The
+    /// person draws the frame on it. Only for a share in part.
+    Look(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -104,12 +112,14 @@ impl Command {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
             Command::Preview(Some(size)) => size.makes_sense(),
+            Command::Area(area) => area.makes_sense(),
             Command::Cover(Some(Covering { picture: Some(size), .. })) => size.makes_sense(),
             Command::Encoders
             | Command::Cover(_)
             | Command::Format(_)
             | Command::Hold(_)
             | Command::Zoom(_)
+            | Command::Look(_)
             | Command::Preview(None)
             | Command::Measure(_)
             | Command::Alive
@@ -144,6 +154,10 @@ pub struct Settings {
     /// then leaves it to us to draw the mouse.
     #[serde(default)]
     pub may_zoom: bool,
+    /// The person wants to share only a part of the screen. Nothing of it goes out before
+    /// [`Command::Area`] says which.
+    #[serde(default)]
+    pub in_part: bool,
 }
 
 fn best_preset() -> u8 {
@@ -347,8 +361,12 @@ pub enum Report {
         #[serde(skip_serializing_if = "Option::is_none")]
         format: Option<Format>,
     },
-    /// The person chose something, or a stream has begun, and this is its size.
+    /// The person chose something, or a stream has begun, and this is its size. For a share in part,
+    /// it is the size of the whole screen.
     Chosen { width: u32, height: u32 },
+    /// The screen of a share in part has another size now. Nothing of it goes out before there is a
+    /// new [`Command::Area`].
+    Resized { width: u32, height: u32 },
     /// The recorded sound does not go along. The picture still does. If the recording failed,
     /// this comes before `Chosen`, and otherwise after `Connected`.
     NoSound { why: WhyNoSound },
@@ -491,9 +509,10 @@ mod tests {
             format: Format::H264,
             sound_without: None,
             may_zoom: false,
+            in_part: false,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"format":"av1","sound_without":77,"may_zoom":true,"in_part":true"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
@@ -501,6 +520,7 @@ mod tests {
             format: Format::Av1,
             sound_without: NonZeroU32::new(77),
             may_zoom: true,
+            in_part: true,
             ..settings
         };
         assert_eq!(
@@ -560,6 +580,16 @@ mod tests {
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
         assert_eq!(read(r#"{"n":1,"do":{"zoom":true}}"#), Ok(Command::Zoom(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"look":true}}"#), Ok(Command::Look(true)));
+        let area =
+            r#"{"n":1,"do":{"area":{"left":2,"top":4,"width":640,"height":360,"of":[1921,1080]}}}"#;
+        assert_eq!(
+            read(area),
+            Ok(Command::Area(Area { left: 2, top: 4, width: 640, height: 360, of: (1921, 1080) }))
+        );
+        for (from, to) in [("640", "641"), ("1921", "641"), (r#""left":2,"#, "")] {
+            assert_eq!(read(&area.replace(from, to)), Err(Refused), "{to}");
+        }
         assert_eq!(
             read(r#"{"n":1,"do":{"preview":{"width":1920,"height":1080}}}"#),
             Ok(Command::Preview(Some(PreviewSize { width: 1920, height: 1080 })))

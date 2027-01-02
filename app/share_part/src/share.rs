@@ -24,6 +24,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
+use crate::area::{Area, Scope};
 use crate::capture::{KeyFrames, Picture, Ruled, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::cover::{Cover, Mark};
@@ -94,8 +95,12 @@ pub struct Share {
 struct State {
     checks: Checks,
     limits: Limits,
-    /// The size that was captured first.
+    /// The size that was captured first, or that of the part that goes out.
     size: Option<(u32, u32)>,
+    /// What may go out of the screen.
+    scope: Scope,
+    /// The size of the whole screen, for a share in part.
+    screen: Option<(u32, u32)>,
     outlet: Option<Outlet>,
     /// Set while the pictures are encoded already. Otherwise the media library does it.
     encoded: Option<Encoded>,
@@ -256,6 +261,22 @@ impl State {
         }
     }
 
+    /// Takes in the size of a screen of which nothing may go out. True if it is another one than
+    /// before. The frame that the person drew then counts no more.
+    fn is_resized_to(&mut self, screen: (u32, u32)) -> bool {
+        if self.screen == Some(screen) {
+            return false;
+        }
+        self.screen = Some(screen);
+        self.scope = Scope::Nothing;
+        if self.covered.is_none() {
+            // So that nothing from before goes out later. Otherwise this comes with the next turn, and the
+            // app still waits to hear that this one is covered.
+            self.change_cover(None);
+        }
+        true
+    }
+
     /// Sends the cover as it was drawn last, if it is here.
     fn send_cover(&self) {
         if let (Some(outlet), Some(covered)) = (self.open(), &self.covered)
@@ -265,11 +286,15 @@ impl State {
         }
     }
 
-    fn send_plain(&mut self, mut picture: I420Buffer) {
+    fn send_plain(&mut self, mut picture: I420Buffer, scope: Scope) {
         let size = (picture.width(), picture.height());
         self.plain_size = Some(size);
         if self.covered.is_some() {
             return self.send_cover();
+        }
+        // It was cut before the frame moved.
+        if scope != self.scope {
+            return;
         }
         let Some(outlet) = self.open() else { return };
         let sent = shrink(size.0, size.1, self.limits.height);
@@ -348,6 +373,7 @@ impl State {
             key_frame: false,
             format,
             turn: self.turn,
+            scope: self.scope,
             cover,
             zoom: self.is_zoomed,
             light: None,
@@ -385,6 +411,7 @@ impl Share {
         limits: Limits,
         format: Format,
         with_sound: bool,
+        scope: Scope,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
         // As under "Media keys" in docs/call-keys.md.
@@ -399,6 +426,8 @@ impl Share {
             checks: Checks::default(),
             limits,
             size: None,
+            scope,
+            screen: None,
             outlet: None,
             encoded: None,
             gave_encoded: None,
@@ -422,7 +451,7 @@ impl Share {
         limits: Limits,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
-        let share = Self::new(name, limits, Format::H264, true, report);
+        let share = Self::new(name, limits, Format::H264, true, Scope::Whole, report);
         {
             let mut state = share.state();
             state.checks = Checks::of_encoded();
@@ -558,7 +587,7 @@ impl Share {
             state.add_light(frame, format, size, mark);
             return state.wanted(Instant::now());
         }
-        if let Picture::Plain(picture) = &picture {
+        if let Picture::Plain { picture, .. } = &picture {
             self.draw_cover((picture.width(), picture.height()));
         }
         if matches!(picture, Picture::Encoded { .. }) {
@@ -571,7 +600,7 @@ impl Share {
         let now = Instant::now();
         let mut state = self.state();
         let (captured, encoder, format) = match &picture {
-            Picture::Plain(picture) => {
+            Picture::Plain { picture, .. } => {
                 ((picture.width(), picture.height()), Encoder::Processor, None)
             }
             Picture::Encoded { captured, encoder, format, .. } => {
@@ -581,6 +610,10 @@ impl Share {
                 if let Some(encoded) = &mut state.encoded {
                     encoded.space.same_as_before();
                 }
+                return state.wanted(now);
+            }
+            Picture::Withheld { screen } => {
+                self.withhold(&mut state, *screen);
                 return state.wanted(now);
             }
         };
@@ -598,21 +631,62 @@ impl Share {
             self.apply(&state, false);
         }
         if state.size.is_none() {
-            // The desktop has looked at us by now, and no key or token is taken before this.
-            process::hide_memory();
-            state.size = Some(captured);
-            (self.report)(Report::Chosen { width: captured.0, height: captured.1 });
+            self.is_chosen(&mut state, captured);
         }
         match picture {
-            Picture::Plain(picture) => state.send_plain(picture),
+            Picture::Plain { picture, scope } => state.send_plain(picture, scope),
             Picture::Encoded { frame, size, time, mark, .. } if mark == state.mark() => {
                 state.send_encoded(&frame, size, true, time, now);
             }
             // It is from before a change, or the graphics card can't draw the cover.
             Picture::Encoded { .. } => state.leave_out(),
-            Picture::SameAsBefore => {}
+            Picture::SameAsBefore | Picture::Withheld { .. } => {}
         }
         state.wanted(now)
+    }
+
+    fn is_chosen(&self, state: &mut State, size: (u32, u32)) {
+        // The desktop has looked at us by now, and no key or token is taken before this.
+        process::hide_memory();
+        state.size = Some(size);
+        (self.report)(Report::Chosen { width: size.0, height: size.1 });
+    }
+
+    /// Goes on without a picture of the screen, because nothing of it may go out.
+    fn withhold(&self, state: &mut State, screen: (u32, u32)) {
+        if state.is_resized_to(screen) {
+            if state.size.is_none() {
+                self.is_chosen(state, screen);
+            } else {
+                (self.report)(Report::Resized { width: screen.0, height: screen.1 });
+            }
+        }
+        if state.covered.is_some() && state.encoded.is_none() {
+            // Nothing else brings it to those who begin to watch.
+            state.send_cover();
+        }
+    }
+
+    /// Lets only this part of the screen out from now on. False if the app may not ask for that now.
+    pub fn place(&self, area: Area) -> bool {
+        let mut state = self.state();
+        match state.scope {
+            Scope::Whole => return false,
+            // Viewers would see it move.
+            Scope::Part(_) if state.covered.is_none() => return false,
+            Scope::Part(_) | Scope::Nothing => {}
+        }
+        // Otherwise it is from before the screen changed, and the app will hear of that.
+        if state.screen == Some(area.of) {
+            state.scope = Scope::Part(area);
+            state.size = Some(area.size());
+        }
+        true
+    }
+
+    /// Whether only a part of the screen may go out.
+    pub fn is_in_part(&self) -> bool {
+        self.state().scope != Scope::Whole
     }
 
     /// Lets nothing of the screen out from now on. No pictures go out at all until

@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built.
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built, and so is the server's part of [seeing it as someone else](#see-it-as-someone-else).
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
@@ -80,6 +80,8 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **It's someone else's text:** up to 40 characters, no links, and moderators can take one off.
 - **The server keeps it** until you take it out, leave the server or delete your account.
 - **Left out:** points, thanks and rankings. People would collect them.
+
+The [server part](../server-api.md#who-can-help-with-what) is built. The app part waits for its screens.
 
 ## Come back to this later
 
@@ -169,6 +171,7 @@ stays behind the switch for [what comes after 0.5.0](https://github.com/Sinoffat
 - **Several roles at once** can be ticked, because most people have more than one.
 - **What you can't see stays hidden.** The server leaves out channels that you can't see yourself, and the page always says so, as the preview does today.
 - **Who may:** the same as today, `explain_access`, and only for roles below one's own.
+- **The server's part is built:** [a preview](../server-api.md#seeing-what-permissions-lead-to) takes several roles, and a trial run says what they would see before and after the change. The app's part waits for the screens.
 - **Left out:** looking as a certain person in this shape. "Why can they do this?" and the preview for a person stay as they are.
 
 ## A short first tour

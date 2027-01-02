@@ -128,6 +128,11 @@ without the switch "Try what comes after 0.5.0", which
   under "Hotkeys". Everyone who watches then sees the part around your mouse twice as large. It works on GNOME and KDE under
   Wayland, and on Windows while your graphics card encodes the share. Null9 settings, under "Streams", say why if it can't.
   Not for streams from OBS.
+- **Share only a part of your screen.** Choose a whole screen to share or stream, press "A part of it", and draw a frame on the
+  picture of your screen. Viewers see only what is inside it, such as your game on a very wide screen. "Move the frame" changes
+  it later, and viewers see the pause card meanwhile. The same happens when your screen changes its size, until you have
+  looked at the frame again. What opens inside the frame is seen too, such as a notification. It needs Wayland, or Windows
+  with a graphics card that encodes the share.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS have no

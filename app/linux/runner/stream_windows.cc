@@ -28,6 +28,55 @@ void with_free_context(Action action) {
   }
 }
 
+GtkWidget* only_child(GtkWidget* widget) {
+  if (!GTK_IS_CONTAINER(widget)) return nullptr;
+  g_autoptr(GList) children =
+      gtk_container_get_children(GTK_CONTAINER(widget));
+  return g_list_length(children) == 1 ? GTK_WIDGET(children->data) : nullptr;
+}
+
+struct Closed {
+  GtkWidget* view;
+  GtkWidget* picture;
+};
+
+// Frees what a closed window drew with, once nothing else holds its view.
+gboolean free_closed_cb(gpointer data) {
+  auto* closed = static_cast<Closed*>(data);
+  const auto* count =
+      reinterpret_cast<const gint*>(&G_OBJECT(closed->view)->ref_count);
+  if (g_atomic_int_get(count) > 1) return G_SOURCE_CONTINUE;
+  with_free_context([closed] {
+    g_object_unref(closed->view);
+    g_object_unref(closed->picture);
+  });
+  delete closed;
+  return G_SOURCE_REMOVE;
+}
+
+// Flutter draws on a thread of its own, which holds the view meanwhile. With
+// the window, GTK also destroys the widget that shows the picture, and Flutter
+// 3.50 then frees a lock that the other thread can still have. That ends the
+// whole app. So this takes that widget out first, and keeps it until the other
+// thread is done. Flutter's main branch frees the lock later, in
+// fl_view_renderer_opengl.cc, so a version with that doesn't need this.
+void destroy_window(GtkWidget* window) {
+  GtkWidget* view = only_child(window);
+  GtkWidget* box = only_child(view);
+  GtkWidget* picture = only_child(box);
+  if (picture == nullptr) {
+    with_free_context([window] { gtk_widget_destroy(window); });
+    return;
+  }
+  auto* closed = new Closed{GTK_WIDGET(g_object_ref(view)),
+                            GTK_WIDGET(g_object_ref(picture))};
+  with_free_context([window, box, picture] {
+    gtk_container_remove(GTK_CONTAINER(box), picture);
+    gtk_widget_destroy(window);
+  });
+  g_timeout_add(100, free_closed_cb, closed);
+}
+
 void tell(StreamWindows* self, const char* method, GtkWidget* window,
           FlValue* has_focus) {
   for (const auto& entry : self->open) {
@@ -162,6 +211,13 @@ int64_t open_window(StreamWindows* self, GtkWindow* main_window,
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
   const int64_t id = fl_view_get_id(view);
   self->open[id] = window;
+  // While the app counts as hidden it draws no more than the first picture, and
+  // closing waits for another one. This one could then not be closed.
+  GdkWindow* main_surface = gtk_widget_get_window(GTK_WIDGET(main_window));
+  if (main_surface != nullptr &&
+      is_hidden(gdk_window_get_state(main_surface))) {
+    tell_lifecycle(self, "AppLifecycleState.inactive");
+  }
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
   g_signal_connect(window, "focus-in-event", G_CALLBACK(focus_cb), self);
   g_signal_connect(window, "focus-out-event", G_CALLBACK(focus_cb), self);
@@ -210,7 +266,7 @@ void call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer data) {
         gdk_seat_ungrab(
             gdk_display_get_default_seat(gtk_widget_get_display(window)));
       }
-      with_free_context([window] { gtk_widget_destroy(window); });
+      destroy_window(window);
       // It never lost the keyboard, as far as the system knows.
       if (was_over_all && gtk_window_is_active(main_window)) {
         main_focus_cb(GTK_WIDGET(main_window), nullptr, self);

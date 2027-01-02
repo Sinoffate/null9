@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/screen_part.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/share_check/share_advice.dart';
 import 'package:null9/share_check/share_picks.dart';
@@ -55,6 +56,7 @@ void main() {
     bool offersFormats = true,
     bool mayHaveLight = false,
     bool makesWay = false,
+    bool offersPart = false,
     ShareLimits limits = const ShareLimits(),
   }) async {
     hold = Completer<void>();
@@ -81,6 +83,7 @@ void main() {
                 offersFormats: offersFormats,
                 mayHaveLight: mayHaveLight,
                 makesWay: makesWay,
+                offersPart: offersPart,
                 sendTest: sendTest,
               ),
             ),
@@ -695,5 +698,122 @@ void main() {
   testWidgets('offers no stream where OBS can not send one', (tester) async {
     await open(tester);
     expect(find.text('Stream from OBS'), findsNothing);
+  });
+
+  group('a part of the screen', () {
+    const screen = (width: 1920, height: 1080);
+    const windows = ShareSupport(
+      screens: true,
+      windows: true,
+      encodesOnCard: true,
+    );
+    final all = find.widgetWithText(ChoiceChip, 'All of it');
+    final some = find.widgetWithText(ChoiceChip, 'A part of it');
+
+    FakeCallService onWindows() => FakeCallService(shareSupport: windows)
+      ..state.value = const CallState(phase: CallPhase.inCall)
+      ..encoders = const {ShareEncoder.card: {}}
+      ..look = ScreenLook(
+        size: ValueNotifier(screen),
+        pictures: const Stream.empty(),
+        onSize: (_, _) {},
+        over: Completer<void>().future,
+      );
+
+    Future<void> openIt(WidgetTester tester, {bool offersPart = true}) => open(
+      tester,
+      startsWithEncoder: const EncoderChoice(),
+      offersPart: offersPart,
+    );
+
+    Future<void> press(WidgetTester tester, Finder what) async {
+      await tester.ensureVisible(what);
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is offered for a whole screen only', (tester) async {
+      calls = onWindows();
+      await openIt(tester);
+      expect(some, findsNothing);
+      await press(tester, find.text('Notes'));
+      expect(some, findsNothing);
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, find.text('Share Screen 1'));
+      expect(choice!.isInPart, isFalse);
+    });
+
+    testWidgets('is not offered before someone tries what comes', (
+      tester,
+    ) async {
+      calls = onWindows();
+      await openIt(tester, offersPart: false);
+      await press(tester, find.text('Screen 1'));
+      expect(some, findsNothing);
+    });
+
+    testWidgets('is drawn first, and counts for that screen only', (
+      tester,
+    ) async {
+      calls = onWindows();
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      await press(tester, find.text('Back'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, some);
+      await press(tester, find.text('Left half'));
+      await press(tester, find.text('Use this part'));
+      expect(tester.widget<ChoiceChip>(some).selected, isTrue);
+      expect(find.text('960 × 1080'), findsOneWidget);
+      await press(tester, find.text('Notes'));
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      await press(tester, some);
+      await press(tester, find.text('Right half'));
+      await press(tester, find.text('Use this part'));
+      await press(tester, find.text('Share Screen 1'));
+      expect(choice!.isInPart, isTrue);
+      expect(choice!.part, ScreenPart.rightHalf(screen));
+    });
+
+    testWidgets('needs a graphics card that encodes', (tester) async {
+      calls = onWindows()..encoders = const {};
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      expect(tester.widget<ChoiceChip>(some).onSelected, isNull);
+      expect(find.textContaining('needs a graphics card'), findsOneWidget);
+    });
+
+    testWidgets('says when the screen could not be shown', (tester) async {
+      calls = onWindows()..look = null;
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+      expect(find.textContaining('could not show your screen'), findsOneWidget);
+    });
+
+    testWidgets('comes after the question of the desktop', (tester) async {
+      calls = FakeCallService(
+        shareSupport: const ShareSupport(
+          screens: true,
+          windows: false,
+          desktopAsks: true,
+          desktopOffers: true,
+          encodesOnCard: true,
+        ),
+      );
+      await openIt(tester);
+      await press(tester, find.text('Screen 1'));
+      await press(tester, some);
+      expect(
+        find.textContaining('once your desktop has asked'),
+        findsOneWidget,
+      );
+      await press(tester, find.text('Share Screen 1'));
+      expect((choice!.isInPart, choice!.part), (true, null));
+    });
   });
 }

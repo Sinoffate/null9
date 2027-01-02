@@ -717,8 +717,8 @@ in the window, in full screen, and in the call panel of the person who shares.
 - The person who shares or streams sees without opening anything how much goes out: "Sending 4.8
   of up to 28.0 Mbps" stands below the encoder in the panel of their share or stream. The second number is the
   most that a graphics card may send now. It falls when the connection is slow, and a still picture needs far less. With
-  OBS or the processor as the encoder, only the first number is there. With [two sizes](../watch-keys.md#two-sizes), both numbers are for both together. On a
-  phone with large text, the line is left out and the details have it.
+  OBS or the processor as the encoder, only the first number is there. With [two sizes](../watch-keys.md#two-sizes), both numbers are for both together. In a
+  low window and on a phone with large text, the line is left out and the details have it.
 - Under Wayland and with the encoder of a graphics card, a program of its own sends the picture and
   [tells the app these numbers](../call-keys.md#how-the-app-and-the-share-part-talk).
 - A viewer can't see the losses between the person who shares and the server. So the panel

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../screen_part/frame_controls.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -34,6 +35,7 @@ class _CardControlsState extends State<CardControls> {
     _session.callState,
     _calls.streaming.state,
     _settings,
+    _session.shareFrame,
   ]);
 
   @override
@@ -73,81 +75,99 @@ class _CardControlsState extends State<CardControls> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _changes,
     builder: (context, _) {
+      final frame = FrameControls.of(_session);
       final card = _session.pauseCard;
-      if (!_settings.triesLater || !card.canCover) {
-        return const SizedBox.shrink();
-      }
-      final palette = context.palette;
-      if (!card.covering.isOn) {
-        final zoom = _session.shareZoom;
-        final isZoomed = zoom.now.isOn;
-        final cover = OutlinedButton.icon(
-          style: _style(palette),
-          onPressed: () => unawaited(card.cover(_settings)),
-          icon: const Icon(Icons.visibility_off_outlined, size: 18),
-          label: const Text(
-            'Cover',
-            semanticsLabel: 'Cover what you share with the pause card',
-          ),
-        );
-        if (!zoom.now.isPossible) return cover;
-        return Row(
+      // Someone may turn the setting off meanwhile, and still has to get rid of the card.
+      final hasCard = card.canCover && (_settings.triesLater || frame != null);
+      if (!hasCard) return frame ?? const SizedBox.shrink();
+      if (frame != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Expanded(child: cover),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: _style(
-                  palette,
-                  background: isZoomed ? palette.selection : null,
-                ),
-                onPressed: () => zoom.turn(isOn: !isZoomed),
-                icon: Icon(isZoomed ? Icons.zoom_out : Icons.zoom_in, size: 18),
-                label: Text(
-                  isZoomed ? 'Zoom out' : 'Zoom in',
-                  semanticsLabel: isZoomed ? 'Show viewers everything again' : 'Show viewers the part around your mouse twice as large',
-                ),
-              ),
-            ),
+            frame,
+            // The question comes first.
+            if (!card.mustStay()) _card(context.palette),
           ],
         );
       }
-      final words = switch (card.covering) {
-        Covering.shown =>
-          'Viewers see the pause card. Your microphone stays as it is.',
-        Covering.stopped =>
-          'Viewers see "Paused" and no picture. Your microphone stays as it '
-              'is.',
-        _ => 'Covering your screen',
-      };
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      return _card(context.palette);
+    },
+  );
+
+  Widget _card(Palette palette) {
+    final card = _session.pauseCard;
+    if (!card.covering.isOn) {
+      final zoom = _session.shareZoom;
+      final isZoomed = zoom.now.isOn;
+      final cover = OutlinedButton.icon(
+        style: _style(palette),
+        onPressed: () => unawaited(card.cover(_settings)),
+        icon: const Icon(Icons.visibility_off_outlined, size: 18),
+        label: const Text(
+          'Cover',
+          semanticsLabel: 'Cover what you share with the pause card',
+        ),
+      );
+      if (!zoom.now.isPossible) return cover;
+      return Row(
         spacing: 8,
         children: [
-          Semantics(
-            container: true,
-            liveRegion: true,
-            child: Text(
-              words,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: palette.listText,
+          Expanded(child: cover),
+          Expanded(
+            child: OutlinedButton.icon(
+              style: _style(
+                palette,
+                background: isZoomed ? palette.selection : null,
+              ),
+              onPressed: () => zoom.turn(isOn: !isZoomed),
+              icon: Icon(isZoomed ? Icons.zoom_out : Icons.zoom_in, size: 18),
+              label: Text(
+                isZoomed ? 'Zoom out' : 'Zoom in',
+                semanticsLabel: isZoomed
+                    ? 'Show viewers everything again'
+                    : 'Show viewers the part around your mouse twice as large',
               ),
             ),
           ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: palette.selection,
-              foregroundColor: palette.listText,
-              minimumSize: const Size(48, 44),
-            ),
-            onPressed: card.uncover,
-            icon: const Icon(Icons.visibility_outlined, size: 18),
-            label: const Text('Show my screen again'),
-          ),
         ],
       );
-    },
-  );
+    }
+    final words = switch (card.covering) {
+      Covering.shown =>
+        'Viewers see the pause card. Your microphone stays as it is.',
+      Covering.stopped =>
+        'Viewers see "Paused" and no picture. Your microphone stays as it '
+            'is.',
+      _ => 'Covering your screen',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            words,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: palette.listText,
+            ),
+          ),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: palette.selection,
+            foregroundColor: palette.listText,
+            minimumSize: const Size(48, 44),
+          ),
+          onPressed: card.uncover,
+          icon: const Icon(Icons.visibility_outlined, size: 18),
+          label: const Text('Show my screen again'),
+        ),
+      ],
+    );
+  }
 }

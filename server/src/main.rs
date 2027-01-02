@@ -584,6 +584,7 @@ fn explain(error: Error) -> String {
         | Error::SlowMode(_)
         | Error::AskedTooMuch(_)
         | Error::DeletionLimit(_) => "Too many requests.".into(),
+        Error::NewHere(_) => "Only for people who can write.".into(),
         Error::FormWrong(_) => "A form is not filled in right.".into(),
     }
 }

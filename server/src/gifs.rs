@@ -223,7 +223,7 @@ pub async fn choose(
         "SELECT count(*) FROM files
          WHERE uploader_id = $1 AND in_backup IS NULL AND message_id IS NULL AND board_id IS NULL
              AND NOT sent_direct
-             AND section_id IS NULL",
+             AND section_id IS NULL AND NOT is_save",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *tx)

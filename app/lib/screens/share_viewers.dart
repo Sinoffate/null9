@@ -108,12 +108,18 @@ class OwnSharePanel extends StatelessWidget {
                 encodingInWords(shareEncoder, shareFormat),
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
-            if (_ownShare case final share?)
-              SendingRate(
-                key: ValueKey(share.id),
-                measure: () => session.calls.detailsOf(share),
-              ),
-            StreamMicrophone(session: session),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_ownShare case final share?)
+                  SendingRate(
+                    key: ValueKey(share.id),
+                    measure: () => session.calls.detailsOf(share),
+                    gap: 8,
+                  ),
+                StreamMicrophone(session: session),
+              ],
+            ),
             CardControls(
               session: session,
               settings: CallPlaces.of(context).settings,

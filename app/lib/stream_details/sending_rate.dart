@@ -9,13 +9,15 @@ import 'detail_parts.dart';
 
 /// How much of what this person shares or streams goes out now, for the panel of it. Nothing
 /// while nobody watches, because then nothing goes out. Nothing
-/// either on a phone with large text, which has no room to spare. The details have it there.
+/// either in a low window or on a phone with large text, which have no room to spare. The
+/// details have it there. It brings the gap below it along, because it can be empty.
 class SendingRate extends StatefulWidget {
-  const SendingRate({super.key, required this.measure});
+  const SendingRate({super.key, required this.measure, required this.gap});
 
   /// Runs when this comes into view, and again when the app does. Null where it can't be
   /// measured.
   final Stream<StreamDetails?>? Function() measure;
+  final double gap;
 
   @override
   State<SendingRate> createState() => _SendingRateState();
@@ -55,17 +57,21 @@ class _SendingRateState extends State<SendingRate> {
   }
 
   bool get _hasRoom =>
-      Theme.of(context).platform != TargetPlatform.android ||
-      !hasLargeText(context);
+      MediaQuery.sizeOf(context).height >= 640 &&
+      (Theme.of(context).platform != TargetPlatform.android ||
+          !hasLargeText(context));
 
   @override
   Widget build(BuildContext context) => switch (_details) {
-    StreamDetails(:final kbps?, :final goalKbps) when _hasRoom => Text(
-      'Sending ${dataOfInWords(kbps, goalKbps)}',
-      style: TextStyle(
-        fontSize: 14,
-        color: context.palette.listMuted,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    StreamDetails(:final kbps?, :final goalKbps) when _hasRoom => Padding(
+      padding: EdgeInsets.only(bottom: widget.gap),
+      child: Text(
+        'Sending ${dataOfInWords(kbps, goalKbps)}',
+        style: TextStyle(
+          fontSize: 14,
+          color: context.palette.listMuted,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     ),
     _ => const SizedBox.shrink(),

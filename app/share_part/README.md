@@ -148,6 +148,29 @@ Limits:
 - niri with a PipeWire older than 1.4.8 says that it gives the place, and never does. The zoom then shows the middle.
 - While you type, some apps hide the mouse. The zoom then stays where it is.
 
+## A part of the screen
+
+The person draws a frame on a picture of their screen, and viewers see only what is inside it
+([#935](https://github.com/Sinoffate/null9/issues/935)). The app starts such a share with `"in_part": true`.
+
+- **Nothing goes out before there is a frame.** The share part says how large the screen is, and with `{"look": true}`
+  the previews show all of it, once a second. They go to the app only. Then
+  `{"area": {"left": 320, "top": 180, "width": 1280, "height": 720, "of": [1920, 1080]}}` lets that part out.
+- **Each picture is cut before anything else happens to it.** So no scaling, encoder or preview of what viewers see ever
+  has the rest in it. `Scope` in `src/area.rs` decides what may go out. On Windows, `card.cc` copies only
+  the part out of the picture on the graphics card. All numbers are even, because two dots share one color.
+- **`of` is the size of the screen that the person saw.** If a picture has another size, nothing of it goes out, and the frame
+  counts no more, even if the old size comes back. The app hears `resized`. Viewers then see the last picture until the app
+  covers the share.
+- **The frame only moves while the share is covered.** Otherwise the share ends, because the app is wrong. Pictures that were cut
+  before the move are thrown away, however late they come.
+- **The zoom stays inside the frame,** and so does the cover.
+- **On Windows, a line lies around the part** on the screen itself (`line.cc`). It is outside the part, and takes no clicks.
+  Under Wayland, no program can place such a line.
+
+`tests/part.rs` looks for dots from outside in what a viewer gets, also while the frame moves and with a slow capture.
+`tests/windows.rs` does it with a real screen. A new way to capture has to ask `Scope::within` for each picture.
+
 ## The test for covered shares
 
 `tests/covered.rs` looks for leaks of the [pause card](#the-pause-card). It shares a made-up screen from `examples/made_up_screen.rs`,

@@ -110,6 +110,7 @@ class FakeStreaming implements Streaming {
   ShareLimits? limits;
   final started = <(ShareSource, int, int?, int?)>[];
   bool? withSound;
+  PickPart? pickPart;
   int stops = 0;
   EncoderChoice? encoder;
 
@@ -123,7 +124,9 @@ class FakeStreaming implements Streaming {
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
+    PickPart? pickPart,
   }) async {
+    this.pickPart = pickPart;
     this.encoder = encoder;
     this.withSound = withSound;
     started.add((source, frameRate, height, maxKbps));
@@ -171,11 +174,14 @@ class FakeStreaming implements Streaming {
   }
 
   @override
+  SharedPart? sharedPart;
+
+  @override
   void zoom({required bool isOn}) =>
       showCovering(state.value.covering, zooming: isOn ? .on : .off);
 
   /// Says how far the cover is, and whether viewers see only a part.
-  void showCovering(Covering covering, {Zooming? zooming}) {
+  void showCovering(Covering covering, {Zooming? zooming, Framing? framing}) {
     final old = state.value;
     state.value = StreamState(
       phase: old.phase,
@@ -187,6 +193,7 @@ class FakeStreaming implements Streaming {
       isHeld: old.isHeld,
       covering: covering,
       zooming: zooming ?? old.zooming,
+      framing: framing ?? old.framing,
     );
   }
 
@@ -508,6 +515,7 @@ class FakeCallService implements CallService {
     Set<String>? overdue,
     Covering? covering,
     Zooming? zooming,
+    Framing? framing,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -534,6 +542,7 @@ class FakeCallService implements CallService {
       phone: phone ?? old.phone,
       covering: covering ?? old.covering,
       zooming: zooming ?? old.zooming,
+      framing: framing ?? old.framing,
     );
   }
 
@@ -553,6 +562,11 @@ class FakeCallService implements CallService {
   void zoom({required bool isOn}) => showZoom(isOn ? .on : .off);
 
   void showZoom(Zooming zooming) => _change(zooming: zooming);
+
+  @override
+  SharedPart? sharedPart;
+
+  void showFraming(Framing framing) => _change(framing: framing);
 
   /// What [canZoom] answers.
   bool zooms = true;
@@ -872,7 +886,9 @@ class FakeCallService implements CallService {
     int? maxKbps,
     bool withSound = false,
     EncoderChoice encoder = const EncoderChoice(),
+    PickPart? pickPart,
   }) async {
+    sharedPickPart = pickPart;
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
@@ -886,6 +902,22 @@ class FakeCallService implements CallService {
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
       ],
     );
+  }
+
+  /// Asks which part of a screen viewers see. Null for a share of all of it.
+  PickPart? sharedPickPart;
+
+  /// What [lookAt] shows. Null if it can't.
+  ScreenLook? look;
+
+  @override
+  Future<bool> lookAt(
+    ShareSource source,
+    Future<void> Function(ScreenLook look) show,
+  ) async {
+    final look = this.look;
+    if (look != null) await show(look);
+    return look != null;
   }
 
   /// Set while it waits for OBS.
