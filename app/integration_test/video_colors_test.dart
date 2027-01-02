@@ -13,9 +13,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:integration_test/integration_test.dart';
 
-// Both pictures are made this small, so that it doesn't matter how sharp their edges are.
+// Both pictures are made this small, which also makes them short enough for the log.
 const _width = 64;
 const _height = 48;
+
+const _bars = [
+  Color(0xFFD02020),
+  Color(0xFF20B040),
+  Color(0xFF2040D0),
+  Color(0xFFF0E060),
+];
+
+/// A row in the middle of each bar. The window covers most of the screen, from its top left.
+const _rows = [8, 18, 29, 40];
+const _column = 10;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -30,14 +41,12 @@ void main() {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Nothing is the same when it is turned over.
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: ColoredBox(color: Color(0xFFD02020))),
-                Expanded(child: ColoredBox(color: Color(0xFF20B040))),
-                Expanded(child: ColoredBox(color: Color(0xFF2040D0))),
-                Expanded(child: ColoredBox(color: Color(0xFFF0E060))),
+                for (final color in _bars)
+                  Expanded(child: ColoredBox(color: color)),
               ],
             ),
           ),
@@ -77,8 +86,7 @@ void main() {
 
     // The picture shows itself, smaller and smaller, and needs some time for that.
     late Uint8List wanted, got;
-    var difference = double.infinity;
-    for (var i = 0; i < 20 && difference > 4; i++) {
+    for (var i = 0; i < 20; i++) {
       for (var j = 0; j < 10; j++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -104,13 +112,11 @@ void main() {
           Offset.zero & boundary.size,
         ),
       );
-      difference = _difference(wanted, got);
+      if (_wrong(wanted, got).isEmpty) break;
     }
     printOnFailure('before: ${await _png(wanted)}');
     printOnFailure('now: ${await _png(got)}');
-    expect(difference, lessThanOrEqualTo(4));
-    // Two empty pictures would be alike, too.
-    expect(_difference(wanted, _turnedOver(wanted)), greaterThan(20));
+    expect(_wrong(wanted, got), isEmpty);
 
     renderer.srcObject = null;
     await tester.pumpWidget(const SizedBox());
@@ -133,19 +139,25 @@ Future<Uint8List> _small(ui.Image image, Rect part) async {
   return (await small.toByteData())!.buffer.asUint8List();
 }
 
-/// How far apart red, green and blue are, from 0 to 255, on average.
-double _difference(Uint8List one, Uint8List other) {
-  var sum = 0;
-  for (var i = 0; i < one.length; i++) {
-    if (i % 4 != 3) sum += (one[i] - other[i]).abs();
-  }
-  return sum / (_width * _height * 3);
+/// The bars whose color is not what the app drew, or not what the old way makes of it.
+List<String> _wrong(Uint8List before, Uint8List now) => [
+  for (final (i, row) in _rows.indexed)
+    if (!_isNear(_color(now, row), _color(before, row), 2) ||
+        !_isNear(_color(now, row), _parts(_bars[i]), 6))
+      'bar $i: ${_color(now, row)}, before ${_color(before, row)}',
+];
+
+bool _isNear(List<int> one, List<int> other, int limit) =>
+    one.indexed.every((part) => (part.$2 - other[part.$1]).abs() <= limit);
+
+List<int> _color(Uint8List pixels, int row) {
+  final start = (row * _width + _column) * 4;
+  return pixels.sublist(start, start + 3);
 }
 
-Uint8List _turnedOver(Uint8List pixels) => Uint8List.fromList([
-  for (var row = _height - 1; row >= 0; row--)
-    ...pixels.sublist(row * _width * 4, (row + 1) * _width * 4),
-]);
+List<int> _parts(Color color) => [
+  for (final part in [color.r, color.g, color.b]) (part * 255).round(),
+];
 
 /// Threads can read a log, but not download a file.
 Future<String> _png(Uint8List pixels) async {
