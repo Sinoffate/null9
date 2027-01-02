@@ -151,6 +151,7 @@ class DirectApp {
       news: device.news.stream,
       reconnections: _reconnections.stream,
       onProblem: problems.add,
+      onRetry: (error) => retries.add('$error'),
       ways: ways,
       isBlocked: blocked.contains,
       blocks: blocks,
@@ -193,6 +194,9 @@ class DirectApp {
   final arrived = <String>[];
   final cleared = <String>[];
   final problems = <String>[];
+
+  /// Why it had to try something again.
+  final retries = <String>[];
   final ways = FakeWays();
   final blocked = <String>{};
   final blocks = ChangeNotifier();
@@ -221,8 +225,11 @@ class DirectApp {
 
   DirectChat chatWith(Account other) => direct.chatWith(other.id);
 
-  Future<void> ready() =>
-      until(() => direct.access == DirectAccess.ready, 'it is ready');
+  Future<void> ready() => until(
+    () => direct.access == DirectAccess.ready,
+    'it is ready',
+    () => '${direct.access}, tried again after $retries',
+  );
 
   OwnDevice own(DirectApp other) => direct.ownDevices.firstWhere(
     (one) => one.sessionId == other.device.sessionId,

@@ -34,7 +34,8 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   /// [account] is whoever is signed in, and [nameOf] finds the names of others, or null.
   /// [makeDevice] answers our device for an identity, with the key that [deviceKey] keeps.
   /// [news] is everything from the server about private messages. [reconnections] fires when
-  /// a connection is back. [onProblem] gets what the person has to know. [ways] makes direct
+  /// a connection is back. [onProblem] gets what the person has to know, and
+  /// [onRetry] what went wrong before something is tried again. [ways] makes direct
   /// connections, and [isBlocked] says whom the person blocked. [blocks] fires when that may
   /// have changed.
   SyncedDirect({
@@ -51,6 +52,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     required this._isBlocked,
     required this._blocks,
     void Function(String problem)? onProblem,
+    this._onRetry,
     Future<Directory> Function() temporary = getTemporaryDirectory,
   }) : _null9 = api,
        api = api.direct,
@@ -77,6 +79,7 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
   final KnownDevices _known;
   final DirectPerson? Function(String userId) _nameOf;
   final void Function(String problem) _onProblem;
+  final void Function(Object error)? _onRetry;
   final DirectWays _ways;
   final bool Function(String userId) _isBlocked;
   final Listenable _blocks;
@@ -159,14 +162,14 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
       try {
         await work();
       } on ApiException catch (error) {
-        if (!isRefusal(error)) _tryLater();
-      } on MessageError {
+        if (!isRefusal(error)) _tryLater(error);
+      } on MessageError catch (error) {
         // Nothing changed in the file. Perhaps the disk is full, or the server gave
         // something that can't be used.
-        _tryLater(isConnected: _isConnected);
-      } on SecretStoreException {
+        _tryLater(error, isConnected: _isConnected);
+      } on SecretStoreException catch (error) {
         // It may work again in a moment.
-        _tryLater(isConnected: _isConnected);
+        _tryLater(error, isConnected: _isConnected);
       }
     }().whenComplete(() => _work.remove(running));
     _work.add(running);
@@ -243,8 +246,9 @@ class SyncedDirect extends ChangeNotifier implements DirectMessages, LineHost {
     }
   }
 
-  void _tryLater({bool isConnected = false}) {
+  void _tryLater(Object error, {bool isConnected = false}) {
     if (_isClosed) return;
+    _onRetry?.call(error);
     _setConnected(isConnected);
     if (_retry?.isActive ?? false) return;
     final seconds = min(300, 5 << min(_failures++, 6));
