@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/direct/chat_view.dart';
+import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/interfaces/app_interface.dart';
@@ -19,6 +21,7 @@ import 'package:null9/screens/stream_view.dart';
 import 'package:null9/voice_input/game_voice.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
+import '../direct/fake_direct.dart';
 import '../hotkeys/fake_held_keys_watcher.dart';
 import '../hotkeys/fake_hotkey_watcher.dart';
 import '../interfaces/fake_edge.dart';
@@ -422,6 +425,138 @@ void main() {
       find.text('No channel, stream or person has this name.'),
       findsOneWidget,
     );
+  });
+
+  group('with private messages', () {
+    late FakeDirect direct;
+    setUp(() {
+      direct = it.direct = FakeDirect();
+      it.settings.triesNext = true;
+    });
+
+    DirectChat? shown() => find.byType(ChatView).evaluate().isEmpty
+        ? null
+        : (find.byType(ChatView).evaluate().single.widget as ChatView).chat;
+
+    testDesktop('a person opens them, and is not offered where they are open', (
+      tester,
+    ) async {
+      await open(tester);
+      await ctrlK(tester);
+      await type(tester, 'tess');
+      expect(rows(tester).first, contains('Private messages, Friday raids'));
+      await enter(tester);
+      expect(find.byType(ProfileWindow), findsNothing);
+      expect(shown()?.others.single.id, 'tess');
+      // Nothing about them needs the other server.
+      expect(it.session.serverId, 's1');
+      await ctrlK(tester);
+      expect(rows(tester), [startsWith(it.session.channel!.name)]);
+      await enter(tester);
+      expect(shown(), isNull);
+      await ctrlK(tester);
+      expect(rows(tester).first, startsWith('Tess, person'));
+      await enter(tester);
+      expect(shown()?.others.single.id, 'tess');
+    });
+
+    for (final (why, prepare) in <(String, void Function())>[
+      (
+        'this device has none yet',
+        () => direct.access = DirectAccess.notApproved,
+      ),
+      (
+        'the person blocked them',
+        () => it.api.whispers = const WhisperChoices(blocked: {'tess'}),
+      ),
+      (
+        'their conversation is closed',
+        () => direct.chats = [
+          FakeChat(others: [tess], direct: direct, state: DirectState.closed),
+        ],
+      ),
+      (
+        'they refuse messages',
+        () => direct.chats = [
+          FakeChat(others: [tess], direct: direct, hold: const HoldRefused()),
+        ],
+      ),
+    ]) {
+      testDesktop('a person opens as their profile if $why', (tester) async {
+        prepare();
+        await open(tester);
+        await ctrlK(tester);
+        await type(tester, 'tess');
+        expect(rows(tester).first, contains('Profile, Friday raids'));
+        await enter(tester);
+        expect(find.byType(ProfileWindow), findsOneWidget);
+        expect(shown(), isNull);
+      });
+    }
+
+    testDesktop('unread ones are listed, the newest first', (tester) async {
+      const gone = DirectPerson(id: 'gone', name: 'Gone', username: 'gone');
+      FakeChat chat(
+        List<DirectPerson> others,
+        int day, {
+        int unread = 1,
+        String name = '',
+        DirectState state = DirectState.open,
+      }) => FakeChat(
+        others: others,
+        direct: direct,
+        isGroup: name.isNotEmpty,
+        name: name,
+        unread: unread,
+        lastAt: DateTime(2026, 1, day),
+        state: state,
+      );
+      final group = chat([tess, mako], 3, name: 'Movie night');
+      direct.chats = [
+        chat([tess], 1, unread: 2),
+        group,
+        chat([gone], 2),
+        chat([vee], 4, unread: 0),
+        chat([mako], 5)..notifies = false,
+        chat([mako, vee], 6, name: 'Win a prize', state: DirectState.request),
+      ];
+      it.api.serverList = [
+        serverWith().withChannels([
+          const Channel(
+            id: 'netcode',
+            name: 'netcode',
+            kind: ChannelKind.text,
+            permissions: all,
+          ),
+          const Channel(
+            id: 'loud',
+            name: 'loud',
+            kind: ChannelKind.text,
+            permissions: all,
+            unread: 1,
+          ),
+        ]),
+        _friday(),
+      ];
+      await open(tester);
+      await ctrlK(tester);
+      expect(rows(tester), [
+        'Movie night, group, Private group, 1 unread',
+        'Gone, person, Private messages, 1 unread',
+        startsWith('Tess, person, Private messages, '),
+        'loud, text channel, nullHybrid, 1 unread',
+      ]);
+      expect(rows(tester)[2], endsWith('2 unread'));
+      // What is read elsewhere meanwhile leaves the list.
+      direct.change(() => direct.chats.first.unread = 0);
+      await tester.pumpAndSettle();
+      expect(rows(tester), hasLength(3));
+      await type(tester, 'prize');
+      expect(rows(tester), [startsWith('Search messages')]);
+      await type(tester, 'movie');
+      await enter(tester);
+      expect(shown(), group);
+    });
   });
 
   testDesktop('a stream opens for watching', (tester) async {
