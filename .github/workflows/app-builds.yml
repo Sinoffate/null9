@@ -147,7 +147,9 @@ jobs:
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
-            output: app/build/app/outputs/flutter-apk/app-release.apk
+            output: |
+              app/build/app/outputs/flutter-apk/app-release.apk
+              app/build/app/outputs/flutter-apk/null9-android-arm64.apk
     runs-on: ${{ matrix.os }}
     # Windows takes about 45 minutes with all its tests.
     timeout-minutes: 60
@@ -390,6 +392,12 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      - name: Make the small file for most phones
+        if: matrix.name == 'Android'
+        run: |
+          cd app/build/app/outputs/flutter-apk
+          python3 -I "$GITHUB_WORKSPACE/release/small_android.py" app-release.apk null9-android-arm64.apk
+          ls -l app-release.apk null9-android-arm64.apk
       # With the app as people get it, because its size decides how long a command takes.
       - name: Test the command for scripts
         if: matrix.name != 'Android'

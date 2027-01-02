@@ -15,6 +15,10 @@ only [test versions](#test-versions), marked as pre-releases. The newest is at t
 Windows may warn about an unknown publisher, because we have no paid certificate. Check
 the download first, as described below, then choose **More info** and **Run anyway**.
 
+On Android, `null9-android-arm64.apk` is the same app in a third of the size. It fits nearly every
+phone, and the app takes it by itself when it updates. If Android says that it can't be installed,
+use `null9-android.apk`, which fits all of them.
+
 ## Test versions
 
 Test versions have the newest changes, and their faults. To get them, turn on **Get test
