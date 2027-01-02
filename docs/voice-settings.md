@@ -349,6 +349,64 @@ seconds while muted. No real microphone was tried.
 - When someone is so quiet that the strong noise removal takes them for noise, nothing is left
   to measure, and there is no hint.
 
+## Night voice
+
+Night voice makes people louder who talk softly because others sleep. The switch is behind "Microphone" in
+a call, for who tries what comes after 0.5.0. It runs on Windows and Linux, in
+`app/packages/voice_cleaner/rust/src/night.rs`. Android has no place for it yet.
+
+- **It brings a voice up to the loudness of a normal one,** by up to 26 dB. It starts with 12 dB and
+  follows how loud the person talks, by at most 8 dB a second upwards and at once downwards. It
+  never makes anyone quieter.
+- **A loud moment is held back at once.** Nothing is lifted above -4 dB, and what is louder already stays
+  as it is. So a shout is as loud as without night voice.
+- **Noise removal is gentle meanwhile,** because the strong one takes a very soft voice for noise. Who
+  keeps the noise goes on keeping it, and the saved choice never changes.
+- **A sound 12 dB quieter opens the microphone** for who opens it by talking. The lift itself is left out
+  of that measurement, or the lifted room alone would keep it open.
+- **It can't tell a fan from a voice for certain.** It lifts only for sounds that stand 12 dB out of the
+  quietest moment of the last 3 seconds. But in a pause, the room is lifted as much as the voice. When
+  it is above -48 dB then, the switch says that others hear more of the room.
+- It lasts until the person leaves the call. A lost connection and a move to another channel don't end it.
+- If it fails, the voice passes as it is, with the noise removal from before, and the call panel says so.
+
+Measured on 2027-01-01 with recordings of 30 people, the ones of the
+[noise tests](../tests/noise/README.md), through WebRTC's own sound processing with its noise removal and
+then through our part. A normal voice is at -26 dB in the microphone. The numbers say how much louder or
+quieter than that voice others get it, and for a shout, how much louder than without night voice:
+
+| Recording | Without, middle | With, middle | With, furthest away |
+| --- | --- | --- | --- |
+| 15 dB softer than normal | -14.2 dB | -1.6 dB | -3.8 dB |
+| 20 dB softer | -19.2 dB | -1.7 dB | -3.9 dB |
+| 25 dB softer | -24.6 dB | -2.3 dB | -3.9 dB |
+| 30 dB softer | -29.7 dB | -4.4 dB | -8.3 dB |
+| Real whispering | -16.6 dB | -2.7 dB | -9.2 dB |
+| 20 dB softer, beside a fan as loud as -60 dB | -20.1 dB | -2.6 dB | -4.1 dB |
+| Beside a fan as loud as -50 dB | -27.6 dB | -6.7 dB | -9.3 dB |
+| Loudest 0.1 s of a laugh, scream, angry or loud voice after soft words | | +0.0 dB | +0.2 dB |
+
+The first 5 seconds of a voice 20 dB softer were at most 3.9 dB quieter than those of a normal one. "Your
+room is not quiet" came up for no one in a quiet room, for a third of the time beside the fan at -60 dB, and
+nearly always from -55 dB on. With the setting as it comes, a voice 25 dB softer opened the microphone for
+81% of its talking, and for 99% with night voice.
+
+In an encrypted call on Linux with voices made by a program, the soft one arrived 20.6 dB quieter than the
+normal one, and 3.3 dB quieter with night voice. The normal one was no louder with it. With a steady noise
+in the room, the microphone closed after the last word and stayed closed. Nobody has tried it with a real
+microphone, neither in a quiet room nor beside a fan.
+
+Night voice and [placing people](positional-voice.md) work together. In one call on Linux, a soft voice came
+17.5 dB louder with night voice, was 4.4 dB louder on the side where the listener put it, and stayed there
+when night voice ended.
+
+**With speakers, night voice also lifts what echo removal misses at first.** In one run each, with a
+microphone that heard the speaker 12 dB quieter, the others got the echo of their own first words at -12 to
+-18 dB for about a second. Without night voice it was at -40 dB or less then. From the fourth second on, it stayed
+below -60 dB with night voice. The echo that [placing brings back](positional-voice.md#what-the-app-has-to-take-care-of)
+later came only in the run without night voice, at -35 dB, so nobody knows yet how loud night voice would
+make that one. So headphones are better for it.
+
 ## When a check calls a voice too quiet
 
 The check for bad sound asks for one sentence and looks at how loud it gets, in
@@ -429,6 +487,18 @@ detection or its noise removal.
   voice arrived after 27 to 30 ms before a sound and 29 to 30 ms during one. The first
   sound of a call was heard after about 0.75 seconds, because its track has to start. Later
   ones took about 0.16 seconds.
+
+### Typed lines
+
+A line that someone typed goes out on the same track, in a computer's voice.
+
+- The track starts again when a line comes after a sound, or a sound after a line, because the mark
+  that tells them apart belongs to the track. They never play over each other: a line waits for a
+  sound, and a sound that is pressed during a line comes right after it.
+- In real encrypted calls on Linux, with no network but the call's own, a line of 10 words was heard
+  0.84 to 0.98 seconds after Enter when it was the first, and after 0.44 to 0.51 seconds when it
+  followed another line. The goal is 2 seconds. Windows' voices were
+  [not measured in a call](https://github.com/Sinoffate/null9/issues/777).
 
 ## Voice effects
 

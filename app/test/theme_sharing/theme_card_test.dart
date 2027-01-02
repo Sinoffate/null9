@@ -10,6 +10,7 @@ import 'package:null9/files/file_list.dart';
 import 'package:null9/files/file_settings.dart';
 import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/theme/half_of_day.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/theme_file.dart';
@@ -111,6 +112,35 @@ void main() {
     expect(find.text('In use'), findsOneWidget);
     await tapOn(tester, 'Undo');
     expect(settings.themes, [mine]);
+  });
+
+  testWidgets('asks for the day or the night if there is a theme for each', (
+    tester,
+  ) async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..followsDay = true
+      ..dayFollowsSystem = false
+      ..half = HalfOfDay.day;
+    await show(tester);
+    await tapOn(tester, 'Use this theme');
+    expect(settings.themes, isEmpty);
+    await tapOn(tester, 'For the night');
+    expect(settings.themeFor(HalfOfDay.night), ember);
+    expect(settings.shownLook, Look.light);
+    expect(find.text('Lava comes at 8:00 PM.'), findsOne);
+    await tapOn(tester, 'Undo');
+    expect(settings.themeFor(HalfOfDay.night), Look.standard);
+    expect(settings.themes, isEmpty);
+
+    for (final half in HalfOfDay.values) {
+      expect(find.text('In use'), findsNothing);
+      await tapOn(tester, 'Use this theme');
+      await tapOn(tester, 'For the ${half.name}');
+    }
+    expect(find.text('In use'), findsOne);
+    expect(settings.look, Look.standard);
   });
 
   testWidgets('undo keeps a theme that was here before', (tester) async {

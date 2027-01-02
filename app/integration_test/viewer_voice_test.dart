@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart' show Room, TrackSource;
 import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/streaming.dart';
@@ -58,6 +59,9 @@ class _MixedUp implements ListenerGroup {
   @override
   void setProposals({required int epoch, required List<Uint8List> proposals}) =>
       _real.setProposals(epoch: epoch, proposals: proposals);
+  @override
+  TerminalNews open({required List<int> message}) =>
+      _real.open(message: message);
   @override
   void stop() => _real.stop();
   @override

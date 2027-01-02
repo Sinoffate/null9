@@ -7,6 +7,7 @@ import '../state/streams.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encodingInWords;
+import '../pause_card/card_controls.dart';
 import 'call_bar.dart';
 import 'call_places.dart';
 import 'encryption_sign.dart';
@@ -108,7 +109,7 @@ class StreamingPanel extends StatelessWidget {
           if (state.isHeld)
             PanelQuestion(
               title: 'Your screen is covered',
-              text: 'Your phone rang. Viewers see a black picture.',
+              text: 'Your phone rang. Viewers see "Paused" and no picture.',
               buttons: [
                 FilledButton(
                   onPressed: session.calls.goOnSharing,
@@ -177,6 +178,10 @@ class StreamingPanel extends StatelessWidget {
                 ),
               ],
             ),
+          CardControls(
+            session: session,
+            settings: CallPlaces.of(context).settings,
+          ),
           stop,
         ],
       );

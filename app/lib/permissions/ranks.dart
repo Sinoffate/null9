@@ -304,7 +304,10 @@ extension Ranks on Session {
       (channel.may('manage_channels') ||
           maySlow(channel) ||
           channel.kind == ChannelKind.voice &&
-              channel.may('change_channel_sound'));
+              (channel.may('change_channel_sound') ||
+                  triesLater &&
+                      channel.allowsVisitors != null &&
+                      channel.may('change_channel_permissions')));
 
   /// Whether someone may set the slow mode of a channel. Managing it is not enough.
   bool maySlow(Channel channel) =>
@@ -319,7 +322,10 @@ extension Ranks on Session {
 
   /// The rows of permissions that the server knows. Someone who may do everything has every
   /// permission there is, so one that they lack does not exist.
-  Iterable<PermissionGroup> get permissionRows {
+  Iterable<PermissionGroup> get permissionRows =>
+      _rows.where((row) => triesLater || row.parts.first.name != giveBadges);
+
+  Iterable<PermissionGroup> get _rows {
     final server = this.server;
     final held = server?.permissions ?? const {};
     final all =
@@ -329,7 +335,9 @@ extension Ranks on Session {
         ).thatAre(
           (permission) => switch (permission.name) {
             'use_camera' => showsCameras,
+            'invite_guests' => triesLater,
             makeEvents => triesLater,
+            'save_copies' => triesLater && (server?.hasCopies ?? false),
             // Without the screens for it, it would do nothing.
             handleReports => triesNext,
             _ => true,
@@ -343,7 +351,7 @@ extension Ranks on Session {
   /// What the permissions in [names] are called, for one place or for the whole server.
   /// Several that make up a row have its name.
   List<String> wordsFor(Set<String> names, {required bool isHere}) => [
-    for (final row in permissionRows) ...row.wordsFor(names, isHere: isHere),
+    for (final row in _rows) ...row.wordsFor(names, isHere: isHere),
   ];
 
   /// The same in a sentence, also when some of it is unknown to this version of the app.

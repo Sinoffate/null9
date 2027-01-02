@@ -13,7 +13,8 @@ void main() {
     () => Future.wait([for (final font in SceneFont.values) font.load()]),
   );
 
-  for (final interface in interfaces) {
+  // The big screen has none of its own, only what they have to say.
+  for (final interface in interfaces.where((one) => !one.isBigScreen)) {
     testDesktop('${interface.name} leads to the conversations', (tester) async {
       if (interface.isEdgeBar) FakeEdge();
       final it = await openDirect(

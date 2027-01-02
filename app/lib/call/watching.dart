@@ -6,6 +6,8 @@ import 'call_key_link.dart';
 import 'call_service.dart' show CallException;
 import 'pointing.dart';
 import 'stream_details.dart';
+import '../terminal/terminal_socket.dart';
+import '../terminal/terminals.dart';
 import 'watch_agreement.dart';
 
 export 'pointing.dart';
@@ -36,6 +38,12 @@ abstract interface class WatchServer {
 
   /// The groups of the shares of someone in a channel, as the server says.
   List<String> sharesOf(String channelId, String userId);
+
+  /// The groups of the terminals that someone shows in a channel.
+  List<String> terminalsOf(String channelId, String userId);
+
+  /// Opens the connection of one of them, or of our own. Null if there is none right now.
+  Future<TerminalSocket?> connectTerminal(String groupId);
   bool isInCall(String channelId, String userId);
 
   /// The streams in a channel by id, each with the group of its share.
@@ -55,6 +63,9 @@ abstract interface class WatchServer {
 /// Watching shares, and who watches ours. See `docs/watch-keys.md`.
 abstract interface class Watching {
   ValueListenable<WatchState> get state;
+
+  /// The terminals of our call, which go the same way.
+  Terminals get terminals;
 
   /// From now on, everything goes through [server]. Null ends all of it.
   void use(WatchServer? server);
@@ -257,6 +268,7 @@ class WatchedShare {
     this.volume = 1,
     this.volumeBefore = 1,
     this.isPaused = false,
+    this.isPausedBySharer = false,
     this.streamId,
     this.pointer,
     this.turn = PointingTurn.none,
@@ -294,6 +306,13 @@ class WatchedShare {
   /// comes back by itself.
   final bool isPaused;
 
+  /// Whether the sharer stopped the picture for now, such as while they have the pause card
+  /// up and this share can't carry it, or while their phone rings.
+  final bool isPausedBySharer;
+
+  /// Whether there is nothing to see, and the share goes on.
+  bool get isResting => isPaused || isPausedBySharer;
+
   /// The stream that this is the picture of. Null for a share that belongs to a call.
   final String? streamId;
 
@@ -304,6 +323,7 @@ class WatchedShare {
   final PointingTurn turn;
 
   (
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -333,6 +353,7 @@ class WatchedShare {
     volume,
     volumeBefore,
     isPaused,
+    isPausedBySharer,
     streamId,
     pointer,
     turn,

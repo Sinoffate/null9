@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/guests/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
 import 'package:null9/permissions/protection.dart';
@@ -53,13 +54,14 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     int? maxViewers,
     CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'previews': ?hasLinkPreviews, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
   );
 
   @override
@@ -443,6 +445,16 @@ class FakePermissionApi implements PermissionApi {
     required bool isOff,
   }) async => joinSoundsOff.add((userId, isOff));
 
+  /// The same for banners.
+  final bannersOff = <(String, bool)>[];
+
+  @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) async => bannersOff.add((userId, isOff));
+
   @override
   Future<void> setMutedInCall(
     String channelId,
@@ -493,4 +505,53 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required String toChannelId,
   }) async => _save('move $userId from $channelId to $toChannelId');
+
+  final Map<String, List<GuestPass>> passes = {};
+
+  /// Whose app shows a guest as "Someone".
+  List<String> olderApps = const [];
+
+  /// When the next pass counts from.
+  DateTime Function() now = DateTime.now;
+
+  static const guestCode = 'AAAAAAAAAAAAAAAAAAAAAA';
+
+  /// False as on a server from before guests.
+  bool knowsGuests = true;
+
+  @override
+  Future<List<GuestPass>> guestPasses(String channelId) async {
+    _note('passes $channelId');
+    if (!knowsGuests) throw const ApiException(ApiProblem.notFound, 'No.');
+    return [...?passes[channelId]];
+  }
+
+  @override
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  }) async {
+    _save(
+      'make pass $channelId, $minutes minutes, $maxUses, '
+      '${maySpeak ? 'may speak' : 'listens'}',
+    );
+    final all = passes[channelId] ??= [];
+    final pass = GuestPass(
+      id: 'pass${all.length + 1}',
+      madeBy: _server.account.id,
+      expiresAt: now().add(Duration(minutes: minutes)),
+      maxUses: maxUses,
+      maySpeak: maySpeak,
+    );
+    all.add(pass);
+    return NewGuestPass(pass: pass, code: guestCode, olderApps: olderApps);
+  }
+
+  @override
+  Future<void> endGuestPass(String channelId, String passId) async {
+    _save('end pass $channelId $passId');
+    passes[channelId]?.removeWhere((pass) => pass.id == passId);
+  }
 }

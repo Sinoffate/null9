@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/watching.dart';
+import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -21,11 +22,131 @@ CallPerson personOf(ShareDevice device) => CallPerson(
 
 String viewersInWords(int count) => count == 1 ? '1 viewer' : '$count viewers';
 
-/// What stands beside someone who shares a screen: a way to watch it, or that this person
-/// does already. Nothing if they share nothing that can be watched.
+/// What stands beside someone who shares a screen or a terminal: a way to watch it, or that
+/// this person does already. Nothing if they share nothing that can be watched.
 class WatchButton extends StatelessWidget {
   const WatchButton({
     super.key,
+    required this.session,
+    required this.channelId,
+    required this.userId,
+    this.place = SignPlace.window,
+  });
+
+  final Session session;
+  final String channelId;
+  final String userId;
+  final SignPlace place;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = _ScreenButton(
+      session: session,
+      channelId: channelId,
+      userId: userId,
+      place: place,
+    );
+    final hasTerminal =
+        session.callers(channelId)[userId]?.terminals.isNotEmpty ?? false;
+    if (!hasTerminal || !session.triesLater) return screen;
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        screen,
+        _TerminalButton(
+          session: session,
+          channelId: channelId,
+          userId: userId,
+          place: place,
+        ),
+      ],
+    );
+  }
+}
+
+class _TerminalButton extends StatelessWidget {
+  const _TerminalButton({
+    required this.session,
+    required this.channelId,
+    required this.userId,
+    required this.place,
+  });
+
+  final Session session;
+  final String channelId;
+  final String userId;
+  final SignPlace place;
+
+  @override
+  Widget build(BuildContext context) {
+    final terminals = session.calls.watching.terminals;
+    return ListenableBuilder(
+      listenable: terminals,
+      builder: (context, _) {
+        final palette = context.palette;
+        final isList = place == SignPlace.list;
+        final colour = isList ? palette.listAccent : palette.warning;
+        final name = session.nameIn(channelId, userId);
+        final isMine = userId == session.account.id;
+        final isWatched = terminals.find(channelId, userId) != null;
+        if (isMine || !isWatched && !terminals.canWatch(channelId, userId)) {
+          return Tooltip(
+            message: isMine
+                ? 'You show a terminal'
+                : '$name shows a terminal to the call',
+            child: Icon(
+              Icons.terminal,
+              size: 18,
+              color: isList ? palette.listMuted : palette.muted,
+            ),
+          );
+        }
+        final isTouch = Theme.of(context).platform == TargetPlatform.android;
+        final words = "${isWatched ? 'Watching' : 'Watch'} $name's terminal";
+        void open() => CallPlaces.of(context).watchTerminal(channelId, userId);
+        if (isList) {
+          // Beside the name there is little room, and there can be a screen too.
+          final size = isTouch ? 48.0 : 28.0;
+          return IconButton(
+            tooltip: words,
+            color: colour,
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(width: size, height: size),
+            style: const ButtonStyle(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: open,
+            icon: const Icon(Icons.terminal),
+          );
+        }
+        return OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: colour,
+            side: BorderSide(
+              color: isWatched ? const Color(0x00000000) : colour,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: Size(48, isTouch ? 48 : 28),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: open,
+          icon: const Icon(Icons.terminal, size: 15),
+          label: Text(
+            isWatched ? 'Watching' : 'Watch',
+            semanticsLabel: words,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScreenButton extends StatelessWidget {
+  const _ScreenButton({
     required this.session,
     required this.channelId,
     required this.userId,
@@ -168,7 +289,7 @@ class ViewerRows extends StatelessWidget {
       (other) => other.userId != device.userId && plain(other) == plain(device),
     );
     final name = isShared
-        ? '${device.name} (@${checks.usernameOf(device.userId) ?? device.userId})'
+        ? '${device.name} (${checks.noteOf(device.userId)})'
         : device.name;
     final same = [
       for (final other in viewers)
@@ -217,6 +338,8 @@ class _Viewer extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (checks.guestSignOf(device.userId) case final guest?)
+                  GuestMark(guest),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,

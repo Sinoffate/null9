@@ -11,6 +11,7 @@ Sender _sender(
   bool isTalking = false,
   bool isMuted = false,
   bool isSoundboard = false,
+  bool isLine = false,
   bool isSilent = false,
 }) => Sender(
   identity: identity,
@@ -22,6 +23,7 @@ Sender _sender(
       owner: keys ?? identity,
       isAudio: true,
       isSoundboard: isSoundboard,
+      isLine: isLine,
       isOpen: isOpen,
       isTalking: isTalking,
       isSilent: isSilent,
@@ -118,6 +120,7 @@ void main() {
       owner: owner,
       isAudio: false,
       isSoundboard: false,
+      isLine: false,
       isOpen: false,
       isTalking: false,
       isSilent: false,
@@ -200,6 +203,17 @@ void main() {
       (ann.isPlayingSound, ann.isTalking, ann.isEncrypted),
       (true, false, false),
     );
+  });
+
+  test('a typed line shows, and a voice never passes for one', () {
+    CallPerson ann({required bool isSoundboard}) => people([
+      me,
+      _sender('2:b', isTalking: true, isSoundboard: isSoundboard, isLine: true),
+    ])[1];
+    expect(ann(isSoundboard: true).isReadingOut, isTrue);
+    expect(ann(isSoundboard: true).isTalking, isFalse);
+    expect(ann(isSoundboard: false).isReadingOut, isFalse);
+    expect(ann(isSoundboard: false).isTalking, isTrue);
   });
 
   test('a soundboard belongs to the person whose keys it uses', () {

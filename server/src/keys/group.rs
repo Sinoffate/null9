@@ -13,9 +13,9 @@ use null9_call_keys::{
 };
 use openmls::{
     prelude::{
-        ExternalProposal, GroupId, KeyPackage, LeafNodeIndex, MlsMessageBodyIn, MlsMessageOut,
-        OpenMlsCrypto, OpenMlsProvider, ProcessedMessageContent, ProposalOrRefType, ProposalStore,
-        ProtocolMessage, PublicGroup, QueuedProposal, Sender, SenderExtensionIndex,
+        ContentType, ExternalProposal, GroupId, KeyPackage, LeafNodeIndex, MlsMessageBodyIn,
+        MlsMessageOut, OpenMlsCrypto, OpenMlsProvider, ProcessedMessageContent, ProposalOrRefType,
+        ProposalStore, ProtocolMessage, PublicGroup, QueuedProposal, Sender, SenderExtensionIndex,
         SignatureScheme, StagedCommit, VLBytes,
         tls_codec::{Deserialize as _, Serialize as _, Size as _},
     },
@@ -379,6 +379,22 @@ impl Group {
         self.proposals.insert(device, proposed);
         Ok(())
     }
+}
+
+/// Checks the outside of a sealed message, and gives the epoch it was made for. Nobody but the
+/// members can check the inside.
+pub fn sealed_epoch(group_id: Uuid, message: &[u8], most_bytes: usize) -> Result<u64> {
+    let MlsMessageBodyIn::PrivateMessage(message) = read(message, most_bytes)? else {
+        return rule("not a sealed message");
+    };
+    let message = ProtocolMessage::PrivateMessage(message);
+    if message.content_type() != ContentType::Application {
+        return rule("a sealed commit or proposal");
+    }
+    if message.group_id().as_slice() != group_id.as_bytes() {
+        return rule("a message for another group or epoch");
+    }
+    Ok(message.epoch().as_u64())
 }
 
 /// Everything that OpenMLS keeps about a group.

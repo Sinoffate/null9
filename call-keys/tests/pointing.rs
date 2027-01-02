@@ -177,7 +177,7 @@ fn it_also_ends_while_a_change_waits() {
     let new = device();
     let add = share.propose(new.identity(), &new.key_package().unwrap());
     share.keys.set_proposals(share.keys.epoch().unwrap(), &[add]).unwrap();
-    assert_eq!(share.keys.let_point(None), Err(Error::Internal), "no message in between");
+    assert_eq!(share.keys.let_point(None), Err(Error::NotAllowed), "no message in between");
     assert_eq!(share.keys.hear(&dot), Err(Error::NotAllowed));
 }
 
@@ -207,8 +207,13 @@ fn a_changed_app_cannot_choose_itself_or_send_anything_else() {
         assert_eq!(share.viewers[0].hear(&message), Err(Error::Invalid));
     }
     assert_eq!(share.viewers[0].hear(&send(&[0; 2000])), Err(Error::TooLarge));
+    // With a part that the server could read.
+    group.set_aad(b"here".to_vec());
+    let dot = group.create_message(&rogue.provider, &rogue.signer, &[1, 2, 1, 0, 0, 0, 0]);
+    assert_eq!(share.viewers[0].hear(&common::bytes(dot.unwrap())), Err(Error::NotAllowed));
     // And none of that did any harm.
-    let dot = send(&[1, 2, 1, 0, 0, 0, 0]);
+    let dot = group.create_message(&rogue.provider, &rogue.signer, &[1, 2, 1, 0, 0, 0, 0]);
+    let dot = common::bytes(dot.unwrap());
     let spot = Spot { x: 0, y: 0, pressed: false };
     assert_eq!(share.viewers[0].hear(&dot), Ok(Pointing::Dot(Some(spot))));
 }
@@ -243,9 +248,11 @@ fn a_hidden_commit_is_refused() {
 }
 
 #[test]
-fn a_whisper_has_no_pointing() {
-    let (server, speaker) = (Server::new(), device());
-    let mut whisper = Whispering::create(speaker, server.call, Uuid::new_v4()).unwrap().0;
-    assert_eq!(whisper.let_point(None), Err(Error::NotAllowed));
-    assert_eq!(whisper.hear(&[]), Err(Error::NotAllowed));
+fn whispers_and_terminals_have_no_pointing() {
+    let (server, channel) = (Server::new(), Uuid::new_v4());
+    for create in [Whispering::create, Whispering::create_for_terminal] {
+        let mut keys = create(device(), server.call, channel).unwrap().0;
+        assert_eq!(keys.let_point(None), Err(Error::NotAllowed));
+        assert_eq!(keys.hear(&[]), Err(Error::NotAllowed));
+    }
 }

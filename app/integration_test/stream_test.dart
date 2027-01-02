@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart' show TrackSource;
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/watching.dart';
@@ -143,6 +144,45 @@ void main() {
         );
         expect(sharer.own, isNull);
         expect(viewer.session.thread!.root!.id, made.id);
+      },
+      skip: withSharePart && sharePart == null,
+    );
+  }
+
+  for (final withSharePart in [false, true]) {
+    testWidgets(
+      'the pause card covers it, from the ${withSharePart ? 'share part' : 'app'}',
+      (tester) async {
+        final sharer = await person(withSharePart: withSharePart);
+        final viewer = await person();
+        final made = await stream(sharer);
+        await watch(viewer, sharer, made);
+        await viewer.pointsFor(sharer);
+        sharer.service.streaming.cover(
+          const Cover(color: CoverColor(200, 30, 90)),
+        );
+        await until('it is covered', () => stateOf(sharer).covering.isDone);
+        expect(
+          stateOf(sharer).covering,
+          withSharePart ? Covering.shown : Covering.stopped,
+        );
+        await until(
+          'viewers are told',
+          () => viewer.watched.isPausedBySharer == !withSharePart,
+        );
+        expect(await viewer.dotArrives(sharer), isFalse);
+        // Voice comes and goes, and changes nothing about it.
+        await join(sharer);
+        expect(stateOf(sharer).covering.isDone, isTrue);
+        expect(viewer.watched.isPausedBySharer, !withSharePart);
+        await sharer.session.leaveCall();
+        expect(stateOf(sharer).covering.isDone, isTrue);
+
+        sharer.service.streaming.cover(null);
+        await until('it is back', () => !viewer.watched.isPausedBySharer);
+        await viewer.sees(sharer);
+        expect(stateOf(sharer).covering, Covering.off);
+        expect(await viewer.dotArrives(sharer), isTrue);
       },
       skip: withSharePart && sharePart == null,
     );

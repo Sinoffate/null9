@@ -11,6 +11,7 @@ import 'call_encryption.dart';
 import 'call_room.dart';
 import 'call_service.dart';
 import 'card_encoders.dart';
+import 'cover.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'kit_share.dart';
@@ -104,6 +105,7 @@ class StreamSender implements Streaming {
     ))..wantsSound = withSound;
     _isHeld = false;
     _watching.sharedPlace = placeOf(source);
+    _setCover(null);
     _refresh();
     try {
       await _watching.prepare();
@@ -213,6 +215,7 @@ class StreamSender implements Streaming {
         sourceHeight: source?.height,
         height: stream.linesOf(source),
         mostKbps: stream.wish.maxKbps,
+        format: stream.part?.sentAs ?? ShareFormat.h264,
       );
 
   ShareEncoding _encodingFor(_Stream stream, PictureSize? size) {
@@ -235,7 +238,7 @@ class StreamSender implements Streaming {
         sourceId: source.id,
         maxFrameRate: _encodingFor(stream, null).frameRate.toDouble(),
       ),
-      () => stream.mayShow,
+      () => stream.mayShow && !_isPaused,
     );
     if (track == null) return false;
     if (stream.isOver) {
@@ -567,7 +570,11 @@ class StreamSender implements Streaming {
       connections: connections,
       encryption: encryption,
       maySend: () =>
-          !stream.isOver && stream.own == own && own.maySendSound && maySend(),
+          !stream.isOver &&
+          stream.own == own &&
+          own.maySendSound &&
+          (_cover?.keepsSound ?? true) &&
+          maySend(),
       hasBuiltInNoiseRemoval: _hasBuiltInNoiseRemoval,
       onChanged: _refresh,
       onFailed: () => fail(stopped),
@@ -641,12 +648,35 @@ class StreamSender implements Streaming {
     _refresh();
   }
 
+  Cover? _cover;
+
+  @override
+  void cover(Cover? cover) {
+    final stream = _now;
+    if (stream == null || stream.part?.height == null && stream.track == null) {
+      return;
+    }
+    _setCover(cover);
+    stream.part?.cover(cover);
+    _refresh();
+  }
+
+  void _setCover(Cover? cover) {
+    _cover = cover;
+    _watching.restPointing(rests: cover != null);
+  }
+
+  /// Whether the picture that the kit captures has to stay here.
+  bool get _isPaused => _isHeld || _cover != null;
+
   /// Opens or closes the picture as its keys and its encryption say, then updates [state].
   void _refresh() {
     final stream = _now;
     if (stream == null) return;
     final isOut = stream.part?.isEncrypted ?? stream.mayShow;
-    stream.track?.mediaStreamTrack.enabled = isOut && !_isHeld;
+    stream.track
+      ?..mediaStreamTrack.enabled = isOut && !_isPaused
+      ..isPaused = _isPaused;
     stream.sound?.check();
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
@@ -670,6 +700,9 @@ class StreamSender implements Streaming {
           : stream.wantsSound && isLive,
       soundNotice: stream.soundNotice,
       isHeld: _isHeld,
+      covering: _cover == null
+          ? Covering.off
+          : stream.part?.covering ?? Covering.stopped,
     );
   }
 }
@@ -734,6 +767,8 @@ String? whyStreamEnded(OwnShareEnd end) => switch (end) {
     'Your stream ended, because you may not stream there any more.',
   OwnShareEnd.notPrivate =>
     'Your stream ended, because the server broke a rule that keeps it private.',
+  // Only a terminal ends for want of an answer.
+  OwnShareEnd.noAnswer ||
   OwnShareEnd.failed => 'Your stream ended, because it could not get its keys.',
 };
 

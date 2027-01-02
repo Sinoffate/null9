@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import '../api/models.dart';
+import '../guests/models.dart';
 import 'models.dart';
 import 'protection.dart';
 
@@ -15,6 +16,7 @@ abstract interface class PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
@@ -174,6 +176,13 @@ abstract interface class PermissionApi {
     String userId, {
     required bool isOff,
   });
+
+  /// The same for the banner in someone's profile.
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  });
   Future<List<Ban>> bans(String serverId);
 
   /// For good without [minutes].
@@ -224,6 +233,20 @@ abstract interface class PermissionApi {
     String userId, {
     required bool isTakenOut,
   });
+
+  /// The open guest passes for a voice channel. Whoever may not manage invites gets their
+  /// own.
+  Future<List<GuestPass>> guestPasses(String channelId);
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  });
+
+  /// Takes everyone out who came with it.
+  Future<void> endGuestPass(String channelId, String passId);
+
   Future<void> moveToCall(
     String channelId,
     String userId, {

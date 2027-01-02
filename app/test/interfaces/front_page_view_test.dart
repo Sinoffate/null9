@@ -272,6 +272,25 @@ void main() {
     }
   });
 
+  testDesktop('comes with the time of day if the themes do', (tester) async {
+    await it.open(tester);
+    await tapOn(tester, find.text('Morning edition'));
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..followsDay = true;
+    await tester.pumpAndSettle();
+    expect(find.textContaining(RegExp(r'^The .* Evening$')), findsOne);
+    expect(find.textContaining(' edition'), findsNothing);
+
+    // The choice from before is back.
+    it.settings.followsDay = false;
+    await tester.pumpAndSettle();
+    expect(find.text('Evening edition'), findsOne);
+  });
+
   group('the rooms', () {
     testDesktop('say who is there and who records, before joining', (
       tester,

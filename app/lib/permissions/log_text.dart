@@ -26,10 +26,14 @@ const logActions = {
   'member_let_in': 'People let back into calls',
   'join_sound_turned_off': 'Join sounds turned off',
   'join_sound_allowed': 'Join sounds allowed again',
+  'banner_turned_off': 'Banners turned off',
+  'banner_allowed': 'Banners allowed again',
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
+  'channel_copied': 'Channels copied',
+  'link_preview_removed': 'Previews of links removed',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
   'reaction_removed': 'Reactions removed',
@@ -38,11 +42,23 @@ const logActions = {
   'report_closed': 'Reports closed',
   'report_reopened': 'Reports opened again',
   'theme_removed': 'Themes taken out',
+  'board_cleared': 'Whiteboards cleared',
+  'board_deleted': 'Whiteboards deleted',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
+  'game_news_added': 'Games chosen for news',
+  'game_news_changed': 'Game news changed',
+  'game_news_removed': 'Games taken off the news',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
+  'counter_changed': 'Counters changed',
+  'counter_removed': 'Counters removed',
+  'badge_given': 'Badges given',
+  'badge_taken': 'Badges taken away',
+  'badge_created': 'Badges made',
+  'badge_updated': 'Badges changed',
+  'badge_deleted': 'Badges deleted',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
@@ -95,6 +111,7 @@ String logText(Session session, LogEntry entry) {
   final role =
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
+  final badge = [?text('emoji'), ?text('name')].join(' ');
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -133,13 +150,20 @@ String logText(Session session, LogEntry entry) {
     'member_camera_allowed' => 'allowed the camera of $whom again in $place',
     'member_taken_out' => 'took $whom out of the call in $place',
     'member_let_in' => 'let $whom back into the call in $place',
+    'visitor_let_in' =>
+      'let $whom into the call in $place for one visit, after a knock',
     'member_moved_out' => 'moved $whom out of the call in $place',
     'member_moved_in' => 'moved $whom into the call in $place',
     'join_sound_turned_off' => 'turned off the join sound of $whom',
     'join_sound_allowed' => 'allowed the join sound of $whom again',
+    'banner_turned_off' => 'turned off the banner of $whom',
+    'banner_allowed' => 'allowed the banner of $whom again',
     'message_deleted' => 'deleted a message by $whom in $place',
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
+    'channel_copied' => 'saved a copy of $place',
+    'link_preview_removed' =>
+      'removed the preview of a link by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
@@ -159,9 +183,29 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the emoji :$from: to :$to:',
       null => 'renamed an emoji',
     },
+    'counter_changed' => 'changed the name or number of a counter in $place',
+    'counter_removed' => 'removed a counter in $place',
+    'badge_created' => 'made the badge $badge',
+    'badge_deleted' => 'deleted the badge $badge',
+    'badge_given' => 'gave $whom the badge $badge',
+    'badge_taken' => 'took the badge $badge from $whom',
+    'badge_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the badge $from to $to',
+      null => 'changed the emoji of a badge',
+    },
+    'board_cleared' => 'cleared the whiteboard of $whom in $place',
+    'board_deleted' => 'deleted the whiteboard of $whom in $place',
     'theme_removed' => 'took out a theme that $whom shared',
     'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
+    'game_news_added' =>
+      'chose ${text('name') ?? 'a game'} for game news in $place',
+    'game_news_changed' => switch (_change(details, 'name')) {
+      (_, final name) => 'changed the game news of $name in $place',
+      null => 'changed the news of a game in $place',
+    },
+    'game_news_removed' =>
+      'took ${text('name') ?? 'a game'} off the game news in $place',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role$onlyIn',
@@ -428,6 +472,7 @@ String _serverChange(Json details) {
     if (details['camera_limits'] != null) 'changed the limits for cameras',
     if (details['recording_allowed'] != null)
       'changed whether people may record calls',
+    if (details['link_previews'] != null) 'changed whether links have previews',
     if (details['max_viewers'] != null)
       'changed how many people outside a call can watch a shared screen',
     if (details['temporary_role_id'] != null)

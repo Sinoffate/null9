@@ -17,13 +17,14 @@ import 'update_installer.dart';
 import 'updater.dart';
 
 /// The updater for this device. Null where the app can't update itself: on other
-/// systems, when something else installed it, or without keys to check with.
+/// systems, when something else installed it, or without keys to check with. Not asked for
+/// where a package manager updates it.
 Future<Updater?> makeUpdater(CallService calls, Settings settings) async {
   final installed = (await loadPatchNotes()).first.version;
   final installer = switch (Platform.operatingSystem) {
     'linux' => LinuxInstaller.find(installed),
     'windows' => WindowsInstaller.find(),
-    'android' => const AndroidInstaller(),
+    'android' => AndroidInstaller(),
     _ => null,
   };
   if (installer == null) return null;

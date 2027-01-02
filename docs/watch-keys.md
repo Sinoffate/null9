@@ -62,7 +62,7 @@ differences:
 - **People in the call are never kept out by that limit,** and don't count towards it. They
   can see every share today, and viewers from outside must not take that away. Someone who
   leaves the call and wants to watch on needs a free place.
-- At most 100 devices are in a group, with the sharer. One device watches at most 4 shares.
+- At most 100 devices are in a group, with the sharer. One device watches at most 15 shares.
 - Until the server has accepted the group, and while nobody else is in it, the sharer sends
   nothing. The share still counts as going on, and stays in the channel list with "Watch".
 - A lost group is never a reason to use the key of the call.
@@ -255,9 +255,8 @@ computer is pressed, moved or opened, and no message could ask for that.
   ends with the share, when the viewer leaves or is taken out, and when the sharer's app has to
   start a new group.
 - **The viewer can give it back.** The sharer's app then tells everyone that nobody points.
-- **While the picture is covered,** nobody can point. The pause card
-  ([#632](https://github.com/Sinoffate/null9/issues/632)) uses a switch for that, and until it is built nothing
-  does. The choice stays, and the viewer can go on afterwards.
+- **While the picture is covered,** nobody can point, from the moment the person asks for the pause
+  card until they take it away. The choice stays, and the viewer can go on afterwards.
 - **The dot goes away by itself** 3 seconds after it last moved.
 
 **Where the sharer sees it.** On Windows 10 version 2004 or newer, the dot lies on the real
@@ -286,6 +285,12 @@ Someone who is not in the call connects to the channel's room as
   suffers. They come back one by one. The one that the person made large is the last to
   pause. The first one of their own call never does, because it shares the connection of the
   voice, but others in that call do. A paused one keeps its place in the group.
+- Without a call there is no voice to go by. Then the app looks at how many packets of the
+  pictures get lost, and pauses in the same way. One picture always stays.
+- A picture that is nowhere on the screen for 5 seconds is not sent to that viewer until it is
+  back: on another page, or scrolled out of sight. Its sound goes on, and the viewer stays in
+  the group and on the list. Coming back takes one key frame from the sharer.
+  A share whose last seconds are kept for clips goes on coming in.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
@@ -332,10 +337,11 @@ sends H.265 yet ([#508](https://github.com/Sinoffate/null9/issues/508)).
   watches, or was just let in, did not name that format. That change comes at once.
 - The share goes back to the chosen format once everyone has been able to play it for 30
   seconds, because each change is a short break for all of them.
-- If the pictures arrive in a newer format but none can be decoded for a few seconds, the
-  viewer's app asks to watch again without that format, and leaves it out until it starts
-  again. So everyone gets H.264. If no picture was ever decoded, the app has only the server's
-  word for the format, which can at worst lead to H.264.
+- If the pictures arrive in a newer format but none can be decoded for a while, the viewer's app
+  asks to watch again without that format. So everyone gets H.264. If it played before, that takes
+  8 seconds and holds while they watch this share. If no picture was ever decoded, the app leaves
+  the format out until it starts again. It then has only the server's word for the format, which
+  can at worst lead to H.264.
 - Another format takes a new connection, which starts without a key and passes every check
   again. See [Sharing from a separate part](call-keys.md#sharing-from-a-separate-part).
 - The server could change the list. Then someone sees no picture, or a share stays H.264. It
@@ -380,6 +386,8 @@ sends H.265 yet ([#508](https://github.com/Sinoffate/null9/issues/508)).
 - **Whoever runs the server** can also see who may point, and when they do. It can hold a dot
   back, but not read, move or make one.
 - **People in the call who don't open the share** don't see who watches it.
+- **The media server** sees which of the open shares stand on a viewer's screen right now,
+  because it sends only those.
 - **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
   they talk, as for a voice in a call.
 - **A viewer** can record the picture or pass it on.

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../guests/passes.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
@@ -63,6 +64,10 @@ class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
 
+class BadgesPlace extends ServerPlace {
+  const BadgesPlace();
+}
+
 class LogPlace extends ServerPlace {
   const LogPlace();
 }
@@ -70,6 +75,11 @@ class LogPlace extends ServerPlace {
 /// What people reported.
 class ReportsPlace extends ServerPlace {
   const ReportsPlace();
+}
+
+/// The games whose news the server posts.
+class GameNewsPlace extends ServerPlace {
+  const GameNewsPlace();
 }
 
 /// How the machine of the server does, for the people who run it.
@@ -181,9 +191,14 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
-    InvitesPlace() => _mayAny(const {'create_invites'}),
+    InvitesPlace() =>
+      _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
+    BadgesPlace() => mayGiveBadges,
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
+    // Nothing to choose from while the host has it off, unless there are games from before.
+    GameNewsPlace() =>
+      _mayAny(const {'manage_server'}) && gameNews.isUsedOn(serverId),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
     HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
@@ -200,8 +215,10 @@ extension Openable on Session {
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji and GIFs',
     InvitesPlace() => 'Invites',
+    BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
+    GameNewsPlace() => 'Game news',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     AccountsPlace() => 'Accounts',
     UpdatesPlace() => 'Updates',
@@ -222,7 +239,12 @@ extension Openable on Session {
           'The limits are about space on the disk of the server, and whoever '
           'runs it can change them.',
     InvitesPlace() => 'Ways to join that still work.',
+    BadgesPlace() =>
+      'Badges that your group makes up. Give one from the menu of a person. '
+          'Null9 never gives any by itself.',
     ReportsPlace() => "You don't see who sent a report.",
+    GameNewsPlace() =>
+      'When a game gets an update, a post in a channel says so.',
     HealthPlace() ||
     AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',

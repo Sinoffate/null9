@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/cameras.dart';
+import '../guests/guest_mark.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../screens/encryption_sign.dart' show CheckingRing;
@@ -220,7 +221,10 @@ class CameraTile extends StatelessWidget {
         trustWords(facts.checks, facts.person),
     ];
     return Tooltip(
-      message: [facts.name, if (facts.about.isNotEmpty) facts.about].join('. '),
+      message: [
+        facts.nameInWords,
+        if (facts.about.isNotEmpty) facts.about,
+      ].join('. '),
       excludeFromSemantics: true,
       child: Plate(
         child: Column(
@@ -240,6 +244,8 @@ class CameraTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (facts.guest case final guest?)
+                  Flexible(child: GuestMark(guest, isOnList: true)),
                 ...facts.signs(context, isOnBar: true),
                 if (facts.isRecording)
                   Icon(recordingIcon, size: 16, color: palette.listDanger),
@@ -268,7 +274,7 @@ class CameraTile extends StatelessWidget {
     final about = Semantics(
       container: true,
       label: [
-        facts.name,
+        facts.nameInWords,
         ..._news,
         if (facts.isTalking && !facts.about.contains('Talking')) 'talking',
       ].join(', '),
