@@ -432,6 +432,9 @@ class _Pages {
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+    else if (message.news case final news?)
+      // A stranger wrote it, so none of it means anything.
+      Html.tag(Tag.p, [_text(news.words)], isTyped: true)
     else if (message.form case final form?)
       _form(message, form)
     else ...[

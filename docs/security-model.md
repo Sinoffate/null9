@@ -761,8 +761,8 @@ this already. The app gets its part later. [Asking your own AI](own-ai.md) has t
 ## News of games
 
 A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
-at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
-server has this already. The app gets its part later.
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. In the
+app this is still behind a switch, "Try what comes after 0.5.0", which only test versions have.
 
 - **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
   Never anything about people, the server's name or its version. It asks about each game at most
@@ -1078,6 +1078,9 @@ A game that they add by hand counts as picked.
 - Games say this over the local connection that they use for Discord's app. The app answers
   there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
+- Someone who chooses a game for the news in a channel gets a list of the Steam games on their computer, whether
+  they share what they play or not. The app reads Steam's own files for it when that window opens. The
+  server learns only the game that they choose.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the
   secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns

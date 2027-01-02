@@ -13,6 +13,7 @@ import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -43,6 +44,7 @@ abstract interface class Null9Api implements FileSource {
   BadgeApi get badges;
   ShelfApi get shelf;
   TournamentApi get tournaments;
+  GameNewsApi get gameNews;
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;

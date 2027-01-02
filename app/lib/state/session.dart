@@ -30,6 +30,7 @@ import '../guests/models.dart';
 import '../events/planned_event.dart';
 import '../events/planned_events.dart';
 import '../free_times/own_times.dart';
+import '../game_news/news_lists.dart';
 import '../health/machine_health.dart';
 import '../own_login/browser_trip.dart';
 import '../own_login/models.dart';
@@ -549,6 +550,16 @@ class Session extends ChangeNotifier {
     for (final channel in textChannelsOf(_serverId ?? ''))
       if (channel.may('send_messages')) channel,
   ];
+
+  /// The games whose news the server posts.
+  late final gameNews = NewsLists(
+    api,
+    areShownOn: (serverId) =>
+        showsGameNews && (_details[serverId]?.hasGameNews ?? false),
+  )..addListener(notifyListeners);
+
+  /// Whether the person sees news of games as such. Apps show a text about them otherwise.
+  bool get showsGameNews => triesLater;
 
   /// Whether the app shows events on the server on screen.
   bool get showsEvents => events.areShownOn(_serverId ?? '');
@@ -1634,6 +1645,7 @@ class Session extends ChangeNotifier {
         events.miss(serverId);
         shelves.miss(serverId);
         predictions.reload();
+        gameNews.miss(serverId);
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
         tasks.missed();
@@ -2241,6 +2253,7 @@ class Session extends ChangeNotifier {
         streams.miss(server.id);
         events.miss(server.id);
         shelves.miss(server.id);
+        gameNews.miss(server.id);
         _missEmoji(server.id);
         counters.miss([
           for (final channel in _details[server.id]?.channels ?? const [])
@@ -2334,6 +2347,7 @@ class Session extends ChangeNotifier {
         tournaments.changed(serverId);
         decisions.lists.allChanged();
         events.miss(serverId);
+        gameNews.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -2625,6 +2639,7 @@ class Session extends ChangeNotifier {
     _shelfEditors.remove(serverId);
     sectionWorks.drop(serverId);
     unawaited(sectionDrafts.drop(serverId));
+    gameNews.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3986,6 +4001,7 @@ class Session extends ChangeNotifier {
     reports.dispose();
     pictures.dispose();
     events.dispose();
+    gameNews.dispose();
     emojiPictures.dispose();
     shelfPictures.dispose();
     banners.dispose();

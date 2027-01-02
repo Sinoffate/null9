@@ -18,6 +18,7 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -76,6 +77,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
+
+  @override
+  late final GameNewsApi gameNews = HttpGameNewsApi(_ask);
 
   @override
   late final TaskApi tasks = HttpTaskApi(_ask);
