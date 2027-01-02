@@ -885,6 +885,27 @@ void main() {
       expect(host.sent, isEmpty);
     });
 
+    testWatching(
+      'tries a format again in the next share, if it played before',
+      (_) async {
+        host.playableFormats = {ShareFormat.av1};
+        open();
+        watch.cannotPlay(ShareFormat.av1, hasPlayed: true);
+        expect(host.sent.single, isNot(contains('formats')));
+        welcome();
+        host.sent.clear();
+        // It counts for as long as the person watches this share.
+        joined.last.result = CommitResult.outOfStep;
+        commit();
+        expect(host.sent.single['type'], 'watch_ask');
+        expect(host.sent.single, isNot(contains('formats')));
+        watch.stop();
+        host.sent.clear();
+        watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+        expect(host.sent.single['formats'], ['av1']);
+      },
+    );
+
     testWatching('gives up after asking 3 times again in a minute', (_) async {
       open();
       for (var i = 0; i < 4; i++) {

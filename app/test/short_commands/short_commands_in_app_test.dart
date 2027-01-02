@@ -271,6 +271,18 @@ void main() {
       );
     });
 
+    testDesktop('one from before they were shared says so', (tester) async {
+      const old = ShortCommand('old', 'From before', isHereOnly: true);
+      commands.save(old);
+      await openPage(tester);
+      final mark = find.textContaining('change it and save');
+      expect(mark, findsOneWidget);
+      await tapOn(tester, find.byTooltip('Change /old'));
+      await tapOn(tester, find.text('Save'));
+      expect(mark, findsNothing);
+      expect(commands.called('old').single.isHereOnly, isFalse);
+    });
+
     testDesktop('the mark for the cursor moves, so there is one', (
       tester,
     ) async {

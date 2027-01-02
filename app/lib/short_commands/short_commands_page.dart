@@ -61,6 +61,11 @@ class ShortCommandsPage extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 16, color: palette.muted),
         ),
+        if (command.isHereOnly && commands.settings.sharesSettings)
+          Text(
+            'On this device only. To have it on all of yours, change it and save.',
+            style: TextStyle(fontSize: 14, color: palette.muted),
+          ),
         if (command.needsNewWord)
           Row(
             spacing: 6,

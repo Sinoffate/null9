@@ -34,7 +34,7 @@ void main() {
     commands
       ..save(const ShortCommand('grüße', 'Hello'))
       ..save(const ShortCommand('rules', 'Be kind.'));
-    final names = settings.choicesWith('short_command.').toList();
+    final names = settings.choicesWith('own_command.').toList();
     expect(names, hasLength(2));
     for (final name in names) {
       expect(name, matches(r'^[a-zA-Z0-9._-]{1,100}$'));
@@ -53,10 +53,10 @@ void main() {
 
   test('a setting that is no command is left out', () {
     settings
-      ..setChoice('short_command.x', 'no-text')
-      ..setChoice('short_command.y', 3)
-      ..setChoice('short_command.z', '/bad word')
-      ..setChoice('short_command.0', 'moved Under another name');
+      ..setChoice('own_command.x', 'no-text')
+      ..setChoice('own_command.y', 3)
+      ..setChoice('own_command.z', '/bad word')
+      ..setChoice('own_command.0', 'moved Under another name');
     expect(words(), isEmpty);
   });
 
@@ -90,6 +90,36 @@ void main() {
     expect(commands.isFull, isTrue);
   });
 
+  test(
+    'one from before they were shared stays here until it is saved again',
+    () {
+      settings.setChoice(
+        // The first half of the SHA-256 of "rules".
+        'short_command.6c621d1a05138a7888d37d9269a9da8e',
+        'rules Be kind.',
+      );
+      final old = commands.all.single;
+      expect((old.word, old.text, old.isHereOnly), ('rules', 'Be kind.', true));
+      expect(commands.problemWith('rules', except: old), isNull);
+
+      // Deleted and brought back, it is as before.
+      commands
+        ..delete(old)
+        ..save(old);
+      expect(commands.all.single.isHereOnly, isTrue);
+
+      // One with the same word from another device hides nothing.
+      const arrived = ShortCommand('rules', 'Be quick.');
+      commands.save(arrived);
+      expect(words(), ['rules', 'rules']);
+      expect(commands.problemWith('rules', except: old), isNotNull);
+      commands.delete(arrived);
+
+      commands.save(const ShortCommand('rules', 'Be kind.'), insteadOf: old);
+      expect(commands.all.single.isHereOnly, isFalse);
+    },
+  );
+
   test('a copy gets a word that is free', () {
     List<String> kept(ShortCommand command) {
       commands.keep(command);
@@ -119,11 +149,8 @@ void main() {
     expect(fits('Rules', 'Be kind.'), isFalse);
     expect(fits('a' * 33, 'Be kind.'), isFalse);
     expect(fits('two words', 'Be kind.'), isFalse);
-    expect(
-      ShortCommands.canShare('short_command.0', 'rules Be kind.'),
-      isFalse,
-    );
-    expect(ShortCommands.canShare('short_command.0', 5), isFalse);
+    expect(ShortCommands.canShare('own_command.0', 'rules Be kind.'), isFalse);
+    expect(ShortCommands.canShare('own_command.0', 5), isFalse);
   });
 
   test('the mark says where the cursor goes, and is not in the text', () {

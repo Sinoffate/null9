@@ -458,6 +458,33 @@ void main() {
     );
 
     test(
+      'from before they were shared stay on their device',
+      () => run((time) {
+        const old = ShortCommand('rules', 'Be kind.', isHereOnly: true);
+        final desk = _Device(
+          time,
+          api,
+          before: (settings) => ShortCommands(settings).save(old),
+        );
+        desk.settings.interface = 'dive';
+        desk.wait();
+        expect(api.shared, {'look.interface': 'dive'});
+        // Nor does a server get to change or delete them.
+        final name = desk.settings.choicesWith('short_command.').single;
+        for (final value in ['rules Be rude.', null]) {
+          api.shared[name] = value;
+          desk.hear();
+          expect(of(desk), {'rules': 'Be kind.'});
+        }
+
+        ShortCommands(desk.settings).save(rules, insteadOf: old);
+        desk.wait();
+        expect(api.shared.values, contains('rules Be kind.'));
+        desk.close();
+      }),
+    );
+
+    test(
       'stay with their account',
       () => run((time) {
         final desk = _Device(time, api);
@@ -519,7 +546,7 @@ void main() {
           'rules ${'x' * 8001}',
           5,
         ]) {
-          api.shared = {name: bad, 'short_command.0': 'other text'};
+          api.shared = {name: bad, 'own_command.0': 'other text'};
           desk.hear();
           expect(of(desk), {'rules': 'Be kind.'}, reason: '$bad');
         }
