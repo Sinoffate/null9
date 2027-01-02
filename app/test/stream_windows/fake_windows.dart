@@ -22,12 +22,25 @@ class FakeWindows implements WindowSystem {
 
   @override
   set onClosing(void Function(int view) report) => askToClose = report;
+  late void Function(int view) refuseInput;
+
+  @override
+  set onNoInput(void Function(int view) report) => refuseInput = report;
   @override
   set onFocus(void Function(int view, bool hasFocus) report) => focus = report;
 
   @override
-  Future<int> open({required String title, required bool isFullScreen}) async {
-    log.add('open $title${isFullScreen ? ' in full screen' : ''}');
+  Future<int> open({
+    required String title,
+    required bool isFullScreen,
+    bool isOverAll = false,
+    bool isOutOfCaptures = false,
+  }) async {
+    log.add(
+      'open $title${isFullScreen ? ' in full screen' : ''}'
+      '${isOverAll ? ' over everything' : ''}'
+      '${isOutOfCaptures ? ', out of captures' : ''}',
+    );
     await holdOpen?.future;
     if (failure case final failure?) throw failure;
     final id = ++_lastView;

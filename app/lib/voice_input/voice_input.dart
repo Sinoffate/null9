@@ -8,6 +8,7 @@ import '../call/call_service.dart';
 import '../call/message_recorder.dart';
 import '../call/microphone_test.dart';
 import 'game_voice.dart';
+import 'streams_speaker_watch.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
@@ -39,6 +40,11 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.addListener(_onUse);
     calls.state.addListener(_onReadyForGame);
     unawaited(calls.setNoiseSuppression(_settings.noise));
+    _streams = StreamsSpeakerWatch(
+      calls: calls,
+      settings: () => _settings,
+      tell: _tell,
+    );
     _applyLoudness();
   }
 
@@ -80,6 +86,9 @@ class VoiceInput extends ChangeNotifier {
   /// The talk key for when no game has one of its own.
   HoldTrigger? get normalKey => _normal.talkKey;
 
+  /// What opens the microphone then.
+  VoiceMode get normalMode => _normal.mode;
+
   /// What the person chose for when no game has settings of its own.
   VoiceSettings _normal;
 
@@ -87,12 +96,18 @@ class VoiceInput extends ChangeNotifier {
   GameVoice? _game;
 
   /// What [useForGame] asked for and can't have yet, and what to say then.
-  ({GameVoice? game, String? notice})? _next;
+  ({GameVoice? game, String? notice, String why})? _next;
   var _isMutingForGame = false;
 
-  /// Whether a game changed push to talk to talking by voice, and the person did not unmute
-  /// themselves in a call since. Until then, calls start muted.
-  var _startsMuted = false;
+  /// Set once a game changed push to talk to talking by voice, until the person unmutes
+  /// themselves in a call. Until then, calls start muted. Says why, as [mutedBecause] does.
+  String? _startsMuted;
+  bool get startsMuted => _startsMuted != null;
+
+  /// What muted the person, such as "Valheim started". Null once they unmute, and if they
+  /// did it themselves.
+  String? get mutedBecause => calls.state.value.isMuted ? _mutedBecause : null;
+  String? _mutedBecause;
 
   /// What came of watching the talk key, or null before that was tried.
   StartResult? get keyResult => _keyResult;
@@ -101,6 +116,13 @@ class VoiceInput extends ChangeNotifier {
   /// Something the person should know, such as an unplugged microphone.
   String? get notice => _notice;
   String? _notice;
+
+  /// Where Null9's own sounds go now. While their speaker is unplugged during a call, they
+  /// go where the voices go.
+  String? get speakerForSounds => _isSoundsSpeakerGone
+      ? _settings.speakerId
+      : _settings.soundsSpeakerId ?? _settings.speakerId;
+  var _isSoundsSpeakerGone = false;
 
   late final _microphone = _Device(
     'microphone',
@@ -112,6 +134,12 @@ class VoiceInput extends ChangeNotifier {
     beforeOther: _closeForOther,
   );
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
+  late final StreamsSpeakerWatch _streams;
+
+  /// Where the person hears streams and their own soundboard now.
+  String? get speakerForStreams => _streams.isAway
+      ? _settings.speakerId
+      : _settings.streamsSpeakerId ?? _settings.speakerId;
 
   /// Joins with the microphone closed, whatever the mode.
   ///
@@ -132,10 +160,12 @@ class VoiceInput extends ChangeNotifier {
       await calls.join(
         access,
         microphoneOpen: false,
-        isMuted: isMuted || _startsMuted,
+        isMuted: isMuted || _startsMuted != null,
         isDeafened: isDeafened,
       );
-      if (_startsMuted && calls.state.value.isMuted) _tell(_mutedForGame);
+      if (_startsMuted case final why? when calls.state.value.isMuted) {
+        _tellMuted(why);
+      }
     } finally {
       _joining--;
       _onReadyForGame();
@@ -199,10 +229,10 @@ class VoiceInput extends ChangeNotifier {
   Future<void> change(VoiceSettings settings) async {
     final old = _settings;
     _game = _game?.yielding(old, settings);
-    if (_next case (:final game?, :final notice)) {
-      _next = (game: game.yielding(old, settings), notice: notice);
+    if (_next case (:final game?, :final notice, :final why)) {
+      _next = (game: game.yielding(old, settings), notice: notice, why: why);
     }
-    if (settings.mode != old.mode) _startsMuted = false;
+    if (settings.mode != old.mode) _startsMuted = null;
     _normal = _game?.under(settings, _normal) ?? settings;
     _settings = settings;
     _notice = null;
@@ -226,6 +256,10 @@ class VoiceInput extends ChangeNotifier {
     if (settings.noise != old.noise) {
       await calls.setNoiseSuppression(settings.noise);
     }
+    if (settings.streamsSpeakerId != old.streamsSpeakerId ||
+        settings.speakerId != old.speakerId) {
+      _streams.onChanged();
+    }
     if (_use != _Use.none) await _checkDevices();
   }
 
@@ -235,21 +269,26 @@ class VoiceInput extends ChangeNotifier {
 
   /// Uses [game] in place of some of the normal settings, until this is called again. Null
   /// goes back to them. Nothing of it is kept, and what the person changes meanwhile counts
-  /// more. Says [notice] once it is in use.
+  /// more. Says [notice] once it is in use. [why] says what happened, for [mutedBecause].
   ///
   /// It never opens the microphone. If talking would open it afterwards, the person is
   /// muted first. Outside a call, they are muted when they join the next one. It waits while they hold a key to talk or to whisper, are deafened, or
   /// join a call.
-  void useForGame(GameVoice? game, {String? notice}) {
-    _next = (game: game, notice: notice);
+  void useForGame(
+    GameVoice? game, {
+    String? notice,
+    String why = 'a game started or ended',
+  }) {
+    _next = (game: game, notice: notice, why: why);
     unawaited(_switchForGame());
   }
 
   /// Takes [key] away from push to talk, because a hotkey has it now. Otherwise one press
   /// would do both. A game's talk key and the normal one are two keys, and the other stays.
   void giveUpKey(HoldTrigger key) {
-    if (_next case (:final game?, :final notice) when game.talkKey == key) {
-      _next = (game: game.withoutKey(), notice: notice);
+    if (_next case (:final game?, :final notice, :final why)
+        when game.talkKey == key) {
+      _next = (game: game.withoutKey(), notice: notice, why: why);
     }
     if (_game?.talkKey == null) {
       if (_settings.talkKey == key) {
@@ -297,7 +336,13 @@ class VoiceInput extends ChangeNotifier {
 
   /// Not at once, because the gate can be in the middle of a change.
   void _onReadyForGame() {
-    if (_use == _Use.call && !calls.state.value.isMuted) _startsMuted = false;
+    if (_use == _Use.call && !calls.state.value.isMuted) {
+      _startsMuted = null;
+      if (_mutedBecause case final why?) {
+        _mutedBecause = null;
+        if (_notice == _mutedFor(why)) dismissNotice();
+      }
+    }
     if (_next != null) scheduleMicrotask(() => unawaited(_switchForGame()));
   }
 
@@ -308,7 +353,7 @@ class VoiceInput extends ChangeNotifier {
     if (_opensWith(wanted())) {
       _isMutingForGame = true;
       try {
-        muted = await _muteForGame();
+        muted = await _muteForGame(_next!.why);
       } finally {
         _isMutingForGame = false;
       }
@@ -317,11 +362,11 @@ class VoiceInput extends ChangeNotifier {
     }
     final old = _settings;
     final settings = _settings = wanted();
-    final (:game, :notice) = _next!;
+    final (:game, :notice, :why) = _next!;
     _game = game;
     _next = null;
     if (settings.mode != old.mode) {
-      _startsMuted = settings.mode == VoiceMode.voiceActivation;
+      _startsMuted = settings.mode == VoiceMode.voiceActivation ? why : null;
     }
     final hasOtherKey = settings.talkKey != old.talkKey;
     if (hasOtherKey) _keyResult = null;
@@ -333,16 +378,23 @@ class VoiceInput extends ChangeNotifier {
     }
   }
 
-  static const _whyOpen =
-      'Your voice opens the microphone now, because a game started or ended.';
-  static const _mutedForGame =
-      '$_whyOpen You are muted until you unmute yourself.';
+  static String _mutedFor(String why) =>
+      'You are muted, because $why. Your voice opens the microphone now, so unmute '
+      'yourself when you want to talk.';
+
+  String _tellMuted(String why) {
+    _mutedBecause = why;
+    final message = _mutedFor(why);
+    _tell(message);
+    return message;
+  }
 
   /// Answers what it told the person, if they are muted now.
-  Future<String?> _muteForGame() async {
+  Future<String?> _muteForGame(String why) async {
     if (_use == _Use.viewers) {
       calls.viewerVoice.turnOff(
-        '$_whyOpen Viewers can\'t hear you until you turn it on again.',
+        'Viewers can\'t hear you, because $why and your voice opens the microphone now. '
+        'Turn it on again when you want to talk.',
       );
       return null;
     }
@@ -353,9 +405,7 @@ class VoiceInput extends ChangeNotifier {
       return null;
     }
     // A call that is closing has nothing left to mute.
-    if (!calls.state.value.isMuted) return null;
-    _tell(_mutedForGame);
-    return _mutedForGame;
+    return calls.state.value.isMuted ? _tellMuted(why) : null;
   }
 
   void dismissNotice() {
@@ -428,6 +478,7 @@ class VoiceInput extends ChangeNotifier {
         // Nobody talks to them without a call.
         if (_use == _Use.call) await _speaker.check(_settings.speakerId),
       ].nonNulls;
+      await _checkSoundsSpeaker();
       if (messages.isNotEmpty) _tell(messages.join(' '));
     } on CallException catch (error) {
       _tell(error.message);
@@ -436,13 +487,20 @@ class VoiceInput extends ChangeNotifier {
     }
   }
 
+  Future<void> _checkSoundsSpeaker() async {
+    final chosen = _settings.soundsSpeakerId;
+    final all = chosen == null ? null : await calls.speakers();
+    _isSoundsSpeakerGone =
+        all != null && !all.any((device) => device.id == chosen);
+  }
+
   /// Nobody chose the microphone that comes next, so it must not open by itself. Answers
   /// whether the person has to unmute.
   Future<bool> _closeForOther() async {
     if (calls.state.value.isMuted) return false;
     if (_settings.mode == VoiceMode.pushToTalk) {
-      // It opens with the next press.
-      await _applyGate();
+      // It opens with the next press, not with a key that is still held.
+      await _applyGate(afterRelease: true);
       return false;
     }
     if (_use == _Use.viewers) {
@@ -468,6 +526,7 @@ class VoiceInput extends ChangeNotifier {
     calls.viewerVoice.state.removeListener(_onUse);
     calls.state.removeListener(_onReadyForGame);
     _devices?.cancel();
+    _streams.dispose();
     unawaited(_lost?.cancel());
     unawaited(_gate.stop());
     super.dispose();

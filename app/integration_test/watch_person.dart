@@ -27,8 +27,9 @@ Future<void> until(
   String what,
   bool Function() isTrue, [
   String Function()? seen,
+  Duration patience = const Duration(seconds: 25),
 ]) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 25));
+  final deadline = DateTime.now().add(patience);
   while (!isTrue()) {
     if (DateTime.now().isAfter(deadline)) {
       fail('Timed out waiting until $what. ${seen?.call() ?? ''}');
@@ -92,7 +93,7 @@ String _partWithNvenc(String start) {
 read -r first
 case "\$first" in
 *'"encoders"'*)
-  echo '{"is":"encoders","work":["nvenc"]}'
+  echo '{"is":"encoders","work":["nvenc"],"newer":[["nvenc","av1"]]}'
   echo '{"is":"done","n":1}'
   echo '{"is":"ended","why":"stopped"}'
   ;;
@@ -144,6 +145,7 @@ class WatchPerson {
     String? onCard,
     WatchingShares? watching,
     CallCameras? cameras,
+    VoiceSettings settings = const VoiceSettings(threshold: 0),
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
@@ -182,7 +184,7 @@ class WatchPerson {
           await connectLive(address, made.token),
         );
       },
-      voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
+      voice: voiceFor(service, settings: settings),
       onEnded: (end) => fail('$end'),
     );
     person = WatchPerson(session, service);
@@ -224,13 +226,22 @@ class WatchPerson {
       .expand((person) => person.audioTrackPublications)
       .firstOrNull;
 
-  Future<void> share({int? maxKbps, bool withSound = false}) async {
+  Future<void> share({
+    int? maxKbps,
+    bool withSound = false,
+    ShareFormat format = ShareFormat.h264,
+  }) async {
     final source = (await service.shareSources()).first;
     await service.startShare(
       source,
       frameRate: 30,
       maxKbps: maxKbps,
       withSound: withSound,
+      encoder: EncoderChoice(
+        ShareEncoder.automatic,
+        EncoderChoice.bestPreset,
+        format,
+      ),
     );
     await until(
       'the share is sent',

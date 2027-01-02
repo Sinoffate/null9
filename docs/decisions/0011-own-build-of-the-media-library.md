@@ -44,6 +44,10 @@ For the decoder:
   `depot_tools`, which is always the newest.
 - Since 2026-12-29 the build also puts in a newer Opus than WebRTC's, from Chromium's own copy.
   When Opus fixes a security hole, we have to notice it ourselves until WebRTC catches up.
+- For streams in H.265 ([#508](https://github.com/Sinoffate/null9/issues/508)), builds after
+  `webrtc-m150.7871.10-4` can receive it, but only while the app gives a decoder for it. The parts
+  of `libwebrtc` that decode it inside the app are taken out. The decoder is the separate
+  program here, too, and it passes on plain H.265 only.
 - Since 2026-12-30 a patch also puts two steps of ours around the encryption, because encrypted
   AV1 gives no picture without them. They know no key and leave the encryption itself as it is.
 - Since 2026-12-30 another patch passes on an opening that WebRTC has itself: frames that are

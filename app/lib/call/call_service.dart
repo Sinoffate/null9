@@ -12,6 +12,7 @@ import 'noise_removal.dart';
 import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
+import 'stream_speaker.dart';
 import 'streaming.dart';
 import 'viewer_voice.dart';
 import 'voice_sound.dart';
@@ -101,6 +102,24 @@ abstract interface class CallService {
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 
+  /// Whether this device can play each voice from a side of its own.
+  bool get canPlacePeople;
+
+  /// Whether later calls get voices in a way that [setPlaces] works with. The media server
+  /// can see that, but only for everyone at once. Off at first.
+  set preparesPlaces(bool prepares);
+
+  /// Plays each person from where [places] puts them, for this device only and for this
+  /// call and later ones. By user id, in degrees from -90 on the left to 90 on the right.
+  /// Null plays everyone as they come. It needs [preparesPlaces].
+  Future<void> setPlaces(Map<String, double>? places);
+
+  /// Why nobody is placed although [setPlaces] says so.
+  ValueListenable<PlacingProblem?> get placingProblem;
+
+  /// Finds out about [placingProblem] now. During a call with places it happens by itself.
+  Future<void> lookAtPlaces();
+
   /// Sets who the priority speakers are, by user id, for this call and later ones. While
   /// this device hears one of them talk, it plays everyone else at [others] times their
   /// volume. 1 changes nothing. Whispers are left alone, and so is what [setVolume] set.
@@ -171,6 +190,14 @@ abstract interface class CallService {
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);
 
+  /// Whether streams and the soundboard can have another speaker than the voices.
+  bool get canSplitSpeakers;
+
+  /// Plays streams and the soundboard there from now on, or where the voices play if
+  /// [device] is null.
+  Future<void> useStreamSpeaker(AudioDevice? device);
+  Future<StreamSpeakerState> lookAtStreamSpeaker();
+
   ShareSupport get shareSupport;
 
   /// The screens and windows to choose from. On some desktops this makes the
@@ -179,7 +206,7 @@ abstract interface class CallService {
 
   /// The encoders of the graphics card that work on this computer, the best first. Empty
   /// where a share can't use them.
-  Future<List<ShareEncoder>> shareEncoders();
+  Future<CardFormats> shareEncoders();
 
   /// Shares at most [height] lines, or the full size if that is null. With [width] too, the
   /// picture gets small enough to fit into both, and keeps its shape. Sends at most
@@ -364,6 +391,7 @@ class CallState {
     this.isSharingSound = false,
     this.isStreaming = false,
     this.shareEncoder,
+    this.shareFormat,
     this.heardByViewers = const {},
     this.phone = const PhoneBreak(),
   });
@@ -454,6 +482,9 @@ class CallState {
   /// What encodes the screen or window that this person shares, where they can choose that.
   final ShareEncoder? shareEncoder;
 
+  /// What it goes out as. Null unless this person chose a newer format.
+  final FormatInUse? shareFormat;
+
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.
   final Set<String> heardByViewers;
@@ -504,6 +535,14 @@ enum PhoneMicrophone {
 
   /// It opened by itself just now, because the person chose that.
   openAgain,
+}
+
+enum PlacingProblem {
+  /// The speaker plays the same in both ears, as many headsets do in a call over Bluetooth.
+  oneChannel,
+
+  /// The voices came without room for sides.
+  failed,
 }
 
 @immutable

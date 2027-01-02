@@ -3,8 +3,10 @@ import 'dart:ui';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/guests/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
+import 'package:null9/permissions/protection.dart';
 import 'package:null9/theme/theme_file.dart';
 
 import '../fake_null9_api.dart';
@@ -52,13 +54,14 @@ class FakePermissionApi implements PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     int? maxViewers,
     CameraLimits? cameraLimits,
     (Away?,)? away,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'previews': ?hasLinkPreviews, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
   );
 
   @override
@@ -91,6 +94,12 @@ class FakePermissionApi implements PermissionApi {
     bool? isHiddenInList,
     Map<String, int?> limits = const {},
     Map<String, int?> expectedLimits = const {},
+    Set<String>? ownOnly,
+    Set<String>? expectedOwnOnly,
+    Set<String>? givers,
+    Set<String>? expectedGivers,
+    Map<Act, Set<String>?> protection = const {},
+    Map<Act, Set<String>?> expectedProtection = const {},
   }) async => _save(
     [
       'change role $roleId',
@@ -109,8 +118,19 @@ class FakePermissionApi implements PermissionApi {
         }}',
       if (isHiddenInList != null) 'hidden $isHiddenInList',
       if (limits.isNotEmpty) 'limits $limits, were $expectedLimits',
+      if (ownOnly != null)
+        'own only ${_sorted(ownOnly)}, was ${_sorted(expectedOwnOnly!)}',
+      if (givers != null)
+        'givers ${_sorted(givers)}, were ${_sorted(expectedGivers!)}',
+      if (protection.isNotEmpty)
+        'protection ${_acts(protection)}, was ${_acts(expectedProtection)}',
     ].join(', '),
   );
+
+  static String _acts(Map<Act, Set<String>?> protection) => [
+    for (final MapEntry(key: act, value: by) in protection.entries)
+      '${act.id} by ${by == null ? 'all' : '[${_sorted(by)}]'}',
+  ].join(' ');
 
   RoleEffect roleEffect = const RoleEffect();
 
@@ -122,7 +142,9 @@ class FakePermissionApi implements PermissionApi {
   ) async {
     _note(
       'try role $roleId, may ${_sorted(rules.permissions)}, '
-      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}',
+      'always ${_sorted(rules.always)}, never ${_sorted(rules.never)}'
+      '${rules.givers == null ? '' : ', givers ${_sorted(rules.givers!)}'}'
+      '${rules.protection.isEmpty ? '' : ', protection ${_acts(rules.protection)}'}',
     );
     return roleEffect;
   }
@@ -473,4 +495,53 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required String toChannelId,
   }) async => _save('move $userId from $channelId to $toChannelId');
+
+  final Map<String, List<GuestPass>> passes = {};
+
+  /// Whose app shows a guest as "Someone".
+  List<String> olderApps = const [];
+
+  /// When the next pass counts from.
+  DateTime Function() now = DateTime.now;
+
+  static const guestCode = 'AAAAAAAAAAAAAAAAAAAAAA';
+
+  /// False as on a server from before guests.
+  bool knowsGuests = true;
+
+  @override
+  Future<List<GuestPass>> guestPasses(String channelId) async {
+    _note('passes $channelId');
+    if (!knowsGuests) throw const ApiException(ApiProblem.notFound, 'No.');
+    return [...?passes[channelId]];
+  }
+
+  @override
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  }) async {
+    _save(
+      'make pass $channelId, $minutes minutes, $maxUses, '
+      '${maySpeak ? 'may speak' : 'listens'}',
+    );
+    final all = passes[channelId] ??= [];
+    final pass = GuestPass(
+      id: 'pass${all.length + 1}',
+      madeBy: _server.account.id,
+      expiresAt: now().add(Duration(minutes: minutes)),
+      maxUses: maxUses,
+      maySpeak: maySpeak,
+    );
+    all.add(pass);
+    return NewGuestPass(pass: pass, code: guestCode, olderApps: olderApps);
+  }
+
+  @override
+  Future<void> endGuestPass(String channelId, String passId) async {
+    _save('end pass $channelId $passId');
+    passes[channelId]?.removeWhere((pass) => pass.id == passId);
+  }
 }

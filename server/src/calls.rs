@@ -21,6 +21,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    boards,
     cameras::{Holder, Room},
     channels::Kind,
     config::CallConfig,
@@ -28,12 +29,13 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path, Query},
     guests::{self, GuestCaller},
+    incidents,
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     rounds,
     servers::ScreenLimits,
     stand_ins,
-    temporary::{self, EMPTY_FOR, Guest},
+    temporary::{self, Guest},
 };
 
 type State = axum::extract::State<App>;
@@ -61,6 +63,12 @@ pub struct Call {
     /// Whether this server knows the line on a voice channel. Missing in the same cases.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_line: bool,
+    /// Whether this server can split a call into teams. Missing in the same cases.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_teams: bool,
+    /// The same for a timer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_timer: bool,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -108,6 +116,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
     temporary::require_seat(&app, &mut db, &access, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
+    incidents::note_joining(&mut db, channel_id).await?;
 
     drop(db);
     stand_ins::owner_is_here(&app.db, caller.user_id).await?;
@@ -134,6 +143,8 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     call.has_signs = true;
     call.rounds = rounds::KINDS;
     call.has_line = true;
+    call.has_teams = true;
+    call.has_timer = true;
     Ok(Json(call))
 }
 
@@ -174,6 +185,8 @@ pub fn let_in(
         has_signs: false,
         rounds: &[],
         has_line: false,
+        has_teams: false,
+        has_timer: false,
     })
 }
 
@@ -187,6 +200,7 @@ pub async fn join_as_guest(app: State, guest: GuestCaller) -> Result<Json<Call>>
     let permissions = guest.permissions;
     temporary::require_seat_for(&app, &mut db, guest.id, permissions, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
+    incidents::note_joining(&mut db, channel_id).await?;
     // The media server doesn't have to know what they typed. Apps don't look there.
     let_in(config, channel_id, (guest.id, guest.session_id), String::new(), permissions).map(Json)
 }
@@ -421,10 +435,10 @@ impl OldWhispers {
 
 /// A call that has been empty for this long is over. Shorter than that, and people may
 /// only have lost their connection.
-const OVER_AFTER: Duration = Duration::from_secs(30);
+pub const OVER_AFTER: Duration = Duration::from_secs(30);
 
 /// Longer than anyone asks about in `Seen::is_over`.
-const REMEMBER: Duration = EMPTY_FOR;
+const REMEMBER: Duration = boards::EMPTY_FOR;
 
 /// Remembers which calls had people in them, to know when one is over.
 #[derive(Default)]
@@ -455,7 +469,12 @@ impl Seen {
 }
 
 /// Lets people whom a moderator took out come back once that call is over.
-pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Result<()> {
+pub async fn end_removals(
+    app: &App,
+    seen: &mut Seen,
+    devices: &[Device],
+    now: Instant,
+) -> Result<()> {
     let removed: HashSet<(Uuid, Uuid)> =
         sqlx::query_as("SELECT channel_id, user_id FROM call_limits WHERE kind = 'removed'")
             .fetch_all(&app.db)
@@ -466,10 +485,20 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
     let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
     // Someone who streams from outside the call uses the channel too.
     let streaming = app.keys.running_streams().into_iter().map(|s| (s.0, s.2));
-    let now = Instant::now();
-    seen.update(now, present.chain(streaming).filter(|p| !removed.contains(p)).map(|p| p.0));
-    let over: Vec<Uuid> =
-        removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id, OVER_AFTER)).collect();
+    // So does someone who watches a video there with others.
+    let streaming = streaming.chain(app.videos.viewers());
+    let used = present.chain(streaming).filter(|p| !removed.contains(p)).map(|p| p.0);
+    // The call of a channel that is split goes on in its teams, and comes back from there.
+    let teams: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT channel_id, split_from FROM teams").fetch_all(&app.db).await?;
+    seen.update(now, used.chain(teams.iter().map(|team| team.1)));
+    // The channel of a team may be empty for a while, and people come back to it.
+    let teams: HashSet<Uuid> = teams.into_iter().map(|team| team.0).collect();
+    let over: Vec<Uuid> = removed
+        .iter()
+        .map(|r| r.0)
+        .filter(|id| !teams.contains(id) && seen.is_over(now, *id, OVER_AFTER))
+        .collect();
     if !over.is_empty() {
         // Not a new one: its call may have been too short to be seen.
         sqlx::query(

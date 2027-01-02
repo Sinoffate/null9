@@ -317,6 +317,36 @@ pub enum WhisperEnd {
     Removed,
 }
 
+/// A format of a share's picture that not every app can play. All of them play H.264 and VP8.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    H265,
+    Av1,
+}
+
+/// The formats that a viewer's app can play. Names that this server doesn't know are left out,
+/// so that a newer app can still watch.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Formats(Vec<Format>);
+
+impl Formats {
+    /// More names than this, and it is no list from an app.
+    const MOST: usize = 8;
+}
+
+impl<'de> Deserialize<'de> for Formats {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(from)?;
+        if names.len() > Self::MOST {
+            return Err(D::Error::custom("too many formats"));
+        }
+        let all = [("h265", Format::H265), ("av1", Format::Av1)];
+        let known = all.into_iter().filter(|(name, _)| names.iter().any(|one| one == name));
+        Ok(Self(known.map(|(_, format)| format).collect()))
+    }
+}
+
 /// A message about a watch group.
 #[derive(Deserialize)]
 pub struct WatchFromApp {
@@ -342,8 +372,18 @@ pub enum WatchAsk {
         #[serde(default)]
         outside: bool,
     },
+    /// A message of its own, so that a server from before does not take it for a picture.
+    WatchStartTerminal {
+        channel_id: Uuid,
+        group_info: Bytes,
+        #[serde(default)]
+        without: HashSet<Uuid>,
+    },
     WatchAsk {
         key_package: Bytes,
+        /// Older apps don't say.
+        #[serde(default)]
+        formats: Formats,
     },
     WatchLetIn {
         /// The MLS references of key packages that were on offer.
@@ -371,7 +411,7 @@ pub enum WatchAsk {
 }
 
 impl WatchAsk {
-    pub const TYPES: [&str; 9] = [
+    pub const TYPES: [&str; 10] = [
         "watch_start",
         "watch_ask",
         "watch_let_in",
@@ -381,6 +421,7 @@ impl WatchAsk {
         "watch_sending",
         "watch_leave",
         "watch_resume",
+        "watch_start_terminal",
     ];
 
     pub fn name(&self) -> &'static str {
@@ -394,6 +435,7 @@ impl WatchAsk {
             Self::WatchSending { .. } => 6,
             Self::WatchLeave => 7,
             Self::WatchResume { .. } => 8,
+            Self::WatchStartTerminal { .. } => 9,
         }]
     }
 }
@@ -407,6 +449,7 @@ impl WatchAsk {
             | Self::WatchLeave
             | Self::WatchResume { .. } => true,
             Self::WatchStart { .. }
+            | Self::WatchStartTerminal { .. }
             | Self::WatchLetIn { .. }
             | Self::WatchTakeOut { .. }
             | Self::WatchCommit { .. }
@@ -431,6 +474,7 @@ pub enum WatchSay {
     WatchOffer {
         device: String,
         key_package: Bytes,
+        formats: Formats,
     },
     WatchOfferEnded {
         device: String,

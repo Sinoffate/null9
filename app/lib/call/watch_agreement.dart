@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
@@ -8,6 +9,7 @@ import 'key_messages.dart';
 import 'keys/api.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
+import 'share_support.dart';
 
 /// What the app can say about a device that shares or watches.
 enum WatchTrust {
@@ -42,6 +44,12 @@ abstract interface class WatchHost {
 
   /// Our own device, without anything from other groups.
   CallDevice newDevice();
+
+  /// The newer formats that this device can play now.
+  Set<ShareFormat> get playableFormats;
+
+  /// It turned out that this device can't play [format].
+  void cannotPlay(ShareFormat format);
   void send(Map<String, Object?> message);
 }
 
@@ -250,6 +258,24 @@ class SharedWatch {
   List<WatchDevice> _viewers = const [];
 
   final _offers = <String, _Offer>{};
+
+  /// The newer formats that each device said it can play, when it asked last.
+  final _formats = <String, Set<ShareFormat>>{};
+
+  /// The newer formats that everyone can play who watches, or may in a moment. It rests on
+  /// what the server passed on, so a wrong one costs someone the picture, and nothing else.
+  Set<ShareFormat> get formats {
+    final watching = {
+      for (final one in _viewers) one.identity,
+      for (final MapEntry(key: identity, value: offer) in _offers.entries)
+        if (offer.isLetIn) identity,
+    };
+    return {
+      for (final format in ShareFormat.newer)
+        if (watching.every((one) => _formats[one]?.contains(format) ?? false))
+          format,
+    };
+  }
 
   /// What the person said about a device and its key.
   final _answers = <(String, String), bool>{};
@@ -517,6 +543,7 @@ class SharedWatch {
     // Letting one key package in says nothing about another. The server also repeats an
     // offer after a lost connection, and then has to hear the answer again.
     _offers[identity] = _Offer(base64Encode(offer.deviceKey), offer.reference);
+    _formats[identity] = ShareFormat.named(message['formats']);
     _judge();
     _all._onChanged();
   }
@@ -750,8 +777,27 @@ class Watch {
   /// How loud its sound is on this device, and the sharer's voice with it. 1 is normal.
   double volume = 1;
 
+  /// Whether its last seconds are kept in memory, for instant clips. Off at first, and
+  /// nothing may turn it on for people before the host can say who may.
+  bool get isKept => _isKept;
+  set isKept(bool isKept) {
+    if (isKept == _isKept) return;
+    _isKept = isKept;
+    _all._onChanged();
+  }
+
+  bool _isKept = false;
+
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
+
+  /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
+  /// and before it first came.
+  Size? shownSize;
+
+  /// Whether nobody has seen the picture for a while, so that it need not come in. The
+  /// sound goes on.
+  bool isResting = false;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
@@ -782,6 +828,22 @@ class Watch {
   /// The person stops watching.
   void stop() => _finish(WatchEnd.stopped, tell: true);
 
+  /// The pictures came as [format], and could not be played. This asks again without it, and
+  /// the person who shares then sends H.264. If some of it [hasPlayed], this device can play
+  /// it, so the next time it watches a share, it may be [format] again.
+  void cannotPlay(ShareFormat format, {bool hasPlayed = false}) {
+    if (_end != null || !_playable.contains(format)) return;
+    _stopped.add(format);
+    if (!hasPlayed) _all._host.cannotPlay(format);
+    _askAgain();
+  }
+
+  /// The formats that stopped playing in this share.
+  final _stopped = <ShareFormat>{};
+
+  Set<ShareFormat> get _playable =>
+      _all._host.playableFormats.difference(_stopped);
+
   void _ask() {
     _drop();
     _patience ??= Timer(
@@ -795,7 +857,12 @@ class Watch {
     } on CallKeyError {
       return _finish(WatchEnd.notAvailable);
     }
-    _all._tell(_groupId, 'watch_ask', {'key_package': base64Encode(package)});
+    final formats = _playable;
+    _all._tell(_groupId, 'watch_ask', {
+      'key_package': base64Encode(package),
+      if (formats.isNotEmpty)
+        'formats': [for (final format in formats) format.name],
+    });
   }
 
   void _drop() {

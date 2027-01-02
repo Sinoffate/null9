@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/watching.dart';
+import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -163,7 +164,7 @@ class ViewerRows extends StatelessWidget {
       (other) => other.userId != device.userId && plain(other) == plain(device),
     );
     final name = isShared
-        ? '${device.name} (@${checks.usernameOf(device.userId) ?? device.userId})'
+        ? '${device.name} (${checks.noteOf(device.userId)})'
         : device.name;
     final same = [
       for (final other in viewers)
@@ -210,6 +211,8 @@ class _Viewer extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (checks.guestSignOf(device.userId) case final guest?)
+                  GuestMark(guest),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,

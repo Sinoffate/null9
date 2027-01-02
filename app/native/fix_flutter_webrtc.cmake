@@ -1,7 +1,7 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
-# what the soundboard and recording need.
+# what the soundboard, recording, placing people and a second sound device need.
 #
 # This compiles changed copies of four files, or five on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
@@ -395,6 +395,7 @@ if(WIN32)
 ]] [[
     if (device_id != "" && device_id == cur_device_id) {
       null9::has_chosen_speaker = true;
+      null9::SetCurrentSpeaker(device_id);
       base_->audio_device_->SetPlayoutDevice(i);
 ]])
 endif()
@@ -406,6 +407,9 @@ target_link_libraries(flutter_webrtc_plugin PRIVATE share_sound)
 # sound of a microphone comes here before the switch that mute and push to talk use, and
 # that of others also while they are not heard. So this looks at the same switch, and
 # passes on nothing while a track is off.
+#
+# The second sound device takes the sound of a track in the same way. second_device/README.md
+# explains it.
 read_original(flutter_webrtc.cc
   50f85e53dc03cf94060c973f1919990fb4ffa12f98ee7daea1d1e2b1ef28ead8)
 
@@ -446,6 +450,58 @@ class RecordedTrack : public AudioTrackSink {
   std::atomic<bool> is_on_;
 };
 
+// Placing people. placed_voice.h changes a voice in the media library's own memory, before
+// its volume and the mix. The library does not promise that this works, so
+// integration_test/placed_voice_test.dart checks it.
+class PlacedTrack : public AudioTrackSink {
+ public:
+  // Runs on WebRTC's threads.
+  void OnData(const void* audio_data,
+              int bits_per_sample,
+              int sample_rate,
+              size_t number_of_channels,
+              size_t number_of_frames) override {
+    channels_ = static_cast<int>(number_of_channels);
+    if (bits_per_sample == 16 && number_of_channels == 2)
+      voice_.Change(static_cast<int16_t*>(const_cast<void*>(audio_data)),
+                    number_of_frames, sample_rate);
+  }
+
+  null9::PlacedVoice voice_;
+
+  // 0 until something was played.
+  std::atomic<int> channels_{0};
+};
+
+struct Placed {
+  scoped_refptr<RTCMediaTrack> track;
+  PlacedTrack* sink;
+};
+
+// By track id. Only the main thread uses this.
+auto& placed_tracks = *new std::map<std::string, Placed>();
+
+// Each of a track's sinks hears what those before it left. A recording has its own volume
+// for each voice, but no sides, so it has to come first.
+void PlaceLast(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  auto* track = static_cast<RTCAudioTrack*>(it->second.track.get());
+  track->RemoveSink(it->second.sink);
+  track->AddSink(it->second.sink);
+}
+
+void ForgetPlace(const std::string& track_id) {
+  auto it = placed_tracks.find(track_id);
+  if (it == placed_tracks.end())
+    return;
+  // Never freed, as below.
+  static_cast<RTCAudioTrack*>(it->second.track.get())
+      ->RemoveSink(it->second.sink);
+  placed_tracks.erase(it);
+}
+
 struct Recorded {
   scoped_refptr<RTCMediaTrack> track;
   RecordedTrack* sink;
@@ -471,13 +527,92 @@ void StopRecording(const std::string& track_id) {
   recorded_tracks.erase(it);
 }
 
+// Never freed, like the threads that use it.
+auto& other_speaker = *new second_device::SecondDevice();
+
+// What a track that plays on the second device sounds like. The volume of the track itself
+// is 0 meanwhile.
+class MovedTrack : public AudioTrackSink {
+ public:
+  MovedTrack(scoped_refptr<RTCAudioProcessing> echo_removal,
+             uint64_t source,
+             float volume,
+             bool is_on)
+      : sound_(volume), echo_removal_(echo_removal), source_(source) {
+    sound_.SwitchOn(is_on);
+  }
+
+  // Runs on the thread that plays, just before WebRTC mixes the tracks.
+  void OnData(const void* audio_data,
+              int bits_per_sample,
+              int sample_rate,
+              size_t number_of_channels,
+              size_t number_of_frames) override {
+    int16_t piece[second_device::kPiece * 2];
+    if (!sound_.Take(audio_data, bits_per_sample, sample_rate,
+                     number_of_channels, number_of_frames, piece))
+      return;
+    other_speaker.Add(source_, piece);
+#ifdef NULL9_HAS_SECOND_DEVICE
+    echo_removal_->AddSoundOfOtherDevice(piece);
+#endif
+  }
+
+  second_device::TrackSound sound_;
+
+ private:
+  const scoped_refptr<RTCAudioProcessing> echo_removal_;
+  const uint64_t source_;
+};
+
+struct Moved {
+  scoped_refptr<RTCMediaTrack> track;
+  MovedTrack* sink;
+};
+
+// By track id. Only the main thread uses this.
+auto& moved_tracks = *new std::map<std::string, Moved>();
+
+void SwitchMoved(const std::string& track_id, bool is_on) {
+  auto it = moved_tracks.find(track_id);
+  if (it != moved_tracks.end())
+    it->second.sink->sound_.SwitchOn(is_on);
+}
+
+void MoveBack(const std::string& track_id) {
+  auto it = moved_tracks.find(track_id);
+  if (it == moved_tracks.end())
+    return;
+  // Never freed, for the same reason as a recorded one.
+  it->second.sink->sound_.SwitchOn(false);
+  static_cast<RTCAudioTrack*>(it->second.track.get())
+      ->RemoveSink(it->second.sink);
+  moved_tracks.erase(it);
+}
+
 }  // namespace
+
+// lib/call/placed_tracks.dart calls this. It can take a while, so never on the app's main
+// thread. 0 if nobody knows.
+#ifdef _WIN32
+extern "C" __declspec(dllexport)
+#else
+extern "C" __attribute__((visibility("default"), used))
+#endif
+int32_t null9_speaker_channels() {
+  return null9::SpeakerChannels();
+}
 ]])
 
 replace_code([[
 namespace flutter_webrtc_plugin {
 ]] [[
 #include <atomic>
+
+#include "placed_voice.h"
+#include "second_device.h"
+#include "speaker_channels.h"
+#include "track_sound.h"
 
 namespace flutter_webrtc_plugin {
 ]])
@@ -501,12 +636,92 @@ replace_code([[
         static_cast<uint64_t>(findLongInt(params, "source")), track->enabled());
     recorded_tracks[track_id] = {track, sink};
     static_cast<RTCAudioTrack*>(track.get())->AddSink(sink);
+    PlaceLast(track_id);
+    result->Success();
+  } else if (method_call.method_name().compare("null9PlaceTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string track_id = findString(params, "trackId");
+    scoped_refptr<RTCMediaTrack> track = MediaTrackForId(track_id);
+    if (track.get() == nullptr || track->kind().std_string() != "audio") {
+      ForgetPlace(track_id);
+      result->Error("No such track");
+      return;
+    }
+    // A new track can have the name of one that is gone.
+    auto known = placed_tracks.find(track_id);
+    if (known != placed_tracks.end() &&
+        known->second.track.get() != track.get())
+      ForgetPlace(track_id);
+    Placed& placed = placed_tracks[track_id];
+    const bool is_new = placed.sink == nullptr;
+    if (is_new)
+      placed = {track, new PlacedTrack()};
+    const EncodableValue degrees = findEncodableValue(params, "degrees");
+    if (TypeIs<double>(degrees))
+      placed.sink->voice_.Place(static_cast<float>(GetValue<double>(degrees)));
+    else
+      placed.sink->voice_.Stop();
+    if (is_new)
+      static_cast<RTCAudioTrack*>(track.get())->AddSink(placed.sink);
+    result->Success(EncodableValue(placed.sink->channels_.load()));
+  } else if (method_call.method_name().compare("null9ForgetPlace") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    ForgetPlace(findString(params, "trackId"));
     result->Success();
   } else if (method_call.method_name().compare("null9StopRecordingTrack") ==
              0) {
     const EncodableMap params =
         GetValue<EncodableMap>(*method_call.arguments());
     StopRecording(findString(params, "trackId"));
+    result->Success();
+  } else if (method_call.method_name().compare("null9UseSecondDevice") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string id = findString(params, "deviceId");
+#ifndef NULL9_HAS_SECOND_DEVICE
+    if (!id.empty()) {
+      result->Error("This WebRTC can't keep a second device out of the microphone");
+      return;
+    }
+#endif
+    other_speaker.Use(id);
+    result->Success();
+  } else if (method_call.method_name().compare("null9SecondDevice") == 0) {
+    const second_device::State state = other_speaker.state();
+    EncodableMap answer;
+    answer[EncodableValue("status")] =
+        EncodableValue(static_cast<int32_t>(state.status));
+    answer[EncodableValue("lateMs")] = EncodableValue(state.late_ms);
+    result->Success(EncodableValue(answer));
+  } else if (method_call.method_name().compare("null9MoveTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string track_id = findString(params, "trackId");
+    const float volume = static_cast<float>(findDouble(params, "volume"));
+    scoped_refptr<RTCMediaTrack> track = MediaTrackForId(track_id);
+    if (track.get() == nullptr || track->kind().std_string() != "audio") {
+      MoveBack(track_id);
+      result->Error("No such track");
+      return;
+    }
+    auto moved = moved_tracks.find(track_id);
+    if (moved != moved_tracks.end() && moved->second.track == track) {
+      moved->second.sink->sound_.SetVolume(volume);
+    } else {
+      MoveBack(track_id);
+      static uint64_t last_source = 0;
+      auto sink = new MovedTrack(audio_processing(), ++last_source, volume,
+                                 track->enabled());
+      moved_tracks[track_id] = {track, sink};
+      static_cast<RTCAudioTrack*>(track.get())->AddSink(sink);
+    }
+    result->Success();
+  } else if (method_call.method_name().compare("null9MoveTrackBack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    MoveBack(findString(params, "trackId"));
     result->Success();
   } else if (method_call.method_name().compare("createPeerConnection") == 0) {
 ]])
@@ -515,13 +730,62 @@ replace_code([[
       track->set_enabled(GetValue<bool>(enable));
 ]] [[
       const bool is_on = GetValue<bool>(enable);
-      if (!is_on)
+      if (!is_on) {
         SwitchRecorded(track_id, false);
+        SwitchMoved(track_id, false);
+      }
       track->set_enabled(is_on);
       SwitchRecorded(track_id, is_on);
+      SwitchMoved(track_id, is_on);
 ]])
 
+# The last seconds of a stream. stream_buffer/README.md says what for. Only our own build of
+# WebRTC hands over what it needs, and the app looks whether it is there.
+if(EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_encoded_video.h")
+  replace_code([[
+#include "second_device.h"
+]] [[
+#include "connect.h"
+#include "second_device.h"
+]])
+  replace_code([[
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]] [[
+  } else if (method_call.method_name().compare("null9KeepTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    if (null9::KeepTrack(findLongInt(params, "id"),
+                         MediaTrackForId(findString(params, "trackId")))) {
+      result->Success();
+    } else {
+      result->Error("Can't keep this track");
+    }
+  } else if (method_call.method_name().compare("null9LookAfterKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::LookAfterKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("null9ForgetKept") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    null9::ForgetKept(findLongInt(params, "id"));
+    result->Success();
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]])
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/stream_buffer" stream_buffer)
+  target_sources(flutter_webrtc_plugin PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/stream_buffer/connect.cc")
+  target_link_libraries(flutter_webrtc_plugin PRIVATE stream_buffer)
+endif()
+
 compile_instead(flutter_webrtc.cc)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/second_device" second_device)
+target_link_libraries(flutter_webrtc_plugin PRIVATE second_device)
+# Only our own build of WebRTC can take what the second device plays out of the microphone. With
+# flutter_webrtc's own, as in some tests, nothing plays there.
+if(NOT "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}" STREQUAL "")
+  target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_HAS_SECOND_DEVICE)
+endif()
 
 # How long to wait for lost voice that is sent again. For each percent of the packets that
 # waiting saves, WebRTC delays the sound by up to this many milliseconds. Its own choice is
@@ -711,6 +975,6 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
   # Only for integration_test/card_decoding_test.dart. Never set it for a build that people use.
   if(DEFINED ENV{NULL9_TEST_DECODE_ON_PROCESSOR})
     target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
-    target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+    target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
   endif()
 endif()
