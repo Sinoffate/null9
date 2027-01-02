@@ -742,7 +742,7 @@ List<Command> commandsFor(
     if (memoryTabs(session).isNotEmpty)
       Command(
         'memories',
-        'See the pictures on the wall',
+        'See the pictures and quotes of this server',
         () => go(to.memories, ''),
       ),
     Command('people', 'See who is on this server', () => go(to.people, '')),

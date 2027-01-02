@@ -14,6 +14,7 @@ import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
+import '../quotes/models.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
@@ -236,6 +237,7 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _session?.photoWall.removeListener(_onWall);
+    _session?.quoteBook.removeListener(_onQuotes);
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
@@ -244,6 +246,7 @@ class AppNotifications {
     _asksStillThere = false;
     _toldOfWall = false;
     _sleep = null;
+    _toldOfQuote = false;
     _waiting.clear();
     _liveNews.value = const [];
     _opened.forget();
@@ -267,6 +270,7 @@ class AppNotifications {
     session.photoWall.addListener(_onWall);
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
+    session.quoteBook.addListener(_onQuotes);
     session.calls.watching.state.addListener(_onWatching);
     taskNews = TaskNews(
       session,
@@ -286,6 +290,7 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.quoteBook.arrivals.listen(_onQuoteNews),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.readyMatches.listen(_onMatch),
@@ -424,6 +429,7 @@ class AppNotifications {
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
       unawaited(_notifier?.clearWall());
+      unawaited(_notifier?.clearQuote());
     } else {
       _events?.showHeld();
     }
@@ -570,6 +576,44 @@ class AppNotifications {
     unawaited(_notifier?.clearWall());
   }
 
+  bool _toldOfQuote = false;
+
+  /// The same for quotes of theirs.
+  Future<void> _onQuoteNews(List<QuoteNews> news) async {
+    final session = _session;
+    await _store.current;
+    // It may be taken back again.
+    final latest = session?.quoteBook.news
+        .where((one) => news.any((other) => other.id == one.id))
+        .lastOrNull;
+    if (session == null ||
+        session != _session ||
+        latest == null ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    _toldOfQuote = true;
+    final server = session.nameOfServer(latest.serverId);
+    unawaited(
+      _notifier?.onQuote(
+        title: latest.title,
+        body: [
+          if (server != null) 'On $server.',
+          latest.isQuestion ? 'Open Null9 to answer.' : 'Open Null9 to see it.',
+        ].join(' '),
+      ),
+    );
+  }
+
+  void _onQuotes() {
+    if (!_toldOfQuote || _session!.quoteBook.news.isNotEmpty) return;
+    _toldOfQuote = false;
+    unawaited(_notifier?.clearQuote());
+  }
+
   /// The app itself shows it to someone who is looking at it.
   Future<void> _onReport(LiveUpdate update) async {
     final session = _session;
@@ -691,6 +735,7 @@ class AppNotifications {
     _session?.removeListener(_onCall);
     _session?.photoWall.removeListener(_onWall);
     _session?.healthWarnings.removeListener(_onWarnings);
+    _session?.quoteBook.removeListener(_onQuotes);
     _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());

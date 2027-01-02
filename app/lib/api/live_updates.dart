@@ -252,6 +252,9 @@ sealed class LiveUpdate {
       taskId: json['task_id'] as String,
     ),
     'task_seen' => LiveTaskSeen(json['task_id'] as String),
+    'quoted' ||
+    'quote_question' ||
+    'quotes_changed' => LiveQuoteNews(json['server_id'] as String),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -582,6 +585,13 @@ class LiveHandLowered extends LiveUpdate {
 
   final String channelId;
   final String by;
+}
+
+/// Someone quoted this person or wants to, or another device answered that.
+class LiveQuoteNews extends LiveUpdate {
+  const LiveQuoteNews(this.serverId);
+
+  final String serverId;
 }
 
 /// Another device changed a notification setting.

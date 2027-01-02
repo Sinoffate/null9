@@ -153,6 +153,8 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
     'is_stream': true,
     'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
   },
+  'quote_id': message.quoteId,
+  'quotable': message.isQuotable,
   if (message.wall.isNotEmpty)
     'wall': [
       for (final mark in message.wall)

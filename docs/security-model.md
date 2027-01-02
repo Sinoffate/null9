@@ -439,6 +439,23 @@ People can put pictures from the channels of a server on its photo wall.
   for 15 seconds, so that they can undo it. The server's log says that it happened, and not who it was.
 - A moderator who takes off a picture of someone else is in the server's log.
 
+## The quote book
+
+Each server has a book of things that its members said.
+
+- **A quote from a message shows only to people who can see its channel.** The book keeps no copy
+  of the message, so it goes when the message is deleted. The person quoted is told, and can take it
+  out for good.
+- **A quote that someone typed shows only after the person's yes.** Until then, only the writer and
+  the person asked can read it. A question ends after 30 days, and nobody
+  can ask the same person more than three times a day. The app never tells the writer about a no.
+- **"Others may quote me"** can be turned off for each server. Then nobody can quote that person,
+  open questions end, and what others typed about them is deleted. Quotes from their messages stay until
+  they take them out.
+- Notifications say who and on which server, and never the words. Someone whom a person blocked can't
+  reach them through a question or a quote.
+- Nothing in the book comes from the sound of a call.
+
 ## Trouble with the microphone
 
 The app tells someone when they are hard to hear or distorted, as

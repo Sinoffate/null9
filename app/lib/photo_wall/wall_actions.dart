@@ -8,15 +8,26 @@ import '../screens/menu_parts.dart';
 import '../state/session.dart';
 import 'models.dart';
 
-/// Lets anything below it open the photo wall at a picture of a message.
+/// Lets anything below it open the photo wall at a picture of a message, or the quote book at
+/// a quote.
 class WallNavigation extends InheritedWidget {
-  const WallNavigation({super.key, required this.open, required super.child});
+  const WallNavigation({
+    super.key,
+    required this.open,
+    required this.openQuote,
+    required super.child,
+  });
 
   final void Function(Message message) open;
+  final void Function(String quoteId) openQuote;
 
   /// Null in the window of a stream, which has no such page.
   static void Function(Message message)? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<WallNavigation>()?.open;
+
+  /// The same for the quote book.
+  static void Function(String quoteId)? quotesOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<WallNavigation>()?.openQuote;
 
   @override
   bool updateShouldNotify(WallNavigation oldWidget) => false;

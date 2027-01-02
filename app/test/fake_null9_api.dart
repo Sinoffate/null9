@@ -22,6 +22,7 @@ import 'package:null9/permissions/models.dart';
 import 'package:null9/photo_wall/models.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
+import 'package:null9/quotes/models.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/two_factor/models.dart';
@@ -1939,6 +1940,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String? body, {
     bool isDeleted = false,
     List<WallMark>? wall,
+    (String?, {bool isQuotable})? quote,
   }) {
     if (isDeleted) {
       pinned.removeWhere((pin) => pin.messageId == messageId);
@@ -1963,6 +1965,8 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       files: isDeleted ? const [] : old.files,
       emoji: isDeleted ? const {} : old.emoji,
       wall: isDeleted ? const [] : wall ?? old.wall,
+      quoteId: isDeleted ? null : (quote == null ? old.quoteId : quote.$1),
+      isQuotable: quote?.isQuotable ?? old.isQuotable,
       reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
@@ -2241,6 +2245,130 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     final all = await readFile(fileId, limit: 1 << 40);
     return all.length > bytes ? all.sublist(0, bytes) : all;
   }
+
+  /// What was said last comes first.
+  List<Quote> quoteList = [];
+  List<QuoteQuestion> questionList = [];
+
+  /// How many quotes a page holds at most.
+  int quotePage = 50;
+
+  @override
+  Future<QuotePage> quotes(
+    String serverId, {
+    Quote? before,
+    bool onlyNew = false,
+  }) async {
+    _check(
+      ['quotes', serverId, ?before?.id, if (onlyNew) 'only new'].join(' '),
+    );
+    final from = before == null
+        ? 0
+        : quoteList.indexWhere((one) => one.id == before.id) + 1;
+    final all = [
+      for (final quote in quoteList.skip(from))
+        if (quote.serverId == serverId && (quote.isNew || !onlyNew)) quote,
+    ];
+    return QuotePage(
+      all.take(quotePage).toList(),
+      hasMore: all.length > quotePage,
+    );
+  }
+
+  @override
+  Future<Quote?> randomQuote(String serverId, {String? except}) async {
+    _check(['random quote', ?except].join(' '));
+    return quoteList.where((one) => one.id != except).firstOrNull;
+  }
+
+  Quote _addQuote({
+    Message? from,
+    required String userId,
+    required String body,
+    required DateTime saidAt,
+  }) {
+    final quote = Quote(
+      id: 'q${++seq}',
+      serverId: 's1',
+      messageId: from?.id,
+      channelId: from?.channelId,
+      userId: userId,
+      userName: memberList.firstWhere((one) => one.id == userId).displayName,
+      body: body,
+      saidAt: saidAt,
+      savedBy: account.id,
+      savedByName: account.displayName,
+    );
+    quoteList = [quote, ...quoteList];
+    return quote;
+  }
+
+  /// Does what the server does, without its checks.
+  @override
+  Future<Quote> saveQuote(String messageId) async {
+    _check('save quote $messageId');
+    final message = posted.firstWhere((one) => one.id == messageId);
+    final quote = _addQuote(
+      from: message,
+      userId: message.authorId,
+      body: message.body,
+      saidAt: message.createdAt,
+    );
+    _change(messageId, null, quote: (quote.id, isQuotable: true));
+    return quote;
+  }
+
+  /// Puts a message into the book or takes it out, as someone else would.
+  Message markQuote(String messageId, String? id, {bool isQuotable = true}) =>
+      _change(messageId, null, quote: (id, isQuotable: isQuotable));
+
+  @override
+  Future<TypedQuote> typeQuote(
+    String serverId, {
+    required String userId,
+    required String body,
+    DateTime? saidAt,
+  }) async {
+    _check('type quote of $userId: $body ${saidAt ?? 'now'}');
+    return userId == account.id
+        ? TypedQuote(
+            quote: _addQuote(
+              userId: userId,
+              body: body,
+              saidAt: saidAt ?? DateTime.now(),
+            ),
+          )
+        : TypedQuote(questionId: 'question${++seq}');
+  }
+
+  @override
+  Future<List<QuoteQuestion>> quoteQuestions(String serverId) async =>
+      questionList;
+
+  @override
+  Future<void> answerQuote(String questionId, {required bool yes}) async {
+    _check('answer $questionId ${yes ? 'yes' : 'no'}');
+    questionList = [
+      for (final one in questionList)
+        if (one.id != questionId) one,
+    ];
+  }
+
+  @override
+  Future<void> removeQuote(String id) async {
+    _check('remove quote $id');
+    quoteList = [
+      for (final one in quoteList)
+        if (one.id != id) one,
+    ];
+  }
+
+  @override
+  Future<void> sawQuotes(String serverId) async => _check('saw quotes');
+
+  @override
+  Future<void> setQuotable(String serverId, {required bool allowed}) async =>
+      _check('quotable $serverId $allowed');
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};

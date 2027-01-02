@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../photo_wall/models.dart';
 import '../photo_wall/photo_wall_view.dart';
+import '../quotes/quotes_view.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 
@@ -21,11 +22,21 @@ class MemoryTab {
     required this.name,
     required this.icon,
     required this.build,
+    this.buttons,
   });
 
   final String name;
   final IconData icon;
   final Widget Function(Session session, MemoryLinks links) build;
+
+  /// What can be done there. They are beside the title of the page, or with `isBar` in a bar
+  /// below it. Null for nothing.
+  final Widget Function(
+    Session session,
+    MemoryLinks links, {
+    required bool isBar,
+  })?
+  buttons;
 }
 
 final photosTab = MemoryTab(
@@ -35,10 +46,27 @@ final photosTab = MemoryTab(
       PhotoWallView(session: session, onOpen: links.openPicture),
 );
 
+final quotesTab = MemoryTab(
+  name: 'Quotes',
+  icon: Icons.format_quote,
+  build: (session, links) =>
+      QuotesView(session: session, onShowMessage: links.showMessage),
+  buttons: (session, links, {required isBar}) => QuoteButtons(
+    session: session,
+    onShowMessage: links.showMessage,
+    isBar: isBar,
+  ),
+);
+
 /// Those that have something for this person on the server on screen.
 List<MemoryTab> memoryTabs(Session session) => [
   if (session.hasUseForWall) photosTab,
+  if (session.hasUseForQuotes) quotesTab,
 ];
+
+/// The one of [tabs] that is open. The first one if [selected] is not among them.
+MemoryTab? openMemoryTab(List<MemoryTab> tabs, MemoryTab? selected) =>
+    tabs.contains(selected) ? selected : tabs.firstOrNull;
 
 /// What the page is called, and the line that leads to it.
 const memoriesName = 'Memories';
@@ -52,10 +80,14 @@ class MemoriesView extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     required this.links,
+    this.hasBar = false,
   });
 
   final Session session;
   final List<MemoryTab> tabs;
+
+  /// Whether the buttons of the open tab are below it.
+  final bool hasBar;
 
   /// The first one if it is not among [tabs].
   final MemoryTab? selected;
@@ -64,14 +96,23 @@ class MemoriesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (tabs.isEmpty) return const SizedBox.shrink();
+    final open = openMemoryTab(tabs, selected);
+    if (open == null) return const SizedBox.shrink();
     final palette = context.palette;
-    final at = selected == null ? 0 : tabs.indexOf(selected!);
-    final open = tabs[at < 0 ? 0 : at];
-    final page = KeyedSubtree(
+    final view = KeyedSubtree(
       key: ValueKey((session.serverId, open.name)),
       child: open.build(session, links),
     );
+    final buttons = hasBar ? open.buttons : null;
+    final page = buttons == null
+        ? view
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: view),
+              buttons(session, links, isBar: true),
+            ],
+          );
     if (tabs.length == 1) return page;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -143,6 +143,11 @@ without the switch "Try what comes after 0.5.0", which
 - You only see pictures from channels that you can see.
 - The app tells you when someone puts your picture on the wall, and you can take it off there and
   then. If you are in someone else's picture, you can take that off too, and nobody can put it back.
+- A server has a quote book, also under "Memories". In the menu of a message, choose "Keep", then
+  "Save as a quote". You can also type what someone said, and "Random one" shows an old one.
+- The app tells you when someone quotes you, and you can take the quote out for good. If someone
+  types what you said, it shows only after you say yes.
+- With "Others may quote me" in your account settings, you choose for each server whether you can be quoted.
 
 ## New people
 

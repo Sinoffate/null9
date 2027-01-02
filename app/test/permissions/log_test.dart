@@ -95,6 +95,14 @@ void main() {
           'muted Tess in Staff room',
       entry('member_moved_in', user: 'tess', channel: 'room'):
           'moved Tess into the call in Staff room',
+      entry('quote_removed', user: 'tess'):
+          'removed a quote by Tess from the quote book',
+      entry(
+        'quote_removed',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'message_id': 'm1'},
+      ): 'removed a quote by Tess in netcode from the quote book',
       entry(
         'picture_taken_off',
         user: 'tess',

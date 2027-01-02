@@ -16,6 +16,7 @@ import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../photo_wall/wall_actions.dart';
+import '../quotes/quote_actions.dart';
 import '../polls/poll_view.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
@@ -207,6 +208,7 @@ class _MessageTileState extends State<MessageTile> {
     // these rows read from the session in `_aroundTiles` there.
     final keep = [
       ...wallRows(context, session, message),
+      ...quoteRows(context, session, message),
       if (showDecision != null)
         MenuRow(
           icon: decisionIcon,

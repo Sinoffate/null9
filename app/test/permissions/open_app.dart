@@ -12,6 +12,7 @@ import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
+import 'package:null9/quotes/models.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
@@ -111,6 +112,7 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  QuoteSummary? quotes,
 }) => ServerDetails(
   hasForms: hasForms,
   cameraLimits: cameraLimits,
@@ -125,6 +127,7 @@ ServerDetails serverWith({
   hasWall: hasWall,
   limits: limits,
   hasTournaments: hasTournaments,
+  quotes: quotes,
   id: 's1',
   name: name,
   screenLimits: screenLimits,

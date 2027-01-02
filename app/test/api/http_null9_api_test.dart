@@ -288,6 +288,102 @@ void main() {
     expect(requests.last.$1, 'DELETE');
   });
 
+  test('reads and changes the quote book', () async {
+    const quote = {
+      'id': 'q1',
+      'server_id': 's1',
+      'message_id': 'm1',
+      'channel_id': 'c1',
+      'user_id': 'u2',
+      'username': 'ben',
+      'user_name': 'Ben',
+      'body': 'It looked like a wall! :pog:',
+      'emoji': {'pog': 'e1'},
+      'said_at': '2026-12-26T11:00:00.123456Z',
+      'saved_by': 'u3',
+      'saved_by_name': 'Cy',
+      'saved_at': '2026-12-26T11:01:00Z',
+      'is_new': true,
+    };
+    answer = (request, _) => reply(request, 200, {
+      'quotes': [quote],
+      'has_more': true,
+    });
+    final page = await api.quotes('s1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes'));
+    final first = page.quotes.single;
+    expect(
+      (first.messageId, first.channelId, first.userName, first.savedByName),
+      ('m1', 'c1', 'Ben', 'Cy'),
+    );
+    expect(first.emoji, {'pog': 'e1'});
+    expect(first.isNew, isTrue);
+    expect(page.hasMore, isTrue);
+    await api.quotes('s1', before: first, onlyNew: true);
+    // With every digit, or the next page would leave some out.
+    expect(Uri.parse(requests.last.$2).queryParameters, {
+      'before': '2026-12-26T11:00:00.123456Z',
+      'before_id': 'q1',
+      'only_new': 'true',
+    });
+
+    answer = (request, _) => reply(request, 200, {'quote': quote});
+    expect((await api.randomQuote('s1', except: 'q0'))!.id, 'q1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/random?except=q0'));
+    answer = (request, _) => reply(request, 200, {'quote': null});
+    expect(await api.randomQuote('s1'), isNull);
+
+    answer = (request, _) => reply(request, 200, quote);
+    expect((await api.saveQuote('m1')).id, 'q1');
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/messages/m1/quote'));
+
+    answer = (request, _) =>
+        reply(request, 201, {'quote': null, 'question_id': 'w1'});
+    final typed = await api.typeQuote('s1', userId: 'u2', body: 'Oops');
+    expect((typed.quote, typed.id), (null, 'w1'));
+    expect(requests.last.$3, {'user_id': 'u2', 'body': 'Oops'});
+    await api.typeQuote(
+      's1',
+      userId: 'u2',
+      body: 'Oops',
+      saidAt: DateTime.utc(2026, 5, 1, 12),
+    );
+    expect(
+      requests.last.$3,
+      containsPair('said_at', '2026-05-01T12:00:00.000Z'),
+    );
+
+    answer = (request, _) => reply(request, 200, {
+      'questions': [
+        {
+          'id': 'w1',
+          'asked_by': 'u3',
+          'username': 'cy',
+          'asked_by_name': 'Cy',
+          'body': 'Oops',
+          'said_at': '2026-12-26T11:00:00Z',
+          'asked_at': '2026-12-26T11:00:00Z',
+        },
+      ],
+    });
+    final question = (await api.quoteQuestions('s1')).single;
+    expect((question.askedByName, question.body), ('Cy', 'Oops'));
+
+    answer = (request, _) => reply(request, 204);
+    await api.answerQuote('w1', yes: false);
+    expect(requests.last.$2, endsWith('/quotes/w1/answer'));
+    expect(requests.last.$3, {'yes': false});
+    await api.removeQuote('q1');
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, endsWith('/quotes/q1'));
+    await api.sawQuotes('s1');
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/seen'));
+    await api.setQuotable('s1', allowed: false);
+    expect(requests.last.$2, endsWith('/servers/s1/quotes/about-me'));
+    expect(requests.last.$3, {'allowed': false});
+  });
+
   test('asks for sound beside a share only when it is wanted', () async {
     answer = (request, _) =>
         reply(request, 200, {'url': 'wss://call.example', 'token': 't'});

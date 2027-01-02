@@ -55,6 +55,7 @@ import '../photo_wall/wall_news_note.dart';
 import '../photo_wall/wall_viewer.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
+import '../quotes/quote_news_note.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../sleep_timer/sleep_parts.dart';
@@ -1205,6 +1206,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openedPicture = null;
   });
 
+  void _showQuote(String quoteId) {
+    _showMemories(quotesTab);
+    _session.quoteBook.want(quoteId);
+  }
+
   /// Opens the photo wall at the first picture of [message] there.
   Future<void> _showOnWall(Message message) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1551,6 +1557,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.updates,
       _session.voice,
       _session.photoWall,
+      _session.quoteBook,
       widget.app.streamerMode,
       _watching.state,
       if (hasSleepNews) _sleepTimer,
@@ -1679,6 +1686,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     padding: context.palette.notice,
                     child: WallNewsNote(
                       key: ValueKey(news.first.file.id),
+                      session: _session,
+                      news: news,
+                    ),
+                  )
+                else if (_session.quoteBook.news.firstOrNull case final news?)
+                  Padding(
+                    padding: context.palette.notice,
+                    child: QuoteNewsNote(
+                      key: ValueKey(news.id),
                       session: _session,
                       news: news,
                     ),
@@ -2046,6 +2062,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     final name = _session.server?.name ?? '';
     final memories = memoryTabs(_session);
+    final MemoryLinks links = (
+      showMessage: _openMessage,
+      openPicture: (picture, {required isYearAgo}) => setState(
+        () => _openedPicture = (picture: picture, isYearAgo: isYearAgo),
+      ),
+    );
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
     final eventId = _shownEventId;
@@ -2097,12 +2119,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           tabs: memories,
           selected: _memoryTab,
           onSelected: _showMemories,
-          links: (
-            showMessage: _openMessage,
-            openPicture: (picture, {required isYearAgo}) => setState(
-              () => _openedPicture = (picture: picture, isYearAgo: isYearAgo),
-            ),
-          ),
+          links: links,
+          hasBar: !_hasWideHeader,
         ),
       ),
       _Pane.events when eventId != null => (
@@ -2185,6 +2203,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 icon: const Icon(Icons.person_add_alt_outlined),
                 label: const Text('Add a friend'),
               ),
+            if (_pane == _Pane.memories && _hasWideHeader)
+              ?openMemoryTab(
+                memories,
+                _memoryTab,
+              )?.buttons?.call(_session, links, isBar: false),
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
@@ -2903,6 +2926,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       builder: (context, child) => _withTour(child!),
       child: WallNavigation(
         open: (message) => unawaited(_showOnWall(message)),
+        openQuote: _showQuote,
         child: _page(context),
       ),
     ),

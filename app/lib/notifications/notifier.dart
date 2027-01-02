@@ -522,6 +522,23 @@ class Notifier {
 
   Future<void> clearWall() => _inOrder(() => _system.clear(_wallId));
 
+  static const _quoteId = -5;
+
+  /// Says that someone quoted this person, or wants to. Never what they said, because others
+  /// may see a locked phone.
+  Future<void> onQuote({required String title, required String body}) =>
+      _inOrder(
+        () => _system.show(
+          Notice(
+            id: _quoteId,
+            title: noticeText(title),
+            body: noticeText(body),
+          ),
+        ),
+      );
+
+  Future<void> clearQuote() => _inOrder(() => _system.clear(_quoteId));
+
   // -9 is for turns.
   static const _reportId = -10;
   static const _handledId = -11;

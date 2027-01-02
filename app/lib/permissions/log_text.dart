@@ -33,6 +33,7 @@ const logActions = {
   'message_unpinned': 'Messages unpinned',
   'decision_removed': 'Decisions taken off',
   'task_deleted': 'Tasks deleted',
+  'quote_removed': 'Quotes removed',
   'reaction_removed': 'Reactions removed',
   'report_hidden': 'Reported messages hidden',
   'report_shown': 'Reported messages shown again',
@@ -144,6 +145,10 @@ String logText(Session session, LogEntry entry) {
     'message_unpinned' => 'unpinned a message by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
     'decision_removed' => 'took off a decision that $whom marked in $place',
+    // One that somebody typed is from no channel.
+    'quote_removed' when entry.channelId == null && entry.placeName == null =>
+      'removed a quote by $whom from the quote book',
+    'quote_removed' => 'removed a quote by $whom in $place from the quote book',
     'reaction_removed' => 'removed a reaction by $whom in $place',
     'gif_added' => 'added a GIF',
     'gif_renamed' => 'renamed a GIF',

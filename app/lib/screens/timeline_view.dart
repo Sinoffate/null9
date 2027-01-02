@@ -139,6 +139,7 @@ class _TimelineViewState extends State<TimelineView>
       server?.roles,
       server?.timedOutUntil,
       _session.showsWall,
+      _session.showsQuotes,
       _session.emojiIn(widget.channel.id),
       widget.channel.permissions,
       // It depends on every channel and group.

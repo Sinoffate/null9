@@ -35,6 +35,7 @@ import '../permissions/names.dart' show makeEvents;
 import '../permissions/timeouts.dart' show minutesText;
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
+import '../quotes/quote_book.dart';
 import '../photo_wall/photo_wall.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
@@ -414,6 +415,36 @@ class Session extends ChangeNotifier {
         photoWall.problemOf(serverId) == null) {
       unawaited(photoWall.load(serverId));
     }
+  }
+
+  /// The quote books. The page listens to it by itself.
+  late final quoteBook = QuoteBook(api, isOn: () => triesLater);
+
+  /// Whether the server on screen has a quote book to show.
+  bool get showsQuotes => triesLater && server?.quotes != null;
+
+  /// Whether the book has anything for this person: quotes, or room for theirs.
+  bool get hasUseForQuotes =>
+      showsQuotes && (_canFillWall || server!.quotes!.hasAny);
+
+  /// Whether this person may type a quote on the server on screen.
+  bool get mayTypeQuotes =>
+      showsQuotes &&
+      server!.timedOutUntil == null &&
+      server!.permissions.contains('send_messages');
+
+  /// Those with a quote book. Only the ones that have loaded.
+  List<ServerDetails> get serversWithQuotes => [
+    if (triesLater)
+      for (final server in servers)
+        if (_details[server.id] case final details? when details.quotes != null)
+          details,
+  ];
+
+  /// Chooses whether others may quote this person on a server. Throws an [ApiException].
+  Future<void> setQuotable(String serverId, {required bool allowed}) async {
+    await api.setQuotable(serverId, allowed: allowed);
+    if (!_isDisposed) await _load(serverId);
   }
 
   /// Puts pictures of a message on the wall, or takes them off. Throws an [ApiException].
@@ -1031,6 +1062,7 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details.inParts;
         _countPosts(serverId);
+        unawaited(quoteBook.hear(serverId, details.quotes));
         _watchTimeout(details);
         _tellSlowWaits(details);
         if (serverId == _callServerId) {
@@ -1475,6 +1507,9 @@ class Session extends ChangeNotifier {
         unawaited(photoWall.loadNews());
       case LiveSettingsChanged():
         _settingsChanges.add(null);
+      case LiveQuoteNews(:final serverId):
+        quoteBook.miss(serverId);
+        if (_cursors.containsKey(serverId)) unawaited(_load(serverId));
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
@@ -1489,6 +1524,7 @@ class Session extends ChangeNotifier {
         photoWall.miss(serverId);
         events.miss(serverId);
         predictions.reload();
+        quoteBook.miss(serverId);
         channelPeople.changed();
         tasks.missed();
         _messageChanges.add(null);
@@ -2057,6 +2093,7 @@ class Session extends ChangeNotifier {
         streams.miss(server.id);
         photoWall.miss(server.id);
         events.miss(server.id);
+        quoteBook.miss(server.id);
         _missEmoji(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
@@ -2091,6 +2128,7 @@ class Session extends ChangeNotifier {
           isNew: event.kind == 'message_created' && isNew,
         );
         photoWall.apply(serverId, message);
+        quoteBook.apply(serverId, message);
         if (message.isDeleted) _deletions.add(message.id);
         _messageChanges.add(message);
         decisions.onMessage(message);
@@ -2147,6 +2185,7 @@ class Session extends ChangeNotifier {
         tournaments.changed(serverId);
         decisions.lists.allChanged();
         events.miss(serverId);
+        quoteBook.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -2369,6 +2408,7 @@ class Session extends ChangeNotifier {
     streams.forget(serverId);
     photoWall.forget(serverId);
     events.forget(serverId);
+    quoteBook.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3593,6 +3633,7 @@ class Session extends ChangeNotifier {
       ..removeListener(notifyListeners)
       ..dispose();
     calls.watching.state.removeListener(_followPredictions);
+    quoteBook.dispose();
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);

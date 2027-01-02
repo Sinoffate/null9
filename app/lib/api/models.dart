@@ -10,6 +10,7 @@ import '../forms/channel_form.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../photo_wall/models.dart';
+import '../quotes/models.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
 import '../theme/theme_file.dart';
@@ -220,6 +221,7 @@ class ServerDetails extends ServerSummary {
     this.hasPredictions = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.quotes,
   });
 
   ServerDetails.fromJson(super.json)
@@ -268,6 +270,10 @@ class ServerDetails extends ServerSummary {
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      quotes = switch (json['quotes']) {
+        final Json quotes => QuoteSummary.fromJson(quotes),
+        _ => null,
+      },
       super.fromJson();
 
   final String? ownerId;
@@ -409,6 +415,9 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
 
+  /// What there is in its quote book. Null on a server that is too old for one.
+  final QuoteSummary? quotes;
+
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
 
@@ -477,6 +486,7 @@ class ServerDetails extends ServerSummary {
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    quotes: quotes,
   );
 }
 
@@ -935,6 +945,7 @@ class Member {
     this.joinSound,
     this.isJoinSoundOff = false,
     this.status = const PersonStatus(),
+    this.isQuotable = true,
   });
 
   Member.fromJson(Json json)
@@ -944,6 +955,7 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      isQuotable = json['quotable'] as bool? ?? true,
       status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
@@ -965,6 +977,9 @@ class Member {
   final bool isJoinSoundOff;
 
   final PersonStatus status;
+
+  /// Whether others may save quotes of them on this server.
+  final bool isQuotable;
 }
 
 /// One kind of reaction to a message.
@@ -1217,6 +1232,8 @@ class Message {
     this.form,
     this.emoji = const {},
     this.wall = const [],
+    this.quoteId,
+    this.isQuotable = true,
   });
 
   Message.fromJson(Json json)
@@ -1240,6 +1257,8 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       wall = listOf(json['wall'] ?? const [], WallMark.fromJson),
+      quoteId = json['quote_id'] as String?,
+      isQuotable = json['quotable'] as bool? ?? true,
       isStream = json['is_stream'] as bool? ?? false,
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
@@ -1325,6 +1344,12 @@ class Message {
   /// Those of [files] that are on the photo wall, or may not go there.
   final List<WallMark> wall;
 
+  /// The quote that this message is in the quote book. Null if it is not there.
+  final String? quoteId;
+
+  /// False once its author has taken it out of the book.
+  final bool isQuotable;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1357,6 +1382,8 @@ class Message {
       form: form,
       emoji: emoji,
       wall: wall,
+      quoteId: quoteId,
+      isQuotable: isQuotable,
     );
   }
 }

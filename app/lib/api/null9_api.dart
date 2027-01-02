@@ -18,6 +18,7 @@ import '../permissions/permission_api.dart';
 import '../photo_wall/models.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
+import '../quotes/models.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
@@ -369,6 +370,37 @@ abstract interface class Null9Api implements FileSource {
 
   /// Says that the person knows about these now.
   Future<void> sawWallNews(List<String> fileIds);
+
+  /// The quotes that this person can see, with what was said last on top. [onlyNew] leaves out
+  /// all but those about them that they don't know of.
+  Future<QuotePage> quotes(String serverId, {Quote? before, bool onlyNew});
+
+  /// Any quote but [except]. Null if there is none.
+  Future<Quote?> randomQuote(String serverId, {String? except});
+
+  /// Saves what a message says as a quote.
+  Future<Quote> saveQuote(String messageId);
+
+  /// Saves what [userId] said out loud, or asks them first. Without [saidAt], it was just now.
+  Future<TypedQuote> typeQuote(
+    String serverId, {
+    required String userId,
+    required String body,
+    DateTime? saidAt,
+  });
+
+  /// What others typed that this person said, the newest first. It waits for their yes.
+  Future<List<QuoteQuestion>> quoteQuestions(String serverId);
+  Future<void> answerQuote(String questionId, {required bool yes});
+
+  /// Takes a quote out of the book, or a question back.
+  Future<void> removeQuote(String id);
+
+  /// Says that the person knows about the new quotes now.
+  Future<void> sawQuotes(String serverId);
+
+  /// Chooses whether others may quote this person on a server.
+  Future<void> setQuotable(String serverId, {required bool allowed});
 
   /// Says that this device streams in a voice channel. The [title] may be empty. An older
   /// server tells no followers.
