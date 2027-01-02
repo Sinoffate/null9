@@ -4584,13 +4584,24 @@ void main() {
       await open(tester, size: _phone);
       await openSettings(tester);
       await tapOn(tester, find.text('Look'));
-      final last = find.text('Paste a theme');
-      for (var n = 0; n < 40 && last.evaluate().isEmpty; n++) {
+      final page = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      // Down to the end, however long the page gets. The limit only ends a test gone wrong.
+      for (var n = 0; n < 500 && page.extentAfter > 0; n++) {
         await tester.drag(find.byType(ListView).first, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
-      expect(last, findsOneWidget);
+      expect(page.extentAfter, 0);
+      expect(find.text('Paste a theme'), findsOneWidget);
     });
 
     for (final size in [_desktop, _phone]) {

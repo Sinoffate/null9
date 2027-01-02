@@ -36,6 +36,12 @@ fn only(kind: usize, name: &str) -> [Vec<String>; 3] {
 
 const NOTHING: [Vec<String>; 3] = [vec![], vec![], vec![]];
 
+/// Passes over what this device hears about its own friends. Connect it before the changes, and
+/// call this after each: news that is still on its way would be taken for the next one.
+async fn heard(live: &mut Live) {
+    live.next_of("friends_changed").await;
+}
+
 /// The next thing that this device hears is the message, and so nothing came before it.
 async fn heard_nothing(live: &mut Live, ann: &Client, channel: &str) {
     ann.say(channel, "hello").await;
@@ -106,16 +112,19 @@ async fn a_deleted_request_looks_unanswered_and_can_not_be_repeated(db: PgPool) 
     let ann = server.admin("ann").await;
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
+    let [mut anns, mut bobs] = [connect(&ann).await, connect(&bob).await];
     add(&ann, &bob).await;
+    heard(&mut anns).await;
+    heard(&mut bobs).await;
     let before = list(&ann).await;
-    let mut anns = connect(&ann).await;
     bob.delete(&path(&ann)).await.ok(204);
+    heard(&mut bobs).await;
     assert_eq!(names(&bob).await, NOTHING);
     assert_eq!(list(&ann).await, before);
     heard_nothing(&mut anns, &ann, &channel).await;
+    bobs.next_of("message_created").await;
 
     // Asking again, or taking it back and asking again, does not reach them.
-    let mut bobs = connect(&bob).await;
     add(&ann, &bob).await;
     assert_eq!(list(&ann).await, before);
     ann.delete(&path(&bob)).await.ok(204);
@@ -154,23 +163,26 @@ async fn blocking_ends_a_friendship_and_hides_requests(db: PgPool) {
     let (id, channel) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let cy = server.join(&ann, &id, "cy").await;
-    add(&ann, &bob).await;
-    add(&bob, &ann).await;
-    let mut cys = connect(&cy).await;
-    add(&cy, &bob).await;
-    cys.next_of("friends_changed").await;
+    let [mut bobs, mut cys] = [connect(&bob).await, connect(&cy).await];
+    for (from, to) in [(&ann, &bob), (&bob, &ann), (&cy, &bob)] {
+        add(from, to).await;
+        heard(&mut bobs).await;
+    }
+    heard(&mut cys).await;
     let waiting = list(&cy).await;
     for person in [&ann, &cy] {
         bob.put(&format!("/me/whispers/blocked/{}", person.id), json!({})).await.ok(204);
+        heard(&mut bobs).await;
+        bobs.next_of("whispers_changed").await;
     }
     assert_eq!(names(&bob).await, NOTHING);
     assert_eq!(names(&ann).await, NOTHING);
     // A request that was waiting still looks the same.
     assert_eq!(list(&cy).await, waiting);
     heard_nothing(&mut cys, &ann, &channel).await;
+    bobs.next_of("message_created").await;
 
     // So does a new one, and it reaches nobody.
-    let mut bobs = connect(&bob).await;
     add(&ann, &bob).await;
     assert_eq!(names(&ann).await, only(2, "bob"));
     assert_eq!(names(&bob).await, NOTHING);
@@ -229,11 +241,13 @@ async fn deleting_an_account_tells_its_friends(db: PgPool) {
     let (id, _) = ann.create_server().await;
     let bob = server.join(&ann, &id, "bob").await;
     let cy = server.join(&ann, &id, "cy").await;
-    add(&ann, &bob).await;
-    add(&bob, &ann).await;
+    let [mut anns, mut cys] = [connect(&ann).await, connect(&cy).await];
+    for (from, to) in [(&ann, &bob), (&bob, &ann)] {
+        add(from, to).await;
+        heard(&mut anns).await;
+    }
     add(&cy, &bob).await;
-    let mut anns = connect(&ann).await;
-    let mut cys = connect(&cy).await;
+    heard(&mut cys).await;
     let body = json!({ "password": crate::common::PASSWORD });
     bob.post("/me/delete", body).await.ok(204);
     // They also hear that bob left the server.
