@@ -143,6 +143,11 @@ class StreamWindow : public Win32Window {
 
   void OnDestroy() override {
     if (!controller_) return;
+    // Flutter hears nothing of the window after this. Otherwise it would count it as
+    // seen from then on, and never take the app for hidden again.
+    LRESULT result = 0;
+    FlutterDesktopViewControllerHandleTopLevelWindowProc(
+        controller_, GetHandle(), WM_SHOWWINDOW, FALSE, 0, &result);
     FlutterDesktopViewControllerDestroy(std::exchange(controller_, nullptr));
   }
 

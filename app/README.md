@@ -673,7 +673,9 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
 manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
-Windows after every change of the Flutter version.
+Windows after every change of the Flutter version. Run `integration_test/hidden_window_test.dart`
+then too. It minimizes and hides real windows and needs nothing else. It finds out whether the
+app knows that nobody can see it, because pictures rest then.
 
 The runners remember where the app's window was (`window_memory` in `linux/runner` and
 `windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.
