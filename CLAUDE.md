@@ -70,6 +70,8 @@ python3 -I tests/saved-pages/trial.py <browser>
 (cd tests/networks && python3 -m unittest)
 # After a change in tests/battery/. The whole test is in its README.
 (cd tests/battery && python3 -m unittest)
+# After a change in tests/plex/.
+python3 -I tests/plex/test_trial.py
 # After a change in tests/speed/.
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.

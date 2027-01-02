@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../celebrations/own_days.dart';
 import '../files/file_picker.dart';
 import '../files/image_check.dart';
 import '../permissions/ranks.dart';
@@ -657,6 +658,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 _state(),
               ],
             ),
+            DaysToCelebrate(session: _session, isNarrow: false),
           ],
         ),
       ),
@@ -682,6 +684,7 @@ class _ProfilePageState extends State<ProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ..._editor(),
+              DaysToCelebrate(session: _session, isNarrow: true),
               const SizedBox(height: 24),
               KeyedSubtree(key: _previewKey, child: _preview()),
             ],

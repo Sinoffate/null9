@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../ai/models.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
@@ -252,6 +253,11 @@ ArrivedMessage _notice(Json json) {
       nonce: '',
       createdAt: DateTime.now(),
       isStream: isStream,
+      kind: json['is_ai_answer'] == true
+          ? MessageKind.aiAnswer
+          : json['game_news'] != null
+          ? MessageKind.gameNews
+          : MessageKind.person,
       news: GamePost.read(json['game_news']),
     ),
     isMention: rootId == null && !isStream,

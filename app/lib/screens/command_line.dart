@@ -145,7 +145,9 @@ class _CommandLineState extends State<CommandLine> {
     unawaited(_take(all[min(_chosen, all.length - 1)]));
   }
 
-  void _send() {
+  void _send() => unawaited(_sendWritten());
+
+  Future<void> _sendWritten() async {
     final channel = _session.channel;
     final timeline = _session.timeline;
     if (!widget.writer.isChannelShown) {
@@ -158,6 +160,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     if (channel == null || timeline == null || !_mayWrite(channel)) return;
+    if (!await mayAskAi(context, _session, timeline, _text) || !mounted) return;
     if (!sendWritten(_session, timeline, _text)) return;
     setState(
       () => _said = (words: 'Sent to ${channel.name}.', isProblem: false),
