@@ -308,6 +308,7 @@ def sets_up(work, versions, good):
     check("with the keys from before", keys.read_text() == made)
     check("it shows the setup code", (deploy / "secrets/setup-code").read_text().strip() in said, said)
     check("it says what to enter in the proxy", re.search(rf"http, \d+\.\d+\.\d+\.\d+, {PORT}\n", said), said)
+    check("it leaves looking at the proxy for later", "&& ./check.sh" in said and "The setup of this Null9" not in said, said)
     check("nothing is left of setting it up", not going.exists())
 
     def compose(*command):

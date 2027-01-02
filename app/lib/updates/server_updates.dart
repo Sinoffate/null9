@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/null9_api.dart';
 import '../certificates/card_order.dart';
 import '../message_body/message_body.dart';
+import '../own_login/models.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -151,8 +152,9 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
             'version if the new one does not start.',
         action: 'Update server',
         purpose: CardPurpose.updateServer,
-        onAction: (password, proof) async {
-          await widget.session.api.updateServer(password, proof: proof);
+        aim: LoginAim.updateServer,
+        onAction: (who, proof) async {
+          await widget.session.api.updateServer(who, proof: proof);
           if (context.mounted) Navigator.pop(context, true);
         },
       ),

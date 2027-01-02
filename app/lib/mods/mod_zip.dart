@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -66,6 +65,9 @@ class ModZip {
   /// The line of the list with its name, for each name. Null if it is there more than once.
   final Map<String, ByteData?> _files;
 
+  /// Every name that is in the list, also one that [text] can't read.
+  Iterable<String> get names => _files.keys;
+
   /// The end of the list, which a comment can follow.
   static ByteData _endIn(Uint8List tail) {
     final view = ByteData.sublistView(tail);
@@ -112,27 +114,9 @@ class ModZip {
     if (contentStart + packedSize > _listStart) throw const ModFileException();
     final content = _file.read(contentStart, packedSize);
     return utf8.decode(
-      method == 0 ? content : _unpack(content, size),
+      method == 0 ? content : _file.unpack(content, size),
       allowMalformed: true,
     );
-  }
-
-  Uint8List _unpack(Uint8List packed, int size) {
-    _file.count(size);
-    final filter = RawZLibFilter.inflateFilter(raw: true);
-    final out = BytesBuilder(copy: false);
-    filter.process(packed, 0, packed.length);
-    // It comes in pieces, so this stops soon after a file that is longer than it says.
-    for (
-      var piece = filter.processed(end: true);
-      piece != null;
-      piece = filter.processed(end: true)
-    ) {
-      out.add(piece);
-      if (out.length > size) break;
-    }
-    if (out.length != size) throw const ModFileException();
-    return out.takeBytes();
   }
 }
 

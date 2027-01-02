@@ -504,8 +504,9 @@ check() {
         fi
         sleep 3
     done
-    # Knows many more things that can be wrong.
-    [ ! -x check.sh ] || ./check.sh < /dev/null || warnings=yes
+    # Knows many more things that can be wrong. Behind a web proxy it finds one for sure, as nobody has
+    # told the proxy yet.
+    if [ -z "$port" ] && [ -x check.sh ]; then ./check.sh < /dev/null || warnings=yes; fi
 }
 
 finish() {
@@ -529,6 +530,8 @@ finish() {
         echo "    Custom Nginx configuration                 access_log off; proxy_read_timeout 20m;"
         echo
         echo "Other proxies need the same: $guide#if-the-machine-already-has-a-web-proxy"
+        echo
+        echo "After that, see whether all is well: cd '$folder/deploy' && ./check.sh"
         ports="TCP 7881, UDP 7882 and UDP 3478"
     else
         ports="TCP 80, 443 and 7881, and UDP 7882 and 3478"

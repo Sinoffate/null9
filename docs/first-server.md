@@ -34,7 +34,8 @@ way, run the second line again: it goes on where it stopped.
 On ARM, [build the server yourself](self-hosting.md#build-it-yourself) instead.
 
 Open your address in a browser, such as `https://voice.example.org`. Go on once it says "This is a Null9
-server."
+server." If it doesn't, or to be sure, run `./check.sh` in the same folder. It [says what is wrong and what to
+do](self-hosting.md#check-your-setup).
 
 ## 3. Make your own account
 
@@ -74,7 +75,7 @@ Send this along, because they need the app first:
 ## 6. Try a call with someone outside your home
 
 Press "Lounge", and ask a friend on another internet connection to do the same. This finds the most common
-mistake: a port that isn't open.
+mistake: a port that isn't open. `./check.sh` can't see that, because the router is in front of it.
 
 | What happens | What to look at |
 | --- | --- |

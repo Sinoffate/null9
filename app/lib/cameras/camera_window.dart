@@ -209,7 +209,13 @@ class _CameraWindowState extends State<CameraWindow> {
           : FilledButton.icon(
               onPressed: _own.hasPicture && !_isTurningOn ? _turnOn : null,
               icon: const Icon(Icons.videocam_outlined),
-              label: Text(isChange ? 'Use this camera' : 'Turn on camera'),
+              label: Text(
+                _own.isInUse
+                    ? 'Use it'
+                    : isChange
+                    ? 'Use this camera'
+                    : 'Turn on camera',
+              ),
             );
       final title = Text('Your camera', style: windowTitle(context));
       if (widget.isPhone) {

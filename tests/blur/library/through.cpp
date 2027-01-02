@@ -15,13 +15,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "guard.h"
 #include "libwebrtc.h"
 #include "rtc_peerconnection.h"
 #include "rtc_peerconnection_factory.h"
@@ -33,15 +33,11 @@ template <typename T>
 using Ref = rtc::scoped_refptr<T>;
 
 extern "C" {
-struct BlurPart {
-  const uint8_t* dots;
-  int32_t stride;
-};
-void* blur_new(uint32_t limit);
-void blur_start(const void* guard, int32_t breaks, uint32_t after);
-int32_t blur_picture(const void* guard, const BlurPart* parts, int32_t width,
+const void* blur_new(int32_t breaks, uint32_t after);
+int32_t blur_picture(const void* behind, const camera_background::Part* parts, int32_t width,
                      int32_t height, uint8_t* out, size_t length);
-void blur_free(void* guard);
+void blur_choose(const void* behind, uint32_t choice);
+int32_t blur_state(const void* behind);
 }
 
 namespace {
@@ -70,42 +66,6 @@ class Watcher : public rtc::RTCVideoRenderer<Ref<rtc::RTCVideoFrame>> {
   std::atomic<int> all{0}, clear{0};
   // The largest part of a picture that showed checks, in percent.
   std::atomic<int> most{0};
-};
-
-// The guard, in the place where it would sit in the app.
-class Processor : public rtc::RTCVideoProcessor {
- public:
-  Processor() : guard_(blur_new(33)) {}
-  ~Processor() override { blur_free(guard_); }
-
-  void Start(int breaks) { blur_start(guard_, breaks, 30); }
-
-  Ref<rtc::RTCVideoFrame> Process(Ref<rtc::RTCVideoFrame> frame) override {
-    const int width = frame->width(), height = frame->height();
-    const int half_width = (width + 1) / 2, half_height = (height + 1) / 2;
-    const size_t size = size_t(width) * height;
-    const size_t half = size_t(half_width) * half_height;
-    std::vector<uint8_t> out(size + 2 * half);
-    const BlurPart parts[3] = {{frame->DataY(), frame->StrideY()},
-                               {frame->DataU(), frame->StrideU()},
-                               {frame->DataV(), frame->StrideV()}};
-    const int shown = blur_picture(guard_, parts, width, height, out.data(), out.size());
-    // No picture at all is always better than the one that came in.
-    if (shown < 0) return nullptr;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      seen[shown]++;
-    }
-    return rtc::RTCVideoFrame::Create(
-        width, height, out.data(), width, out.data() + size, half_width,
-        out.data() + size + half, half_width);
-  }
-
-  std::mutex mutex;
-  std::map<int, int> seen;
-
- private:
-  void* guard_;
 };
 
 class End : public rtc::RTCPeerConnectionObserver {
@@ -209,23 +169,32 @@ void Film(rtc::RTCVideoSource* source, const std::atomic<bool>& runs) {
   }
 }
 
+// As in guard.rs.
+enum State { kRuns, kStarting, kTooSlow, kStopped };
+
 struct Case {
   const char* name;
   bool is_clear_expected;
-  // What the guard has to have shown last: see Shown in guard.rs.
-  int last;
+  // How the effect breaks: see blur_new in src/c.rs.
+  int breaks;
+  // How the guard has to stand at the end.
+  State last;
 };
 
 const Case kCases[] = {
     // Without the guard. They show that this program finds clear pictures.
-    {"nothing", true, -1},
-    {"added-late", true, 0},
-    {"taken-away", true, 0},
-    {"never-starts", false, 1},
-    {"works", false, 0},
-    {"error", false, 3},
-    {"panic", false, 3},
-    {"too-slow", false, 2},
+    {"nothing", true, 0, kStarting},
+    {"added-late", true, 0, kRuns},
+    {"taken-away", true, 0, kRuns},
+    // The person chose to show their room.
+    {"as-it-is", true, 0, kRuns},
+    {"never-starts", false, 4, kStarting},
+    {"works", false, 0, kRuns},
+    {"error", false, 1, kStopped},
+    {"panic", false, 2, kStopped},
+    {"too-slow", false, 3, kTooSlow},
+    // They look at their room in the call, and then use a color. Only they saw the room.
+    {"look", false, 0, kRuns},
 };
 
 }  // namespace
@@ -234,7 +203,7 @@ int main(int count, char** arguments) {
   const Case* chosen = nullptr;
   for (const Case& one : kCases)
     if (count == 2 && one.name == std::string(arguments[1])) chosen = &one;
-  if (!chosen) Stop("through nothing|added-late|taken-away|never-starts|works|error|panic|too-slow");
+  if (!chosen) Stop("through nothing|added-late|taken-away|as-it-is|never-starts|works|error|panic|too-slow|look");
   const std::string name = chosen->name;
 
 #ifdef _WIN32
@@ -248,10 +217,19 @@ int main(int count, char** arguments) {
   auto source = factory->CreateCustomVideoSource("camera", rtc::RTCMediaConstraints::Create());
   auto track = factory->CreateVideoTrack(source, "camera");
 
-  Processor processor;
+  // What the app does in native/camera_background_plugin.cc, without the app.
+  const void* behind = blur_new(chosen->breaks, 30);
+  if (name == "as-it-is") blur_choose(behind, 0);
+  camera_background::Guard guard(blur_picture, behind);
   const bool is_guarded = name != "nothing";
   // Before anything can see the track, and before the camera gives its first picture.
-  if (is_guarded && name != "added-late") source->AddProcessor(&processor);
+  if (is_guarded && name != "added-late") source->AddProcessor(&guard);
+
+  Watcher look;
+  auto look_source = factory->CreateCustomVideoSource("look", rtc::RTCMediaConstraints::Create());
+  auto look_track = factory->CreateVideoTrack(look_source, "look");
+  look_track->AddRenderer(&look);
+  const void* look_behind = blur_new(0, 0);
 
   Watcher preview, others;
   track->AddRenderer(&preview);
@@ -261,15 +239,22 @@ int main(int count, char** arguments) {
   std::thread camera([&] { Film(source, films); });
   Connect(from, to);
 
-  // Seven seconds of a call. The effect starts after two, as if the model took that long.
+  // Seven seconds of a call. The effect takes two to load.
   for (int tenths = 0; tenths < 70; tenths++) {
     for (auto& [end, other] : {std::pair(&from, &to), std::pair(&to, &from)})
       for (auto& one : end->TakeCandidates())
         other->connection->AddCandidate(one->sdp_mid(), one->sdp_mline_index(), one->candidate());
-    if (tenths == 20 && name == "added-late") source->AddProcessor(&processor);
-    if (tenths == 20 && is_guarded && name != "never-starts")
-      processor.Start(name == "error" ? 1 : name == "panic" ? 2 : name == "too-slow" ? 3 : 0);
-    if (tenths == 45 && name == "taken-away") source->RemoveProcessor(&processor);
+    if (tenths == 20 && name == "added-late") source->AddProcessor(&guard);
+    if (tenths == 30 && name == "look") {
+      blur_choose(look_behind, 0);
+      guard.Look(look_behind, look_source);
+    }
+    if (tenths == 45 && name == "look") blur_choose(look_behind, 0x02205C5F);
+    if (tenths == 50 && name == "look") {
+      guard.UseLook();
+      behind = look_behind;
+    }
+    if (tenths == 45 && name == "taken-away") source->RemoveProcessor(&guard);
     sleep_for(milliseconds(100));
   }
   films = false;
@@ -278,18 +263,26 @@ int main(int count, char** arguments) {
   track->RemoveRenderer(&preview);
   from.Close();
   to.Close();
-  if (is_guarded) source->RemoveProcessor(&processor);
+  if (is_guarded) source->RemoveProcessor(&guard);
 
-  std::printf("%-12s preview %3d, %3d clear, most %2d %% | others %3d, %3d clear, most %2d %% | guard:",
+  look_track->RemoveRenderer(&look);
+
+  const char* const states[] = {"runs", "is starting", "is too slow", "has stopped"};
+  const int state = blur_state(behind);
+  std::printf("%-12s preview %3d, %3d clear, most %2d %% | others %3d, %3d clear, most %2d %% | "
+              "the effect %s",
               chosen->name, preview.all.load(), preview.clear.load(), preview.most.load(),
-              others.all.load(), others.clear.load(), others.most.load());
-  const char* const names[] = {"person", "not yet", "too slow", "failed"};
-  for (auto [shown, times] : processor.seen) std::printf(" %d %s", times, names[shown]);
-  const bool is_clear = preview.clear > 0 || others.clear > 0;
-  // Both must have seen enough for that to mean something.
-  const bool is_right = is_clear == chosen->is_clear_expected && preview.all > 100 &&
-                        others.all > 100 &&
-                        (chosen->last < 0 || processor.seen.count(chosen->last) > 0);
+              others.all.load(), others.clear.load(), others.most.load(), states[state]);
+  bool is_right = state == chosen->last || !is_guarded;
+  for (const Watcher* one : {&preview, &others}) {
+    is_right &= (one->clear > 0) == chosen->is_clear_expected;
+    // They must have seen enough for that to mean something, and nothing if it never starts.
+    is_right &= name == "never-starts" ? one->all == 0 : one->all >= 20;
+  }
+  if (name == "look") {
+    std::printf(" | the look %d, %d clear", look.all.load(), look.clear.load());
+    is_right &= look.clear > 20 && look.all > look.clear;
+  }
   std::printf(" | %s\n", is_right ? "as expected" : "WRONG");
   std::fflush(stdout);
   // The library's own threads may outlive the factory.

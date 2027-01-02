@@ -32,6 +32,7 @@ npx --yes markdownlint-cli2@0.25.0
 python3 -I scripts/test_review_comments.py
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
+python3 -I deploy/test_check.py
 python3 -I deploy/test_updates.py
 # The same, as root. They also need openssl, and the second curl.
 python3 -I deploy/test_spare.py
@@ -67,7 +68,7 @@ tests/front-window/desktop.sh gnome
 (cd tests/speed && python3 -m unittest)
 # After a change in tests/blur/. Set up score/ first, as its README says.
 (cd tests/blur && cargo fmt --check && cargo clippy --release --locked --all-targets -- -D warnings \
-  && cargo test --release --locked && cargo deny check)
+  && cargo deny check)
 (cd tests/blur/score && .venv/bin/python -m unittest)
 ```
 
@@ -98,6 +99,10 @@ need no database.
 For changes in `app/packages/voice_effects/rust/`, run the first three there, also with
 `--release`. It uses no other crates.
 
+For changes in `app/packages/camera_background/rust/`, run the same four there, also with `--release`, and with
+`--workspace --all-features` for clippy and the tests. They need no database, and download two models.
+Also build and run `target/through` in `tests/blur/`, as its README says.
+
 For changes in `tests/extensions/`, run the same four there, also with `--release`. They need
 no database.
 
@@ -117,6 +122,8 @@ flutter analyze
 flutter test
 # After a change in packages/voice_cleaner/.
 (cd packages/voice_cleaner && flutter test)
+# After a change in packages/camera_background/.
+(cd packages/camera_background && flutter test)
 # After a change in packages/soundboard/.
 (cd packages/soundboard && flutter test)
 # After a change in packages/speech/.

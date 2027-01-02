@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/direct/direct_messages.dart';
 import 'package:null9/direct/locked_backup.dart';
 import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/own_login/models.dart';
 
 import 'fake_direct_server.dart';
 import 'synced_app.dart';
@@ -65,7 +66,7 @@ void main() {
       () => next.direct.access == DirectAccess.notApproved,
       'it is there',
     );
-    await next.direct.startOver(password: 'secret');
+    await next.direct.startOver(const Password('secret'));
     await next.ready();
     return next;
   }

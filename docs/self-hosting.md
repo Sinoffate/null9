@@ -80,7 +80,7 @@ root, such as on Unraid, leave out `sudo`:
 
 ```sh
 curl -fLO https://raw.githubusercontent.com/Sinoffate/null9/main/deploy/install.sh
-echo "50e821f9373af433639ecda0038bb26dc19095c92a0ded91c8bdda59a25f86d3  install.sh" | sha256sum -c && sudo sh install.sh
+echo "92bb40c6732667d5ee7208f3722b5e64caeaf8a546aad7a4fff45b624e20d578  install.sh" | sha256sum -c && sudo sh install.sh
 ```
 
 Between the two, you can read what it does. The long number is the script's hash. If the second line says
@@ -125,6 +125,8 @@ The first start gets a free certificate from Let's Encrypt, which can take a
 minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
+To see whether all is well, [check your setup](#check-your-setup).
+
 ### Make the first account
 
 Now make the first account, which can create servers and invite people. Open the
@@ -145,6 +147,33 @@ characters, which shows on the screen, press Enter, then Ctrl+D:
 ```sh
 docker compose exec -T server /null9-server create-admin yourname
 ```
+
+## Check your setup
+
+Run this in `deploy/`, before the first start, a minute after it, or whenever something doesn't work:
+
+```sh
+./check.sh
+```
+
+It looks at Docker, the disks and memory, the parts of Null9, the ports, where the name leads and the certificate.
+Each line is **fine**, **worth a look** or **broken**, and the last two say what to do and where this guide has more.
+
+- **It changes nothing,** and asks no outside company. It only looks up your server's name and opens its address.
+- **It can't see your router or a firewall.** Try a call with a phone that has Wi-Fi turned off, to be sure of the
+  [ports](#what-you-need).
+- **To ask for help,** run `./check.sh --for-help` and post what it says. It leaves out names and addresses. It never
+  shows a key, code or token.
+- **With a web proxy in front,** it also tries whether the proxy passes on live connections.
+- **It needs `curl`** to look at the certificate. The rest works without.
+
+These are common, and it names them:
+
+| What it says | Why |
+| --- | --- |
+| Internet providers share such addresses between customers | You have no public address of your own, so nobody outside can reach you. Ask your provider for one, or use [Tailscale](#reach-it-over-tailscale) |
+| The proxy doesn't pass on live connections | WebSockets are off in your [web proxy](#if-the-machine-already-has-a-web-proxy) |
+| This machine can't reach itself by its name | Many home routers can't send you back to your own network. Then apps in your home can't connect by the name either. Look for "NAT loopback" or "hairpin NAT" in the router |
 
 ## If the machine already has a web proxy
 
@@ -468,6 +497,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 
 | To | Run in `deploy/` |
 | --- | --- |
+| Find out what is wrong | `./check.sh`. See [Check your setup](#check-your-setup) |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |
@@ -650,9 +680,9 @@ deleting everything can break them.
 4. Ask a lawyer where you live, before you need the answer.
 
 [Backups](#back-up-and-restore) hold the reports and their files too, for as long as you keep
-them. Keep them as private as the server itself. The
-[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) hold the reports, but not
-yet the files that only a report still keeps, for example once their message is hidden. Copy those out with `file` if you may need them.
+them. Keep them as private as the server itself. That goes for the
+[nightly backups](#back-up-every-night) and a [spare machine](spare-server.md) too. They also hold the files
+that only a report still keeps, for example once their message is hidden.
 
 ### Guests
 
@@ -667,8 +697,8 @@ NULL9_GUESTS=off
 ### Sign in with your own login service
 
 If your group has one login for everything, with [Authentik](https://goauthentik.io/), [Authelia](https://www.authelia.com/) or
-[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **The app doesn't have this yet,** so until
-[it does](https://github.com/Sinoffate/null9/issues/760), setting it up changes nothing for anyone. [The design](own-login.md) says how it works.
+[Keycloak](https://www.keycloak.org/), people can use it for Null9 too. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
+Everyone else doesn't see it yet. [The design](own-login.md) says how it works.
 
 **Before you start:**
 
@@ -1217,6 +1247,8 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 `deploy/test_invite.py` opens the page behind an invite's link in Chrome or Chromium.
 
+`deploy/test_check.py` tries `check.sh` on made-up machines, each with something else wrong. It needs no Docker.
+
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, damages some, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
@@ -1230,3 +1262,8 @@ as root, and uses ports 80 and 443 at addresses that it makes for itself.
 `deploy/test_install.py` runs a copy of `install.sh` with throwaway keys, offers it changed downloads, and stops it on the way. Run it as
 root too. After a change in `install.sh`, `python3 -I scripts/check_docs.py` says the new hash for
 [the guide](#set-it-up-with-one-command).
+
+`deploy/test_updates.py` updates a throwaway server the way the app asks for it. Most of the time of these
+last four goes into building the server. To build it once for all of them, run
+`python3 -I deploy/test_updates.py --pack package.tar.gz` and name that file in `NULL9_TEST_PACKAGE`. Build it
+again after every change, as the tests refuse a package only if its files from `deploy` are not the same.
