@@ -23,6 +23,11 @@ class HttpPermissionApi implements PermissionApi {
 
   static const _trial = {'dry_run': 'true'};
 
+  static Map<String, String> _trialSeenAs(Set<String> roleIds) => {
+    ..._trial,
+    if (roleIds.isNotEmpty) 'see_as': roleIds.join(','),
+  };
+
   /// Without it, the server takes this for an older app, which knows only the broad
   /// permissions.
   static const _knowsParts = {'knows_parts': true};
@@ -141,25 +146,29 @@ class HttpPermissionApi implements PermissionApi {
   );
 
   @override
-  Future<RoleEffect> tryRole(String serverId, String roleId, RoleRules rules) =>
-      readAnswer(
-        _ask(
-          'PATCH',
-          '/servers/$serverId/roles/$roleId',
-          query: _trial,
-          body: {
-            'permissions': [...rules.permissions],
-            'always': [...rules.always],
-            'never': [...rules.never],
-            'own_only': ?rules.ownOnly?.toList(),
-            'givers': ?rules.givers?.toList(),
-            if (rules.protection.isNotEmpty)
-              'protection': _protection(rules.protection),
-            ..._knowsParts,
-          },
-        ),
-        RoleEffect.fromJson,
-      );
+  Future<RoleEffect> tryRole(
+    String serverId,
+    String roleId,
+    RoleRules rules, {
+    Set<String> seeAs = const {},
+  }) => readAnswer(
+    _ask(
+      'PATCH',
+      '/servers/$serverId/roles/$roleId',
+      query: _trialSeenAs(seeAs),
+      body: {
+        'permissions': [...rules.permissions],
+        'always': [...rules.always],
+        'never': [...rules.never],
+        'own_only': ?rules.ownOnly?.toList(),
+        'givers': ?rules.givers?.toList(),
+        if (rules.protection.isNotEmpty)
+          'protection': _protection(rules.protection),
+        ..._knowsParts,
+      },
+    ),
+    RoleEffect.fromJson,
+  );
 
   @override
   Future<void> deleteRole(String serverId, String roleId) =>
@@ -251,9 +260,10 @@ class HttpPermissionApi implements PermissionApi {
   Future<Effect> tryOverride(
     String serverId,
     Place place,
-    PermissionOverride change,
-  ) => readAnswer(
-    _putOverride(serverId, place, change, _trial),
+    PermissionOverride change, {
+    Set<String> seeAs = const {},
+  }) => readAnswer(
+    _putOverride(serverId, place, change, _trialSeenAs(seeAs)),
     Effect.fromJson,
   );
 
@@ -415,6 +425,17 @@ class HttpPermissionApi implements PermissionApi {
             if (heldIn case final place?)
               (place.isGroup ? 'group_id' : 'channel_id'): place.id,
           },
+        ),
+        Preview.fromJson,
+      );
+
+  @override
+  Future<Preview> previewRoles(String serverId, Set<String> roleIds) =>
+      readAnswer(
+        _ask(
+          'GET',
+          '/servers/$serverId/preview',
+          query: {'role_ids': roleIds.join(',')},
         ),
         Preview.fromJson,
       );

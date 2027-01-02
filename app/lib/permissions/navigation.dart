@@ -6,6 +6,7 @@ import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
 import 'ranks.dart';
+import 'role_look.dart';
 
 /// Something in the server's settings that can be opened.
 @immutable
@@ -122,6 +123,7 @@ class ServerNavigation extends InheritedWidget {
     this.openMessage,
     this.openShortCommands,
     this.openOwnDays,
+    this.look,
     required super.child,
   });
 
@@ -135,6 +137,9 @@ class ServerNavigation extends InheritedWidget {
 
   /// Shows the page with the days that the person wants celebrated.
   final void Function()? openOwnDays;
+
+  /// Shows the server as someone with a role sees it, until the person goes back.
+  final RoleLook Function(LookFrom from)? look;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
       maybeOf(context)!;
@@ -153,6 +158,9 @@ class ServerNavigation extends InheritedWidget {
 
   static void Function()? openOwnDaysOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ServerNavigation>()?.openOwnDays;
+
+  static RoleLook Function(LookFrom from)? lookOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ServerNavigation>()?.look;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;

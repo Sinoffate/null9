@@ -283,6 +283,53 @@ void main() {
     });
   });
 
+  test('asks what roles would see, before and after a change', () async {
+    Map<String, Object?> sight(List<String> may) => {
+      'permissions': <String>[],
+      'own_only': <String>[],
+      'hands_out': <String>[],
+      'limits': <String, int>{},
+      'channels': [
+        {'id': 'c1', 'permissions': may},
+      ],
+    };
+    final seen = {
+      'before': sight(['view_channel']),
+      'after': sight(['view_channel', 'speak']),
+    };
+    answer = {
+      'opened_channels': <String>[],
+      'people': <Object>[],
+      'more_people': false,
+      'seen': seen,
+    };
+    final role = await api.tryRole(
+      's1',
+      'r1',
+      const RoleRules(),
+      seeAs: {'r1', 'r2'},
+    );
+    expect(requests.last.$4, {'dry_run': 'true', 'see_as': 'r1,r2'});
+    expect(role.seen!.before.channels['c1'], {'view_channel'});
+    expect(role.seen!.after.channels['c1'], {'view_channel', 'speak'});
+
+    answer = {...effect, 'seen': seen};
+    final place = await api.tryOverride(
+      's1',
+      const Place.channel('c1'),
+      const PermissionOverride(Subject.role('r1')),
+      seeAs: {'r1'},
+    );
+    expect(requests.last.$4, {'dry_run': 'true', 'see_as': 'r1'});
+    expect(place.seen!.isSameAs(role.seen!), isTrue);
+
+    answer = sight(['view_channel']);
+    final now = await api.previewRoles('s1', {'r1', 'r2'});
+    expect(requests.last.$2, '/servers/s1/preview');
+    expect(requests.last.$4, {'role_ids': 'r1,r2'});
+    expect(now.isSameAs(role.seen!.before), isTrue);
+  });
+
   test('tells taking the color of a role away from keeping it', () async {
     await api.updateRole('s1', 'r1', name: 'new');
     await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));

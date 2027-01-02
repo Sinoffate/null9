@@ -1,7 +1,7 @@
 # Better chats, easier starts, and a server that goes on
 
 Thirteen features that the project owner picked from the feature list. They follow the plans for [chat and hosting](chat-and-hosting.md), [the host and
-tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built, and so is the server's part of [seeing it as someone else](#see-it-as-someone-else).
+tools](host-and-tools.md) and [everyday tools](everyday-tools-and-moving.md), and the same rules hold. **The owner asked for the tour first, on 1 January 2027, to help bring in testers ([#949](https://github.com/Sinoffate/null9/issues/949)). They approved the other twelve the same day.** [The tour](#a-short-first-tour) and [short commands](#your-own-short-commands) are built, and so is [seeing it as someone else](#see-it-as-someone-else).
 
 | Group | Feature | Size | Needs first | Issues |
 | --- | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ The [server part](../server-api.md#who-can-help-with-what) is built. The app par
 - **Several roles at once** can be ticked, because most people have more than one.
 - **What you can't see stays hidden.** The server leaves out channels that you can't see yourself, and the page always says so, as the preview does today.
 - **Who may:** the same as today, `explain_access`, and only for roles below one's own.
-- **The server's part is built:** [a preview](../server-api.md#seeing-what-permissions-lead-to) takes several roles, and a trial run says what they would see before and after the change. The app's part waits for the screens.
+- **It is built.** On the server, [a preview](../server-api.md#seeing-what-permissions-lead-to) takes several roles, and a trial run says what they would see before and after the change. The app shows it behind the switch for what comes after 0.5.0. No call rings in the app yet, so ending it for one comes with [private calls](https://github.com/Sinoffate/null9/issues/484).
 - **Left out:** looking as a certain person in this shape. "Why can they do this?" and the preview for a person stay as they are.
 
 ## A short first tour
