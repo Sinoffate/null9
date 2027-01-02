@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../screens/message_tile.dart' show timeOf;
+import '../state/session.dart';
 import '../theme/palette.dart';
 import 'ai_frame.dart';
 import 'models.dart';
@@ -231,4 +232,20 @@ Future<bool> askAiFirst(
     ),
   );
   return asks ?? false;
+}
+
+/// Whether a question can go out in [channel]. Before someone's first one, and after the host
+/// changed the model, it says where the question goes and asks them.
+Future<bool> knowsWhereItGoes(
+  BuildContext context,
+  Session session,
+  Channel? channel,
+) async {
+  final ai = session.aiIn(channel);
+  final serverId = session.server?.id;
+  if (ai == null || serverId == null) return true;
+  if (!session.aiNotices.isNeeded(serverId, ai)) return true;
+  if (!await askAiFirst(context, ai, channel!)) return false;
+  session.aiNotices.read(serverId, ai);
+  return true;
 }

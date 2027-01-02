@@ -15,6 +15,7 @@ import '../state/timeline.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'ai_frame.dart';
+import 'ai_signs.dart';
 import 'models.dart';
 
 /// A line that the server itself wrote in a channel. It has no picture and no name, so that
@@ -306,6 +307,13 @@ class _AiQuestionStateState extends State<AiQuestionState> {
     super.dispose();
   }
 
+  Future<void> _askAgain() async {
+    final session = widget.session;
+    final channel = session.channelOf(_channelId);
+    if (!await knowsWhereItGoes(context, session, channel) || !mounted) return;
+    await _do(session.api.ai.askAgain);
+  }
+
   Future<void> _do(Future<void> Function(String id) action) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isBusy = true);
@@ -404,9 +412,7 @@ class _AiQuestionStateState extends State<AiQuestionState> {
                         ),
                       if (canAgain)
                         OutlinedButton(
-                          onPressed: _isBusy
-                              ? null
-                              : () => _do(session.api.ai.askAgain),
+                          onPressed: _isBusy ? null : _askAgain,
                           child: const Text('Ask again'),
                         ),
                     ],

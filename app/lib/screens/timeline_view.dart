@@ -429,11 +429,11 @@ class _TimelineViewState extends State<TimelineView>
 
   /// How many answers of the AI go along with [message]. Null if the server did not say.
   Future<int?> _answersOf(Message message) async {
-    if (!_session.triesLater || _session.server?.ai == null) return 0;
     try {
       return await _session.api.ai.answersOf(message.channelId, [message.id]);
-    } on ApiException {
-      return null;
+    } on ApiException catch (error) {
+      // A server that is too old to say has no answers. Without a model, there may be old ones.
+      return error.problem == ApiProblem.notFound ? 0 : null;
     }
   }
 
@@ -1237,14 +1237,8 @@ Future<bool> mayAskAi(
   TextEditingController field,
 ) async {
   final channel = session.channelOf(timeline.channelId);
-  final ai = session.aiIn(channel);
-  final serverId = session.server?.id;
-  if (ai == null || serverId == null) return true;
   final body = writeMentions(field.text, mentionable(session, channel));
-  if (!asksAi(body) || !session.aiNotices.isNeeded(serverId, ai)) return true;
-  if (!await askAiFirst(context, ai, channel!)) return false;
-  session.aiNotices.read(serverId, ai);
-  return true;
+  return !asksAi(body) || await knowsWhereItGoes(context, session, channel);
 }
 
 /// What is written stays until the dice have fallen, so that a mistake can be put right.

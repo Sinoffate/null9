@@ -338,10 +338,36 @@ void main() {
       testDesktop('says "$words", and asks again', (tester) async {
         await openWith(tester, state);
         expect(find.text(words), findsOne);
+        it.session.aiNotices.read('s1', it.session.server!.ai!);
         await tapOn(tester, find.text('Ask again'));
         expect(it.api.log, contains('ask again ${question.id}'));
       });
     }
+  });
+
+  testDesktop('says where it goes before asking again after a change', (
+    tester,
+  ) async {
+    final question = it.api.post(
+      'netcode',
+      '@ai why?',
+      by: 'ann',
+      aiState: AiState.noAnswer,
+    );
+    await it.open(tester);
+    it.session.aiNotices.read(
+      's1',
+      const ServerAi(isOn: true, words: _words, setupId: 'before'),
+    );
+    await tapOn(tester, find.text('Ask again'));
+    expect(find.text('Ask the AI?'), findsOne);
+    await tapOn(tester, find.text('Back to my question'));
+    expect(it.api.log, isNot(contains('ask again ${question.id}')));
+    await tapOn(tester, find.text('Ask again'));
+    await tapOn(tester, find.text('Ask'));
+    expect(it.api.log, contains('ask again ${question.id}'));
+    await tapOn(tester, find.text('Ask again'));
+    expect(find.text('Ask the AI?'), findsNothing);
   });
 
   group('an answer', () {
@@ -454,6 +480,18 @@ void main() {
       await tapOn(tester, find.byTooltip('Answer options'));
       expect(find.text('Copy text'), findsOne);
       expect(find.text('Delete'), findsNothing);
+    });
+
+    testDesktop('goes with a message when the host has no model any more', (
+      tester,
+    ) async {
+      it.api.serverList = [_server(hasModel: false)];
+      it.api.ai.dependents = 1;
+      it.api.post('netcode', 'Something', by: 'ann');
+      await it.open(tester);
+      await tapOn(tester, find.byTooltip('Message options').last);
+      await tapOn(tester, find.text('Delete'));
+      expect(find.text('Delete both'), findsOne);
     });
 
     testDesktop('goes with a message, which is said before', (tester) async {
