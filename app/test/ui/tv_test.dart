@@ -28,7 +28,7 @@ Future<void> _open(WidgetTester tester, {bool isTv = true}) async {
     ..physicalSize = _tv
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final settings = Settings(FakeSettingsStore());
+  final settings = Settings(FakeSettingsStore())..isTv = isTv;
   final app = AppModel(
     store: FakeSessionStore(),
     voice: voiceFor(FakeCallService()),
@@ -49,7 +49,6 @@ Future<void> _open(WidgetTester tester, {bool isTv = true}) async {
       settings: settings,
       notifications: notifications,
       updates: UpdateChecks(settings, source: FakeReleases())..isOn = false,
-      isTv: isTv,
     ),
   );
   await app.start();

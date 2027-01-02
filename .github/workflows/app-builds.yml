@@ -45,7 +45,8 @@ jobs:
   # Says which of the jobs below a pull request needs. Releases and test versions need them all.
   changes:
     name: What changed
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       bridge: ${{ steps.compare.outputs.bridge }}
@@ -191,7 +192,7 @@ jobs:
         if: matrix.name != 'Android'
         id: compiled
         env:
-          KEY: compiled-1-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/pubspec.lock') }}
+          KEY: compiled-1-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock') }}
           SHARE: compiled-share-1-${{ matrix.os }}-${{ hashFiles('app/share_part/**', 'app/native/av1_frames/**', 'app/native/hdr_share/**', 'app/native/hw_share/**', 'app/native/share_sound/**') }}
         run: printf 'key=%s\nshare=%s\n' "$KEY" "$SHARE" | tee -a "$GITHUB_OUTPUT"
       - name: Take the Rust that main compiled
@@ -216,7 +217,7 @@ jobs:
       - name: Date the Rust sources before what main compiled
         if: matrix.name != 'Android'
         run: |
-          find call-keys app/packages/*/rust app/packages/*/native app/words_part \
+          find call-keys app/packages/*/rust app/packages/*/native app/words_part app/terminal_part/picture \
             app/share_part app/native/{av1_frames,hdr_share,hw_share,share_sound} \
             -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
@@ -225,7 +226,8 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed .
           flutter analyze
-          flutter test
+          # By itself it uses only half of the cores.
+          flutter test --concurrency="$(nproc)"
       - name: Test where the window goes
         if: matrix.name == 'Linux'
         run: |
@@ -365,6 +367,11 @@ jobs:
             export CC=clang-21 CXX=clang++-21
           fi
           cargo build --release --locked
+      # The build puts it next to the app too.
+      - name: Build the terminal part
+        if: matrix.name != 'Android'
+        working-directory: app/terminal_part
+        run: cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
         if: matrix.name != 'Android'
@@ -431,6 +438,7 @@ jobs:
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
           test -x app/build/linux/x64/release/bundle/null9-words
+          test -x app/build/linux/x64/release/bundle/null9-terminal
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -445,7 +453,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words null9-terminal lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -472,6 +480,7 @@ jobs:
         run: |
           app=app/build/windows/x64/runner/Release
           test -f "$app/null9-share.exe"
+          test -f "$app/null9-terminal.exe"
           test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)

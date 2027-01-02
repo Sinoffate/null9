@@ -5,5 +5,6 @@ pub mod api;
 mod frb_generated;
 pub mod messages;
 pub mod names;
+pub mod terminals;
 pub mod updates;
 pub mod whispers;

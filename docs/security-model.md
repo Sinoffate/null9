@@ -446,7 +446,9 @@ app treats each one as a hostile file:
   list says. It never looks into a zip file inside of another.
 - **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
   512 MB for everything that is read and unpacked. In Steam's workshop and in the folder for
-  Valheim, it looks into 10,000 folders, and never in circles. Over a limit, the list says that it is not complete.
+  Valheim, it looks into 10,000 folders, and never in circles. Over a limit, or if a folder can't be read, the list says that it is not complete.
+- **Links are followed,** because people and mod managers keep mods in other places with them. Only
+  names and versions of mods come out of such a place.
 - **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
   that could not be read.
 - **Mods for Valheim are programs.** The app reads the tables in them that describe a program for .NET, and
@@ -1232,6 +1234,8 @@ hold the microphone open.
   another program comes to the front. What is held when Null9 comes back doesn't count. With a mouse or a
   finger it also ends when the call has to reconnect, or when something opens over the button.
 - **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
+- **On a TV nobody is heard.** While the big screen is chosen there, Null9 neither asks for the microphone nor
+  opens it, also for a voice message or to test it. Choosing the big screen in a call closes it at once. Someone who then chooses the normal view in a call stays muted until they unmute.
 - Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
   buttons.
 
@@ -1241,7 +1245,8 @@ These have a security design. Nothing of them is built yet, except where it says
 
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
-- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into. It is built, and
+  test versions can turn it on
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
     show RemoteTrack, VideoTrack;
 
+import '../terminal/terminal_socket.dart';
+import '../terminal/terminals.dart';
 import 'call_access.dart';
 import 'call_key_library.dart';
 import 'call_key_link.dart';
@@ -68,6 +70,9 @@ class WatchingShares implements Watching, WatchHost {
   @override
   final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
 
+  @override
+  late final Terminals terminals = Terminals(_TerminalHost(this));
+
   WatchServer? _server;
   WatchAgreement? _agreement;
   CallDevice? _device;
@@ -129,6 +134,7 @@ class WatchingShares implements Watching, WatchHost {
     _server?.trustChanges.removeListener(_onTrust);
     _agreement?.close();
     _agreement = null;
+    terminals.reset();
     for (final one in _opened) {
       one.stopTimers();
     }
@@ -145,10 +151,17 @@ class WatchingShares implements Watching, WatchHost {
     _listening = server == null
         ? const []
         : [
-            server.messages.listen((one) => _agreement?.receive(one)),
-            server.reconnections.listen((_) => _agreement?.reconnected()),
+            server.messages.listen((one) {
+              _agreement?.receive(one);
+              terminals.receive(one);
+            }),
+            server.reconnections.listen((_) {
+              _agreement?.reconnected();
+              terminals.reconnected();
+            }),
             server.presences.listen((_) {
               _agreement?.sharesChanged();
+              terminals.sharesChanged();
               _show();
             }),
           ];
@@ -170,6 +183,7 @@ class WatchingShares implements Watching, WatchHost {
   /// else.
   void callChanged() {
     _agreement?.callChanged();
+    terminals.callChanged();
     _connections();
     _show();
   }
@@ -776,6 +790,43 @@ class WatchingShares implements Watching, WatchHost {
           : server.isInCall(channelId, device.userId),
     );
   }
+}
+
+/// The same call and device, for terminals.
+class _TerminalHost implements TerminalHost {
+  _TerminalHost(this._shares);
+
+  final WatchingShares _shares;
+
+  @override
+  String? get callChannelId => _shares._call?.channelId;
+  @override
+  Future<void> prepare() => _shares.prepare();
+  @override
+  Future<TerminalSocket?> connect(String groupId) async =>
+      _shares._server?.connectTerminal(groupId);
+  @override
+  ShareDevice describe(String channelId, WatchDevice device) =>
+      _shares._describe(_shares._server!, channelId, device);
+  @override
+  Iterable<String> sharesOf(String channelId, String userId) =>
+      _shares._server?.terminalsOf(channelId, userId) ?? const [];
+  @override
+  List<int>? get serverKey => _shares.serverKey;
+  @override
+  String? keyInCall(String identity) => _shares.keyInCall(identity);
+  @override
+  CallDevice newDevice() => _shares.newDevice();
+  // A terminal has no picture.
+  @override
+  Set<ShareFormat> get playableFormats => const {};
+  @override
+  void cannotPlay(ShareFormat format) {}
+  @override
+  void send(Map<String, Object?> message) => _shares.send(message);
+  @override
+  WatchTrust trustOf(String userId, String deviceKey) =>
+      _shares.trustOf(userId, deviceKey);
 }
 
 /// A share that the person opened, until they close it.

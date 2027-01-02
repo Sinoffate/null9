@@ -105,6 +105,7 @@ class WatchesHere extends StatelessWidget {
       watch: host.watch,
       openWatched: places.openWatched,
       openStream: places.openStream,
+      watchTerminal: places.watchTerminal,
       openSummary: places.openSummary,
       openEvent: places.openEvent,
       openTable: places.openTable,
