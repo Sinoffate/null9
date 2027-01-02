@@ -399,10 +399,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "null9-blur-trial"
+name = "null9-background-effect"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "tract-tflite",
+]
+
+[[package]]
+name = "null9-blur-trial"
+version = "0.1.0"
+dependencies = [
+ "null9-background-effect",
  "tract-tflite",
 ]
 

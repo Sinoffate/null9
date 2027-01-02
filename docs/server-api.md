@@ -73,7 +73,7 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`?, [`code`, `security_key` or `certificate`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in` and `moves_in_inner_groups` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound`, [`status`](#status), [`name_effect`, `frame`, `banner`](#name-effects-frames-and-banners), `moves_in`, `moves_in_inner_groups` and `moves_in_ready_made` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, `released` and `update`. Needs `is_admin` |
 | `POST /version/update` | `password`, [proof](#two-factor-sign-in) | `204`. [Starts an update](#updating-the-server). Needs `is_admin` |
@@ -966,7 +966,7 @@ or name of a person.
 | `stand_in_ended` | `why`: `by_owner`, `declined`, `by_stand_in`, `no_answer`, `not_a_member`, `new_owner` or `stepped_in` |
 | `step_in_called_off` | `why`: `owner_is_back`, `called_off` or `started_anew` |
 | `way_back_ended` | None. The old owner left, or deleted their account |
-| `moved_in` | `from`: `discord` or `teamspeak`. What was made has entries of its own |
+| `moved_in` | `from`: `discord`, `teamspeak` or `ready_made`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
@@ -991,6 +991,7 @@ or name of a person.
 | `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
 | `reaction_removed` | `emoji`, `message_id`. Only when someone removes another person's reaction |
+| `picture_taken_off` | `message_id`, `pictures` (how many). When a moderator takes another person's picture off the [wall](#photo-wall) that they did not put up, or when someone sends `shows_me`. The second has `shows_me: true`, and `actor_id` is `null`, because the log never says who it was. `user_id` is who posted it |
 | `report_hidden`, `report_shown`, `report_reopened` | `code`. The message of a [report](#reports) was hidden or shown again, or the report opened again |
 | `report_closed` | `code`, `outcome`, `message_deleted`, `message_shown` |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
@@ -1013,6 +1014,9 @@ or name of a person.
 | `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
 | `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, `by_server` is true |
+| `pet_added` | `name`, `kind` |
+| `pet_updated` | Changed: `name` |
+| `pet_removed` | `name`, `kind`, `game_nights` |
 | `group_created`, `group_deleted` | `name` |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
 | `spacer_updated` | Changed: `style`, `text`, `align`, `reordered`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
@@ -1499,6 +1503,34 @@ the 5 minutes start again.
 - `channels_changed` arrives when one is made, changed or deleted.
 - A server holds up to 50 at once.
 
+### Pets
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/pet` | `name`, `kind` | `manage_channels` in the channel |
+| `DELETE /channels/{channel}/pet` | | `manage_channels` in the channel |
+
+A pet is a small creature in a voice channel that grows with every game night. A voice
+channel has none until someone adds one, and text channels and temporary channels can't have
+one.
+
+- A channel has `pet` with `name`, `kind` and `game_nights`, or `null`. Everyone who sees the
+  channel gets it.
+- `name` has up to 30 characters. `kind` says which drawing to use: up to 20 lower-case letters
+  or underscores. The server takes any, so an app needs a drawing for a kind it does not know.
+- Sending another name keeps the game nights. Another kind answers `409`, because it would be
+  another pet. Deleting the pet deletes its game nights, and answers `404` if there is none.
+- `game_nights` goes up by one when at least 3 people have been in the call together for 30
+  minutes. A break counts for nothing, and one of 5 minutes or more starts the time again, as
+  does a restart of the server. The next game night can count 20 hours later, because
+  the server doesn't know when a group's day ends.
+- Adding one to the [away channel](#away-channel) answers `409`. If a channel with a pet becomes
+  the away channel, the pet stays but has no game nights there.
+- The server keeps when it last counted one, to count each day once, and never who was there.
+  Apps don't get that time, and the log doesn't mention game nights as they are counted.
+- How the pet looks and what it does is up to the app, which knows who is in the call.
+- `channels_changed` arrives when any of this changes, only for people who can see the channel.
+
 ### Permissions in a channel or group
 
 | Request | Body |
@@ -1655,7 +1687,8 @@ key or password of the old one.
 }
 ```
 
-- `from` is `discord` or `teamspeak`, and only the log uses it. Everything else is optional.
+- `from` is `discord`, `teamspeak` or `ready_made`, and only the log uses it. The last is for
+  [ready-made servers](ready-made-servers.md). Everything else is optional.
 - `everyone` replaces what every member may do. Left out, that stays as it is.
 - `roles` has the highest first. They come above "everyone" and below every role that is there.
   Nobody has them yet. `{ "role": 0 }` means the first of them.
@@ -1676,7 +1709,7 @@ key or password of the old one.
 
 `moves_in` in the [account](#accounts) is always `true`. An older server has no such field, and
 would make a new server without any of this, so apps offer it only with the field.
-`moves_in_inner_groups` says the same about groups in groups.
+`moves_in_inner_groups` says the same about groups in groups, and `moves_in_ready_made` about `ready_made` in `from`.
 
 The answer to `move-in` has the ids of the new `roles`, in the same order.
 
@@ -1694,6 +1727,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/reactions` | `emoji` or `custom_id`, `reacted`, `user_id`? | `add_reactions` to add. `remove_reactions` to remove someone else's |
 | `GET /channels/{channel}/pins` | | `view_channel` |
 | `PUT`, `DELETE /messages/{message}/pin` | | `pin_messages` |
+| `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | See [Photo wall](#photo-wall) |
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
@@ -1780,6 +1814,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
 - **Deleting** erases the text, [form](#forms), files, reactions, pin, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+  Its pictures go off the [wall](#photo-wall).
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
@@ -2200,7 +2235,7 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text, files, a
-  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. The author can delete
+  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
   it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
   `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
@@ -2267,6 +2302,49 @@ before it sends the message. Search then finds the picture. The server never rea
 - File names and paths are found whole and in parts: `services` finds `/registry/services`.
 - They go with the picture. In a private message they belong inside the sealed message, so the server
   refuses them there.
+
+### Photo wall
+
+People can put pictures from the channels on the wall of their server. `has_wall` in the server's
+details is `true` on servers that have one, and missing on older ones.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/wall?before=&limit=` | | Membership |
+| `GET /servers/{server}/wall/first?from=&until=` | | Membership |
+| `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | `send_messages` to put up. See below for taking off |
+| `GET /me/wall` | | |
+| `PUT /me/wall/seen` | `file_ids` | |
+
+- **The wall** is a list of `messages` with a picture on it, the newest first. Page with the
+  `seq` of the last one as `before`. Everyone gets only those from channels that they can see,
+  and nothing says that there are others. The app puts them into months.
+- **`first`** answers with the first `message` on the wall that was sent from `from` and before
+  `until`, or `null`. Apps ask for this day a year ago, as it was in the reader's time zone.
+- **What counts as a picture** goes by the name of the file, because the server never looks into
+  one: `png`, `jpg`, `jpeg`, `gif` and `webp`, and `mp4`, `m4v`, `webm`, `mov`, `mkv` and `avi` for
+  clips.
+- **Putting up** takes all pictures of the message, or those in `file_ids`. The answer is the
+  message. Repeating it changes nothing.
+- **In a message,** `wall` has an entry for each file that is on the wall, with its `file_id`,
+  `put_by`, `put_by_name` and `put_at`. For a deleted account the first two are as for the author of
+  a message. An entry with `stays_off` set to `true` is not on the wall, and only the person who
+  posted it can put it there. With `for_good` set to `true`, not even they can. Its other fields
+  are `null`. A change arrives live as `message_updated`, leaves `edited_at` alone and makes
+  nothing unread.
+- **Taking off** is for the person who posted the picture, whoever put it up, and `manage_messages`.
+  Everyone else who can see it can send `shows_me`, because they may be in it. Nobody has to
+  prove it. The server never tells who it was, and forgets it after 15 seconds.
+- **Staying off.** What the person who posted it took off, only they can put back. What someone took
+  off with `shows_me`, nobody can put back, apart from that person themselves for 15 seconds. Then
+  it is as it was before, and the other pictures of the message stay as they are. Otherwise the
+  answer is `409`, or only the other pictures of the message go up.
+- **`shows_me` works for 20 pictures, then 20 a day.** After that the answer is `429`.
+- **Telling the person who posted it.** `GET /me/wall` lists their `pictures` that someone else put
+  up, each with `server_id`, `channel_id`, `message_id`, `file`, `put_by`, `put_by_name` and
+  `put_at`. It starts 10 seconds after, so that a mistake can be undone. Then `wall_news` arrives
+  live. `PUT /me/wall/seen` removes pictures from the list, and they never return to it.
+- The quiet connection for phones does not tell about this yet.
 
 ## Tournaments
 
@@ -2394,6 +2472,43 @@ The app decides from them which live updates to show as notifications.
 - Load the settings again after a lost connection, since a change may have been missed.
 - Leaving a server forgets its settings.
 
+### Catch up
+
+What was meant for someone since they last looked, from all their servers here. No
+release of the app shows it yet.
+
+| Request | Body |
+| --- | --- |
+| `GET /me/catch-up?before=&limit=` | |
+| `PUT /me/catch-up/mentions/{message}` | `seen` |
+| `PUT /me/catch-up/polls/{message}` | `seen` |
+| `PUT /me/catch-up/threads/{message}` | `seq`, `instead_of`? |
+| `PUT /me/catch-up/servers` | `servers`: by id, each with `seq` and `instead_of`? |
+
+- **Entries** come newest first, from the last 30 days, 50 at a time or up to 100 with `limit`.
+  Each has a `kind` and the `message`. For the next ones, send the `id` of the last entry's message
+  as `before`, while `has_more` is `true`.
+  - `mention`: the message mentions the person. Each mention is an entry of its own.
+  - `reply` and `thread`: the newest reply in a followed thread, that the person started or that
+    someone else did. It stands for `more` older replies as well, which stops at 99.
+  - `poll`: an open poll of someone else that the person has not answered. It is listed once, also
+    when it mentions them.
+- **Only what they can see now** is there, and only what they have not read. Reading the channel or
+  thread takes an entry out, and so does no longer following the thread. A poll stays until the
+  person answers it or it ends.
+- **Where the level is `nothing`,** and in muted channels and servers, only mentions are listed.
+- **Ticking off** changes nothing about what is read. Tick off a `mention` or `poll` with `seen`.
+  For the others, send the `seq` of the entry's `message` for the message that started the thread,
+  which covers all replies up to there but no mentions among them.
+- **"All seen":** `servers` in the answer has a `seq` and a `seen_seq` for each server. Send back
+  each `seq` of the first page. What came in after that page stays.
+- **Taking back** a tick: send `seen` as `false`. For threads and servers, send the `seen_seq` that
+  the entry or server had before as `seq`, and what was ticked off as `instead_of`. That does nothing
+  if there was another tick in between. Without `instead_of`, a mark never moves backwards.
+- All of a person's devices get `catch_up_changed` after a tick. For new entries, and those that go
+  because they were read or deleted, watch the other live updates.
+- A server from before this answers `404`.
+
 ### Pokes
 
 A poke asks for the attention of someone who is online. Everyone may do it until a role takes
@@ -2406,6 +2521,27 @@ A poke asks for the attention of someone who is online. Everyone may do it until
 - The answer is `409` if they are not online, or turned pokes off with `PUT /me/pokes`.
 - Whoever is on their [list of blocked people](#blocked-people) gets the usual answer, and nothing
   arrives.
+
+### Settings for all devices
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/settings` | | |
+| `PATCH /me/settings` | `settings` | |
+
+What a person chose in the app, so that all of their devices can be alike. Nobody else gets it,
+and the server never uses it.
+
+- `settings` holds a JSON value for each name. `PATCH` changes those it names and leaves the
+  others. `null` means that a setting is back to normal, and `GET` returns that too, so that
+  another device does not bring back its old value. The server remembers the last 200 of those.
+- A name has up to 100 letters, digits, dots, hyphens and underscores, and a value up to 32 KB. There
+  can be 1,000 settings with 1.5 MB in all, and more get `409`. Changes are limited to 30
+  at once, then one every 2 seconds.
+- `settings_changed` tells every device of the person, also the one that made the change. Load them
+  again then, and after a lost connection. The last change to arrive counts.
+- An app takes only the names and values that it knows. [What is shared, and what never
+  is](security-model.md#settings-on-all-devices) has the rules.
 
 ### Following someone's streams
 
@@ -3719,11 +3855,14 @@ start from now. The server then sends:
 | `knock_let_in` | `by` let this person into `channel_id`. They have `seconds_left` to join | Offer to join, with the microphone off |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `settings_changed` | A device changed one of the [settings for all devices](#settings-for-all-devices) | Load `GET /me/settings` again |
 | `reports_changed` | A report in `server_id` changed that the person may read. `is_new` is true for one that just came in | Load the list again if it is open. Say that there is a new report |
 | `report_handled` | Something that the person reported in `server_id` was closed | Say so once, without an outcome |
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
+| `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
+| `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
@@ -4031,7 +4170,7 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
-| Reactions, pins, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
+| Reactions, pins, pictures on the wall, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |

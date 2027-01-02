@@ -12,8 +12,11 @@ enum NightVoiceState {
   /// On, and others hear the room too.
   loudRoom,
 
-  /// It did not start, or stopped working. Others hear the person as they do without it.
-  failed;
+  /// It did not start. Others hear the person as they do without it.
+  failed,
+
+  /// The same, but it stopped in the middle of the call.
+  stopped;
 
   bool get isOn => this == on || this == loudRoom;
 }
@@ -52,7 +55,7 @@ class NightVoice {
 
   void _check() {
     if (_lift.status == NightStatus.failed) {
-      return _stop(NightVoiceState.failed);
+      return _stop(NightVoiceState.stopped);
     }
     _set(_lift.isRoomLoud ? NightVoiceState.loudRoom : NightVoiceState.on);
   }

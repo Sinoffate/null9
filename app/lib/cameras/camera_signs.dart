@@ -1,41 +1,137 @@
+import 'package:camera_background/camera_background.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/cameras.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
+import 'camera_choices.dart';
+import 'camera_preview.dart' show nameOfBehind;
 
-/// Says that this person's camera is on.
+/// Says that this person's camera is on, and when nobody sees it all the same.
 class SeenSign extends StatelessWidget {
   const SeenSign({super.key, required this.session, this.fontSize = 14});
 
   final Session session;
   final double fontSize;
 
-  /// Whether the camera is on, but does not get through to anyone.
-  bool get _hasProblem => session.camerasOfCall.any(
-    (camera) => camera.isMine && camera.sign == CameraSign.problem,
-  );
+  @override
+  Widget build(BuildContext context) {
+    final sign = session.camerasOfCall
+        .where((camera) => camera.isMine)
+        .firstOrNull
+        ?.sign;
+    final isHeldBack = sign == CameraSign.heldBack;
+    final palette = context.palette;
+    final colour = isHeldBack ? palette.listText : palette.listAccent;
+    return Semantics(
+      // Nobody may believe that others see them, or that they don't.
+      liveRegion: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Icon(
+            isHeldBack ? Icons.videocam_off_outlined : Icons.videocam_outlined,
+            size: fontSize + 2,
+            color: colour,
+          ),
+          Flexible(
+            child: Text(
+              switch (sign) {
+                // It is on, but does not get through to anyone.
+                CameraSign.problem => 'Your camera is on',
+                CameraSign.heldBack => 'Nobody sees you right now',
+                _ => 'Others see you',
+              },
+              style: TextStyle(
+                fontSize: fontSize,
+                color: colour,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Why nobody sees this person while their camera is on, and what they can do. Leave it out
+/// unless it [hasNews], because an empty one still takes the gap between two lines.
+class BackgroundNote extends StatelessWidget {
+  const BackgroundNote({
+    super.key,
+    required this.session,
+    required this.settings,
+    required this.onChange,
+  });
+
+  final Session session;
+  final Settings settings;
+
+  /// Shows the person their own picture, where they can choose something else.
+  final VoidCallback? onChange;
+
+  bool get hasNews =>
+      session.isCameraOn &&
+      switch (session.calls.cameras.background) {
+        BackgroundState.runs || BackgroundState.starting => false,
+        BackgroundState.tooSlow || BackgroundState.stopped => true,
+      };
 
   @override
   Widget build(BuildContext context) {
-    final colour = context.palette.listAccent;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        Icon(Icons.videocam_outlined, size: fontSize + 2, color: colour),
-        Flexible(
-          child: Text(
-            _hasProblem ? 'Your camera is on' : 'Others see you',
-            style: TextStyle(
-              fontSize: fontSize,
-              color: colour,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+    if (!hasNews) return const SizedBox.shrink();
+    final cameras = session.calls.cameras;
+    final name = nameOfBehind(settings.behindMe);
+    final hasStopped = cameras.background == BackgroundState.stopped;
+    final (title, text) = hasStopped
+        ? ('The $name has stopped', 'Nobody sees you until it works again.')
+        : ("The $name can't keep up", 'Your picture comes back with it.');
+    final palette = context.palette;
+    const change = Text('Change it', textAlign: TextAlign.center);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: palette.main,
+          borderRadius: palette.corners,
         ),
-      ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: palette.text,
+              ),
+            ),
+            Text(text, style: TextStyle(fontSize: 14, color: palette.muted)),
+            const SizedBox(height: 8),
+            if (hasStopped)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(onPressed: onChange, child: change),
+                  FilledButton(
+                    onPressed: cameras.tryBackgroundAgain,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              )
+            else
+              FilledButton(onPressed: onChange, child: change),
+          ],
+        ),
+      ),
     );
   }
 }

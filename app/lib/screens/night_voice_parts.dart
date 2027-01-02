@@ -67,6 +67,10 @@ class NightVoiceSwitch extends StatelessWidget {
       Icons.warning_amber,
       'Night voice did not start. Others hear you as before.',
     ),
+    NightVoiceState.stopped => (
+      Icons.warning_amber,
+      'Night voice stopped. Others hear you as before.',
+    ),
   };
 }
 
@@ -96,7 +100,9 @@ class NightVoiceLine extends StatelessWidget {
           )
         : (
             Icons.warning_amber,
-            'Night voice did not start',
+            night.state.value == NightVoiceState.stopped
+                ? 'Night voice stopped'
+                : 'Night voice did not start',
             palette.listDanger,
             'Try again',
             'Try night voice again',

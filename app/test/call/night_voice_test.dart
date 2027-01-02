@@ -65,7 +65,7 @@ void main() {
       night.turnOn();
       lift.hasFailed = true;
       async.elapse(const Duration(seconds: 1));
-      expect(night.state.value, NightVoiceState.failed);
+      expect(night.state.value, NightVoiceState.stopped);
       expect(lift.isRunning, isFalse);
       expect(changes, [true, false]);
       expect(async.pendingTimers, isEmpty);
