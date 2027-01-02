@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../hotkeys/hotkey_choices.dart';
+import '../rounds/call_rounds.dart';
 import '../message_body/plain_words.dart';
 import '../timer/call_timers.dart';
 import '../streamer_mode/streamer_mode.dart';
@@ -30,6 +32,7 @@ import '../ui/raise_window.dart';
 import 'direct_notice.dart';
 import 'host_warnings.dart';
 import 'notification_settings.dart';
+import 'notice_text.dart';
 import 'notifier.dart';
 import 'phone.dart';
 import 'phone_notifications.dart';
@@ -143,6 +146,9 @@ class AppNotifications {
 
   /// The end of a call that has a notification.
   FailedCall? _toldOf;
+
+  /// Whether a ready check has a notification.
+  bool _asksReady = false;
 
   /// Whether a viewer waits for an answer.
   bool _isAsked = false;
@@ -286,10 +292,11 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.rounds.removeListener(_onRound);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
     _session?.knocks.removeListener(_onKnocks);
-    _isAsked = false;
+    _isAsked = _asksReady = false;
     _toldOf = null;
     _asksStillThere = false;
     _sleep = null;
@@ -322,6 +329,7 @@ class AppNotifications {
     session.healthWarnings.addListener(_onWarnings);
     _onWarnings();
     session.calls.watching.state.addListener(_onWatching);
+    session.rounds.addListener(_onRound);
     taskNews = TaskNews(
       session,
       told: _told,
@@ -350,6 +358,7 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.rounds.news.listen(_onAskedReady),
       session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
@@ -511,6 +520,7 @@ class AppNotifications {
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
+      _clearReady();
       unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
@@ -521,6 +531,7 @@ class AppNotifications {
         if (!news.isNamed && !mode.holdsLive) news,
     ];
     unawaited(_notifier?.hold());
+    _clearReady();
   }
 
   /// Tells someone who is looking at another app that nobody hears them any more.
@@ -641,6 +652,60 @@ class AppNotifications {
     unawaited(flashWindow());
     if (phone?.isOn == false) return;
     unawaited(_notifier?.poked(poke.name, poke.message));
+  }
+
+  static const _readyKey = 'ready check';
+  static const _ready = 'ready';
+
+  /// Asks someone who is looking at another app. The question also stands in Null9.
+  Future<void> _onAskedReady(RoundNews news) async {
+    final session = _session;
+    if (news != RoundNews.asked || session == null) return;
+    await _store.current;
+    final rounds = session.rounds;
+    final channel = session.callChannel;
+    if (session != _session ||
+        channel == null ||
+        // They can have answered meanwhile.
+        !rounds.isWaitingForMe ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    _asksReady = true;
+    final key = _app.hotkeys?.labelOf(HotkeyAction.ready);
+    unawaited(
+      _notifier?.showOther(
+        _readyKey,
+        title: 'Are you ready?',
+        body:
+            '${noticeText(rounds.starter)} asks in ${noticeText(channel.name)}'
+            '${key == null ? '' : '. Press $key, without leaving your game.'}',
+        lockedTitle: 'Are you ready?',
+        actions: const [NoticeAction(_ready, "I'm ready")],
+        onAction: (action) {
+          if (action == _ready) unawaited(_sayReady());
+        },
+      ),
+    );
+  }
+
+  Future<void> _sayReady() async {
+    final problem = await _session?.rounds.say(isReady: true);
+    // The question is still open, and nobody sees a message in Null9.
+    if (problem != null) await _onAskedReady(RoundNews.asked);
+  }
+
+  void _onRound() {
+    if (!_session!.rounds.isWaitingForMe) _clearReady();
+  }
+
+  void _clearReady() {
+    if (!_asksReady) return;
+    _asksReady = false;
+    unawaited(_notifier?.clearOther(_readyKey));
   }
 
   /// Tells someone who is looking at another app that they were given a badge.
@@ -905,6 +970,7 @@ class AppNotifications {
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.rounds.removeListener(_onRound);
     _session?.knocks.removeListener(_onKnocks);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());

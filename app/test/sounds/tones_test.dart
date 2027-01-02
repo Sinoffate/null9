@@ -51,6 +51,7 @@ void main() {
         continue;
       }
       if (ToneSettings.joining.single.contains(tone)) continue;
+      if (ToneSettings.ready.single.contains(tone)) continue;
       if (ToneSettings.timer.single.contains(tone)) continue;
       final rises = const {
         Tone.unmute,

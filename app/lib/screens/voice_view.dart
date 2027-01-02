@@ -23,6 +23,7 @@ import '../predictions/prediction_places.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/ready_card.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
@@ -102,6 +103,7 @@ class VoiceView extends StatelessWidget {
       session.knocks,
       recordings,
       table,
+      session.rounds,
       predictionNews(session),
       SignRow.changesOf(session),
       board,
@@ -695,6 +697,63 @@ class _InCallState extends State<_InCall> {
         ),
       ),
     );
+    final notes = [
+      if (SplitStrip.isShown(session, channel))
+        SplitStrip(session: session, channel: channel),
+      if (state.isForMusic) const _ForMusic(),
+      if (isJoining)
+        const CallMessage(
+          isError: false,
+          title: 'Checking encryption',
+          text:
+              'Your microphone is off and you hear nothing until this is '
+              'done. It usually takes a moment.',
+        ),
+      if (state.phase == CallPhase.reconnecting)
+        const Note(
+          text:
+              'Reconnecting. Sound and sharing start again by themselves '
+              'once encryption is checked.',
+        ),
+      if (state.phase == CallPhase.inCall && !maySpeak && !session.isGuest)
+        Note(
+          icon: Icons.mic_off_outlined,
+          text:
+              '${session.muteReason(channel)}. You can still listen'
+              '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
+              '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
+        ),
+      if (!isJoining && session.rounds.round != null)
+        // One line where pictures or a low window need the room.
+        if (state.shares.isNotEmpty ||
+            cameras.isNotEmpty ||
+            MediaQuery.sizeOf(context).height < 480)
+          ReadyLine(rounds: session.rounds)
+        else
+          ReadyCard(
+            rounds: session.rounds,
+            settings: CallPlaces.of(context).settings,
+          ),
+      if (!isJoining && SignRow.hasAny(session)) SignRow(session: session),
+      if (!isJoining && session.knocks.hasNews)
+        KnocksInCall(session: session, channel: channel),
+      if (!isJoining && session.signs.hands.isNotEmpty)
+        HandsUp(session: session, channel: channel),
+      if (turns != null || hasPrediction && hasLarge)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ?turns,
+            if (hasPrediction && hasLarge)
+              PredictionOpener(
+                session: session,
+                place: (channelId: channel.id, streamId: null),
+              ),
+          ],
+        ),
+    ];
     return Padding(
       padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
       child: Column(
@@ -708,52 +767,19 @@ class _InCallState extends State<_InCall> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 12,
                 children: [
-                  if (SplitStrip.isShown(session, channel))
-                    SplitStrip(session: session, channel: channel),
-                  if (state.isForMusic) const _ForMusic(),
-                  if (isJoining)
-                    const CallMessage(
-                      isError: false,
-                      title: 'Checking encryption',
-                      text:
-                          'Your microphone is off and you hear nothing until this is '
-                          'done. It usually takes a moment.',
-                    ),
-                  if (state.phase == CallPhase.reconnecting)
-                    const Note(
-                      text:
-                          'Reconnecting. Sound and sharing start again by themselves '
-                          'once encryption is checked.',
-                    ),
-                  if (state.phase == CallPhase.inCall &&
-                      !maySpeak &&
-                      !session.isGuest)
-                    Note(
-                      icon: Icons.mic_off_outlined,
-                      text:
-                          '${session.muteReason(channel)}. You can still listen'
-                          '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
-                          '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
-                    ),
-                  if (!isJoining && SignRow.hasAny(session))
-                    SignRow(session: session),
-                  if (!isJoining && session.knocks.hasNews)
-                    KnocksInCall(session: session, channel: channel),
-                  if (!isJoining && session.signs.hands.isNotEmpty)
-                    HandsUp(session: session, channel: channel),
-                  if (turns != null || hasPrediction && hasLarge)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ?turns,
-                        if (hasPrediction && hasLarge)
-                          PredictionOpener(
-                            session: session,
-                            place: (channelId: channel.id, streamId: null),
-                          ),
-                      ],
+                  if (notes.isNotEmpty)
+                    // The people stay in sight, however much there is to say.
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: box.maxHeight * 0.6,
+                      ),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 12,
+                          children: notes,
+                        ),
+                      ),
                     ),
                   if (_board?.room case final room? when isPhone)
                     // Large words and the people need their room too.

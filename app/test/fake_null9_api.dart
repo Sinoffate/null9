@@ -31,6 +31,7 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/rounds/round.dart';
 import 'package:null9/teams/team_models.dart';
 import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
@@ -2811,6 +2812,32 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// What goes on in the call, as [round] and [startReadyCheck] answer it.
+  Round? currentRound;
+
+  @override
+  Future<Round?> round(String channelId) async {
+    _check('round $channelId');
+    return currentRound;
+  }
+
+  @override
+  Future<Round> startReadyCheck(String channelId) async {
+    _check('ready check $channelId');
+    return currentRound!;
+  }
+
+  @override
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  }) async => _check('ready $channelId $roundId $isReady');
+
+  @override
+  Future<void> stopRound(String channelId, String roundId) async =>
+      _check('stop round $channelId $roundId');
 
   /// What answers about the line on a voice channel are instead of success.
   ApiException? lineFailure;

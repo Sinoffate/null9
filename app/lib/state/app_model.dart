@@ -15,8 +15,8 @@ import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
-import '../stream_log/stream_log.dart';
 import '../sounds/tones.dart';
+import '../stream_log/stream_log.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -84,6 +84,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playRoundSound,
     this.playTimerSound,
     this.sayKnock,
     this.games,
@@ -181,6 +182,9 @@ class AppModel extends ChangeNotifier {
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
+
+  /// Plays a sound of something that the people in the call do together.
+  final void Function(Tone tone)? playRoundSound;
 
   /// Plays a sound of a timer to this person alone.
   final void Function(Tone tone)? playTimerSound;

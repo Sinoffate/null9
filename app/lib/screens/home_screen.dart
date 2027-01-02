@@ -81,6 +81,8 @@ import '../quick_switcher/quick_switcher.dart';
 import '../quick_switcher/visited.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../rounds/call_rounds.dart';
+import '../rounds/ready_card.dart';
 import '../screenshots/screenshots.dart';
 import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_timer.dart';
@@ -310,6 +312,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<RoundNews> _fromRounds;
   late final StreamSubscription<ToldIncident> _fromIncidents;
   late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
@@ -471,6 +474,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
+    _fromRounds = _session.rounds.news.listen(_onRound);
     _fromTimer = _session.timer.news.listen(_onTimer);
     _pokes.isHeldBack = widget.app.streamerMode.holdsBack;
     _offers = OfferedBadges(_session, widget.settings, onNew: _onOffer)
@@ -834,6 +838,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _onRound(RoundNews news) {
+    final rounds = _session.rounds;
+    final key = _hotkeys?.labelOf(HotkeyAction.ready);
+    _say(
+      news == RoundNews.asked
+          ? '${rounds.starter} asks if you are ready'
+                '${key == null ? '' : '. Press $key to answer'}'
+          : rounds.endInWords!,
+    );
+    final tone = switch (news) {
+      RoundNews.asked => Tone.readyCheck,
+      RoundNews.everyoneReady => Tone.everyoneReady,
+      RoundNews.timeUp || RoundNews.stopped => null,
+    };
+    if (tone != null && playsReadySound(widget.settings)) {
+      widget.app.playRoundSound?.call(tone);
+    }
+  }
+
   void _onPoke(LivePoke poke) {
     if (!mounted) return;
     _pokes.add(poke);
@@ -1076,6 +1099,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromIncidents.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
+    unawaited(_fromRounds.cancel());
     unawaited(_fromTimer.cancel());
     unawaited(_fromKnocks.cancel());
     unawaited(_toChannels.cancel());
@@ -1204,6 +1228,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _pane = _Pane.channel);
     }
     // The switch for it can change at any time.
+    _session.rounds.refresh();
     _session.timer.refresh();
     final chosen = widget.settings.interface;
     if (chosen == _interfaceBefore) return;
@@ -1339,6 +1364,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         widget.notifications.readAloud?.skip();
       case HotkeyAction.readAloud:
         widget.notifications.readAloud?.toggle();
+      case HotkeyAction.ready:
+        // It never takes the answer back, because nobody sees that behind a game.
+        if (_session.rounds.isWaitingForMe) {
+          unawaited(
+            doInRound(context, () => _session.rounds.say(isReady: true)),
+          );
+        }
       case HotkeyAction.soundboard:
         if (!_isBig && _isInFront && _session.callChannel != null) {
           _toggleBoard();

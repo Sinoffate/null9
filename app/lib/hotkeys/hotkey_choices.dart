@@ -59,6 +59,7 @@ enum HotkeyAction implements HotkeyUse {
   typeToTalk('Type to talk', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),
   readAloud('Read messages to me, or stop', HotkeyReach.call),
+  ready('Say that you are ready', HotkeyReach.call),
   screenshot('Take a screenshot', HotkeyReach.always),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
@@ -76,10 +77,7 @@ enum HotkeyAction implements HotkeyUse {
 
   /// Whether it is only for who tries what comes after 0.5.0.
   bool get isLater =>
-      this == cover ||
-      this == skipMessage ||
-      this == readAloud ||
-      this == typeToTalk;
+      const {cover, skipMessage, readAloud, typeToTalk, ready}.contains(this);
   @override
   bool get isHeld => this == talk;
 }

@@ -69,6 +69,13 @@ class Hotkeys extends ChangeNotifier {
   StartResult? resultOf(HotkeyUse action) =>
       action == HotkeyAction.talk ? voice.keyResult : _results[action.id];
 
+  /// What the key for [action] is called here. Null without one.
+  String? labelOf(HotkeyUse action) => switch (_results[action.id]) {
+    Watching(:final chosenByDesktop?) when _choices[action] != null =>
+      chosenByDesktop,
+    _ => _choices[action]?.label,
+  };
+
   /// The change that the person refused in the desktop's prompt, until the next change.
   (HotkeyUse, Hotkey)? get refused => _refused;
   (HotkeyUse, Hotkey)? _refused;

@@ -255,6 +255,9 @@ class OpenApp {
   /// How often the sound for someone else's raised hand played.
   int handSounds = 0;
 
+  /// Hears each sound of a round.
+  void Function(Tone tone)? playRoundSound;
+
   /// How often the sound for a knock played.
   int knockSounds = 0;
 
@@ -374,6 +377,7 @@ class OpenApp {
       askStillThere: askStillThere,
       counted: counted,
       sayHandUp: () => handSounds++,
+      playRoundSound: (tone) => playRoundSound?.call(tone),
       playTimerSound: playTimerSound,
       sayKnock: () => knockSounds++,
       games: games,

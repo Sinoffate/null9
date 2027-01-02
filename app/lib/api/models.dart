@@ -2294,6 +2294,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.rounds = const {},
     this.hasLine = false,
     this.hasTimer = false,
     this.hasTeams = false,
@@ -2304,6 +2305,9 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      rounds = {
+        for (final kind in json['rounds'] as List? ?? const []) kind as String,
+      },
       hasLine = json['has_line'] as bool? ?? false,
       hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
@@ -2314,6 +2318,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// The kinds of rounds that the server knows, such as a ready check.
+  final Set<String> rounds;
 
   /// Whether people in the call can write what is going on there. Older servers don't know
   /// of it.

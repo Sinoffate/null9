@@ -10,6 +10,7 @@ import '../permissions/parts.dart' show attempt;
 import '../predictions/prediction_card.dart' show predictionIcon;
 import '../predictions/prediction_places.dart';
 import '../screens/call_places.dart';
+import '../rounds/ready_card.dart' show doInRound;
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
 import '../teams/split_window.dart';
@@ -47,6 +48,18 @@ CallActivity? _tableOf(Session session) =>
         whyNot: null,
         start: (context) => CallPlaces.of(context).openTable(),
       );
+
+/// Asks everyone at once, without a window. Null if the server of the call can't.
+CallActivity? _readyOf(Session session) {
+  final rounds = session.rounds;
+  if (!rounds.isOffered) return null;
+  return (
+    icon: Icons.check_circle_outline,
+    text: 'Ready check',
+    whyNot: rounds.whyNotStart,
+    start: (context) => unawaited(doInRound(context, rounds.start)),
+  );
+}
 
 /// Opens a whiteboard, or shows the one that is open. Null if the server of the call has none.
 CallActivity? whiteboardOf(Session session) {
@@ -90,6 +103,7 @@ Listenable _changesOf(Session session) => Listenable.merge([
   session.calls.watching.state,
   session.predictions,
   session.timer,
+  session.rounds,
 ]);
 
 /// What someone can do with those who watch their stream, while they are in no call. In a
@@ -198,6 +212,7 @@ List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
           (
             title: 'For the evening',
             activities: [
+              ?_readyOf(session),
               ?splittingOf(session),
               ?_endingOf(session),
               ?_timingOf(session),

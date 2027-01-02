@@ -32,6 +32,7 @@ import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../rounds/round.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../timer/call_timer.dart';
@@ -772,6 +773,20 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// What the people in the call that this device is in do together now. Null if nothing.
+  Future<Round?> round(String channelId);
+
+  /// Asks everyone in the call that this device is in whether they are ready.
+  Future<Round> startReadyCheck(String channelId);
+
+  /// Answers a ready check, or takes the answer back.
+  Future<void> sayReady(
+    String channelId,
+    String roundId, {
+    required bool isReady,
+  });
+  Future<void> stopRound(String channelId, String roundId);
 
   /// Says what is going on in the call that this device is in. An empty [text] takes away
   /// what was there.

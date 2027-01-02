@@ -539,6 +539,22 @@ List<Command> commandsFor(
     ];
   }
 
+  final rounds = session.rounds;
+  Future<Said> ready() async {
+    if (rounds.isWaitingForMe) {
+      final problem = await rounds.say(isReady: true);
+      return problem == null ? _did('You are ready.') : _cannot(problem);
+    }
+    if (rounds.isOpen && rounds.isReady) {
+      return _did('You are ready already. ${rounds.waitingInWords}.');
+    }
+    if (rounds.whyNotStart case final reason?) return _cannot('$reason.');
+    final problem = await rounds.start();
+    return problem == null
+        ? _did('You asked everyone whether they are ready.')
+        : _cannot(problem);
+  }
+
   Future<Said> openCamera() async {
     if (!isIn) return _cannot(outside);
     if (to.stopCamera != null) {
@@ -876,6 +892,15 @@ List<Command> commandsFor(
       if (!isIn) return _cannot(outside);
       return go(to.openCall, 'This is your call.');
     }, isOffered: isIn),
+    if (rounds.isOffered)
+      Command(
+        'ready',
+        rounds.isWaitingForMe
+            ? 'Say that you are ready'
+            : 'Ask everyone in the call whether they are ready',
+        ready,
+        isOffered: isIn,
+      ),
     if (session.channelsForGuests case [final first, ...] && final open)
       Command(
         'guest',

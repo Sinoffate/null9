@@ -198,6 +198,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Ready check.** Open "Activities" in a call, or "More" on a phone, and ask everyone whether they
+  are ready. One press answers, from any page, from a notification or with a key that you set under
+  "Hotkeys". The card shows who is missing, and says so after 2 minutes. Each person hears a short sound
+  from their own app, never through the call, and can turn it off. In the command line interface, type
+  `/ready`.
 - **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
   into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
   and "Bring everyone back" ends it. This needs the permission to move people.

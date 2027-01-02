@@ -329,6 +329,8 @@ first.
   has its sealed file, whose key is in the system's key store. Signing out deletes both, also
   with the switch off. If the server ends the sign-in, both stay.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
+- `lib/rounds/` has what the people in a call do together, so far the ready check. The server has
+  the round, and `call_rounds.dart` follows it. A new kind of round goes there too.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. With push to talk, that one opens with the next press, not with a key that is
@@ -644,6 +646,8 @@ with `null9-server create-admin ann` first.
   `python3 integration_test/phone_share.py <folder for screenshots>`, which also presses what
   a person would. It needs `adb`, the two tokens of `call_test.dart`, a phone set to
   English and `adb reverse tcp:7880 tcp:7880`.
+- `ready_check_test.dart` asks whether everyone is ready, and answers with a key. It needs the same as
+  `private_call_test.dart`, X11 with a window manager, and `xdotool`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

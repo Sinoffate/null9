@@ -27,6 +27,7 @@ const commandNames = {
   'online',
   'open',
   'people',
+  'ready',
   'roll',
   'search',
   'server',

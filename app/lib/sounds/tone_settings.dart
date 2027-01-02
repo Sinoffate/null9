@@ -48,6 +48,9 @@ class ToneSettings extends StatefulWidget {
   static const timer = [
     [Tone.timeUp, Tone.breakOver],
   ];
+  static const ready = [
+    [Tone.readyCheck, Tone.everyoneReady],
+  ];
   static const joining = [
     [Tone.join, Tone.arrive, Tone.depart],
   ];

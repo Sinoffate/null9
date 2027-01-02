@@ -51,6 +51,7 @@ import '../message_body/markup.dart';
 import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
+import '../rounds/call_rounds.dart';
 import '../sounds/join_sounds.dart';
 import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
@@ -262,6 +263,7 @@ class Session extends ChangeNotifier {
     if (!_isCallElsewhere()) calls.watching.use(_WatchServer(this));
     calls.watching.state.addListener(_followPredictions);
     streams.addListener(notifyListeners);
+    rounds = CallRounds(this);
     signs = CallSigns(this);
     if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
@@ -541,6 +543,9 @@ class Session extends ChangeNotifier {
   IdleNews? _idleNews;
   late final channelPeople = ChannelPeople(api);
   late final counters = Counters(api);
+
+  /// What the people in the call of this device do together, such as a ready check.
+  late final CallRounds rounds;
 
   /// When people are free, for the questions that are open, with what the person marked.
   late final ownTimes = OwnTimesBook(
@@ -1768,6 +1773,7 @@ class Session extends ChangeNotifier {
         events.miss(serverId);
         shelves.miss(serverId);
         predictions.reload();
+        if (serverId == _callServerId) unawaited(rounds.load());
         gameNews.miss(serverId);
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
@@ -1900,6 +1906,8 @@ class Session extends ChangeNotifier {
       case LiveTaskSeen(:final taskId):
         tasks.wasSeen(taskId);
         _taskNews.add(update);
+      case LiveRoundChanged(:final channelId, :final round):
+        rounds.hear(channelId, round);
       case LiveIncidentOpened():
         // The channel comes with an event of its own, and `IncidentNews` waits for that.
         break;
@@ -2319,6 +2327,11 @@ class Session extends ChangeNotifier {
   /// loaded one has it.
   String nameIn(String channelId, String userId) =>
       nameOf(userId, serverId: _serverOf(channelId));
+
+  /// Whether the server of the call that this device is in knows this kind of round.
+  bool callHasRound(String kind) =>
+      _callChannelId != null && _callRounds.contains(kind);
+  Set<String> _callRounds = const {};
 
   /// By server, and then by channel.
   final Map<String, Map<String, CallTimer>> _timers = {};
@@ -3997,6 +4010,7 @@ class Session extends ChangeNotifier {
     final closed = _closed;
     _callServerId = serverId;
     _callChannelId = channel.id;
+    _callRounds = grant.rounds;
     _callHasTimer = grant.hasTimer;
     _limitShare(grant.screenLimits);
     _callHasSigns = grant.hasSigns;
@@ -4394,6 +4408,7 @@ class Session extends ChangeNotifier {
     calls.cameras.removeListener(_onCameras);
     calls.connection.removeListener(_sayHowConnectionDoes);
     _live.status.removeListener(_onLiveStatus);
+    rounds.dispose();
     timer.dispose();
     codeChecks.dispose();
     _ownCall.dispose();

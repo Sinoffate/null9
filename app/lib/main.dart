@@ -291,6 +291,7 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    playRoundSound: sounds.timer,
     playTimerSound: sounds.timer,
     sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
