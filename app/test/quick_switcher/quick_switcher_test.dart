@@ -389,6 +389,10 @@ void main() {
         it.calls.state.value = const CallState(phase: CallPhase.inCall);
         await tester.pumpAndSettle();
         await ctrlK(tester);
+        if (one.isBigScreen) {
+          expect(_box, findsNothing);
+          await tapOn(tester, find.text('Open it there'));
+        }
         expect(_box, findsOneWidget);
         for (final label in ['Deafen', 'Leave']) {
           expect(_saying(label), findsWidgets, reason: label);

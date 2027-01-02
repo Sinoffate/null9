@@ -355,6 +355,9 @@ first.
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
   turns numbers and signs into words before Flite sees them.
+- `lib/type_to_talk/` has the box for lines that such a voice reads out in a call. It sends them
+  with the soundboard's track, and takes turns with it. The text must never get into a log, a
+  file or an error.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.

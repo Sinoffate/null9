@@ -47,6 +47,8 @@ import '../voice_input/voice_settings.dart';
 import '../call_check/check_window.dart';
 import '../theme/sign_shapes.dart';
 import 'call_places.dart';
+import '../type_to_talk/reading_sign.dart';
+import '../type_to_talk/type_to_talk.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
@@ -611,6 +613,9 @@ class CallBar extends StatelessWidget {
     required this.onWatch,
     this.onSoundboard,
     this.soundboardKey,
+    this.talk,
+    this.onTypeToTalk,
+    this.typeToTalkKey,
     this.whispers,
     this.starter,
     this.isPhone = false,
@@ -637,6 +642,15 @@ class CallBar extends StatelessWidget {
 
   /// The key that does the same.
   final String? soundboardKey;
+
+  /// Says what is read while the box is closed. Null while it is open.
+  final TypeToTalk? talk;
+
+  /// Opens or closes the box to type to talk. Null where there is none.
+  final VoidCallback? onTypeToTalk;
+
+  /// The key that opens it.
+  final String? typeToTalkKey;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -713,6 +727,13 @@ class CallBar extends StatelessWidget {
           icon: sleepIcon,
           text: 'Sleep timer…',
           onTap: () => showSleepWindow(context, sleepTimer),
+        ),
+      if (onTypeToTalk case final open? when isIn)
+        MoreEntry(
+          icon: readsOutIcon,
+          text: 'Type to talk',
+          trailing: typeToTalkKey,
+          onTap: open,
         ),
       if (onSoundboard case final open? when isIn)
         MoreEntry(
@@ -881,6 +902,10 @@ class CallBar extends StatelessWidget {
                   style: TextStyle(fontSize: 14, color: palette.listText),
                 ),
         );
+        final reading = switch (talk) {
+          final talk? when isIn => ReadingSign(talk: talk),
+          _ => null,
+        };
         final music = isIn && state.isForMusic
             ? opens(
                 Row(
@@ -999,6 +1024,7 @@ class CallBar extends StatelessWidget {
             ProgramNews(session: session),
             if (!isTitleAbove) ?started,
             ?seen,
+            ?reading,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
@@ -1233,6 +1259,7 @@ class CallBar extends StatelessWidget {
                     MicrophoneSign.isSilent(state)))
               microphone,
             if (isIn) opens(HeardByViewers(session: session)),
+            ?reading,
             ProgramNews(session: session),
             ArrivalNews(checks: session.codeChecks),
             if (!isTyping)

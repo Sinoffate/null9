@@ -44,7 +44,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | What someone ticked off in the list of what they missed | Encrypted in transit, stored on your server for 30 days. Nobody else is told | Yes |
 | Tournaments in a channel, with who plays and the results | Encrypted in transit, stored on your server. Whoever can see the channel can see them | Yes |
 | Whose streams someone wants to hear of, and when they were last told | Encrypted in transit, stored on your server. Only that person is shown it | Yes |
-| [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory | Yes |
+| [Counters](server-api.md#counters) in a channel: the name, the number and who changed it last | Encrypted in transit, stored on your server without any history. What taking back a change needs is only in memory. A text file for OBS is written only on the device of whoever turns it on, and its name has only letters and numbers of the counter's name | Yes |
 | [Who picks next](server-api.md#who-picks-next) in a voice channel: the names of people who put themselves on the list, their order, the day of each one's last turn and what they chose then | Encrypted in transit, stored on your server without any history. Whoever can see the channel can see it. Who passed is only in memory | Yes |
 | Badges that a server gave someone, with what for, and whether they show them | Encrypted in transit, stored on your server. Whoever gave one is not told whether the person refused, hid or did not answer. What someone wrote for another person's badge stays after they delete their account, without their name | Yes |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
@@ -804,7 +804,8 @@ out why a call sounds bad, once the person presses "Start".
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out
-loud](https://github.com/Sinoffate/null9/issues/611), and later for typed messages in calls.
+loud](https://github.com/Sinoffate/null9/issues/611), and for
+[typed lines in calls](#typed-lines-in-calls).
 
 - **On the device.** Windows does it with its own voices, inside the app's process. On Android,
   the app only lists and uses voices that say that they need no network. We can't check what
@@ -832,6 +833,26 @@ picked:
 - **Private messages** are read only if the person turns that on too, and never in
   [streamer mode](#streamer-mode), also when it lets notifications through. Requests, blocked
   people and conversations without notifications are left out.
+
+### Typed lines in calls
+
+`app/lib/type_to_talk/` lets a person type a line that a computer's voice reads out to everyone in
+their call.
+
+- **The text stays on their device.** It is in memory until it was read or the call ends, and in no
+  file, log or error. A line that failed goes back into their own box.
+- **The sound goes out like one from the soundboard**, on the same encrypted track, with the same
+  key and the same limits. It needs the permission to speak, a moderator's mute stops it and drops
+  the lines that wait, and the microphone stays as it was.
+- **The media server can see that it is a typed line**, how long it lasts and when, but not what it
+  says. The track's stream has the name `reads-out`, so that others see "Reads out" next to the
+  name. The track starts again whenever a line follows a sound, or a sound a line.
+- **That mark is only the word of the sender's app and the media server.** A line is as loud as the
+  listener set that person, and the volume for soundboards does not count. So a changed app or
+  server can get a sound past that volume by marking it as a line. It gets no louder than the
+  person's voice could be, and turning the person down or off works on it.
+- **A computer's voice says nothing about who typed.** It is as sure as the voice of that person:
+  the key belongs to their device, but no one hears that it is them.
 
 ## Buttons on headsets
 
@@ -1129,6 +1150,20 @@ numbers.
 - From Android 16 on, the widget stays off the lock screen. If a phone shows it there all the same, it has
   numbers only.
 - Any app can open Null9's screen. A secret that only the widget has keeps them from making it join a call.
+
+## Gamepads
+
+In [big screen mode](design/big-screen-and-control-pad.md#big-screen-mode), a gamepad can mute, deafen and
+hold the microphone open.
+
+- **Null9 opens gamepads only while that mode is chosen and its window is in front.** Linux would let it
+  read them all the time. While the system hasn't said whether the window is in front, they stay closed.
+- **Whoever holds a button to talk is cut off** when they let go, when the gamepad is gone, and when
+  another program comes to the front. What is held when Null9 comes back doesn't count. With a mouse or a
+  finger it also ends when the call has to reconnect, or when something opens over the button.
+- **What appears by itself takes no press for a second,** so a press meant for a list can't let anyone in.
+- Which gamepad it is stays on the device. Null9 looks only at its maker and model number, for the signs on the
+  buttons.
 
 ## Planned, not built
 

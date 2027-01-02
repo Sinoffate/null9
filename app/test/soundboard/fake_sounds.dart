@@ -41,6 +41,9 @@ class FakeSoundFiles implements SoundFiles {
 class FakeSoundPlayer implements SoundPlayer {
   final played = <FakePlayback>[];
 
+  /// What goes wrong when the next sound starts.
+  Error? failure;
+
   @override
   Future<void> play(Int16List samples, {String? speakerId}) async {}
 
@@ -50,6 +53,7 @@ class FakeSoundPlayer implements SoundPlayer {
     required String name,
     String? speakerId,
   }) {
+    if (failure case final failure?) throw failure;
     final playback = FakePlayback(samples, speakerId);
     played.add(playback);
     return playback;

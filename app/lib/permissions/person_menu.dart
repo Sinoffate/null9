@@ -139,6 +139,25 @@ List<Widget> personActions(
             ),
           ),
         ),
+      if (session.triesLater &&
+          isBelow &&
+          may('turn_off_banners') &&
+          (member.banner != null || member.isBannerOff))
+        MenuRow(
+          icon: Icons.image_outlined,
+          text: member.isBannerOff
+              ? 'Turn their banner on again'
+              : 'Turn off their banner',
+          onPressed: () => unawaited(
+            _switchBanner(
+              ScaffoldMessenger.of(context),
+              session,
+              server: server,
+              member: member,
+              isOff: !member.isBannerOff,
+            ),
+          ),
+        ),
       if (isBelow &&
           may('time_out_members') &&
           session.mayAct(Act.timeOut, userId))
@@ -198,6 +217,48 @@ List<Widget> personActions(
         ),
     ],
   ]);
+}
+
+/// Turns someone's banner off or on again, and offers to undo that.
+Future<void> _switchBanner(
+  ScaffoldMessengerState messenger,
+  Session session, {
+  required ServerDetails server,
+  required Member member,
+  required bool isOff,
+}) async {
+  final isDone = await attemptWith(
+    messenger,
+    session,
+    () => session.api.permissions.setBannerOff(
+      server.id,
+      member.id,
+      isOff: isOff,
+    ),
+  );
+  if (!isDone) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        "${member.displayName}'s banner is ${isOff ? 'off' : 'on again'} "
+        'on ${server.name}.',
+      ),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => unawaited(
+          attemptWith(
+            messenger,
+            session,
+            () => session.api.permissions.setBannerOff(
+              server.id,
+              member.id,
+              isOff: !isOff,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A button with [personActions] behind it, or [child] with them. Without any, it shows
