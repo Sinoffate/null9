@@ -184,12 +184,13 @@ def sign_files(folder, name, keys):
     android_key.write_bytes(base64.b64decode(from_secret("TEST_ANDROID_KEY")))
     from_secret("TEST_ANDROID_PASSWORD")
     signed = folder / "signed.apk"
-    sign.run(
-        "apksigner", "sign", "--ks", android_key, "--ks-key-alias", "null9",
-        "--ks-pass", "env:TEST_ANDROID_PASSWORD", "--v4-signing-enabled", "false",
-        "--out", signed, folder / sign.ANDROID,
-    )
-    signed.replace(folder / sign.ANDROID)
+    for file in (folder / sign.ANDROID, folder / sign.SMALL_ANDROID):
+        sign.run(
+            "apksigner", "sign", "--ks", android_key, "--ks-key-alias", "null9",
+            "--ks-pass", "env:TEST_ANDROID_PASSWORD", "--v4-signing-enabled", "false",
+            "--out", signed, file,
+        )
+        signed.replace(file)
     sign.write_list(folder, name)
     # Also checks that the app holds the public half.
     sign.sign_list(folder, name, update_key, [read("app/release-keys/test.pub")])

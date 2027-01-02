@@ -111,6 +111,20 @@ field takes a recovery code. Someone with a [security key](#security-keys) or a
 
 ![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
 
+### Message of the day
+
+It is only in the app for people who try what comes after 0.5.0.
+
+- **It stands above the messages** until "Got it", and covers nothing. On a phone it stands above the
+  channels. It shows three lines of its text. "Read all of it" opens the rest in its place.
+- **Once for each message.** "Got it" counts on all devices, also when the server hears of it later.
+- **In a call** it waits until the call is over.
+- **To read it again,** open the menu of the server: a right click on its name at the top, or the arrow
+  beside it on a phone. "New" stands there while the person has not seen it.
+- **Writing one** is under "Welcome" in the server's settings, for people with that permission. It can have a
+  last day. Another heading or text shows it to everyone again.
+- **On an older server** none of this is there.
+
 ## Channel list
 
 ![Android channel list with the people inside each channel](android-channels.png)
@@ -514,6 +528,11 @@ other screens, and the full call screen has a large hold-to-talk button.
   ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
+- On Windows and Linux, "Microphone" on the page of the call also has the switch "Night voice", below the
+  microphones, for who tries what comes after 0.5.0. While it is on, the call panel says "Night voice is on" with
+  "Turn off", or "Night voice did not start"
+  or "Night voice stopped" with "Try again". Its rules are in
+  [voice-settings.md](../voice-settings.md#night-voice).
 
 ### The buttons of a call for one thumb
 
@@ -698,7 +717,8 @@ in the window, in full screen, and in the call panel of the person who shares.
 - The person who shares or streams sees without opening anything how much goes out: "Sending 4.8
   of up to 28.0 Mbps" stands below the encoder in the panel of their share or stream. The second number is the
   most that a graphics card may send now. It falls when the connection is slow, and a still picture needs far less. With
-  OBS or the processor as the encoder, only the first number is there.
+  OBS or the processor as the encoder, only the first number is there. With [two sizes](../watch-keys.md#two-sizes), both numbers are for both together. On a
+  phone with large text, the line is left out and the details have it.
 - Under Wayland and with the encoder of a graphics card, a program of its own sends the picture and
   [tells the app these numbers](../call-keys.md#how-the-app-and-the-share-part-talk).
 - A viewer can't see the losses between the person who shares and the server. So the panel
@@ -997,6 +1017,13 @@ To add one, write an `AppInterface` in `app/lib/interfaces/` and add it to the l
 `app/test/interfaces/every_interface_test.dart` then run for it too. If it has colours of its
 own, give it `pages`, a `PageLook` for the pages that the app draws. The tests in
 `page_look_test.dart` check that their text is easy to read.
+
+One of them is for a TV and a gamepad: the
+[big screen mode](big-screen-and-control-pad.md#big-screen-mode). It differs from the others. It
+draws every message and warning itself, in a large form, and `BigShell` keeps the panel of the call
+beside every window. A new message goes into `_noticeList` of the main screen, and with it into
+`app/test/big_screen/big_notices_test.dart`, which checks that it can be read and closed with four
+directions, "select" and "back".
 
 An interface that is a picture of something, such as the old radio, has fixed colours of its
 own and does not follow the theme. They still go through a `Palette`, which keeps text easy to

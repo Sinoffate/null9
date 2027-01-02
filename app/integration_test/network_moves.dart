@@ -12,11 +12,11 @@ import 'dart:io';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/widgets.dart' hide ConnectionState;
 import 'package:livekit_client/livekit_client.dart' hide Session;
-import 'package:livekit_client/src/types/internal.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/network_changes.dart';
 import 'package:null9/call/readable.dart';
 import 'package:null9/call/tolerant_connectivity.dart';
 import 'package:null9/call/watch_connection.dart';
@@ -113,7 +113,11 @@ class _App {
   /// How many connections for messages it has opened.
   int connections = 0;
 
-  static Future<_App> start(Uri server, String token) async {
+  static Future<_App> start(
+    Uri server,
+    String token, {
+    NetworkChanges? networks,
+  }) async {
     final service = LiveKitCallService();
     final address = ServerAddress.parse('$server');
     final api = HttpNull9Api(address)..token = token;
@@ -124,6 +128,7 @@ class _App {
       address: address,
       api: api,
       account: await api.me(),
+      networks: networks,
       connectLive: () async {
         final socket = await connectLive(address, token);
         app.connections++;
@@ -292,6 +297,7 @@ Future<void> _move(Map<String, Object?> plan) async {
   final app = await _App.start(
     Uri.parse(plan['server']! as String),
     others['token']!,
+    networks: plan['wait'] == true ? null : NetworkChanges.ofThisSystem(),
   );
   await app.join(others['call']!);
   final watching = app.service.watching;
@@ -332,13 +338,7 @@ Future<void> _move(Map<String, Object?> plan) async {
     if ('$next' == '$network') return;
     network = next;
     _say('network', '$next');
-    if (plan['atOnce'] != true || next.contains(ConnectivityResult.none)) {
-      return;
-    }
-    // What the app could do: not wait until the old connection fails.
-    for (final room in [app.service.room, watchRoom()]) {
-      unawaited(room?.engine.handleReconnect(ClientDisconnectReason.signal));
-    }
+    if (next.contains(ConnectivityResult.none)) return;
   });
   // What the connection that the stream comes over goes through.
   final seen = <Room>{};

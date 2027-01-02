@@ -567,7 +567,11 @@ void main() {
     // A smaller window has no room for both.
     tester.view.physicalSize = const Size(1000, 800);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('netcode').first);
+    await tester.dragUntilVisible(
+      find.text('netcode'),
+      find.byType(ListView).first,
+      const Offset(0, -40),
+    );
     await tester.pumpAndSettle();
     await tapOn(tester, find.text('netcode').first);
     expect(chatField, findsNothing);

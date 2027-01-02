@@ -6,8 +6,11 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/check_microphone.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/network_changes.dart';
+import 'package:null9/call/night_voice.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
@@ -18,14 +21,35 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/stream_speaker.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
+import 'package:null9/terminal/terminal_part.dart';
+import 'package:null9/terminal/terminals.dart';
 
+import 'call/fake_voice_lift.dart';
 import 'call_check/fake_check_room.dart';
 import 'fake_cameras.dart';
+import 'terminal/fake_terminal.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
 class FakeWatching implements Watching {
   @override
   final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  final terminalHost = FakeTerminalHost();
+  @override
+  late final Terminals terminals = Terminals(
+    terminalHost,
+    program: () => terminalProgram == null ? null : 'null9-terminal',
+    start: (_, onAnswer) async => TerminalPart(terminalProgram!, onAnswer),
+    read: readFake,
+    makeAgreement: (_, onChanged) =>
+        terminalAgreement = FakeTerminalAgreement(onChanged),
+  );
+
+  /// Null until something needs it.
+  FakeTerminalAgreement? terminalAgreement;
+
+  /// Null where this device can have no terminal. Set it before the app starts.
+  FakeTerminalProgram? terminalProgram;
 
   WatchServer? server;
 
@@ -64,6 +88,9 @@ class FakeWatching implements Watching {
   @override
   void setVolume(WatchedShare share, double volume) =>
       asked.add('volume ${share.id} $volume');
+  @override
+  void chooseSize(WatchedShare share, PictureChoice choice) =>
+      asked.add('size ${share.id} ${choice.name}');
   @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
@@ -136,6 +163,35 @@ class FakeStreaming implements Streaming {
       isHeld: isHeld,
     );
   }
+
+  @override
+  void cover(Cover? cover) {
+    cards.add(cover);
+    showCovering(cover == null ? Covering.off : Covering.coming);
+  }
+
+  @override
+  void zoom({required bool isOn}) =>
+      showCovering(state.value.covering, zooming: isOn ? .on : .off);
+
+  /// Says how far the cover is, and whether viewers see only a part.
+  void showCovering(Covering covering, {Zooming? zooming}) {
+    final old = state.value;
+    state.value = StreamState(
+      phase: old.phase,
+      channelId: old.channelId,
+      streamId: old.streamId,
+      isEncrypted: old.isEncrypted,
+      hasSound: old.hasSound,
+      encoder: old.encoder,
+      isHeld: old.isHeld,
+      covering: covering,
+      zooming: zooming ?? old.zooming,
+    );
+  }
+
+  /// Every cover that was asked for, or null for taking one away.
+  final cards = <Cover?>[];
 
   /// Set where the person can see what they stream.
   @override
@@ -281,6 +337,10 @@ class FakeCallService implements CallService {
   @override
   final FakeViewerVoice viewerVoice = FakeViewerVoice();
 
+  final voiceLift = FakeVoiceLift();
+  @override
+  late final nightVoice = NightVoice(lift: voiceLift, onChanged: () {});
+
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
@@ -297,6 +357,16 @@ class FakeCallService implements CallService {
   late final FakeCheckMicrophone check = FakeCheckMicrophone(this);
 
   int leaveCount = 0;
+  final moves = <NetworkKind>[];
+
+  void Function()? onMove;
+
+  @override
+  void networkChanged(NetworkKind kind) {
+    moves.add(kind);
+    onMove?.call();
+  }
+
   int stopShareCount = 0;
   CallAccess? joined;
 
@@ -378,6 +448,7 @@ class FakeCallService implements CallService {
   @override
   Future<void> leave() async {
     leaveCount++;
+    nightVoice.turnOff();
     check.now = null;
     await holdLeave?.future;
     state.value = const CallState();
@@ -417,6 +488,9 @@ class FakeCallService implements CallService {
   void setEvenVoices(bool isOn) => evensVoices = isOn;
   @override
   void setMicrophoneAlerts(bool isOn) => hasMicrophoneAlerts = isOn;
+  bool followsVoices = false;
+  @override
+  void setFollowsVoices(bool isOn) => followsVoices = isOn;
   @override
   void closeMicrophoneTrouble() => findTrouble(null);
 
@@ -432,6 +506,8 @@ class FakeCallService implements CallService {
     CallWhispers? whispers,
     PhoneBreak? phone,
     Set<String>? overdue,
+    Covering? covering,
+    Zooming? zooming,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -456,8 +532,33 @@ class FakeCallService implements CallService {
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
       phone: phone ?? old.phone,
+      covering: covering ?? old.covering,
+      zooming: zooming ?? old.zooming,
     );
   }
+
+  /// Every cover that was asked for, or null for taking one away.
+  final cards = <Cover?>[];
+
+  @override
+  void cover(Cover? cover) {
+    cards.add(cover);
+    showCovering(cover == null ? Covering.off : Covering.coming);
+  }
+
+  /// Says how far the cover is.
+  void showCovering(Covering covering) => _change(covering: covering);
+
+  @override
+  void zoom({required bool isOn}) => showZoom(isOn ? .on : .off);
+
+  void showZoom(Zooming zooming) => _change(zooming: zooming);
+
+  /// What [canZoom] answers.
+  bool zooms = true;
+
+  @override
+  Future<bool> canZoom() async => zooms;
 
   /// What the real one did, in order.
   final phoneLog = <String>[];
@@ -514,6 +615,20 @@ class FakeCallService implements CallService {
     _change(isMuted: muted);
   }
 
+  @override
+  bool canPlacePeople = true;
+  @override
+  bool preparesPlaces = false;
+  Map<String, double>? places;
+  @override
+  Future<void> setPlaces(Map<String, double>? places) async =>
+      this.places = places;
+  @override
+  final ValueNotifier<PlacingProblem?> placingProblem = ValueNotifier(null);
+  int placeLooks = 0;
+  @override
+  Future<void> lookAtPlaces() async => placeLooks++;
+
   List<WhisperTarget> whisperTargets = const [];
 
   /// What the app asked for about whispers, in order.
@@ -551,9 +666,14 @@ class FakeCallService implements CallService {
   CallException? soundError;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     if (soundError case final error?) throw error;
     playedSound = sound;
+    _use = use;
     soundVolume = volume;
     soundPosition = Duration.zero;
     _change();
@@ -567,6 +687,10 @@ class FakeCallService implements CallService {
 
   @override
   Duration? soundPosition;
+
+  SentSound? _use;
+  @override
+  SentSound? get sentSound => soundPosition == null ? null : _use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async =>
@@ -785,7 +909,7 @@ class FakeCallService implements CallService {
     if (stream case final stream? when !stream.isCompleted) {
       stream.complete(false);
     }
-    _change(shares: const []);
+    _change(shares: const [], covering: Covering.off);
   }
 
   @override

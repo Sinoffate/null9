@@ -8,7 +8,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
+import 'cover.dart';
 import 'media_keys.dart';
+import 'picture_sizes.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
@@ -19,6 +21,7 @@ class PartLimits {
     required this.frameRate,
     required this.height,
     required this.kbps,
+    this.hasLight = false,
   });
 
   /// The nearest that the program accepts.
@@ -26,20 +29,30 @@ class PartLimits {
     required int frameRate,
     required int? height,
     required int kbps,
+    bool hasLight = false,
   }) : this(
          frameRate: frameRate.clamp(1, 1000),
          height: height == null ? null : max(16, height),
          kbps: max(1, kbps),
+         hasLight: hasLight,
        );
 
   final int frameRate;
   final int? height;
   final int kbps;
 
+  /// Whether a smaller size may go out too, on top of [kbps]. The program sends it only if the
+  /// graphics card encodes H.264 or AV1, and stops it when there is no room.
+  final bool hasLight;
+
+  PartLimits get withoutLight =>
+      PartLimits(frameRate: frameRate, height: height, kbps: kbps);
+
   Map<String, Object?> toJson() => {
     'frame_rate': frameRate,
     'height': height,
     'kbps': kbps,
+    if (hasLight) 'light': LightSize.toJson(),
   };
 
   @override
@@ -47,10 +60,11 @@ class PartLimits {
       other is PartLimits &&
       other.frameRate == frameRate &&
       other.height == height &&
-      other.kbps == kbps;
+      other.kbps == kbps &&
+      other.hasLight == hasLight;
 
   @override
-  int get hashCode => Object.hash(frameRate, height, kbps);
+  int get hashCode => Object.hash(frameRate, height, kbps, hasLight);
 }
 
 /// A screen or window, by the number that Windows and the kit's list give it.
@@ -84,6 +98,9 @@ enum ShareReport {
 
   /// The picture goes out without sound. See [SharePart.whyNoSound].
   noSound,
+
+  /// Viewers get the newest [SharePart.cover], and nothing else.
+  covered,
 }
 
 /// Why the sound of a share does not go along.
@@ -192,6 +209,9 @@ class SharePart implements KeyHolder {
   /// How long it may take to confirm.
   static const _patience = Duration(seconds: 1);
 
+  /// The same while it takes in a [cover], whose picture has up to 8 megabytes.
+  static const _patienceForCover = Duration(seconds: 4);
+
   /// How long it may take to give its first answer. Loading it from a slow disk can take
   /// seconds. It has no key before that.
   static const _starting = Duration(seconds: 10);
@@ -215,6 +235,10 @@ class SharePart implements KeyHolder {
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
   final _encoders = Completer<CardFormats>();
+
+  /// Whether [zoom] works on this computer. Known once [encoders] completes.
+  bool get zooms => _zooms;
+  bool _zooms = false;
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
@@ -302,6 +326,7 @@ class SharePart implements KeyHolder {
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
           if (encoder.format != ShareFormat.h264) 'format': encoder.format.name,
+          if (encoder.mayZoom) 'may_zoom': true,
         },
         if (withSound) 'sound_without': pid,
       },
@@ -383,18 +408,56 @@ class SharePart implements KeyHolder {
     await ended;
   }
 
-  Future<void> _say(Object command) {
+  /// Shows viewers [cover] instead of the picture, or the picture again with null. Nothing of
+  /// the screen goes on once the program hears of it, and [ShareReport.covered] says when
+  /// viewers get the cover. Not for [receive].
+  Future<void> cover(Cover? cover) {
+    final picture = cover?.picture;
+    final isConfirmed = _say({
+      'cover': cover == null
+          ? null
+          : {
+              'color': [cover.color.red, cover.color.green, cover.color.blue],
+              if (picture != null)
+                'picture': {'width': picture.width, 'height': picture.height},
+              'keeps_sound': cover.keepsSound,
+            },
+    }, picture?.pixels);
+    _cover = cover == null ? null : _count;
+    return isConfirmed;
+  }
+
+  /// Enlarges the part around the mouse for all viewers, or shows everything again. Where it
+  /// can't work, the program passes over it. Not for [receive].
+  Future<void> zoom({required bool isOn}) => _say({'zoom': isOn});
+
+  /// The number of the command for the cover that is wanted now.
+  int? _cover;
+
+  /// The number of the newest command that came with a picture.
+  int? _drawn;
+
+  /// Says [command], and then sends [pixels] if it needs them.
+  Future<void> _say(Object command, [Uint8List? pixels]) {
     if (_ended.isCompleted || _why != null) {
       return ended;
     }
     final n = ++_count;
     final done = Completer<void>();
+    if (pixels != null) _drawn = n;
     _waiting[n] = (done: done, timer: _wait());
     _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
+    if (pixels != null) _program.stdin.add(pixels);
     return done.future;
   }
 
-  Timer _wait() => Timer(_hasAnswered ? _patience : _starting, _end);
+  Timer _wait() => Timer(switch (_hasAnswered) {
+    false => _starting,
+    // It reads in order, so this waits for the picture too.
+    true when _waiting.containsKey(_drawn) || _drawn == _count =>
+      _patienceForCover,
+    true => _patience,
+  }, _end);
 
   /// It runs now, so what it has not confirmed yet has to come as fast as anything later.
   void _answered() {
@@ -468,6 +531,7 @@ class SharePart implements KeyHolder {
                 ]),
         };
         if (known.length != work.length) return false;
+        _zooms = report['zooms'] == true;
         _encoders.complete(known);
       case {'is': 'encoded_by', 'encoder': final String name}:
         final format = switch (report['format']) {
@@ -563,6 +627,11 @@ class SharePart implements KeyHolder {
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
         _reports.add(ShareReport.encrypted);
+      case {'is': 'covered'}:
+        // It can be about the cover before the newest one.
+        if (_cover case final n? when !_waiting.containsKey(n)) {
+          _reports.add(ShareReport.covered);
+        }
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
       case {'is': 'problem', 'what': 'service'}:

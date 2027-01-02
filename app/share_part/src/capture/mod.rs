@@ -1,9 +1,11 @@
 //! Captures what the person chose in the desktop's own window.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::prelude::I420Buffer;
 
+use crate::cover::{Cover, Mark};
 use crate::obs::h264::Frame;
 use crate::previews::Previews;
 use crate::protocol::{Encoder, Format, Limits, Settings, Why};
@@ -13,13 +15,15 @@ mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// Gets each captured picture, and says what it wants from now on.
-pub type Show = Box<dyn FnMut(Picture) -> Wanted + Send>;
+/// Gets each captured picture, and says what it wants from now on. Whoever has no picture asks
+/// without one. Otherwise a source that can't draw the cover would never hear that it is gone.
+pub type Show = Box<dyn FnMut(Option<Picture>) -> Wanted + Send>;
 
 /// A captured picture. A source can change from one kind to the other, for example when the
 /// graphics card fails. The share then connects again, so this should be rare.
 pub enum Picture {
-    /// The media library makes it smaller, and encodes it with the processor.
+    /// The media library makes it smaller, and encodes it with the processor. It always shows the
+    /// screen, or the part of it that is enlarged, and the share puts the cover in its place.
     Plain(I420Buffer),
     /// The graphics card did both already.
     Encoded {
@@ -32,11 +36,17 @@ pub enum Picture {
         captured: (u32, u32),
         /// When it was captured, in microseconds.
         time: i64,
+        /// What it shows.
+        mark: Mark,
+        /// Whether this is the smaller of two sizes. Each one comes on its own.
+        is_light: bool,
     },
+    /// Nothing changed since the last encoded one, so that none was made this time.
+    SameAsBefore,
 }
 
 /// What a source should capture and encode.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Wanted {
     /// The most pictures in a second.
     pub frame_rate: u32,
@@ -48,6 +58,24 @@ pub struct Wanted {
     pub key_frame: bool,
     /// What to encode as, if there is a card that can.
     pub format: Format,
+    /// The turn for the marks of encoded pictures from now on.
+    pub turn: u64,
+    /// Encode this in place of the screen. Whoever can't do that marks what it really gives.
+    pub cover: Option<Arc<Cover>>,
+    /// Enlarge the part of the screen around the mouse, but never the cover. Whoever can't know where
+    /// the mouse is goes on without it.
+    pub zoom: bool,
+    /// Encode every picture in this size too. Whoever can't, leaves it out, and the larger size
+    /// goes on.
+    pub light: Option<WantedLight>,
+}
+
+/// The same for the smaller of two sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WantedLight {
+    pub height: u32,
+    pub kbps: u32,
+    pub key_frame: bool,
 }
 
 /// The formats that turned out not to work in this share. H.264 takes their place.
@@ -68,8 +96,43 @@ impl Ruled {
 impl Wanted {
     /// What to begin with.
     fn first(settings: &Settings) -> Self {
-        let Limits { frame_rate, height, kbps } = settings.limits;
-        Self { frame_rate, height, kbps, key_frame: false, format: settings.format }
+        let Limits { frame_rate, height, kbps, .. } = settings.limits;
+        let format = settings.format;
+        Self {
+            frame_rate,
+            height,
+            kbps,
+            key_frame: false,
+            format,
+            turn: 0,
+            cover: None,
+            zoom: false,
+            // Only a connection can take it.
+            light: None,
+        }
+    }
+
+    /// What to want once this came from the share. There can be more than one picture before the
+    /// encoder hears of it, so what it was asked for before still counts.
+    pub fn then(&self, mut next: Self) -> Self {
+        next.key_frame |= self.key_frame;
+        if let (Some(before), Some(light)) = (self.light, &mut next.light) {
+            light.key_frame |= before.key_frame;
+        }
+        next
+    }
+
+    /// Forgets the key frames, because the encoder has heard of them.
+    pub fn clear_key_frames(&mut self) {
+        self.key_frame = false;
+        if let Some(light) = &mut self.light {
+            light.key_frame = false;
+        }
+    }
+
+    /// The mark for an encoded picture that shows the cover, if there is one.
+    pub fn mark(&self) -> Mark {
+        Mark { turn: self.turn, is_cover: self.cover.is_some() }
     }
 }
 
@@ -133,6 +196,18 @@ pub fn encoders() -> Vec<(Encoder, Format)> {
     return windows::encoders();
     #[cfg(target_os = "linux")]
     return linux::encoders();
+}
+
+/// Whether the part around the mouse can be enlarged on this computer, where these encoders work.
+pub fn zooms(encoders: &[Encoder]) -> bool {
+    #[cfg(target_os = "windows")]
+    return !encoders.is_empty();
+    #[cfg(target_os = "linux")]
+    {
+        // The processor can do it too, but the desktop has to say where the mouse is.
+        let _ = encoders;
+        livekit::webrtc::desktop_capturer::gives_mouse_apart()
+    }
 }
 
 /// Every encoder of a graphics card with every format that `works` says it can make.

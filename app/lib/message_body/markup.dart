@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:markdown/markdown.dart' as md;
 
 import '../files/line_link.dart';
+import '../times/moment.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -52,17 +53,21 @@ class TextRun {
     this.code = false,
     this.mention = false,
     this.emoji = false,
+    this.moment,
     this.link,
   });
 
   /// For a mention, the person's id. For an emoji of the server, its name between colons, as
-  /// typed.
+  /// typed. For a time, its words in UTC.
   final String text;
   final bool bold;
   final bool italic;
   final bool code;
   final bool mention;
   final bool emoji;
+
+  /// The time that this is, which each reader sees in their own time zone.
+  final DateTime? moment;
 
   /// Runs of one link share the same object.
   final MessageLink? link;
@@ -74,6 +79,35 @@ class MessageLink {
 
   /// Whether the link's text is its address, or there is no address to show. If not, the app must show the address.
   final bool showsAddress;
+}
+
+/// The links in a text, in order, each with the words that stand for it.
+List<({MessageLink link, String text})> linksIn(List<MessageBlock> blocks) {
+  final found = <MessageLink, StringBuffer>{};
+  void read(List<MessageBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case ParagraphBlock(:final runs):
+          for (final TextRun(:link, :text) in runs) {
+            if (link != null) (found[link] ??= StringBuffer()).write(text);
+          }
+        case QuoteBlock(:final blocks):
+          read(blocks);
+        case ListBlock(:final items):
+          for (final item in items) {
+            read(item.blocks);
+          }
+        case CodeBlock():
+          break;
+      }
+    }
+  }
+
+  read(blocks);
+  return [
+    for (final MapEntry(key: link, value: text) in found.entries)
+      (link: link, text: '$text'),
+  ];
 }
 
 /// The server allows no longer message, so this only guards against a faulty one.
@@ -102,11 +136,13 @@ final _absurdNesting = RegExp(
 /// stay as typed.
 ///
 /// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
-/// says whether a [LineLink] can be pressed.
+/// says whether a [LineLink] can be pressed. Without [hasMoments], a time is only its words
+/// in UTC.
 List<MessageBlock> parseMessage(
   String text, {
   Set<String> emoji = const {},
   bool hasLineLinks = false,
+  bool hasMoments = false,
 }) {
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
@@ -119,6 +155,7 @@ List<MessageBlock> parseMessage(
       ],
       inlineSyntaxes: [
         _AsTypedSyntax(),
+        if (hasMoments) _MomentSyntax(),
         md.EscapeSyntax(),
         md.CodeSyntax(),
         _MentionSyntax(),
@@ -198,7 +235,7 @@ class _Reader {
 
   static CodeBlock _code(md.Element pre) {
     final code = pre.children!.single as md.Element;
-    final text = code.textContent;
+    final text = withoutMomentMarks(code.textContent);
     final language = (code.attributes['class'] ?? '').replaceFirst(
       'language-',
       '',
@@ -234,11 +271,16 @@ class _Reader {
         case 'em':
           _addRuns(runs, children, _styled(style, italic: true));
         case 'code':
-          final code = withVisibleControls(node.textContent);
+          final code = withVisibleControls(
+            withoutMomentMarks(node.textContent),
+          );
           runs.add(_styled(style, text: code, code: true));
         case 'mention':
           runs.add(_styled(style, text: node.textContent, mention: true));
-        // Within a link, a picture could not be pressed.
+        // Within a link, neither a time nor a picture could be pressed.
+        case 'moment' when style.link == null:
+          final words = node.textContent;
+          runs.add(_styled(style, text: words, moment: readMoment(words)));
         case 'emoji' when style.link == null:
           runs.add(_styled(style, text: node.textContent, emoji: true));
         case 'line' when style.link == null:
@@ -277,6 +319,7 @@ class _Reader {
     bool code = false,
     bool mention = false,
     bool emoji = false,
+    DateTime? moment,
     MessageLink? link,
   }) => TextRun(
     text,
@@ -285,6 +328,7 @@ class _Reader {
     code: code,
     mention: mention,
     emoji: emoji,
+    moment: moment,
     link: link ?? style.link,
   );
 }
@@ -301,6 +345,22 @@ class _MentionSyntax extends md.InlineSyntax {
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     parser.addNode(md.Element.text('mention', match[1]!.toLowerCase()));
+    return true;
+  }
+}
+
+/// A time between its marks. See [writeMoment].
+class _MomentSyntax extends md.InlineSyntax {
+  _MomentSyntax() : super(momentPattern.pattern, startCharacter: 0x2068);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    // One that does not exist stays the text that was sent.
+    parser.addNode(
+      readMoment(match[1]!) == null
+          ? md.Text(match[1]!)
+          : md.Element.text('moment', match[1]!),
+    );
     return true;
   }
 }
@@ -341,7 +401,9 @@ bool isOnlyEmoji(List<MessageBlock> blocks) {
         count++;
         continue;
       }
-      if (run.code || run.mention || run.link != null) return false;
+      if (run.code || run.mention || run.moment != null || run.link != null) {
+        return false;
+      }
       for (final one in run.text.characters) {
         if (one.trim().isEmpty) continue;
         if (!_isEmoji.hasMatch(one)) return false;

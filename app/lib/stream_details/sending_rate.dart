@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/stream_details.dart';
+import '../screens/parts.dart';
 import '../theme/palette.dart';
 import 'detail_parts.dart';
 
 /// How much of what this person shares or streams goes out now, for the panel of it. Nothing
-/// while nobody watches, because then nothing goes out.
+/// while nobody watches, because then nothing goes out. Nothing
+/// either on a phone with large text, which has no room to spare. The details have it there.
 class SendingRate extends StatefulWidget {
   const SendingRate({super.key, required this.measure});
 
@@ -52,9 +54,13 @@ class _SendingRateState extends State<SendingRate> {
     }
   }
 
+  bool get _hasRoom =>
+      Theme.of(context).platform != TargetPlatform.android ||
+      !hasLargeText(context);
+
   @override
   Widget build(BuildContext context) => switch (_details) {
-    StreamDetails(:final kbps?, :final goalKbps) => Text(
+    StreamDetails(:final kbps?, :final goalKbps) when _hasRoom => Text(
       'Sending ${dataOfInWords(kbps, goalKbps)}',
       style: TextStyle(
         fontSize: 14,

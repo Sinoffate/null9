@@ -116,8 +116,8 @@ in-charge) in_charge ;;
 # What each other machine with this server's data has to have from secrets/, and what each has of
 # its own. The one list for spares and for moving. test_move.py fails if something is in neither.
 # A move also takes the certificate for the host's login service. For a spare, the host copies it.
-copied-keys) echo two-factor-key spare-key link-key login-client-secret ;;
-moved-keys) echo two-factor-key spare-key link-key login-client-secret login-ca.pem ;;
+copied-keys) echo two-factor-key spare-key link-key login-client-secret ai-key ;;
+moved-keys) echo two-factor-key spare-key link-key login-client-secret login-ca.pem ai-key ;;
 own-keys) echo livekit-keys.yaml livekit-api-key livekit-api-secret call-signing-key setup-code ;;
 
 # door <address> <port>...: from the private address to the same ports on 127.0.0.1.

@@ -1,9 +1,9 @@
 # Watching videos together
 
 How people in a channel can watch the same video at the same moment. Someone starts it as they
-start a [stream](streams.md), and pausing or skipping counts for everyone. **This is a
-proposal for [#529](https://github.com/Sinoffate/null9/issues/529). Nothing of it is
-built.** It builds on [streams](streams.md), so read that first.
+start a [stream](streams.md), and pausing or skipping counts for everyone. The design is
+for [#529](https://github.com/Sinoffate/null9/issues/529). **The server's part for YouTube is
+built, and so is YouTube in the app.** Plex is not yet. It builds on [streams](streams.md), so read that first.
 
 ## What people get
 
@@ -57,7 +57,8 @@ server's time at which that was true, and a number that grows with each change.
 
 - **Where it should be** is the position, plus the time since then while it plays.
 - **The clock.** An app measures the difference between its clock and the server's with a few
-  short messages and trusts the one that came back fastest. So a wrong clock does no harm.
+  short messages and trusts the one that came back fastest. So a wrong clock does no harm. It asks
+  again every minute and after a lost connection.
 - **Two changes at once.** A request names the number of the record it was made from. If that is
   old, the server refuses it, and the app shows the new state. So two people who press pause
   together don't start it again.
@@ -68,6 +69,12 @@ server's time at which that was true, and a number that grows with each change.
   picture is back.
 - **A position is a number** from 0 to 24 hours. The server and the app both refuse any other.
 - The record is in the database, so a restart of the server doesn't lose the moment.
+- **A video starts paused,** so that nobody misses the beginning. Each person has one at a time.
+- **It ends by itself** once nobody has watched it for a minute, or when the person who started it may
+  not stream in that channel any more, such as after a ban or a timeout. The chat stays. The
+  server forgets which video it was.
+
+The requests and messages are in [the server's interface](server-api.md#watching-a-video-together).
 
 ## YouTube's player
 
@@ -78,13 +85,20 @@ server's time at which that was true, and a number that grows with each change.
   player.
 - YouTube also forbids anything in front of the player. So names, signs and our controls stand
   beside or below it, also in full screen.
-- The player starts only while it can be seen, and only one plays at a time.
+- The player starts only while it can be seen, and only one plays at a time. So leaving the page of a
+  video stops watching it.
 - **The server takes only the 11 characters of a video's id** and never an address. The app makes
   the address itself, so a member can't make others open another page.
 - **The page and the app exchange only a few fixed messages:** play, pause, a position and a state.
   The app checks each one and drops the rest.
 - The web page runs apart from the app: no sign-in, no call keys, no microphone or camera, no
   files. It keeps no cookies after the video ends. Links open in the browser.
+- **The player goes away and pauses while something of the app is in front of it,** such as a menu,
+  and while the app is minimized. Then it comes back at the right moment.
+- **Pause in the picture itself counts only for that person,** because the system can cause it too, such
+  as during a phone call. A button brings them back to the others.
+- The app asks once until it is closed, not for each video.
+- [How it is in the app's window](../app/native/youtube/README.md) on each system.
 
 ## Plex
 
@@ -150,9 +164,6 @@ that needs a design of its own.
 
 ## Not decided yet
 
-- **What shows YouTube's page on each system.** Windows and Android bring a web view. Linux has
-  none that every system shares, so a trial has to show what works and how large it is. If
-  nothing does, Linux gets a button that opens the video in the browser at the right moment.
 - **What decodes films.** A library for it needs a licence check, also for the patents on some
   kinds of video. Asking Plex for a kind that the app can already play may avoid that.
 - **Plex's terms.** Someone has to read them before this part is built. Its page about the pass
@@ -170,6 +181,8 @@ Each part is its own pull request. Everything that people can notice stays behin
 5. A trial that signs in to Plex and plays a film on the three systems. It also has to show that the
    token for a shared server doesn't open the account, and what the ids look like. If that token
    does open it, this part needs a new design.
+   [It doesn't, and the ids have the form above](../tests/plex/README.md#results). Playing a film on
+   the three systems is still to be tried.
 6. Plex in the app.
 
 Video files on someone's computer are not part of this, because the others don't have them.

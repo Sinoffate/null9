@@ -43,7 +43,8 @@ WORSE = "0.3.0-test.9"
 TRIAL = f"{PROJECT}-try"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "nightly", "update", "backups", "spare", ".env", "settings.env", "compose.override.yaml")
+LEFT = ("secrets", "files", "nightly", "update", "games", "game-servers.conf", "backups", "spare", ".env", "settings.env",
+        "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 

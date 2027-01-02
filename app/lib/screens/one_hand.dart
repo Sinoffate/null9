@@ -71,7 +71,8 @@ class OneHandPanel extends StatelessWidget {
   /// The button to talk, if there is one.
   final Widget? talk;
 
-  /// Mute, deafen, "More" and leave, in this order.
+  /// Mute, deafen, "More" and leave, in this order. A guest has no "More", and no mute
+  /// where they may not speak. Leave is always the last one and keeps its place.
   final List<Widget> buttons;
 
   static const buttonWidth = 64.0, edge = 10.0;
@@ -169,6 +170,9 @@ class OneHandPanel extends StatelessWidget {
   TextDirection get _direction =>
       thumb == CallThumb.left ? TextDirection.ltr : TextDirection.rtl;
 
+  /// How many buttons there are beside leave.
+  int get _others => buttons.length - 1;
+
   Widget _button(int index) => Semantics(
     sortKey: OrdinalSortKey(index.toDouble()),
     child: FocusTraversalOrder(
@@ -189,27 +193,30 @@ class OneHandPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       textDirection: _direction,
       children: [
-        for (var at = 0; at < 3; at++) ...[
+        for (var at = 0; at < _others; at++) ...[
           if (at > 0) const SizedBox(width: _between),
           SizedBox(width: buttonWidth, child: _button(at)),
         ],
-        _gapOf(_gap),
-        SizedBox(width: buttonWidth, child: _button(3)),
+        _gapOf(_gap + (3 - _others) * (buttonWidth + _between)),
+        SizedBox(width: buttonWidth, child: _button(_others)),
       ],
     ),
   );
 
   /// Words of such a size don't fit four in a row.
   Widget _twoRows(double height) {
-    Widget row(int first, int second, Widget between) => SizedBox(
+    Widget row(int? first, int? second, Widget between) => SizedBox(
       height: height,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         textDirection: _direction,
         children: [
-          Expanded(child: _button(first)),
-          between,
-          Expanded(child: _button(second)),
+          for (final (at, one) in [first, second].indexed) ...[
+            if (at > 0) between,
+            Expanded(
+              child: one == null ? const SizedBox.shrink() : _button(one),
+            ),
+          ],
         ],
       ),
     );
@@ -217,7 +224,10 @@ class OneHandPanel extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: _largeWidth),
       child: Column(
         spacing: 12,
-        children: [row(2, 3, _gapOf(32)), row(0, 1, const SizedBox(width: 12))],
+        children: [
+          row(_others > 2 ? 2 : null, _others, _gapOf(32)),
+          row(0, _others > 1 ? 1 : null, const SizedBox(width: 12)),
+        ],
       ),
     );
   }

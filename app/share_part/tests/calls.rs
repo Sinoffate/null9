@@ -15,12 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit_token::VideoGrants;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::time::sleep;
 
 use common::{
-    App, FIRST, NAME, SECOND, TRACK, Viewer, hex, limits, room, server, share_token, to_server,
-    token,
+    App, FIRST, NAME, SECOND, TRACK, Viewer, counts, hex, limits, room, server, share_token,
+    to_server, token,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -233,16 +233,6 @@ async fn stays_encrypted_when_the_format_changes() {
         }
         assert_eq!(watcher.right(), 0, "{format}");
     }
-}
-
-/// What the share part says about sending in so many seconds.
-async fn counts(app: &mut App, seconds: u32) -> Vec<Value> {
-    app.wait(seconds).await;
-    // The next answer comes after everything before it.
-    app.say(json!("alive"));
-    let all: Vec<Value> = app.reports.drain(..).collect();
-    assert!(all.iter().all(|report| report["is"] == "sent"), "{all:?}");
-    all
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -593,6 +583,32 @@ async fn shows_the_app_what_a_graphics_card_encodes() {
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
     assert!(app.look(320, 1080).await.len() >= 5);
+    friend.sees_more().await;
+}
+
+/// The app draws the words of a pause card into a picture. The person sees what viewers see.
+#[tokio::test(flavor = "multi_thread")]
+async fn covers_the_share_with_a_picture_of_the_app() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    // As large as it can be. It fills the made-up screen, which has the same shape.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (1920, 1080));
+    // What was sent before can still be on its way.
+    app.wait(1).await;
+    let (right, wrong) = (friend.right(), friend.wrong.load(Relaxed));
+    let previews = app.look(320, 180).await;
+    assert!(previews.len() >= 20, "{} in a second", previews.len());
+    for preview in previews {
+        let [red, green, blue, _] = preview.color();
+        assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
+    }
+    assert_eq!(friend.right(), right);
+    assert!(friend.wrong.load(Relaxed) > wrong + 20);
+    app.say(json!({ "cover": null }));
     friend.sees_more().await;
 }
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../live_alerts/live_follows.dart';
+import '../call/picture_sizes.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/share_picks.dart';
@@ -33,7 +34,11 @@ String encodingInWords(ShareEncoder encoder, FormatInUse? format) => [
       '. It sends H.264 while someone watches who cannot play '
           '${formatName(format.wish)}.'
     else if (encoder != ShareEncoder.processor)
-      ', ${formatName(format.now)}',
+      if (format.now == format.wish)
+        ', ${formatName(format.now)}'
+      else
+        '. ${formatName(format.wish)} did not work, so it sends '
+            '${formatName(format.now)}.',
 ].join();
 
 class ShareChoice {
@@ -109,6 +114,7 @@ class ShareDialog extends StatefulWidget {
     this.maySendSound = true,
     this.offersStream = false,
     this.offersFormats = false,
+    this.mayHaveLight = false,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -119,6 +125,7 @@ class ShareDialog extends StatefulWidget {
     this.makesWay = false,
     this.plannedFor,
     this.startsPlanned = true,
+    this.onTerminal,
   });
 
   final CallService calls;
@@ -154,6 +161,9 @@ class ShareDialog extends StatefulWidget {
   /// Whether someone can choose a newer format than H.264.
   final bool offersFormats;
 
+  /// Whether a graphics card may send a smaller picture too.
+  final bool mayHaveLight;
+
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
   final String title;
@@ -180,6 +190,9 @@ class ShareDialog extends StatefulWidget {
   /// What it means to tell them.
   final String aboutFollowers;
 
+  /// Opens a terminal in place of a screen or a window. Null where there is none.
+  final VoidCallback? onTerminal;
+
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
@@ -203,6 +216,7 @@ class _ShareDialogState extends State<ShareDialog> {
   late bool _tellsFollowers = widget.tellsFollowers ?? false;
   late bool _isPlanned = widget.startsPlanned;
   String? _problem;
+  bool _isTerminal = false;
 
   /// Those of the graphics card that work here.
   CardFormats _encoders = const {};
@@ -372,6 +386,20 @@ class _ShareDialogState extends State<ShareDialog> {
     );
   }
 
+  /// Whether the upload has room for a smaller picture next to one of [kbps]. If nobody
+  /// knows, the share part finds out.
+  bool _hasLight(int kbps) =>
+      widget.mayHaveLight &&
+      _chosenFormat != ShareFormat.h265 &&
+      _expectedEncoder != ShareEncoder.processor &&
+      switch (_upload) {
+        final upload? => ShareAdvice.fits(
+          kbps + LightSize.kbps,
+          uploadKbps: upload.kbps,
+        ),
+        null => true,
+      };
+
   /// Nothing tells the size of a window, or which screen is which. It is at most that of
   /// the tallest screen, and a share is never made larger than it is.
   Size? _sizeOfSource() {
@@ -423,6 +451,7 @@ class _ShareDialogState extends State<ShareDialog> {
       return;
     }
     final isAdvice = frameRate == _advice.frameRate && height == _advice.height;
+    final maxKbps = isAdvice ? _advice.kbps : null;
     Navigator.pop(
       context,
       ShareChoice(
@@ -430,13 +459,28 @@ class _ShareDialogState extends State<ShareDialog> {
         frameRate,
         height,
         width: width,
-        maxKbps: isAdvice ? _advice.kbps : null,
+        maxKbps: maxKbps,
         withSound: _offersSound ? _withSound : null,
         tellsFollowers: _tellsFollowers,
         isPlanned: widget.plannedFor == null || _isPlanned,
         encoder: _encoders.isEmpty
             ? null
-            : EncoderChoice(_chosenEncoder, _preset, _chosenFormat),
+            : EncoderChoice(
+                _chosenEncoder,
+                _preset,
+                _chosenFormat,
+                _hasLight(
+                  widget.limits
+                          .apply(
+                            frameRate: frameRate,
+                            sourceHeight: _sizeOfSource()?.height.round(),
+                            height: height,
+                            mostKbps: maxKbps,
+                          )
+                          .bitrate ~/
+                      1000,
+                ),
+              ),
         picks: SharePicks(
           aim: _aim,
           size: switch (_size) {
@@ -644,7 +688,10 @@ class _ShareDialogState extends State<ShareDialog> {
       };
 
   String get _aboutAdvice => [
-    'It sends up to ${_mbps(_advice.kbps)}.',
+    _hasLight(_advice.kbps)
+        ? 'It sends up to ${_mbps(_advice.kbps + LightSize.kbps)}. A part of '
+              'that is a smaller picture for viewers with a slow connection.'
+        : 'It sends up to ${_mbps(_advice.kbps)}.',
     if (widget.sendTest != null) _aboutUpload,
     ?switch (_advice.bound) {
       ShareBound.server => 'This server allows no more.',
@@ -665,8 +712,59 @@ class _ShareDialogState extends State<ShareDialog> {
     final sources = _sources;
     final source = _source;
     final isStream = source == ShareSource.obs;
+    final tabs = widget.onTerminal == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: SegmentedButton<bool>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.monitor),
+                  label: Text('Screen or window'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.terminal),
+                  label: Text('Terminal'),
+                ),
+              ],
+              selected: {_isTerminal},
+              onSelectionChanged: (chosen) =>
+                  setState(() => _isTerminal = chosen.single),
+            ),
+          );
+    if (_isTerminal) {
+      return AlertDialog(
+        title: const Text('Share'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [?tabs, const _AboutTerminal()],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              widget.onTerminal!();
+            },
+            icon: const Icon(Icons.terminal, size: 18),
+            label: const Text('Open a terminal'),
+          ),
+        ],
+      );
+    }
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(tabs == null ? widget.title : 'Share'),
       scrollable: true,
       content: SizedBox(
         width: 420,
@@ -675,6 +773,7 @@ class _ShareDialogState extends State<ShareDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ?widget.header,
+            ?tabs,
             if (_isPhone)
               ..._forPhone()
             else if (widget.calls.shareSupport.desktopOffers)
@@ -995,5 +1094,38 @@ class _Warning extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class _AboutTerminal extends StatelessWidget {
+  const _AboutTerminal();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final (icon, title, text) in const [
+        (
+          Icons.terminal,
+          'Null9 opens a new terminal for you',
+          "A normal one, with all your files. It can't show one that is open already.",
+        ),
+        (
+          Icons.visibility_off_outlined,
+          'Nobody sees it yet',
+          'Go to your folder and clear up first. You show it when you are ready.',
+        ),
+        (
+          Icons.people_outline,
+          'Others can read, enlarge and copy',
+          'They can never type into it.',
+        ),
+      ])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(text),
+        ),
+    ],
   );
 }

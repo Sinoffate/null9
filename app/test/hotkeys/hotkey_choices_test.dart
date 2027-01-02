@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 
 void main() {
@@ -99,5 +100,21 @@ void main() {
     final choices = const HotkeyChoices().without(HoldKey.arrowDown);
     expect(choices[HotkeyAction.nextChannel], isNull);
     expect(choices[HotkeyAction.previousChannel], isNotNull);
+  });
+
+  test('keeps the hotkeys of counters', () {
+    const more = CounterHotkey('d', CounterStep.more);
+    const less = CounterHotkey('d', CounterStep.less);
+    expect(more, isNot(less));
+    expect(HotkeyUse.fromId(more.id), more);
+    expect(HotkeyUse.fromId(less.id), less);
+    expect(HotkeyUse.fromId('counter.undo.d'), isNull);
+    expect(HotkeyUse.fromId('counter.more.'), isNull);
+    final choices = const HotkeyChoices()
+        .having(more, const Hotkey(HoldKey.f10))
+        .having(less, const Hotkey(HoldKey.f11));
+    expect(HotkeyChoices.fromJson(choices.toJson()), choices);
+    expect(choices.outsideCall.keys, [more.id, less.id]);
+    expect(const HotkeyChoices().outsideCall, isEmpty);
   });
 }

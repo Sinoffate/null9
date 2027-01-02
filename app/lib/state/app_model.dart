@@ -1,16 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:speech/speech.dart';
 
+import '../ai/ai_notices.dart';
 import '../debug_log/debug_log.dart';
 import '../activity/game_sharing.dart';
+import '../channel_copy/copy_places.dart';
 import '../control/programs.dart';
 import '../forms/form_draft.dart';
 import '../game_settings/game_switcher.dart';
+import '../quick_switcher/visited.dart';
 import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
+import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../stream_log/stream_log.dart';
+import '../sounds/tones.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -18,7 +24,14 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_key_link.dart';
+import '../call/network_changes.dart';
+import '../counters/kept_counters.dart';
+import '../games_in_common/my_games.dart';
+import '../games_in_common/steam.dart';
+import '../games_in_common/steam_link.dart';
 import '../direct/direct_messages.dart';
+import '../guests/guest_visit.dart';
+import '../guests/models.dart';
 import '../headset/headset_buttons.dart';
 import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
@@ -29,10 +42,12 @@ import '../requests/seerr_accounts.dart';
 import '../run_timer/open_run.dart';
 import '../start/start_choice.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_socket.dart';
 import '../two_factor/models.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_output.dart';
 import '../whispers/saved_whisper.dart';
+import '../places/people_places.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
 import 'known_devices.dart';
@@ -58,25 +73,40 @@ class AppModel extends ChangeNotifier {
     this.makingWay,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.speechMaker,
     this.voiceOutput,
     this.recordingFiles = const SystemRecordingFiles(),
+    CopyPlaces? copyPlaces,
     this.playRecordingSound,
     this.idleTime,
+    this.networks,
     this.askStillThere,
+    this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playTimerSound,
+    this.sayKnock,
     this.games,
+    this.screenCamera,
+    this._steamKey,
+    SteamApi? steam,
     this.plex,
     this.gameSwitcher,
     this.programs,
     this.seerr,
     this.makeDirect,
+    this.findPreview,
     this.eraseDirect,
     this.loginBrowser,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
+    this.connectGuest = _noGuests,
+    this.guestStore,
+    this.sectionDrafts,
     DebugLog? log,
-  }) : _log = log ?? debugLog,
+  }) : copyPlaces = copyPlaces ?? CopyPlaces.forThisSystem(),
+       _log = log ?? debugLog,
+       _steam = steam ?? HttpSteam(),
        _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
@@ -85,6 +115,13 @@ class AppModel extends ChangeNotifier {
 
   final SessionStore store;
   final DebugLog _log;
+
+  /// Null keeps no key for Steam.
+  final SecretStore? _steamKey;
+  final SteamApi _steam;
+
+  /// Looks at the page behind a link that the person sent. Null makes no previews.
+  final FindPreview? findPreview;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
@@ -114,11 +151,17 @@ class AppModel extends ChangeNotifier {
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
 
+  /// Turns typed lines into speech for a call. Null where Null9 can't.
+  final SpeechMaker? speechMaker;
+
   /// What plays voice messages. Null for this system's own.
   final VoiceOutput? voiceOutput;
 
   /// Where this person's recordings go.
   final RecordingFiles recordingFiles;
+
+  /// Where copies of channels go. Null where they can't be saved yet.
+  final CopyPlaces? copyPlaces;
 
   /// Says by ear that a call is recorded, and completes when the sound has ended.
   final Future<bool> Function()? playRecordingSound;
@@ -127,17 +170,32 @@ class AppModel extends ChangeNotifier {
   /// nobody is moved for being away.
   final Future<Duration?> Function()? idleTime;
 
+  /// Says when this device went to another network. Null where nothing looks.
+  final NetworkChanges? networks;
+
   /// Plays the sound that goes with the question.
   final void Function()? askStillThere;
 
-  /// The time of the day, for the sleep timer.
+  /// Says by ear whether a hotkey changed a counter.
+  final void Function({required bool worked})? counted;
+
+  /// The time of the day, for the sleep timer and for guest passes.
   final DateTime Function() now;
 
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
 
+  /// Plays a sound of a timer to this person alone.
+  final void Function(Tone tone)? playTimerSound;
+
+  /// Plays the sound for someone who knocks on the call.
+  final void Function()? sayKnock;
+
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
+
+  /// Null on a phone, which has a key of its own for screenshots.
+  final ScreenCamera? screenCamera;
 
   /// The sign-in to Plex of whoever is signed in here.
   final PlexAccount? plex;
@@ -164,6 +222,19 @@ class AppModel extends ChangeNotifier {
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
+
+  /// The same for the live connection of a guest.
+  final Future<LiveSocket> Function(ServerAddress address, String token)
+  connectGuest;
+
+  static Future<LiveSocket> _noGuests(ServerAddress address, String token) =>
+      Future.error(ApiException.offline);
+
+  /// Keeps the pass that this person is a guest with. Null keeps it in memory only.
+  final SecretStore? guestStore;
+
+  /// Keeps what someone began to write for a game shelf. Null keeps it in memory only.
+  final SecretStore? sectionDrafts;
 
   /// What this device keeps, some of it about people.
   final Settings settings;
@@ -197,6 +268,9 @@ class AppModel extends ChangeNotifier {
   Session? session;
   SettingsSync? _settingsSync;
 
+  /// The counters with a hotkey or a file on this device. Null while nobody is signed in.
+  KeptCounters? keptCounters;
+
   /// Something to tell the person, such as why they were signed out.
   String? notice;
 
@@ -215,6 +289,120 @@ class AppModel extends ChangeNotifier {
     }
     isStarting = false;
     starter.use(session);
+    notifyListeners();
+    await _findVisit();
+  }
+
+  /// The pass that this person is a guest with, or was until a moment ago.
+  GuestVisit? visit;
+
+  /// A pass that they look at, and have not used yet.
+  GuestVisit? newVisit;
+
+  /// Whether the page for guests takes the place of everything else. It can be put away for
+  /// the servers of this person, while the call goes on.
+  bool get isVisitOpen => _isVisitOpen && shownVisit != null;
+  bool _isVisitOpen = false;
+
+  void showVisit({bool isOpen = true}) {
+    _isVisitOpen = isOpen;
+    notifyListeners();
+  }
+
+  /// What the page for guests shows. Null if there is nothing.
+  GuestVisit? get shownVisit => newVisit ?? visit;
+
+  late final _visitTools = VisitTools(
+    makeApi: makeApi,
+    connect: connectGuest,
+    connectTerminal: (address, token, groupId) =>
+        connectTerminal(address, token, groupId, isGuest: true),
+    voice: voice,
+    store: guestStore,
+    makeRoom: _makeRoom,
+    networks: networks,
+    now: now,
+  );
+
+  /// Shows the pass that [link] is for. The person says whether to contact the server.
+  void openGuestLink(GuestLink link) {
+    for (final open in [?newVisit, ?visit]) {
+      if (open.link == link && !open.isOver) return showVisit();
+    }
+    _isVisitOpen = true;
+    newVisit?.dispose();
+    newVisit = GuestVisit(link, _visitTools)..addListener(_onVisit);
+    notifyListeners();
+  }
+
+  /// Leaves the call of this device, and what it streams, for that of [newVisit].
+  Future<void> _makeRoom() async {
+    if (newVisit case final next? when next.stay != null) {
+      final old = visit;
+      visit = next;
+      newVisit = null;
+      if (old != null) {
+        _putAway(old);
+        await old.callEnded;
+      }
+    }
+    if (voice.calls.streaming.state.value.isOn) {
+      await voice.calls.streaming.stop();
+    }
+    await session?.leaveCall();
+  }
+
+  Future<void> _findVisit() async {
+    final found = await GuestVisit.lastOne(_visitTools);
+    if (found == null || visit != null) return;
+    visit = found..addListener(_onVisit);
+    // It is the first thing to ask someone without a session. Others see it below theirs.
+    _isVisitOpen = !_isSaved && session == null;
+    notifyListeners();
+  }
+
+  bool _wasElsewhere = false;
+  bool _isDisposed = false;
+
+  /// Those that were put away while their call still ends.
+  final _ending = <GuestVisit>{};
+
+  bool get _isGuestInCall =>
+      (visit?.holdsCall ?? false) || _ending.any((one) => one.holdsCall);
+
+  /// Waits for a call that is ending. One that goes on is not waited for.
+  Future<void> _untilGuestLeft() => Future.wait([
+    ?visit?.callEnded,
+    for (final one in _ending) ?one.callEnded,
+  ]);
+
+  void _putAway(GuestVisit closing) {
+    closing.dispose();
+    if (!closing.holdsCall) return;
+    _ending.add(closing);
+    unawaited(
+      closing.callEnded!.then((_) {
+        _ending.remove(closing);
+        if (!_isDisposed) _onVisit();
+      }),
+    );
+  }
+
+  void _onVisit() {
+    final isElsewhere = _isGuestInCall;
+    // The call of a guest took it.
+    if (_wasElsewhere && !isElsewhere) session?.takeCalls();
+    _wasElsewhere = isElsewhere;
+    notifyListeners();
+  }
+
+  /// Puts away what [shownVisit] shows. Whoever is still a guest leaves.
+  void closeVisit() {
+    final closing = shownVisit;
+    if (closing == null) return;
+    closing == newVisit ? newVisit = null : visit = null;
+    _putAway(closing);
+    if (session != null) _isVisitOpen = false;
     notifyListeners();
   }
 
@@ -365,6 +553,8 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, api.token!),
+      connectTerminal: (groupId) =>
+          connectTerminal(address, api.token!, groupId),
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
@@ -384,8 +574,22 @@ class AppModel extends ChangeNotifier {
       sharesTyping: () => settings.sharesTyping,
       triesNext: () => settings.triesNext,
       triesLater: () => settings.triesLater,
+      isCallElsewhere: () => _isGuestInCall,
+      untilCallIsFree: _untilGuestLeft,
+      wantsLinkPreviews: () => settings.showsLinkPreviews,
+      findPreview: findPreview,
       settings: settings,
+      aiNotices: AiNotices(account.id, settings),
       games: games,
+      networks: networks,
+      steam: SteamLink(
+        api: _steam,
+        settings: settings,
+        keys: _steamKey,
+        server: '$address',
+        accountId: account.id,
+      ),
+      sectionDrafts: sectionDrafts,
       makeDirect: makeDirect,
       streamLog: streamLog,
       idleness: switch (idleTime) {
@@ -397,6 +601,13 @@ class AppModel extends ChangeNotifier {
         null => null,
       },
     );
+    // First, because the session can end while it starts.
+    keptCounters = KeptCounters(
+      settings,
+      accountId: account.id,
+      counters: opened.counters,
+    );
+    hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);
     opened.start();
     streamLog.open(
@@ -421,14 +632,20 @@ class AppModel extends ChangeNotifier {
   void _onEnded(SessionEnd end) {
     // The server may say so before it answers, and the person asked for more than that.
     if (_isSigningOut || session == null) return;
+    final accountId = session?.account.id;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      PeoplePlaces.forget(settings);
       gameSwitcher?.forgetPeople();
       if (session case final session?) {
+        MyGames.forget(settings, session.account.id);
+        SteamLink.forget(settings, session.account.id);
         settings
           ..saveWhispers(session.account.id, const [])
+          ..forgetCounters(session.account.id)
           ..setStartPlace(session.signedInId, null);
         _forgetForms(session);
+        unawaited(session.sectionDrafts.erase());
       }
     }
     loginToOffer = switch (end) {
@@ -461,6 +678,11 @@ class AppModel extends ChangeNotifier {
         SessionEnd.perhapsDeleted => perhapsDeleted,
       }),
     );
+    // Not before, because the session still says where it is until it is closed.
+    if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere
+        when accountId != null) {
+      VisitedPlaces.forget(settings, accountId);
+    }
   }
 
   Future<void> signOut() async {
@@ -493,6 +715,9 @@ class AppModel extends ChangeNotifier {
     final closing = session;
     if (closing == null) return true;
     session = null;
+    final counters = keptCounters;
+    keptCounters = null;
+    hotkeys?.isSignedIn = false;
     _settingsSync?.dispose();
     starter.use(null);
     notice = reason;
@@ -500,9 +725,17 @@ class AppModel extends ChangeNotifier {
     // Before the end of the session ends a stream, which would be counted.
     streamLog.close();
     // Before anything that can fail.
-    if (isByPerson) _forgetForms(closing);
+    if (isByPerson) {
+      _forgetForms(closing);
+      SteamLink.forget(settings, closing.account.id);
+    }
     final directEnd = _closeDirect(closing, erases: isByPerson);
+    final draftsEnd = isByPerson
+        ? closing.sectionDrafts.erase()
+        : Future.value(true);
     try {
+      counters?.dispose();
+      closing.steam?.cancel();
       closing.dispose();
       // Another account can't see what stays, but their own can once they are back.
       if (!isByPerson) {
@@ -513,7 +746,7 @@ class AppModel extends ChangeNotifier {
       gameSwitcher?.close();
     } finally {
       // Whatever went wrong there, nothing of the person may stay behind.
-      await _forget(reason, directEnd, isByPerson: isByPerson);
+      await _forget(reason, directEnd, draftsEnd, isByPerson: isByPerson);
     }
     return !_isSaved;
   }
@@ -526,15 +759,24 @@ class AppModel extends ChangeNotifier {
   /// Deletes what a session leaves on this device, and says what could not go.
   Future<void> _forget(
     String? reason,
-    Future<bool> directEnd, {
+    Future<bool> directEnd,
+    Future<bool> draftsEnd, {
     required bool isByPerson,
   }) async {
     // It says when this device was in a call.
     if (isByPerson) unawaited(_log.clear());
+    // Nobody has to connect Steam to sign out, so that asks nothing of the key store.
+    final steamKey = _steamKey?.wasSaved ?? false ? _steamKey : null;
     final isDirectGone = await directEnd;
     final left = [
       if (!isDirectGone)
         'Your private messages could not be deleted from this device.',
+      if (!await draftsEnd)
+        "A text for the game shelf that you didn't save could not be erased from "
+            "the system's key store.",
+      if (isByPerson && !await _erase(steamKey))
+        "Your Steam key could not be erased from the system's key store. Cancel it "
+            "on Steam's page for keys.",
       if (isByPerson && !(await seerr?.signOut() ?? true)) "Your sign-in to Seerr could not be erased from the system's key store.",
       if (isByPerson && !(await plex?.signOut() ?? true))
         "Your sign-in to Plex could not be erased from the system's key store.",
@@ -598,6 +840,10 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    keptCounters?.dispose();
+    _isDisposed = true;
+    newVisit?.dispose();
+    visit?.dispose();
     _settingsSync?.dispose();
     starter.dispose();
     session?.dispose();

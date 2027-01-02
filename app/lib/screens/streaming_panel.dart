@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/stream_details.dart';
 import '../call/streaming.dart';
+import '../call_activities/call_activities.dart';
+import '../predictions/prediction_places.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../stream_details/sending_rate.dart';
@@ -9,6 +11,7 @@ import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encodingInWords;
+import '../pause_card/card_controls.dart';
 import 'call_bar.dart';
 import 'call_places.dart';
 import 'encryption_sign.dart';
@@ -31,6 +34,7 @@ class StreamingPanel extends StatelessWidget {
       session.calls.streaming.state,
       session.calls.watching.state,
       session.calls.viewerVoice.state,
+      session.predictions,
     ]),
     builder: (context, _) {
       final streaming = session.calls.streaming;
@@ -41,6 +45,10 @@ class StreamingPanel extends StatelessWidget {
       final stream = session.streams.find(state.streamId ?? '');
       final viewers = session.calls.watching.state.value.own?.viewers.length;
       final isInCall = session.callChannel != null;
+      final prediction = (
+        channelId: state.channelId!,
+        streamId: state.streamId,
+      );
       final status = switch (state.phase) {
         StreamPhase.starting => 'Starting',
         StreamPhase.reconnecting => 'Reconnecting',
@@ -129,7 +137,7 @@ class StreamingPanel extends StatelessWidget {
           if (state.isHeld)
             PanelQuestion(
               title: 'Your screen is covered',
-              text: 'Your phone rang. Viewers see a black picture.',
+              text: 'Your phone rang. Viewers see "Paused" and no picture.',
               buttons: [
                 FilledButton(
                   onPressed: session.calls.goOnSharing,
@@ -139,6 +147,12 @@ class StreamingPanel extends StatelessWidget {
             ),
           OwnPreview(session: session),
           OwnReactions(session: session),
+          // In a call, both stand there.
+          if (!isInCall) ...[
+            if (PredictionPanel.isNeeded(session, prediction))
+              PredictionPanel(session: session, place: prediction),
+            ActivitiesButton.besideStream(session: session),
+          ],
           Text(
             [
               [
@@ -196,6 +210,10 @@ class StreamingPanel extends StatelessWidget {
                 ),
               ],
             ),
+          CardControls(
+            session: session,
+            settings: CallPlaces.of(context).settings,
+          ),
           stop,
         ],
       );

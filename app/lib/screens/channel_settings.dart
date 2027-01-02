@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/models.dart';
+import '../api/null9_api.dart';
 import '../api/models.dart';
+import '../channel_copy/channel_copies.dart';
+import '../channel_copy/save_copy_dialog.dart';
 import '../forms/forms_section.dart';
 import '../permissions/models.dart';
 import '../permissions/navigation.dart';
@@ -25,13 +29,19 @@ Future<void> showChannelSettings(
   required void Function(ServerPlace place) open,
 }) => showCallWindow<void>(
   context,
-  _ChannelSettings(session: session, channel: channel, open: open),
+  _ChannelSettings(
+    session: session,
+    channel: channel,
+    copies: copiesFor(context, session, channel),
+    open: open,
+  ),
 );
 
 class _ChannelSettings extends StatefulWidget {
   const _ChannelSettings({
     required this.session,
     required this.channel,
+    required this.copies,
     required this.open,
   });
 
@@ -39,6 +49,9 @@ class _ChannelSettings extends StatefulWidget {
 
   /// As it was when the window opened.
   final Channel channel;
+
+  /// Null for someone who may not save copies.
+  final ChannelCopies? copies;
   final void Function(ServerPlace place) open;
 
   @override
@@ -53,6 +66,58 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     color: widget.channel.color,
   );
   late var _sound = widget.channel.sound;
+  late var _allowsVisitors = widget.channel.allowsVisitors;
+  late bool _allowsAi = widget.channel.ai != null;
+
+  /// Whether the model answered when it was last asked. Null until the server said so.
+  bool? _aiAnswers;
+
+  bool get _changesAi => _allowsAi != (widget.channel.ai != null);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.session.mayAllowAi(widget.channel)) unawaited(_lookAtAi());
+  }
+
+  Future<void> _lookAtAi() async {
+    try {
+      final now = await widget.session.api.ai.now(widget.channel.id);
+      if (mounted) setState(() => _aiAnswers = now.answers);
+    } on ApiException {
+      // Allowing it works all the same.
+    }
+  }
+
+  List<Widget> _ai(ServerAi ai) => [
+    SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('People may ask the AI here'),
+      subtitle: Muted(
+        ai.isOn
+            ? 'Someone writes @ai, and the answer comes in a thread.'
+            : 'The host of this machine turned the AI off.',
+      ),
+      value: _allowsAi,
+      onChanged: ai.isOn
+          ? (allows) => setState(() => _allowsAi = allows)
+          : null,
+    ),
+    if (_changesAi)
+      Muted(
+        _allowsAi
+            ? 'Everyone who can see ${widget.channel.name} will read a message '
+                  'about it, and a sign stays beside the name. What was written '
+                  'before now is never given to the AI.'
+            : 'Questions that wait are dropped. If you turn it on again, only '
+                  'what is written after that counts.',
+      ),
+    if (_allowsAi && ai.isOn && _aiAnswers == false)
+      const Note(
+        title: "The model doesn't answer right now.",
+        text: 'Whoever runs this machine can find out why.',
+      ),
+  ];
 
   /// Null while it is no time that the server takes.
   late int? _slowMode = widget.channel.slowModeSeconds ?? 0;
@@ -81,6 +146,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final hasSlowMode = _slowMode != (old.slowModeSeconds ?? 0);
     final now = widget.session.channelOf(old.id) ?? old;
     final hasFormOnly = _isFormOnly != null && _isFormOnly != now.isFormOnly;
+    final hasVisitors = _allowsVisitors != old.allowsVisitors;
     if (![
       hasName,
       hasTopic,
@@ -89,6 +155,7 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       hasSound,
       hasSlowMode,
       hasFormOnly,
+      hasVisitors,
     ].contains(true)) {
       return null;
     }
@@ -100,15 +167,22 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       sound: hasSound ? _sound : null,
       slowModeSeconds: hasSlowMode ? _slowMode : null,
       isFormOnly: hasFormOnly ? _isFormOnly : null,
+      allowsVisitors: hasVisitors ? _allowsVisitors : null,
     );
   }
 
-  Future<void> _save(ChannelChange change) async {
-    if (change.name?.isEmpty ?? false) {
+  Future<void> _save(ChannelChange? change) async {
+    if (change?.name?.isEmpty ?? false) {
       throw const FormatException('Type a name first.');
     }
     if (_slowMode == null) throw const FormatException(SlowModePicker.problem);
-    await widget.session.api.permissions.saveChannel(widget.channel.id, change);
+    final Session(:api) = widget.session;
+    if (change != null) {
+      await api.permissions.saveChannel(widget.channel.id, change);
+    }
+    if (_changesAi) {
+      await api.ai.allow(widget.channel.id, allowed: _allowsAi);
+    }
     await widget.session.reload();
   }
 
@@ -166,8 +240,9 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
       return ActionDialog(
         session: session,
         title: 'Settings for ${widget.channel.name}',
-        action: 'Save',
-        onAction: change == null ? null : () => _save(change),
+        action: session.mayEdit(channel) ? 'Save' : null,
+        cancel: session.mayEdit(channel) ? 'Cancel' : 'Close',
+        onAction: change == null && !_changesAi ? null : () => _save(change),
         children: [
           if (channel.may('manage_channels')) ...[
             LabelledField(
@@ -210,6 +285,9 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
             ),
             const Muted('People in the call switch at once.'),
           ],
+          if (session.server?.ai case final ai?
+              when session.mayAllowAi(channel))
+            ..._ai(ai),
           if (channel.may('arrange_channels') &&
               (session.server?.groups.isNotEmpty ?? false))
             _elsewhere(
@@ -222,8 +300,30 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
               'Move',
               () => unawaited(moveToGroup(context, session, channel)),
             ),
+          if (_allowsVisitors case final allows?
+              when session.triesLater &&
+                  channel.kind == ChannelKind.voice &&
+                  channel.temporary == null &&
+                  channel.may('change_channel_permissions'))
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('People inside can let others in'),
+              subtitle: Muted(
+                'Someone who sees ${channel.name} but may not join it can knock. '
+                'Anyone in the call can then let them in for that one visit. They '
+                'read no messages here and let nobody in themselves. The log '
+                'shows it.',
+              ),
+              value: allows,
+              // The server asks for the right to join, too.
+              onChanged: allows || channel.may('connect')
+                  ? (allows) => setState(() => _allowsVisitors = allows)
+                  : null,
+            ),
           if (session.manageablePlaces.contains(Place.channel(channel.id)))
-            _permissions(channel, isChanged: change != null),
+            _permissions(channel, isChanged: change != null || _changesAi),
+          if (widget.copies case final copies?)
+            SaveCopyRow(session: session, copies: copies, channel: channel),
         ],
       );
     },

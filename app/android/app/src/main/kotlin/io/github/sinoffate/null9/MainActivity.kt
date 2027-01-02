@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppEngine.screen = this
+        AppEngine.followScreenOn()
         // After a rotation or a return from the recent apps, it was opened already.
         val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isOld) {
@@ -59,7 +60,10 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost(): Boolean = !BackgroundService.isHeld
 
     override fun onDestroy() {
-        if (AppEngine.screen === this) AppEngine.screen = null
+        if (AppEngine.screen === this) {
+            AppEngine.youtube?.onScreenGone()
+            AppEngine.screen = null
+        }
         // The Dart code can live on, and must not wait for a screen that is gone.
         asking?.invoke()
         asking = null

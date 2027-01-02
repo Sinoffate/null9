@@ -195,15 +195,13 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
-    case WM_SIZE: {
-      RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
-      }
+    case WM_SIZE:
+      FitChild(wparam != SIZE_MINIMIZED);
       return 0;
-    }
+
+    case WM_SHOWWINDOW:
+      FitChild(wparam != FALSE && !IsIconic(hwnd));
+      break;
 
     case WM_ACTIVATE:
       if (child_content_ != nullptr) {
@@ -245,6 +243,15 @@ void Win32Window::SetChildContent(HWND content) {
              frame.bottom - frame.top, true);
 
   SetFocus(child_content_);
+}
+
+// Flutter takes the child for hidden only while it has no size. A window that is
+// hidden beside the clock keeps its size, so the child has to lose it here.
+void Win32Window::FitChild(bool is_seen) {
+  if (child_content_ == nullptr) return;
+  const RECT area = is_seen ? GetClientArea() : RECT{};
+  MoveWindow(child_content_, area.left, area.top, area.right - area.left,
+             area.bottom - area.top, TRUE);
 }
 
 RECT Win32Window::GetClientArea() {

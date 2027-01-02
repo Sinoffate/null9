@@ -15,6 +15,13 @@ import 'parts.dart';
 import 'ranks.dart';
 import 'timeouts.dart';
 
+/// What comes after the next release.
+const _laterActions = {
+  'daily_message_set',
+  'daily_message_removed',
+  'welcome_updated',
+};
+
 /// Who changed what, the newest first.
 class LogView extends StatefulWidget {
   const LogView({super.key, required this.session});
@@ -218,6 +225,7 @@ class _LogViewState extends State<LogView> {
               id: actorId,
               name: logPersonName(_session, actorId, entry.actor),
               size: 28,
+              showsFrame: false,
             ),
           Expanded(
             child: Column(
@@ -281,11 +289,19 @@ class _LogViewState extends State<LogView> {
                 for (final MapEntry(:key, :value) in logActions.entries)
                   // They come with later releases.
                   if ((_session.triesNext ||
-                          !key.startsWith(RegExp('emoji_|gif_'))) &&
+                          !key.startsWith(
+                            RegExp('emoji_|gif_|link_preview_'),
+                          )) &&
                       (_session.triesLater ||
                           key != 'moved_in' &&
+                              !_laterActions.contains(key) &&
+                              !key.startsWith('banner_') &&
+                              !key.startsWith('badge_') &&
+                              key != 'channel_copied' &&
                               !key.startsWith('event_') &&
                               !key.startsWith('form_') &&
+                              !key.startsWith('shelf_') &&
+                              !key.startsWith('game_news_') &&
                               !key.startsWith('tournament_')))
                     key: value,
               },

@@ -39,7 +39,7 @@ pub async fn set(
     // Never for a private message, whose words belong inside of what is sealed. The lock keeps
     // the message from being sent in between.
     sqlx::query(
-        "SELECT FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL
+        "SELECT FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL AND board_id IS NULL
              AND channel_id IS NOT NULL
          FOR UPDATE",
     )
@@ -98,7 +98,8 @@ pub async fn show(app: State, caller: Caller, Path(file_id): Path<Uuid>) -> Resu
     let mut db = app.db.acquire().await?;
     let (channel_id, is_sent, uploader_id, words): (Uuid, bool, Uuid, String) = sqlx::query_as(
         "SELECT f.channel_id, f.message_id IS NOT NULL, f.uploader_id, w.words
-         FROM picture_words w JOIN files f ON f.id = w.file_id WHERE w.file_id = $1",
+         FROM picture_words w JOIN files f ON f.id = w.file_id
+         WHERE w.file_id = $1 AND f.clearing_id IS NULL",
     )
     .bind(file_id)
     .fetch_one(&mut *db)
@@ -129,7 +130,7 @@ pub async fn bring_back(db: &mut PgConnection, files: &[Uuid], kept: &JsonValue)
 pub async fn matching(db: &mut PgConnection, messages: &[Uuid], query: &str) -> Result<Vec<Uuid>> {
     let files = sqlx::query_scalar(
         "SELECT f.id FROM files f JOIN picture_words w ON w.file_id = f.id
-         WHERE f.message_id = ANY($1) AND w.search @@ websearch_to_tsquery('simple', $2)
+         WHERE f.clearing_id IS NULL AND f.message_id = ANY($1) AND w.search @@ websearch_to_tsquery('simple', $2)
          ORDER BY array_position($1, f.message_id), f.position",
     )
     .bind(messages)

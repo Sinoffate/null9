@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/short_commands/short_commands.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -387,6 +390,189 @@ void main() {
       desk.close();
     }),
   );
+
+  group('short commands', () {
+    const rules = ShortCommand('rules', 'Be kind.');
+    Map<String, String> of(_Device device) => {
+      for (final one in ShortCommands(device.settings).all) one.word: one.text,
+    };
+    void save(_Device device, String word, String text) =>
+        ShortCommands(device.settings).save(ShortCommand(word, text));
+
+    test(
+      'are on every device, and two can add one at the same time',
+      () => run((time) {
+        final desk = _Device(time, api);
+        final phone = _Device(time, sharing());
+        save(desk, 'rules', 'Be kind.');
+        save(phone, 'größe', 'Ten lines\nof it');
+        desk.wait();
+        phone.hear();
+        phone.wait();
+        desk.hear();
+        expect(of(desk), {'rules': 'Be kind.', 'größe': 'Ten lines\nof it'});
+        expect(of(phone), of(desk));
+
+        ShortCommands(phone.settings)
+            .save(const ShortCommand('house', 'Be kind.'), insteadOf: rules);
+        phone.wait();
+        desk.hear();
+        expect(of(desk), {'house': 'Be kind.', 'größe': 'Ten lines\nof it'});
+        desk.close();
+        phone.close();
+      }),
+    );
+
+    test(
+      'of a new device are kept beside those of the account',
+      () => run((time) {
+        final first = _Device(time, api);
+        save(first, 'rules', 'Be kind.');
+        save(first, 'faq', 'Read it.');
+        save(first, 'old', 'Deleted elsewhere');
+        first.wait();
+        ShortCommands(first.settings)
+            .delete(const ShortCommand('old', 'Deleted elsewhere'));
+        first.wait();
+
+        final second = _Device(
+          time,
+          sharing(),
+          before: (settings) => ShortCommands(settings)
+            ..save(const ShortCommand('rules', 'Be quiet.'))
+            ..save(const ShortCommand('faq', 'Read it.'))
+            ..save(const ShortCommand('old', 'Still here')),
+        );
+        expect(of(second), {
+          'rules': 'Be kind.',
+          'rules-2': 'Be quiet.',
+          'faq': 'Read it.',
+          'old': 'Still here',
+        });
+        second.wait();
+        first.hear();
+        expect(of(first), of(second));
+        first.close();
+        second.close();
+      }),
+    );
+
+    test(
+      'from before they were shared stay on their device',
+      () => run((time) {
+        const old = ShortCommand('rules', 'Be kind.', isHereOnly: true);
+        final desk = _Device(
+          time,
+          api,
+          before: (settings) => ShortCommands(settings).save(old),
+        );
+        desk.settings.interface = 'dive';
+        desk.wait();
+        expect(api.shared, {'look.interface': 'dive'});
+        // Nor does a server get to change or delete them.
+        final name = desk.settings.choicesWith('short_command.').single;
+        for (final value in ['rules Be rude.', null]) {
+          api.shared[name] = value;
+          desk.hear();
+          expect(of(desk), {'rules': 'Be kind.'});
+        }
+
+        ShortCommands(desk.settings).save(rules, insteadOf: old);
+        desk.wait();
+        expect(api.shared.values, contains('rules Be kind.'));
+        desk.close();
+      }),
+    );
+
+    test(
+      'stay with their account',
+      () => run((time) {
+        final desk = _Device(time, api);
+        save(desk, 'rules', 'Be kind.');
+        desk.wait();
+        desk.close();
+        final busy = FakeNull9Api()..shared = {'look.interface': 'dive'};
+        final there = _Device(
+          time,
+          busy,
+          store: desk.store,
+          address: 'other.example.org',
+        );
+        there.wait();
+        expect(of(there), isEmpty);
+        expect(busy.sharedChanges, isEmpty);
+        there.close();
+      }),
+    );
+
+    test(
+      'are 50 at most, and the others come once there is room',
+      () => run((time) {
+        final desk = _Device(time, api);
+        final phone = _Device(time, sharing());
+        for (var n = 0; n < ShortCommands.most; n++) {
+          save(desk, 'd$n', 'x');
+        }
+        save(phone, 'rules', 'Be kind.');
+        desk.wait();
+        phone.wait();
+        desk.hear();
+        expect(of(desk), hasLength(50));
+        expect(of(desk), isNot(contains('rules')));
+        // That does not take it from the other device.
+        desk.wait();
+        expect(api.shared, hasLength(51));
+
+        ShortCommands(desk.settings).delete(const ShortCommand('d0', 'x'));
+        desk.wait();
+        desk.hear();
+        expect(of(desk), containsPair('rules', 'Be kind.'));
+        expect(of(desk), hasLength(50));
+        desk.close();
+        phone.close();
+      }),
+    );
+
+    test(
+      'that a server made up are not taken',
+      () => run((time) {
+        final desk = _Device(time, api);
+        save(desk, 'rules', 'Be kind.');
+        desk.wait();
+        final [name] = api.shared.keys.toList();
+        for (final bad in <Object>[
+          'faq Be rude.',
+          'rules',
+          'rules ${'x' * 8001}',
+          5,
+        ]) {
+          api.shared = {name: bad, 'own_command.0': 'other text'};
+          desk.hear();
+          expect(of(desk), {'rules': 'Be kind.'}, reason: '$bad');
+        }
+        desk.close();
+      }),
+    );
+
+    test(
+      'go out in parts that the server takes, however long they are',
+      () => run((time) {
+        final desk = _Device(time, api);
+        for (var n = 0; n < ShortCommands.most; n++) {
+          save(desk, 'w$n', '🎲' * 8000);
+        }
+        desk.wait();
+        expect(api.shared, hasLength(50));
+        for (final part in api.sharedChanges) {
+          expect(
+            utf8.encode(SharedSettings.textOf(part)).length,
+            lessThan(64 * 1024),
+          );
+        }
+        desk.close();
+      }),
+    );
+  });
 
   test(
     'many themes go out in parts',

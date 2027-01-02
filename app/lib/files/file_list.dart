@@ -46,6 +46,15 @@ String sizeText(int bytes) {
   return '${size < 9.95 ? size.toStringAsFixed(1) : size.round()} ${units[unit]}';
 }
 
+/// Such as "1 file" or "4,912 files".
+String filesText(int count) {
+  final digits = '$count'.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+$)'),
+    (_) => ',',
+  );
+  return count == 1 ? '1 file' : '$digits files';
+}
+
 /// Whether a file calls itself a picture that is small enough to load. Only its content
 /// proves that it is one.
 bool mayBePicture(SharedFile file) =>
@@ -94,7 +103,9 @@ class FileList extends StatelessWidget {
     spacing: 8,
     children: [
       for (final file in files)
-        if (file.isGone)
+        if (file.isCleared)
+          _ClearedFile(file)
+        else if (file.isGone)
           FileRow(file, note: 'No longer on the server')
         else if (mayBePicture(file))
           _Picture(
@@ -161,6 +172,50 @@ class FileList extends StatelessWidget {
   );
 }
 
+/// Where a file was that someone cleared.
+class _ClearedFile extends StatelessWidget {
+  const _ClearedFile(this.file);
+
+  final SharedFile file;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 420, minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.line),
+        borderRadius: palette.corners,
+      ),
+      child: Row(
+        spacing: 12,
+        children: [
+          Icon(Icons.auto_delete_outlined, color: palette.muted),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'This file was cleared to save space',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  '${file.name}, ${sizeText(file.size)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, color: palette.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A file as its name and size.
 class FileRow extends StatelessWidget {
   const FileRow(this.file, {super.key, this.save, this.note, this.action});
@@ -206,14 +261,16 @@ class FileRow extends StatelessWidget {
   }
 }
 
-/// Saves a file where the person wants it, and answers with what to tell them. Null if they
-/// picked no place.
-Future<String?> _saveFile(
+/// Asks where to save [file], saves it there and says how that went.
+Future<void> saveFile(
+  BuildContext context,
   FileSource api,
-  SharedFile file,
-  FileSaver saver, {
+  SharedFile file, {
+  FileSaver saver = const SystemFileSaver(),
   void Function(int received)? onProgress,
 }) async {
+  final messenger = ScaffoldMessenger.of(context);
+  String? result;
   try {
     final isSaved = await saver.save(
       file.name,
@@ -224,13 +281,33 @@ Future<String?> _saveFile(
         onProgress: onProgress,
       ),
     );
-    return isSaved ? '${file.name} is saved.' : null;
+    if (isSaved) result = '${file.name} is saved.';
   } on ApiException catch (error) {
-    return '${file.name} was not saved. ${error.message}';
+    result = '${file.name} was not saved. ${error.message}';
   } on IOException {
-    return '${file.name} could not be saved there.';
+    result = '${file.name} could not be saved there.';
+  }
+  if (result != null) {
+    messenger.showSnackBar(SnackBar(content: Text(result)));
   }
 }
+
+/// Shows a picture across the whole window.
+Future<void> showLargePicture(
+  BuildContext context,
+  FileSource api,
+  SharedFile file, {
+  FileSaver saver = const SystemFileSaver(),
+  void Function(BuildContext context)? showWords,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _LargePicture(
+    api: api,
+    file: file,
+    save: SaveFileButton(api, file, saver: saver),
+    showWords: showWords,
+  ),
+);
 
 /// Saves a file, and shows how far it is.
 class SaveFileButton extends StatefulWidget {
@@ -254,24 +331,21 @@ class _SaveFileButtonState extends State<SaveFileButton> {
   double _progress = 0;
 
   Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
     final file = widget.file;
     setState(() {
       _isBusy = true;
       _progress = 0;
     });
-    final result = await _saveFile(
+    await saveFile(
+      context,
       widget.api,
       file,
-      widget.saver,
+      saver: widget.saver,
       onProgress: (received) {
         if (mounted) setState(() => _progress = received / file.size);
       },
     );
     if (mounted) setState(() => _isBusy = false);
-    if (result != null) {
-      messenger.showSnackBar(SnackBar(content: Text(result)));
-    }
   }
 
   @override
@@ -343,13 +417,8 @@ class _PictureState extends State<_Picture> {
     _ => null,
   };
 
-  Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final result = await _saveFile(widget.api, widget.file, widget.saver);
-    if (result != null) {
-      messenger.showSnackBar(SnackBar(content: Text(result)));
-    }
-  }
+  Future<void> _save() =>
+      saveFile(context, widget.api, widget.file, saver: widget.saver);
 
   @override
   Widget build(BuildContext context) {
@@ -468,14 +537,12 @@ class _PictureState extends State<_Picture> {
               borderRadius: palette.corners,
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _LargePicture(
-                    api: widget.api,
-                    file: file,
-                    save: save,
-                    showWords: showWords,
-                  ),
+                onTap: () => showLargePicture(
+                  context,
+                  widget.api,
+                  file,
+                  saver: widget.saver,
+                  showWords: showWords,
                 ),
                 child: Padding(
                   // Leaves room to see that it has the focus.

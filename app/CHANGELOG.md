@@ -184,6 +184,10 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Windows and Linux, streams, shared screens and cameras don't load while Null9 is minimized or beside
+  the clock. Their sound goes on. A stream in a window of its own keeps playing. On Linux with Wayland they still load.
+- On Android, streams, shared screens and cameras don't load while the screen is off or another app is in
+  front. Their sound goes on, and the picture is back when you are. That saves battery and data.
 - On Android, a call goes on while the screen is off or another app is in front. A notification
   says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
@@ -248,9 +252,10 @@ The first version of the app, for testing calls between a few people.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
-- Watch up to four shared screens and streams at once. Click one to make it large, or open
-  each in a window of its own. If your connection is too slow for all of them, some pause so
-  that your call stays clear.
+- Watch up to 15 shared screens and streams at once. Those that you scroll out of sight don't use
+  your connection. Click one to make it large, or open each in a window of its own. If your
+  connection is too slow for all of them, some pause so that the rest stays clear. The person
+  who runs the server has to update it first.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -263,17 +268,22 @@ The first version of the app, for testing calls between a few people.
   NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
   share window.
   Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
-- On Windows, your graphics card can decode the streams you watch, when the person who shares
-  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
-  Null9 settings, under Streams.
+- On Windows, your graphics card can decode the streams you watch, in H.264 or AV1, when the
+  person who shares encodes on theirs. The processor takes over when that doesn't work. You can
+  turn it off in Null9 settings, under Streams.
+- On Windows, showing large streams takes much less work from your processor, because your
+  graphics card now makes their colors.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Linux, the app no longer ends now and then when you leave a stream or a camera goes away.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
+- On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
+  moves on your screen, it also takes less data and less work from the card.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
@@ -306,14 +316,19 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Updates on nearly every Android phone are about a third as large, because the app no longer
+  downloads what only other kinds of processor need.
 - If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- The Android app also installs on an Android TV, stands in the TV's menu and works with the
+  remote. A large view for the couch comes later.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
-  Windows and Linux, the strong noise removal rests while your microphone is closed.
+  Windows and Linux, the strong noise removal rests while your microphone is closed. On Linux,
+  the line around the window no longer doubles the work of drawing.
 - Use Null9 as a command line. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.
@@ -342,6 +357,8 @@ The first version of the app, for testing calls between a few people.
   again too, so that the backups follow each update.
 - The setup scripts stop when you run them in a second copy of the server's folder, and name
   the right one.
+- Setting up a server of your own takes one command and five questions now. It gets the finished server, and says what
+  your machine still needs: "Set it up with one command" in the self-hosting guide.
 - The server needs less memory, and gives the machine it runs on less to do, above all while
   people are in calls and while they join or leave.
 

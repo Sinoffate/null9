@@ -107,11 +107,17 @@ builds check the hash of that library, so nobody can swap it unnoticed.
 
    It checks that GitHub built the files from `main`, and lists every pull request since
    the last version that you signed. Stop if you don't know one of them, or if it warns
-   about new update keys that you didn't make. It then asks for the two passwords, signs,
-   and puts the results in the draft. It notes in `KEYS/last-signed.json` what you signed.
+   about new update keys that you didn't make. It then asks for the two passwords, the
+   Android key's twice because there are two Android files, signs, and puts the results in
+   the draft. It notes in `KEYS/last-signed.json` what you signed.
 5. Disconnect the drive.
 6. Open the draft on GitHub, read it, and publish it. Leave "Set as a pre-release" off, or
    the app does not see it.
+
+**With the first stable version only:** [`deploy/install.sh`](../deploy/install.sh), which sets up new servers, takes test versions until then. In the
+pull request of step 1, change its line `channel="test"` to `channel="stable"`. Its `main_signer` and `backup_signer` have to be the keys in
+`app/release-keys/`, and the guide needs its new hash. The docs check refuses the pull request otherwise, and says what is
+missing. From the merge until you published the version, nobody can set up a server with the script.
 
 If the script stops, nothing in the draft has changed unless it was already uploading.
 To start again, delete the draft and run the workflow again from its page. Do not move a
@@ -119,8 +125,8 @@ tag that people may already have seen. Release the next version instead.
 
 ## Update the signing script
 
-The version of 29 December 2026 also signs the server's file, and refuses a draft without it.
-Copies from before then have to be replaced.
+The version of 2 January 2027 also signs the small Android file, and refuses a draft without it. The
+one of 29 December 2026 did the same for the server's file. Older copies have to be replaced.
 
 After that, only when the script says it has to, or a release needs a newer one. With the drive
 connected, look at what changed, and copy the new script only if you understand every line
@@ -151,8 +157,8 @@ It opens a place for them in GitHub that only `main` can use, puts the private h
 and leaves no copy on your computer. Then it prints one public line. Hand that over. It goes
 in `app/release-keys/test.pub` through a pull request. Until then, nothing is published.
 
-The script never replaces keys that GitHub has already, unless you add `--replace`.
-Everyone with a test version then has to install one by hand once.
+The script never replaces keys that GitHub has already, unless you add `--replace`. Then put the new line in
+`deploy/install.sh` too. Everyone with a test version then has to install one by hand once.
 
 ### The F-Droid list
 
@@ -187,7 +193,9 @@ people.
 
    If that is the backup key, copy it to `KEYS` first, and add `--backup`. The script
    checks that the app holds your new keys, and asks once more.
-3. Move the Android key, `sign.py` and `last-signed.json` to `NEW_KEYS`, and use that
+3. In `deploy/install.sh`, put both new public keys, as the docs check asks, and in `replaced_signer` the old one that signed this
+   version. Take that out again once the next version is out.
+4. Move the Android key, `sign.py` and `last-signed.json` to `NEW_KEYS`, and use that
    folder from the next release on. Never delete the release that replaced
    them, because apps that missed it need it to go on.
 

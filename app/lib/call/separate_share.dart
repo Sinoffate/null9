@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show ObjectKey, Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
+import 'cover.dart';
 import 'media_keys.dart';
 import 'share_part.dart';
 import 'share_preview.dart';
@@ -15,7 +16,8 @@ import 'stream_details.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted], [height] or [encoder] may have changed,
+  /// share. [_onChanged] runs when [isEncrypted], [height], [encoder],
+  /// [covering] or [zooming] may have changed,
   /// [_onProblem] with what to change in OBS, and [_onNoSound] when the picture goes out
   /// without the sound that we asked for.
   SeparateShare({
@@ -23,11 +25,13 @@ class SeparateShare {
     required this._part,
     required this._askForPlace,
     required this._onChanged,
+    Future<bool> Function()? canZoom,
     this._onProblem,
     this._onNoSound,
   }) {
     _part.reports.listen(_onReport);
     unawaited(_part.ended.then(_onEnd));
+    if (canZoom != null) unawaited(canZoom().then(_onZooms));
   }
 
   static const _tryAgainAfter = Duration(seconds: 1);
@@ -66,10 +70,19 @@ class SeparateShare {
   ShareFormat _wish = ShareFormat.h264;
   ShareFormat _format = ShareFormat.h264;
   Timer? _changeBack;
+
+  /// Whether the person's upload has room for a second size.
+  bool _mayHaveLight = false;
   bool _isStopping = false;
   bool _isSending = false;
   bool _isStream = false;
   bool _isHeld = false;
+  bool _zooms = false;
+  bool _mayZoom = false;
+
+  /// Whether the person picked from our own list, as on Windows. Only the graphics card can
+  /// enlarge it there.
+  bool _isPicked = false;
 
   /// Why we stopped it, in words for the person.
   String? _problem;
@@ -91,6 +104,9 @@ class SeparateShare {
   FormatInUse? get format => _isStream || _wish == ShareFormat.h264
       ? null
       : (now: _part.format, wish: _wish, isForViewers: _format != _wish);
+
+  /// What the pictures go out as now. H.264 for a stream, which has no other.
+  ShareFormat get sentAs => format?.now ?? ShareFormat.h264;
 
   /// Whether pictures go out, encrypted. The program has seen that itself.
   bool get isEncrypted {
@@ -114,7 +130,10 @@ class SeparateShare {
     EncoderChoice? encoder,
     bool withSound = false,
   }) async {
-    _limits = limits;
+    _mayHaveLight = encoder?.inTwoSizes ?? false;
+    _isPicked = source != null;
+    _mayZoom = encoder?.mayZoom ?? false;
+    limits = _limits = _fitting(limits);
     _wish = _format = encoder?.format ?? ShareFormat.h264;
     return _begin(
       await _part.choose(
@@ -221,7 +240,54 @@ class SeparateShare {
     _onChanged();
   }
 
+  /// How far the cover is.
+  Covering get covering => _covering;
+  var _covering = Covering.off;
+
+  /// Shows viewers [cover] in place of the picture, or the picture again with null. Viewers
+  /// see it once [covering] says so, and not at once. A stream from OBS can't carry one.
+  void cover(Cover? cover) {
+    if (_isStream || _isStopping) return;
+    if (cover == null && !_covering.isOn) return;
+    _covering = cover == null ? Covering.off : Covering.coming;
+    unawaited(_part.cover(cover));
+    _onChanged();
+  }
+
+  /// Whether viewers see only the part around the mouse.
+  Zooming get zooming {
+    if (_isStream ||
+        _isStopping ||
+        _size == null ||
+        !_mayZoom ||
+        !_zooms ||
+        _isPicked && _part.encoder == ShareEncoder.processor) {
+      return Zooming.impossible;
+    }
+    return _isZoomed ? Zooming.on : Zooming.off;
+  }
+
+  var _isZoomed = false;
+
+  void _onZooms(bool zooms) {
+    if (!zooms || _isStopping) return;
+    _zooms = true;
+    _onChanged();
+  }
+
+  /// Enlarges the part around the mouse for everyone who watches, or shows everything again.
+  void zoom({required bool isOn}) {
+    if (!zooming.isPossible || isOn == _isZoomed) return;
+    _isZoomed = isOn;
+    unawaited(_part.zoom(isOn: isOn));
+    _onChanged();
+  }
+
+  PartLimits _fitting(PartLimits limits) =>
+      _mayHaveLight ? limits : limits.withoutLight;
+
   void limit(PartLimits limits) {
+    limits = _fitting(limits);
     if (limits == _limits) return;
     _limits = limits;
     unawaited(_part.limit(limits));
@@ -317,6 +383,8 @@ class SeparateShare {
         );
       case ShareReport.noSound:
         _onNoSound?.call(_part.whyNoSound!);
+      case ShareReport.covered:
+        _covering = Covering.shown;
       case ShareReport.otherEncoder:
         break;
     }

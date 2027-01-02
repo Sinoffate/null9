@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/times/moment.dart';
 
 import '../profiles/drawings.dart';
 import 'direct_app.dart';
@@ -61,6 +62,33 @@ void main() {
       find.textContaining('The server knows who writes to whom'),
       findsOneWidget,
     );
+  });
+
+  testDesktop('a time shows as it is here, and can be added', (tester) async {
+    final moment = DateTime(2019, 3, 3, 20);
+    const shown = '3 March 2019, 8:00 PM';
+    final first = wrote(tess, 'At ${writeMoment(moment)}?');
+    final (it, chat) = await openChat(
+      tester,
+      entries: [
+        first,
+        wrote(null, 'Yes', number: 2, replyTo: first.id),
+      ],
+    );
+    expect(find.textContaining('UTC', findRichText: true), findsWidgets);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('Tess: At $shown?'), findsOneWidget);
+    expect(find.textContaining('UTC', findRichText: true), findsNothing);
+
+    await tester.enterText(find.byType(EditableText).last, '/time 18:00');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(chat.draft, '${writeMoment(nextAt('18:00', DateTime.now())!)} ');
   });
 
   testDesktop('a group says so too', (tester) async {
@@ -137,6 +165,20 @@ void main() {
     expect(chat.draft, isEmpty);
     expect(find.text('Take mine.', findRichText: true), findsOneWidget);
     expect(find.text('Sending…'), findsOneWidget);
+  });
+
+  testDesktop('says that dice only work in channels', (tester) async {
+    final (it, _) = await openChat(tester);
+    final hint = find.text('Dice only work in channels.');
+    await tester.enterText(composer('Tess'), '/roll 2d6');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+    it.settings.triesLater = true;
+    await tester.pumpAndSettle();
+    expect(hint, findsOneWidget);
+    await tester.enterText(composer('Tess'), 'roll 2d6');
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
   });
 
   testDesktop('the emoji button adds one, and nothing of a server', (

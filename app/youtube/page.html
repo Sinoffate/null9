@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<!-- The page with YouTube's own player. The app shows it in a web view of its own, and only
+     says what to play and where. Only YouTube's script and player may load here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'unsafe-inline'">
+<title>YouTube</title>
+<style>html, body, #player { margin: 0; width: 100%; height: 100%; border: 0; background: #000; overflow: hidden }</style>
+<div id="player"></div>
+<script>
+'use strict';
+let player;
+
+// See PlayerNews in the app for all that it takes.
+const tell = (text) => {
+  if (window.chrome?.webview) chrome.webview.postMessage(text);
+  else if (window.webkit?.messageHandlers?.null9) webkit.messageHandlers.null9.postMessage(text);
+  else if (window.null9Android) null9Android.tell(text);
+};
+
+const report = () => {
+  const two = (number) => (Number.isFinite(number) ? Math.max(0, number) : 0).toFixed(2);
+  tell(`at ${player.getPlayerState()} ${two(player.getCurrentTime())} ${two(player.getDuration())}`);
+};
+
+// What the app says, such as "load M7lc1UVf-VE 95.20".
+function command(text) {
+  const [name, ...rest] = text.split(' ');
+  ({
+    load: ([videoId, at]) => player.loadVideoById({ videoId, startSeconds: Number(at) }),
+    cue: ([videoId, at]) => player.cueVideoById({ videoId, startSeconds: Number(at) }),
+    seek: ([at]) => player.seekTo(Number(at), true),
+    play: () => player.playVideo(),
+    pause: () => player.pauseVideo(),
+  })[name]?.(rest);
+}
+
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('player', {
+    host: 'https://www.youtube-nocookie.com',
+    width: '100%',
+    height: '100%',
+    playerVars: { origin: location.origin, playsinline: 1, rel: 0, fs: 0 },
+    events: {
+      onReady: () => {
+        tell('ready');
+        setInterval(report, 500);
+      },
+      onStateChange: report,
+      onError: ({ data }) => tell(`error ${Number(data)}`),
+      onAutoplayBlocked: () => tell('blocked'),
+    },
+  });
+}
+
+if (window.YT?.Player) {
+  onYouTubeIframeAPIReady();
+} else {
+  const script = document.createElement('script');
+  script.src = 'https://www.youtube.com/iframe_api';
+  script.onerror = () => tell('offline');
+  document.head.append(script);
+}
+</script>
+</html>

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:call_recorder/call_recorder.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -24,6 +25,7 @@ import 'cameras.dart';
 import 'check_microphone.dart';
 import 'check_room.dart';
 import 'card_encoders.dart';
+import 'cover.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
@@ -39,6 +41,8 @@ import 'microphone_level.dart';
 import 'microphone_trouble.dart';
 import 'microphone_use.dart';
 import 'system_microphone.dart';
+import 'network_changes.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
@@ -47,8 +51,10 @@ import 'phone_call.dart';
 import 'phone_screen.dart';
 import 'received_cameras.dart';
 import 'received_shares.dart';
+import 'resting_looks.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
+import 'placed_tracks.dart';
 import 'recorded_tracks.dart';
 import 'recording_agreement.dart';
 import 'separate_share.dart';
@@ -82,6 +88,7 @@ class LiveKitCallService implements CallService {
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
     VoiceCleaner? cleaner,
+    this._lift,
     this._sharePart,
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
@@ -128,6 +135,9 @@ class LiveKitCallService implements CallService {
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
     }
+    // It can also start behind a dark screen, or beside the clock.
+    _onLifecycle(WidgetsBinding.instance.lifecycleState);
+    AppLifecycleListener(onStateChange: _onLifecycle);
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -135,6 +145,15 @@ class LiveKitCallService implements CallService {
       );
     }
   }
+
+  void _onLifecycle(AppLifecycleState? state) {
+    watching.isOffScreen = isOffScreen(state);
+    // On a computer, the overlay in a game still shows who is talking.
+    _isOffScreen = shareSupport.isPhone && isOffScreen(state);
+  }
+
+  /// Whether this is a phone that shows nothing of the app now.
+  bool _isOffScreen = false;
 
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
@@ -166,6 +185,17 @@ class LiveKitCallService implements CallService {
     watching: watching,
     source: _VoiceForViewers(this),
   );
+
+  @override
+  late final nightVoice = NightVoice(
+    onChanged: () {
+      final before = noiseRemoval.inUse;
+      noiseRemoval.isForSoftVoice = nightVoice.isOn;
+      if (noiseRemoval.inUse != before) unawaited(_changeNoiseRemoval());
+    },
+    lift: _lift,
+  );
+  final VoiceLift? _lift;
 
   @override
   late final CheckMicrophone check = _MicrophoneForCheck(this);
@@ -230,6 +260,9 @@ class LiveKitCallService implements CallService {
   bool get _isPhoneBusy => !(_way?.isOver ?? true);
   PhoneMicrophone _afterPhone = PhoneMicrophone.asItWas;
   bool _isShareHeld = false;
+
+  /// What viewers should see instead of what this person shares.
+  Cover? _cover;
   Timer? _openAgain;
 
   MicrophoneProblem? _problem;
@@ -260,6 +293,10 @@ class LiveKitCallService implements CallService {
     wants: (wants) => MicrophoneUse.shared.wantsTrouble = wants,
     heard: () => MicrophoneUse.trouble.heard,
   );
+
+  /// Where this person put others, by user id. Null while that is off.
+  Map<String, double>? _places;
+  final _placed = PlacedTracks();
 
   VoiceSound _sound = const VoiceSound();
 
@@ -443,7 +480,10 @@ class LiveKitCallService implements CallService {
         connections,
         isForMusic: () => _sound.isForMusic,
       );
-      connections.isStereo = (track) => isShareSoundIn(room!, track);
+      // The server sees this, so it must not tell anyone who has a place.
+      final areVoicesStereo = preparesPlaces && canPlacePeople;
+      connections.isStereo = (track) =>
+          areVoicesStereo || isShareSoundIn(room!, track);
       connections.isWatched = (track) => encryption.isWatched(room!, track);
       connections.setNewer = encryption.setNewer;
       await encryption.takeOver(room);
@@ -508,14 +548,19 @@ class LiveKitCallService implements CallService {
       _applyBitrate();
       _lookAtMicrophone();
       _lookAtRecording();
+      if (_places != null) unawaited(lookAtPlaces());
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
       if (_overdue.isWaiting) _refresh();
     });
-    _looks = Timer.periodic(
-      const Duration(milliseconds: 150),
-      (_) => _lookWhoIsTalking(),
-    );
+    _looks = Timer.periodic(const Duration(milliseconds: 150), (timer) {
+      if (!_mayLookLess || timer.tick % _restingLooks == 0) {
+        unawaited(_lookWhoIsTalking());
+      } else {
+        // No priority speaker is there, so this only keeps the volumes right.
+        _followPriority(isHeard: false);
+      }
+    });
     _sounds = SoundSender(
       room: room,
       encryption: _encryption!,
@@ -569,10 +614,42 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> leave() => _close(const CallState());
 
+  /// How long going over to another network may take. After that it is an ordinary cut.
+  static const _longestMove = Duration(seconds: 5);
+
+  /// Runs while the call goes over to another network.
+  Timer? _move;
+
+  /// Whether the connection has said that it is being made anew, since the last move.
+  bool _hasLeft = false;
+
+  @override
+  void networkChanged(NetworkKind kind) {
+    _move?.cancel();
+    // The kit may have noticed first.
+    _hasLeft = _connection == CallPhase.reconnecting;
+    _move = _hasLeft || _connection == CallPhase.inCall
+        ? Timer(_longestMove, _endMove)
+        : null;
+    // Before anything is sent over the new network.
+    _keys?.networkChanged();
+    watching.networkChanged();
+    unawaited(moveRooms(kind));
+    _refresh();
+  }
+
+  void _endMove() {
+    if (_move == null) return;
+    _move?.cancel();
+    _move = null;
+    _refresh();
+  }
+
   Future<void> _end(
     String notice, {
     CallTrouble? trouble,
     bool wasTakenOut = false,
+    bool wasLost = false,
   }) async {
     if (_room == null) return;
     await _close(
@@ -580,6 +657,7 @@ class LiveKitCallService implements CallService {
         notice: notice,
         trouble: trouble,
         wasTakenOut: wasTakenOut,
+        wasLost: wasLost,
         notPrivate: trouble == CallTrouble.brokenRule
             ? NotPrivate.brokenRule
             : NotPrivate.agreeing,
@@ -660,10 +738,14 @@ class LiveKitCallService implements CallService {
     encryption?.stopAttaching();
     _checks?.cancel();
     _looks?.cancel();
+    _move?.cancel();
+    _move = null;
     _priorityMoves?.cancel();
     _priorityMoves = null;
     _trouble.stop();
     _room = null;
+    nightVoice.turnOff();
+    _applyPlaces();
     _callChannelId = null;
     _forgetConnection();
     _events = null;
@@ -673,7 +755,7 @@ class LiveKitCallService implements CallService {
     _level.lose();
     _share = null;
     _ownShare = null;
-    _received?.forgetPlayed();
+    _received?.stop();
     _received = null;
     for (final id in _played.keys) {
       StreamSpeaker.shared.forget(id).ignore();
@@ -788,8 +870,14 @@ class LiveKitCallService implements CallService {
       ),
     );
     on<TrackUnmutedEvent>((_) => _refresh());
-    on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
+    on<RoomResumingEvent>((_) {
+      _hasLeft = true;
+      _refresh(CallPhase.reconnecting);
+    });
     on<RoomReconnectingEvent>((_) {
+      // Everything starts anew, so this is no longer a move that nobody notices.
+      _move?.cancel();
+      _move = null;
       // Every track is sent again on a new connection, so check them again.
       _encryption?.checkEverythingAgain();
       _refresh(CallPhase.reconnecting);
@@ -808,14 +896,22 @@ class LiveKitCallService implements CallService {
     });
     on<RoomDisconnectedEvent>((event) {
       debugLog.add(CallDisconnected(event.reason));
-      _end(switch (event.reason) {
-        DisconnectReason.duplicateIdentity =>
-          'You joined this call from somewhere else.',
-        DisconnectReason.participantRemoved =>
-          'You were removed from the call.',
-        DisconnectReason.roomDeleted => 'The call was ended.',
-        _ => 'The connection was lost.',
-      }, wasTakenOut: event.reason == DisconnectReason.participantRemoved);
+      _end(
+        switch (event.reason) {
+          DisconnectReason.duplicateIdentity =>
+            'You joined this call from somewhere else.',
+          DisconnectReason.participantRemoved =>
+            'You were removed from the call.',
+          DisconnectReason.roomDeleted => 'The call was ended.',
+          _ => 'The connection was lost.',
+        },
+        wasTakenOut: event.reason == DisconnectReason.participantRemoved,
+        wasLost: !const {
+          DisconnectReason.duplicateIdentity,
+          DisconnectReason.participantRemoved,
+          DisconnectReason.roomDeleted,
+        }.contains(event.reason),
+      );
     });
   }
 
@@ -937,18 +1033,34 @@ class LiveKitCallService implements CallService {
     }
   }
 
+  /// Looks at once, for whoever knows that the answer is another one now.
+  void lookAtMicrophone() {
+    _looksNow = true;
+    unawaited(_lookAtMicrophone());
+  }
+
+  /// Kept while a look is not possible yet, such as while joining.
+  bool _looksNow = false;
+
   /// Notices that the person allowed or blocked the microphone, or plugged one in or out.
   Future<void> _lookAtMicrophone() async {
     final room = _room;
     // Unmuting looks for itself.
     if (room == null || _isLookingAtMicrophone || _openingFor != null) return;
     // On Windows this opens the device for a moment, so do it less when all is well.
-    if (_problem == null && (_microphone == null || ++_ticks % 5 != 0)) return;
+    if (!_looksNow &&
+        _problem == null &&
+        (_microphone == null || ++_ticks % 5 != 0)) {
+      return;
+    }
+    _looksNow = false;
     _isLookingAtMicrophone = true;
     final problem = await _findProblem(microphoneAccess.look);
     _isLookingAtMicrophone = false;
     if (_room != room || _openingFor != null) return;
     await _setProblem(problem);
+    // That answer may be from before.
+    if (_looksNow) await _lookAtMicrophone();
   }
 
   Future<void> _setProblem(MicrophoneProblem? problem) async {
@@ -964,7 +1076,7 @@ class LiveKitCallService implements CallService {
   Future<void> fixMicrophone() async {
     final room = _room;
     switch (_problem) {
-      case null || MicrophoneProblem.missing:
+      case null || MicrophoneProblem.missing || MicrophoneProblem.listens:
         return;
       case MicrophoneProblem.refused:
         final problem = await _findProblem(microphoneAccess.ask);
@@ -1310,8 +1422,12 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+  Future<void> setNoiseSuppression(NoiseSuppression choice) {
     noiseRemoval.choice = choice;
+    return _changeNoiseRemoval();
+  }
+
+  Future<void> _changeNoiseRemoval() async {
     // Someone who is still joining may have started it already.
     if (_room == null && !viewerVoice.isOn) return;
     noiseRemoval.start();
@@ -1406,10 +1522,14 @@ class LiveKitCallService implements CallService {
   bool get canPlaySounds => SoundboardOutput.isSupported;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     final sounds = _sounds;
     if (sounds == null) throw const CallException('You are not in a call.');
-    await sounds.play(sound, volume: volume);
+    await sounds.play(sound, volume: volume, use: use);
   }
 
   @override
@@ -1420,6 +1540,9 @@ class LiveKitCallService implements CallService {
 
   @override
   Duration? get soundPosition => _sounds?.position;
+
+  @override
+  SentSound? get sentSound => _sounds?.use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async {
@@ -1680,6 +1803,7 @@ class LiveKitCallService implements CallService {
       throw const CallException('You are streaming already. Stop that first.');
     }
     _isShareHeld = false;
+    _cover = null;
     _shareFrameRate = frameRate;
     _shareWidth = width;
     _shareHeight = height;
@@ -1775,7 +1899,11 @@ class LiveKitCallService implements CallService {
       room: room,
       connections: _connections!,
       encryption: _encryption!,
-      maySend: () => _maySendShareSound && own == _ownShare && own.maySendSound,
+      maySend: () =>
+          _maySendShareSound &&
+          own == _ownShare &&
+          own.maySendSound &&
+          (_cover?.keepsSound ?? true),
       hasBuiltInNoiseRemoval: () =>
           _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
       onChanged: () {
@@ -1865,7 +1993,38 @@ class LiveKitCallService implements CallService {
 
   /// Without keys of their own, such as in a test call, shares use those of the call.
   bool get _maySendShare =>
-      !_isPhoneBusy && !_isShareHeld && (_ownShare?.maySend ?? _keys == null);
+      !_isSharePaused && (_ownShare?.maySend ?? _keys == null);
+
+  /// Whether what the kit captures has to stay here.
+  bool get _isSharePaused => _isPhoneBusy || _isShareHeld || _cover != null;
+
+  @override
+  void cover(Cover? cover) {
+    final separate = _separateShare;
+    if (separate == null
+        ? _share == null
+        : separate.isStream || separate.height == null) {
+      return;
+    }
+    _cover = cover;
+    separate?.cover(cover);
+    _refresh();
+  }
+
+  @override
+  void zoom({required bool isOn}) {
+    _separateShare?.zoom(isOn: isOn);
+    _refresh();
+  }
+
+  @override
+  Future<bool> canZoom() => _encoders.canZoom();
+
+  Covering get _covering => switch ((_cover, _separateShare, _share)) {
+    (null, _, _) || (_, null, null) => Covering.off,
+    (_, final separate?, _) => separate.covering,
+    _ => Covering.stopped,
+  };
 
   /// The keys of what we share or watch have changed.
   void _onShareKeys() {
@@ -1942,6 +2101,7 @@ class LiveKitCallService implements CallService {
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return false;
+    _cover = null;
     _shareNotice = null;
     _streamHadSound = _maySendShareSound;
     try {
@@ -2002,6 +2162,7 @@ class LiveKitCallService implements CallService {
         _limitSeparateShare();
         _refresh();
       },
+      canZoom: canZoom,
       onProblem: onProblem,
     );
     unawaited(
@@ -2043,6 +2204,7 @@ class LiveKitCallService implements CallService {
     sourceHeight: share.height,
     height: _shareLines(share.size),
     mostKbps: _shareKbps,
+    format: share.sentAs,
   );
 
   PartLimits _partLimits(SeparateShare share) {
@@ -2053,6 +2215,8 @@ class LiveKitCallService implements CallService {
       frameRate: all.frameRate,
       height: heights.isEmpty ? null : heights.reduce(min),
       kbps: _allowance.apply(all.bitrate ~/ 1000),
+      // Once the voice has suffered, the second size is the first thing to go.
+      hasLight: !_allowance.isCareful,
     );
   }
 
@@ -2370,6 +2534,11 @@ class LiveKitCallService implements CallService {
     unawaited(_applyVolumes());
   }
 
+  bool _followsVoices = false;
+
+  @override
+  void setFollowsVoices(bool isOn) => _followsVoices = isOn;
+
   @override
   void setMicrophoneAlerts(bool isOn) {
     if (isOn == _trouble.isOn) return;
@@ -2424,7 +2593,13 @@ class LiveKitCallService implements CallService {
   }) {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
-    if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
+    if (_isSoundboard(publication)) {
+      // A typed line is what they say, so it is as loud as they are. Their app says which it
+      // is, and it could not get louder this way than their voice.
+      return SoundSender.isLine(publication)
+          ? chosen * others
+          : chosen * others * _soundboardVolume;
+    }
     if (_isWhisper(publication)) return chosen * _whisperVolume;
     final voice = _sound.isForMusic ? chosen : chosen * _even.of(speaker);
     return _isPriority(speaker) ? voice : voice * others;
@@ -2455,9 +2630,43 @@ class LiveKitCallService implements CallService {
       _played.remove(id);
       StreamSpeaker.shared.forget(id).ignore();
     }
+    _applyPlaces();
     _record();
     await changes.wait;
   }
+
+  @override
+  bool get canPlacePeople => PlacedTracks.isSupported;
+
+  @override
+  bool preparesPlaces = false;
+
+  @override
+  Future<void> setPlaces(Map<String, double>? places) async {
+    final wasOff = _places == null;
+    _places = places;
+    _applyPlaces();
+    if (wasOff && places != null && _room != null) await lookAtPlaces();
+  }
+
+  @override
+  ValueListenable<PlacingProblem?> get placingProblem => _placed.problem;
+
+  @override
+  Future<void> lookAtPlaces() async {
+    await _placed.look();
+    _applyPlaces();
+  }
+
+  /// Only voices have a place, whispers too. Sounds stay in the middle.
+  void _applyPlaces() => _placed.place({
+    for (final person
+        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[])
+      for (final publication in person.audioTrackPublications)
+        if (!_isSoundboard(publication) && !_isShareSound(publication))
+          ?publication.track?.mediaStreamTrack.id:
+              _places?[_speakerOf(person, publication).split(':').first],
+  });
 
   Future<void> _play(
     rtc.MediaStreamTrack track,
@@ -2566,6 +2775,26 @@ class LiveKitCallService implements CallService {
     return isNew ? (report?['fractionLost'] as num? ?? 0).toDouble() : 0;
   }
 
+  /// While [_mayLookLess], only one look in this many asks the media library, every 2
+  /// seconds. That is work for the whole phone.
+  static const _restingLooks = 13;
+
+  bool get _mayLookLess => mayLookLess(
+    isOffScreen: _isOffScreen,
+    followsVoices: _followsVoices,
+    hasEvenVoices: _even.isOn,
+    hasOpenMicrophone: _openMicrophone != null,
+    isPlayingSound: _sounds?.position != null,
+    hearsWhisper: _keys?.whispers.heard.isNotEmpty ?? false,
+    hasPrioritySpeaker: () =>
+        _room?.remoteParticipants.values.any(
+          (person) => person.audioTrackPublications.any(
+            (publication) => _isPriority(_ownerOf(person, publication)),
+          ),
+        ) ??
+        false,
+  );
+
   Future<void> _lookWhoIsTalking() async {
     final room = _room;
     if (room == null) return;
@@ -2585,7 +2814,8 @@ class LiveKitCallService implements CallService {
               publication.track?.mediaStreamTrack.id: _isDeafened
                   ? 0.0
                   // The level that the library reports is a moment old.
-                  : _volumeOf(person, publication, others: _priority.recent),
+                  : _volumeOf(person, publication, others: _priority.recent) *
+                        _placed.louder(publication.track?.mediaStreamTrack.id),
       };
       final isChanged = _talking.hear(
         reports,
@@ -2827,8 +3057,19 @@ class LiveKitCallService implements CallService {
     _sounds?.check();
     _record();
     _shareSound?.check();
-    final phase =
-        _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
+    // After the picture has stopped, because its viewers hear of it.
+    _share?.isPaused = _isSharePaused;
+    final hasKeys = _encryption?.hasKeys ?? false;
+    if (_hasLeft &&
+        _connection == CallPhase.inCall &&
+        !(_encryption?.isHeld ?? false)) {
+      _move?.cancel();
+      _move = null;
+    }
+    final isMoving = _move != null && hasKeys;
+    final phase = isMoving
+        ? CallPhase.inCall
+        : _connection == CallPhase.inCall && !(_encryption?.maySend ?? false)
         ? CallPhase.reconnecting
         : _connection;
     final inCall = peopleInCall(
@@ -2872,7 +3113,7 @@ class LiveKitCallService implements CallService {
     ];
     final overdue = _overdue.update([
       // Without a connection, everything is closed for another reason.
-      if (phase == CallPhase.inCall) ...[
+      if (phase == CallPhase.inCall && !isMoving) ...[
         for (final person in inCall)
           if (!person.isMuted &&
               !person.isEncrypted &&
@@ -2928,10 +3169,13 @@ class LiveKitCallService implements CallService {
       overdue: overdue,
       gone: _leavers.gone,
       shareNotice: _shareNotice,
+      isMoving: isMoving,
       isSharingSound: _shareSound != null || _maySendShareSound && isStreaming,
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,
       shareFormat: _separateShare?.format,
+      covering: _covering,
+      zooming: _separateShare?.zooming ?? Zooming.impossible,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),
@@ -2976,6 +3220,9 @@ class LiveKitCallService implements CallService {
             owner: _ownerOf(person, publication),
             isAudio: publication.kind == TrackType.AUDIO,
             isSoundboard: _isSoundboard(publication),
+            isLine: person is LocalParticipant
+                ? _sounds?.use == SentSound.line
+                : SoundSender.isLine(publication),
             isOpen: _isOpen(publication),
             // The library measures our own microphone before it is muted.
             isTalking: person is LocalParticipant && _isSoundboard(publication)
@@ -3039,6 +3286,8 @@ String? whyShareEnded(OwnShareEnd end) => switch (end) {
     'Your share ended, because you may not share your screen here.',
   OwnShareEnd.notPrivate =>
     'Your share ended, because the server broke a rule that keeps it private.',
+  // Only a terminal ends for want of an answer.
+  OwnShareEnd.noAnswer ||
   OwnShareEnd.failed => 'Your share ended, because it could not get its keys.',
 };
 

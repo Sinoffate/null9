@@ -41,6 +41,47 @@ void main() {
     await socket.dispose();
   });
 
+  test(
+    'a resumed call waits for the new network, a new one does not',
+    () async {
+      final place = await ServerSocket.bind('127.0.0.1', 0);
+      final port = place.port;
+      await place.close();
+      Uri address(String how) => Uri.parse('ws://127.0.0.1:$port/rtc?$how');
+
+      await expectLater(
+        CallSocket.connect(address('auto_subscribe=0')),
+        throwsA(isA<WebSocketException>()),
+      );
+      final resumed = CallSocket.connect(address('reconnect=1'));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final server = await HttpServer.bind('127.0.0.1', port);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        await WebSocketTransformer.upgrade(request);
+      });
+      await (await resumed).dispose();
+    },
+  );
+
+  test('a resumed call takes a refusal by the server at once', () async {
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => server.close(force: true));
+    var asked = 0;
+    server.listen((request) {
+      asked++;
+      request.response.statusCode = 404;
+      unawaited(request.response.close());
+    });
+    await expectLater(
+      CallSocket.connect(
+        Uri.parse('ws://127.0.0.1:${server.port}/rtc?reconnect=1'),
+      ),
+      throwsA(isA<WebSocketException>()),
+    );
+    expect(asked, 1);
+  });
+
   test('an attempt that was given up on cannot join later', () async {
     final server = await ServerSocket.bind('127.0.0.1', 0);
     addTearDown(server.close);
