@@ -504,6 +504,24 @@ class Notifier {
 
   Future<void> clearPoke() => _inOrder(() => _system.clear(_pokeId));
 
+  static const _wallId = -13;
+
+  /// Says that someone put a picture of this person on a photo wall.
+  Future<void> onWall({required String title, required String body}) =>
+      _inOrder(
+        () => _system.show(
+          Notice(
+            id: _wallId,
+            title: noticeText(title),
+            body: _settings.value.hideText
+                ? 'Open Null9 to see it.'
+                : noticeText(body),
+          ),
+        ),
+      );
+
+  Future<void> clearWall() => _inOrder(() => _system.clear(_wallId));
+
   // -9 is for turns.
   static const _reportId = -10;
   static const _handledId = -11;

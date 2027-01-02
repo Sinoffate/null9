@@ -28,6 +28,7 @@ const logActions = {
   'join_sound_allowed': 'Join sounds allowed again',
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
+  'picture_taken_off': 'Pictures taken off the wall',
   'message_pinned': 'Messages pinned',
   'message_unpinned': 'Messages unpinned',
   'decision_removed': 'Decisions taken off',
@@ -138,6 +139,7 @@ String logText(Session session, LogEntry entry) {
     'join_sound_turned_off' => 'turned off the join sound of $whom',
     'join_sound_allowed' => 'allowed the join sound of $whom again',
     'message_deleted' => 'deleted a message by $whom in $place',
+    'picture_taken_off' => _pictureTakenOff(entry, whom, place),
     'message_pinned' => 'pinned a message by $whom in $place',
     'message_unpinned' => 'unpinned a message by $whom in $place',
     'task_deleted' => 'deleted a task that $whom made in $place',
@@ -236,9 +238,22 @@ String logText(Session session, LogEntry entry) {
   };
 }
 
+/// Whether someone took their picture off the photo wall. The server doesn't keep who it was.
+bool saysShowsMe(LogEntry entry) =>
+    entry.action == 'picture_taken_off' && entry.details['shows_me'] == true;
+
+String _pictureTakenOff(LogEntry entry, String whom, String place) {
+  final (pictures, them) = switch (entry.details['pictures']) {
+    final int count when count > 1 => ('$count pictures', 'them'),
+    _ => ('a picture', 'it'),
+  };
+  final what = 'took $pictures by $whom in $place off the photo wall';
+  return saysShowsMe(entry) ? 'Someone $what, because they are in $them' : what;
+}
+
 /// Who did [entry], to go before [logText]. Null if that names someone itself.
 String? logActor(Session session, LogEntry entry) => switch (entry.actorId) {
-  null when entry.action == 'role_withheld' => null,
+  null when entry.action == 'role_withheld' || saysShowsMe(entry) => null,
   null => switch (entry.isByServer) {
     true => 'The server',
     false => 'Deleted account',

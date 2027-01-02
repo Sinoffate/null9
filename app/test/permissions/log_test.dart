@@ -95,6 +95,27 @@ void main() {
           'muted Tess in Staff room',
       entry('member_moved_in', user: 'tess', channel: 'room'):
           'moved Tess into the call in Staff room',
+      entry(
+        'picture_taken_off',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'message_id': 'm1', 'pictures': 1},
+      ): 'took a picture by Tess in netcode off the photo wall',
+      entry(
+        'picture_taken_off',
+        user: 'tess',
+        channel: 'netcode',
+        details: {'message_id': 'm1', 'pictures': 2},
+      ): 'took 2 pictures by Tess in netcode off the photo wall',
+      entry(
+        'picture_taken_off',
+        by: null,
+        byServer: true,
+        user: 'tess',
+        channel: 'netcode',
+        details: {'message_id': 'm1', 'pictures': 1, 'shows_me': true},
+      ): 'Someone took a picture by Tess in netcode off the photo wall, because '
+          'they are in it',
       entry('message_deleted', user: 'tess', channel: 'gone'):
           'deleted a message by Tess in a deleted channel',
       entry('message_pinned', user: 'tess', channel: 'netcode'):

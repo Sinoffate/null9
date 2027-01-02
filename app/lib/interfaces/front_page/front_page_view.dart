@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../memories/memories.dart';
 import '../../api/models.dart';
 import '../../files/file_settings.dart';
 import '../../files/shared_picture.dart';
@@ -298,6 +299,8 @@ class _Masthead extends StatelessWidget {
               if (host.session.seerrAddress != null)
                 link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),
+              if (memoryTabs(host.session).isNotEmpty)
+                link(memoriesName, () => open(InterfacePage.memories)),
               link('Server settings', () => open(InterfacePage.serverSettings)),
               edition,
             ],

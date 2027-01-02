@@ -71,6 +71,7 @@ class FileList extends StatelessWidget {
     this.author,
     this.linkTo,
     this.saver = const SystemFileSaver(),
+    this.besidePicture,
     this.words,
   });
 
@@ -84,6 +85,9 @@ class FileList extends StatelessWidget {
   final String? author;
 
   final FileSaver saver;
+
+  /// Something to do with a picture, beside its button to save it once it is large.
+  final Widget Function(SharedFile file)? besidePicture;
 
   /// Leads to the words in the pictures. Null where the server has none.
   final SentWords? words;
@@ -102,6 +106,7 @@ class FileList extends StatelessWidget {
             api: api,
             file: file,
             saver: saver,
+            beside: besidePicture,
             author: author,
             words: FileSettings.of(context)?.triesLater ?? false ? words : null,
           )
@@ -239,11 +244,15 @@ class SaveFileButton extends StatefulWidget {
     this.file, {
     super.key,
     this.saver = const SystemFileSaver(),
+    this.text,
   });
 
   final FileSource api;
   final SharedFile file;
   final FileSaver saver;
+
+  /// What it says. Null for an icon.
+  final String? text;
 
   @override
   State<SaveFileButton> createState() => _SaveFileButtonState();
@@ -288,6 +297,14 @@ class _SaveFileButtonState extends State<SaveFileButton> {
             ),
           ),
         )
+      : widget.text != null
+      ? OutlinedButton(
+          onPressed: () => unawaited(_save()),
+          child: Text(
+            widget.text!,
+            semanticsLabel: '${widget.text} ${widget.file.name}',
+          ),
+        )
       : IconButton(
           tooltip: 'Save ${widget.file.name}',
           icon: const Icon(Icons.download_outlined),
@@ -305,6 +322,7 @@ class _Picture extends StatefulWidget {
     required this.api,
     required this.file,
     required this.saver,
+    this.beside,
     required this.author,
     required this.words,
   });
@@ -312,6 +330,7 @@ class _Picture extends StatefulWidget {
   final FileSource api;
   final SharedFile file;
   final FileSaver saver;
+  final Widget Function(SharedFile file)? beside;
   final String? author;
   final SentWords? words;
 
@@ -475,6 +494,7 @@ class _PictureState extends State<_Picture> {
                     file: file,
                     save: save,
                     showWords: showWords,
+                    beside: widget.beside?.call(file),
                   ),
                 ),
                 child: Padding(
@@ -638,12 +658,14 @@ class _LargePicture extends StatelessWidget {
     required this.api,
     required this.file,
     required this.save,
+    this.beside,
     required this.showWords,
   });
 
   final FileSource api;
   final SharedFile file;
   final Widget save;
+  final Widget? beside;
 
   /// Null for a picture without words.
   final void Function(BuildContext context)? showWords;
@@ -675,6 +697,7 @@ class _LargePicture extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(file.name, overflow: TextOverflow.ellipsis)),
+              ?beside,
               if (showWords case final showWords?)
                 IconButton(
                   tooltip: 'Words in this picture',

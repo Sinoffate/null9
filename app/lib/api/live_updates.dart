@@ -244,6 +244,7 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
     'whispers_changed' => const LiveWhispersChanged(),
+    'wall_news' => const LiveWallNews(),
     'friends_changed' => const LiveFriendsChanged(),
     'task_given' => LiveTaskGiven(
       serverId: json['server_id'] as String,
@@ -523,6 +524,11 @@ class LivePoke extends LiveUpdate {
 
   /// What they added, or nothing.
   final String message;
+}
+
+/// Someone put a picture of this person on a photo wall, or they saw that on another device.
+class LiveWallNews extends LiveUpdate {
+  const LiveWallNews();
 }
 
 /// A device changed something that all of the person's devices have in common.

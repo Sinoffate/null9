@@ -15,6 +15,7 @@ const commandNames = {
   'hand',
   'join',
   'leave',
+  'memories',
   'mute',
   'normal',
   'online',

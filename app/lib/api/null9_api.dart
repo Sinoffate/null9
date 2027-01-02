@@ -15,6 +15,7 @@ import 'host_info.dart';
 import '../own_login/models.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../photo_wall/models.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../status/person_status.dart';
@@ -342,6 +343,32 @@ abstract interface class Null9Api implements FileSource {
   /// The running streams that the person can see, and the newest that ended, or those
   /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
   Future<StreamList> streams(String serverId, {int? before});
+
+  /// The messages with a picture on the photo wall, the newest first.
+  Future<MessagePage> wall(String serverId, {int? before});
+
+  /// The first message with a picture on the wall that was sent in that time. Null if there
+  /// is none.
+  Future<Message?> firstOnWall(
+    String serverId, {
+    required DateTime from,
+    required DateTime until,
+  });
+
+  /// Puts pictures of a message on the wall, or takes them off. Without [fileIds], it is about
+  /// all of them. [showsMe] is for someone who is in the picture, and gives them the right.
+  Future<Message> setOnWall(
+    String messageId, {
+    required bool isUp,
+    List<String>? fileIds,
+    bool showsMe = false,
+  });
+
+  /// The person's own pictures that others put on a wall, and that they don't know of.
+  Future<List<PutUpPicture>> wallNews();
+
+  /// Says that the person knows about these now.
+  Future<void> sawWallNews(List<String> fileIds);
 
   /// Says that this device streams in a voice channel. The [title] may be empty. An older
   /// server tells no followers.

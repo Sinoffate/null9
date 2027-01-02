@@ -3,6 +3,7 @@ import 'dart:async';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../forms/channel_form.dart';
+import '../memories/memories.dart';
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
 import '../state/command_names.dart';
@@ -191,6 +192,7 @@ class CommandPlaces {
     required this.threads,
     required this.streams,
     required this.events,
+    required this.memories,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -229,6 +231,7 @@ class CommandPlaces {
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
+  final void Function() memories;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -736,6 +739,12 @@ List<Command> commandsFor(
         session.tournaments.isOnTab = true;
         return go(to.events, '');
       }),
+    if (memoryTabs(session).isNotEmpty)
+      Command(
+        'memories',
+        'See the pictures on the wall',
+        () => go(to.memories, ''),
+      ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
       Command(

@@ -23,6 +23,7 @@ import '../gifs/gif_picture.dart' show maxGifBytes;
 import '../profiles/picture_format.dart';
 import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../photo_wall/models.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../tournaments/tournament_api.dart';
@@ -1069,6 +1070,61 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     ),
     StreamList.fromJson,
   );
+
+  @override
+  Future<MessagePage> wall(String serverId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/wall',
+      query: {if (before != null) 'before': '$before'},
+    ),
+    MessagePage.fromJson,
+  );
+
+  @override
+  Future<Message?> firstOnWall(
+    String serverId, {
+    required DateTime from,
+    required DateTime until,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/wall/first',
+      query: {
+        'from': from.toUtc().toIso8601String(),
+        'until': until.toUtc().toIso8601String(),
+      },
+    ),
+    (json) => switch (json['message']) {
+      final Json message => Message.fromJson(message),
+      _ => null,
+    },
+  );
+
+  @override
+  Future<Message> setOnWall(
+    String messageId, {
+    required bool isUp,
+    List<String>? fileIds,
+    bool showsMe = false,
+  }) => readAnswer(
+    _ask(
+      'PUT',
+      '/messages/$messageId/wall',
+      body: {'up': isUp, 'file_ids': ?fileIds, if (showsMe) 'shows_me': true},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<List<PutUpPicture>> wallNews() => readAnswer(
+    _ask('GET', '/me/wall'),
+    (json) => listOf(json['pictures'], PutUpPicture.fromJson),
+  );
+
+  @override
+  Future<void> sawWallNews(List<String> fileIds) =>
+      _ask('PUT', '/me/wall/seen', body: {'file_ids': fileIds});
 
   @override
   Future<StartedStream> startStream(
