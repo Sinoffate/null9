@@ -204,7 +204,7 @@ class _TimerPanelState extends State<_TimerPanel> {
           : isOver
           ? '${timer.plan.rounds == 1 ? 'Ended' : '${timer.plan.rounds} rounds, ended'} '
                 '$ends.'
-          : '${timers.starter} started it. '
+          : '${timers.starter} started it${timers.isForTeams ? ' for all teams' : ''}. '
                 '${timer.plan.rounds == 1 ? 'It' : 'All of it'} ends $ends.';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

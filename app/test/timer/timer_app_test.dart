@@ -23,6 +23,7 @@ CallGrant grant({required bool hasTimer}) => CallGrant(
   url: 'wss://calls.example',
   token: FakeNull9Api.callToken('ann:1'),
   hasTimer: hasTimer,
+  hasTeams: true,
 );
 
 void main() {
@@ -56,7 +57,11 @@ void main() {
     if (stoppedBy != null) ...{'stopped': true, 'stopped_by': stoppedBy},
   };
 
-  Future<void> tell(WidgetTester tester, Map<String, Object?>? timer) async {
+  Future<void> tell(
+    WidgetTester tester,
+    Map<String, Object?>? timer, {
+    Map<String, Object?> splits = const {},
+  }) async {
     it.live.push({
       'type': 'presence',
       'server_id': 's1',
@@ -65,6 +70,7 @@ void main() {
         'room': {'ann': <String, Object>{}, 'mako': <String, Object>{}},
       },
       if (timer != null) 'timers': {'room': timer},
+      'splits': splits,
     });
     await tester.pump();
     await tester.pump();
@@ -299,6 +305,34 @@ void main() {
     await tester.tap(find.text('Start a timer'));
     await tester.pumpAndSettle();
     expect(find.text('How long'), findsNothing);
+  });
+
+  testDesktop('In a team, it says that it runs for all teams', (tester) async {
+    await join(tester);
+    await tell(
+      tester,
+      timer(),
+      splits: {
+        'room': {
+          'teams': ['netcode'],
+          'is_ending': false,
+        },
+      },
+    );
+    await tester.tap(find.byType(CallSign));
+    await tester.pump();
+    expect(
+      find.textContaining('Mako started it for all teams.'),
+      findsOneWidget,
+    );
+  });
+
+  testDesktop('It is in the same group as the teams', (tester) async {
+    await join(tester);
+    await tapOn(tester, find.text('Activities'));
+    expect(find.text('For the evening'), findsOneWidget);
+    expect(find.text('Start a timer'), findsOneWidget);
+    expect(find.text('Split into teams'), findsOneWidget);
   });
 
   testDesktop('Starting one remembers how long it was', (tester) async {

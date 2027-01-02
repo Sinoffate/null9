@@ -90,6 +90,12 @@ class CallTimers extends ChangeNotifier {
 
   bool get isMine => timer?.by == _session.account.id;
 
+  /// Whether the call is split into teams, which all have the same timer.
+  bool get isForTeams => switch (_session.callChannel) {
+    final channel? => _session.teams.around(channel) != null,
+    null => false,
+  };
+
   bool get mayStop =>
       isRunning &&
       (isMine || (_session.callChannel?.may('move_members') ?? false));
