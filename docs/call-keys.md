@@ -414,7 +414,7 @@ The checks in the app do not cover this connection, so the share part does its o
   that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs and no
   dynacast.
 - **The picture goes out once, or in exactly two sizes.** Two only if the app asks for that, and a
-  graphics card encodes both as H.264. They have one key and one encryptor, as with a
+  graphics card encodes both, as H.264 or AV1. They have one key and one encryptor, as with a
   [camera](#cameras): the nonce has the number of the stream, and each size is a stream of its own.
   The program stops if there are more. The small size runs all the time, whether someone watches
   it or not. If the program stops it, because there is no room for it, it stays away until the next

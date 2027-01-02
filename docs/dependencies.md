@@ -172,7 +172,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   The same patch, and [one of `libwebrtc`](../app/share_part/patches/libwebrtc-0.5.2.patch) above
   it, take a picture that is encoded already in
   [two sizes](../app/share_part/README.md#two-sizes). Check whether LiveKit's kit can do that
-  itself.
+  itself. [Our patch to the kit](../app/share_part/patches/livekit-0.15.0.patch) also keeps the two
+  sizes of AV1 in streams of their own.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the

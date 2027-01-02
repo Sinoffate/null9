@@ -160,6 +160,13 @@ target/debug/examples/made_up_screen draw 300 | ffmpeg -y -f rawvideo -pix_fmt y
 `tests/covered/cover.h264` is made in the same way, from this input: `-f lavfi -i
 color=c=0xC83C3C:s=640x360:r=30:d=1`. The color is `COLOR` in `tests/covered.rs`.
 
+`tests/still_small.av1` is `tests/still.av1` in half the size:
+
+```sh
+ffmpeg -y -i tests/still.av1 -vf scale=320:180 -fps_mode passthrough -c:v libsvtav1 -preset 8 \
+  -crf 30 -g 9999 -svtav1-params lp=1:pred-struct=1:scd=0 -f obu tests/still_small.av1
+```
+
 `screen_small.h264`, `cover_small.h264` and `tests/still_small.h264` are the same in half the size:
 
 ```sh
@@ -210,8 +217,10 @@ A viewer with a slow connection loses most pictures of a large one. So the app c
 second, smaller size (`light` in `limits`), and the media server gives each viewer the one that
 fits. Both are made from the same picture, by two encoders of the same kind on the same card.
 
-- **Only for H.264 from a graphics card.** The processor has enough to do with one size, and OBS
-  sends one.
+- **Only for H.264 and AV1 from a graphics card.** The processor has enough to do with one size, and
+  OBS sends one. H.265 waits for a test, because the media library can't play it here.
+- **AV1 needs a patch to the kit.** Without it, WebRTC and the media server take both sizes for
+  layers of one stream, and only one size arrives.
 - **Only if it is clearly smaller:** at most three quarters of the lines that are shared.
 - **The large size comes first.** The card gets each picture for it first, and never waits for the
   small one. If the card can't open a second encoder, or it fails, the large size goes on alone.

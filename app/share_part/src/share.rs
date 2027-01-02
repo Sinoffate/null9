@@ -900,7 +900,7 @@ impl Share {
         // Only what we have the card encode twice. OBS sends one size, and the processor has
         // enough to do with one.
         let light = light_of(limits, (width, height))
-            .filter(|_| format == Some(Format::H264) && !is_stream);
+            .filter(|_| matches!(format, Some(Format::H264 | Format::Av1)) && !is_stream);
         let source = if is_encoded {
             NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
         } else {
