@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     backgrounds::set_picture,
-    boards,
+    boards, can_help,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     direct::{self, Device, accept},
@@ -63,6 +63,18 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("channels.ai_allowed_by", "emptied"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
+    ("cost_entries.paid_by", "goes with the row, because the others only keep the sum"),
+    ("cost_entries.what", "emptied if they wrote it"),
+    ("cost_entries.written_by", "emptied"),
+    ("cost_lists.name", "emptied if they gave it"),
+    ("cost_lists.name_by", "emptied"),
+    ("cost_objections.user_id", "goes with the row"),
+    ("cost_objections.words", "goes with the row"),
+    ("cost_payments.from_id", "goes with the row"),
+    ("cost_payments.to_id", "goes with the row"),
+    ("cost_people.asked_by", "goes with the row"),
+    ("cost_people.user_id", "goes with the row"),
+    ("cost_shares.user_id", "goes with the row"),
     ("club_marks.user_id", "goes with the row"),
     ("club_opens.user_id", "goes with the row"),
     ("club_parts.name", "emptied if they wrote it"),
@@ -120,6 +132,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("hidden_messages.poll", "goes with the row"),
     ("hidden_messages.roll", "goes with the row"),
     ("guest_passes.made_by", "goes with the row"),
+    ("help_topics.user_id", "goes with the row"),
+    ("help_topics.words", "goes with the row"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
     ("link_previews.description", "goes with the message"),
@@ -206,6 +220,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("shelf_versions.body", "goes with the row"),
     ("shelf_versions.fields", "goes with the row"),
     ("shelf_versions.search", "goes with the row"),
+    ("world_releases.released_by", "emptied"),
+    ("world_releases.user_id", "goes with the row"),
+    ("world_saves.made_by", "goes with the row, and the save with it"),
+    ("world_saves.words", "goes with the row"),
+    ("world_takes.user_id", "goes with the row, and the world is free"),
     ("slow_mode_writes.user_id", "goes with the row"),
     ("sound_packs.file", "goes with the row"),
     ("sound_packs.name", "goes with the row"),
@@ -292,6 +311,12 @@ const OTHERS: &str = "
     ai_questions: message_id state
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for spot_id
+    cost_entries: id list_id version amount day repeats_on repeat_day was_changed nonce
+    cost_lists: id server_id channel_id currency
+    cost_objections: entry_id list_id
+    cost_payments: id list_id amount day is_received nonce
+    cost_people: list_id server_id asked_at joined_at carried
+    cost_shares: entry_id list_id amount
     club_marks: part_id club_id
     club_opens: part_id server_id
     club_parts: id club_id position root_id removed
@@ -318,7 +343,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at subject_ids
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
-        gif_id in_backup shelf_of section_id
+        gif_id in_backup shelf_of section_id world_id is_save sha256
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -335,6 +360,7 @@ const OTHERS: &str = "
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
     guests: id session_id pass_id token_hash name muted joined_at
+    help_topics: id server_id taken_off
     health: at files_free database_free memory_free processor_used sent received people streams
     health_warnings: about id level at
     incident_calls: channel_id incident_id last_joined_at
@@ -353,11 +379,11 @@ const OTHERS: &str = "
     login_tests: state_hash code expires_at
     login_ties: issuer tied_at
     log: id server_id created_at action role_id channel_id group_id was_open by_server
-        report_id role_name place_name deletion_id
+        report_id role_name place_name rank_role_id deletion_id
     log_messages: log_id message_id
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off quotable banner_off
-        welcome_due seen_daily_message celebrates_years
+        welcome_due seen_daily_message celebrates_years no_help_now
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at saved_copy
         emoji kind is_talk
@@ -450,6 +476,10 @@ const OTHERS: &str = "
     wall: file_id for_good put_at stays_off seen
     welcome: server_id is_on words
     welcome_channels: server_id channel_id position
+    world_releases: world_id released_at is_seen
+    world_saves: id world_id file_id is_copy file_count unpacked_size builds_on made_at newest_since
+    world_takes: id world_id session_id base taken_at reminded_at reminder_seen
+    worlds: id game_id name role_ids revision state
 ";
 
 fn others() -> Vec<String> {
@@ -496,7 +526,7 @@ async fn delete(person: &Client) {
 }
 
 /// Waits until the server has erased everything that they wrote.
-async fn wait_until_gone(db: &PgPool) {
+pub async fn wait_until_gone(db: &PgPool) {
     for _ in 0..200 {
         let left = "SELECT count(*) FROM users WHERE being_deleted";
         if sqlx::query_scalar::<_, i64>(left).fetch_one(db).await.unwrap() == 0 {
@@ -526,6 +556,7 @@ fn in_hours(hours: i64) -> String {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    can_help::say(zan, id, &["ask Zanzibar about maps"], false).await;
     zan.put("/me/status", json!({ "availability": "away", "words": "Zanzibar" })).await.ok(200);
     let theme_of_theirs = json!({ "settings": { "theme.zanzibar": "Zanzibar" } });
     zan.patch("/me/settings", theme_of_theirs).await.ok(204);
@@ -548,6 +579,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
     ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     crate::shelf::fill(zan, id).await;
+    crate::shelf::fill_worlds(ann, zan, id).await;
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 
@@ -766,6 +798,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
 
     zan.invite(id).await;
     let bob = server.join(ann, id, "bob").await;
+    share_costs(ann, zan, &bob, channel).await;
 
     // A report about them, about a message that is hidden now, one from private messages, and
     // one that they sent and one that they dealt with.
@@ -962,6 +995,28 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         .execute(&server.db)
         .await
         .unwrap();
+}
+
+async fn share_costs(ann: &Client, zan: &Client, bob: &Client, channel: &str) {
+    let body = json!({ "name": "Zanzibar's list", "currency": "EUR", "people": [ann.id, bob.id] });
+    let list = text(&zan.post(&format!("/channels/{channel}/costs"), body).await.ok(201)["id"]);
+    let path = format!("/costs/{list}");
+    ann.put(&format!("{path}/join"), Value::Null).await.ok(200);
+    let both = json!([{ "user_id": ann.id }, { "user_id": zan.id }]);
+    let day = time::OffsetDateTime::now_utc().date().to_string();
+    for (who, paid_by, what) in [(zan, ann, "zanzibar's pizza"), (ann, zan, "drinks")] {
+        let body = json!({ "what": what, "amount": 1000, "paid_by": paid_by.id,
+            "shared_by": both, "day": day });
+        let entry = text(&who.post(&format!("{path}/entries"), body).await.ok(201)["id"]);
+        if who.id == zan.id {
+            let words = json!({ "words": "zanzibar was not there" });
+            zan.put(&format!("{path}/entries/{entry}/objection"), words).await.ok(200);
+        }
+    }
+    for (from, to) in [(ann, zan), (zan, ann)] {
+        let body = json!({ "from": from.id, "to": to.id, "amount": 5 });
+        zan.post(&format!("{path}/payments"), body).await.ok(201);
+    }
 }
 
 #[sqlx::test]

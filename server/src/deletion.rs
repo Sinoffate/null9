@@ -222,6 +222,7 @@ async fn erase_all(app: &App) -> Result<()> {
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
         app.tables.forget(user_id);
+        app.waiting_lists.forget(user_id);
         app.predictions.forget(user_id);
         app.passes.forget(user_id);
         app.rounds.forget(user_id);
@@ -305,11 +306,16 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
          WHERE d.marked_by = $1 LIMIT 1",
+        "SELECT server_id FROM cost_lists WHERE name_by = $1 LIMIT 1",
+        "SELECT l.server_id FROM cost_entries e JOIN cost_lists l ON l.id = e.list_id
+         WHERE e.written_by = $1 LIMIT 1",
         "SELECT g.server_id FROM shelf_versions v JOIN shelf_sections s ON s.id = v.section_id
          JOIN shelf_games g ON g.id = s.game_id WHERE v.author_id = $1 LIMIT 1",
         "SELECT g.server_id FROM shelf_pictures p JOIN shelf_games g ON g.id = p.game_id
          WHERE p.added_by = $1 LIMIT 1",
         "SELECT shelf_of FROM files WHERE uploader_id = $1 AND shelf_of IS NOT NULL LIMIT 1",
+        "SELECT g.server_id FROM world_takes t JOIN worlds w ON w.id = t.world_id
+         JOIN shelf_games g ON g.id = w.game_id WHERE t.user_id = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {
@@ -397,6 +403,12 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE decisions d SET line = '', is_copied = false, marked_by = NULL
              FROM channels c
              WHERE d.marked_by = $1 AND c.id = d.channel_id AND c.server_id = $2",
+            // And what others share the costs of. `members::remove_member` did the rest.
+            "UPDATE cost_lists SET name = '', name_by = NULL
+             WHERE name_by = $1 AND server_id = $2",
+            "UPDATE cost_entries e SET version = version + 1, what = '', written_by = NULL
+             FROM cost_lists l
+             WHERE e.written_by = $1 AND l.id = e.list_id AND l.server_id = $2",
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }

@@ -669,7 +669,7 @@ pub async fn readable(
 
 /// Those of these reports that were taken by someone who can't read them any more, for example
 /// because they left. They count as free again.
-async fn abandoned(db: &mut PgConnection, server_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+pub async fn abandoned(db: &mut PgConnection, server_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
     let taken: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, taken_by FROM reports
          WHERE id = ANY($1) AND taken_by IS NOT NULL AND closed_at IS NULL",

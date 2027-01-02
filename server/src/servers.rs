@@ -143,8 +143,12 @@ pub struct Details {
     has_pins: bool,
     /// The same for the game shelf.
     has_shelf: bool,
+    /// The same for shared save games.
+    has_shared_worlds: bool,
     /// The same for polls.
     has_polls: bool,
+    /// Whether a preview takes several roles, and a trial run says what some roles would see.
+    has_role_previews: bool,
     /// Whether people can ask for players here. That also takes calls.
     has_players: bool,
     /// Whether asks for players and events can have spots.
@@ -179,8 +183,16 @@ pub struct Details {
     has_predictions: bool,
     /// The same for who picks next.
     has_picks: bool,
+    /// The same for the waiting list of a full team.
+    has_waiting_list: bool,
     /// The same for a stand-in of the owner.
     has_stand_ins: bool,
+    /// The same for lists of shared costs. Says nothing of whether there are any.
+    has_costs: bool,
+    /// The same for what members can help with.
+    has_can_help: bool,
+    /// The same for the history of a person.
+    has_history: bool,
     /// Who took over from whom, for 30 days, or null.
     owner_change: Option<OwnerChange>,
     /// Missing on servers without a quote book.
@@ -353,7 +365,9 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_pins: true,
         has_shared_list: true,
         has_shelf: true,
+        has_shared_worlds: true,
         has_polls: true,
+        has_role_previews: true,
         has_players: app.media.is_some(),
         has_spots: true,
         has_game_votes: true,
@@ -371,7 +385,11 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_celebrations: true,
         has_predictions: true,
         has_picks: true,
+        has_waiting_list: true,
         has_stand_ins: true,
+        has_costs: true,
+        has_can_help: true,
+        has_history: true,
         owner_change,
         quotes,
         ai: ai::seen(app),

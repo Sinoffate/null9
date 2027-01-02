@@ -275,7 +275,7 @@ server's name. It asks over HTTPS, and the certificate has to be for that name.
 #### Removals and copies
 
 After a kick, a ban, a timeout, taking someone out of a call, ending a sign-in, any change to a password or second step, deleting an
-account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
+account, a change to a role, an owner or the permissions of a channel, deleting an invite or a guest pass, taking someone off a list of [shared costs](#shared-costs) or deleting one, ending a [stand-in](#a-stand-in-for-the-owner), calling off that they step in, taking a server back, and starting or
 changing a [lockdown](#lockdown), a server
 with spares waits up to 5 seconds until one has it. Nobody else waits for that. The answer then has two headers:
 
@@ -514,7 +514,8 @@ everyone else, neither exists.
 - It never decodes a picture. An app must check one in the same way before it does, because
   a server may not have. If the check fails, or the picture turns out to be damaged, it
   shows the person's first letter.
-- A new name, text, look, picture, banner or join sound counts towards one limit: 10 at once, then one a minute.
+- A new name, text, look, picture, banner or join sound, and something new that one [can help
+  with](#who-can-help-with-what), counts towards one limit: 10 at once, then one a minute.
 - A picture proves nothing about who someone is, because anyone can copy one. Apps leave
   them out where people check each other's devices, and show the username in a profile.
 
@@ -622,6 +623,8 @@ see it, in the account, the profile and the list of members:
   called "Board" after that.
 - Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
   `banned_by`, `given_by` or `set_by` becomes `null`.
+- On lists of [shared costs](#shared-costs), only one sum for each other person stays, and the names of lists and costs that they wrote are
+  emptied.
 - The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
   `reason` in entries about them.
 - What other people wrote stays as it is. A mention then holds an id that leads to nobody.
@@ -629,6 +632,8 @@ see it, in the account, the profile and the list of members:
   section was theirs last, the newest text of someone else counts again, and only people with
   `edit_shelf` see it until one of them opens it: it may hold an old password. If there is no
   such text, the section goes.
+- Every save and copy that they made in a [shared world](#shared-worlds) goes. The newest one of someone else
+  counts again. A world that they had is free.
 - Private conversations between two people go at once, for both. In a group the person is gone at
   once, and an empty entry takes the place of each message that some device had not fetched yet. Their
   devices stay in the list of the group until someone's app has made the next commit.
@@ -646,6 +651,9 @@ see it, in the account, the profile and the list of members:
 | `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
+| `GET /servers/{server}/can-help?after=` | | Membership. [See below](#who-can-help-with-what) |
+| `PUT /servers/{server}/can-help` | `topics`, `not_now` | Membership |
+| `DELETE /servers/{server}/members/{user}/can-help/{topic}` | | `manage_messages`, or nothing for one's own |
 | `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `turn_off_join_sounds` |
 | `GET /servers/{server}/bans` | | `view_bans` |
 | `PUT /servers/{server}/bans/{user}` | `reason`?, `minutes`? | `ban_members`. To make a ban end sooner, `undo_bans` too |
@@ -661,6 +669,7 @@ see it, in the account, the profile and the list of members:
 | `PATCH /servers/{server}/lockdown` | `minutes`?, `read_only`? | `lock_down` |
 | `DELETE /servers/{server}/lockdown` | | `lock_down` |
 | `GET /servers/{server}/joined-lately?hours=&before=` | | `lock_down` |
+| `GET /servers/{server}/history/{user}?kind=&before=` | | `time_out_members`, and ranking above them. [See below](#the-history-of-a-person) |
 | `GET /servers/{server}/log?before=&actor_id=&user_id=&action=&place_id=&since=&until=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
@@ -668,10 +677,10 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_spots`, for those that know [spots](#spots), `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_costs`, for those with [shared costs](#shared-costs), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_waiting_list`, for those with a [waiting list](#waiting-list-for-a-full-team), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_can_help`, for those that know [who can help with what](#who-can-help-with-what), `has_history`, for those with the [history of a person](#the-history-of-a-person), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `has_role_previews`, for those that [show what several roles would see](#seeing-what-permissions-lead-to), also before a change is saved, `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), and `has_shared_list`, for those with the
-[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
+[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), and `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
@@ -769,6 +778,31 @@ as for [giving a server away](#giving-a-server-away). All of them answer `204`. 
 - **For everyone,** `owner_change` in `GET /servers/{server}` has `old_owner`, `new_owner` and `by_host` for 30 days after that, or `null`. `by_host` means that the host did it [on the machine](#running-it), and then there is no way back.
 - **If the new owner deletes their account** in the 30 days, the old one owns the server again. Leaving the server or deleting their account ends the way back for the old one.
 - `stand_ins_changed` says that something changed. Load `GET /me/stand-ins` again. Nobody but the owner is told when the count starts again while it waits.
+
+### Who can help with what
+
+Members can list what they can help with, such as "sound under Linux". Each server has its own list,
+and the server never adds anything by itself.
+
+- `GET /servers/{server}/can-help` has everyone who listed something, 200 at a time, ordered by
+  `user_id`. For the next ones, pass the last `user_id` as `after`. Each has `user_id`, `not_now`, `topics` and
+  `taken_off`. Both are lists, the oldest first, of an `id` and its `words`. The names are in the list of members.
+- `PUT` replaces all that the caller listed, and answers with it as above. `topics` are the words, up to 10 of 1 to 40
+  characters, without links, and no two the same but for capital letters. What stays keeps its `id`.
+  To offer what others wrote already, an app counts the words in the list.
+- **`not_now`** takes the person off the list for everyone else, also for moderators, and keeps the
+  words. Only the person gets `true`.
+- **`DELETE` takes one off.** With `manage_messages` in the whole server, it takes off anyone's, and
+  rank does not matter, as with messages. The log then says who did it to whom, but not what it said. The
+  person can write it again.
+- **`taken_off`** has what moderators took off, the last 10, and is empty for everyone but the person. Once
+  they have read it, their app sends the same `DELETE` for it, and then it is gone.
+- During a timeout, or a [lockdown](#lockdown) that leaves writing to moderators, nobody can add
+  anything or come back to the list. Taking away and `not_now` always work.
+- `member_updated` announces a change. Leaving the server deletes all of it.
+- The words are untrusted, like a message. An app shows them as plain text, and makes no link of anything in them.
+- **For a message,** an app offers only people who can see the channel, whom `GET
+  /channels/{channel}/people` lists.
 
 ### Bans
 
@@ -1027,6 +1061,7 @@ or name of a person.
 | `moved_in` | `from`: `discord`, `teamspeak` or `ready_made`. What was made has entries of its own |
 | `join_sound_turned_off`, `join_sound_allowed` | |
 | `banner_turned_off`, `banner_allowed` | |
+| `can_help_removed` | None. Only when someone takes off what another person [can help with](#who-can-help-with-what) |
 | `member_banned` | `reason`, `was_member`, and `minutes` and `until` if it ends. Also `old_until`, and what `member_kicked` has if they were a member, and `old_reason` if they were banned already |
 | `member_unbanned` | `reason` and `banned_at` of the ban, and `until` if it had an end |
 | `timeout_given` | `minutes`, `reason`, `until`. Also `old_until` and `old_reason` when it replaced one |
@@ -1102,11 +1137,16 @@ or name of a person.
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 | `celebrations_channel_set`, `celebrations_channel_unset` | None. Choosing another channel adds both, one for each channel |
 | `shelf_game_added` | `name`, `roles` |
-| `shelf_game_deleted`, `shelf_game_restored` | `name` |
+| `shelf_game_deleted`, `shelf_game_restored` | `name`. Deleted: `worlds`, the names of those that went with it |
 | `shelf_game_updated` | `game`. Changed: `name`, `roles`. `picture` is `true` when that changed |
 | `shelf_section_added` | `game`, `title`, `roles` |
 | `shelf_section_deleted`, `shelf_section_restored` | `game`, `title` |
 | `shelf_section_updated` | `game`, `title`, which has `from` and `to` if it changed. Changed: `roles`. `text`, `fields`, `files` and `reordered` are `true` when they changed |
+| `shelf_world_added` | `game`, `name`, `roles` |
+| `shelf_world_updated` | `game`, `name`, which has `from` and `to` if it changed. Changed: `roles` |
+| `shelf_world_deleted` | `game`, `name` |
+| `shelf_world_released` | `game`, `name`. `user_id` is who had it |
+| `shelf_save_made_newest` | `game`, `name`. `user_id` is who made the save |
 | `shelf_section_reverted` | `title`. Someone deleted their account, so an older text counts again, for nobody but editors |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
@@ -1142,7 +1182,7 @@ sections, and a game or a section can be limited to roles.
 | `PATCH /shelf/games/{game}` | `revision`, `name`?, `role_ids`? | |
 | `PUT /shelf/games/{game}/picture` | The picture itself, not JSON | |
 | `DELETE /shelf/games/{game}/picture` | | |
-| `DELETE /shelf/games/{game}` | | |
+| `DELETE /shelf/games/{game}` | With [shared worlds](#shared-worlds), `?worlds=` and their number | |
 | `POST /shelf/games/{game}/restore` | | |
 | `POST /shelf/games/{game}/sections` | `title`, `text`?, `fields`?, `file_ids`?, `role_ids`? | |
 | `PATCH /shelf/sections/{section}` | `revision`, and any of those | |
@@ -1159,7 +1199,8 @@ Reading the shelf:
 
 - The shelf has `can_edit` and `games`, by name. A game has `id`, `name`, `picture`, `role_ids`,
   `revision`, its `sections` with `id` and `title` in the order that the group chose, and
-  `last_change`: `changed_at`, `changed_by` and `changed_by_name`, or `null` without a section.
+  `last_change`: `changed_at`, `changed_by` and `changed_by_name`, or `null` without a section. Its
+  `worlds` are the [shared worlds](#shared-worlds).
 - One game has the same, with `server_id` and `can_edit`, and its sections in full: `id`, `title`,
   `text`, `fields`, `files`, `role_ids`, `revision`, `changed_at`, `changed_by` and
   `changed_by_name`. The text is formatted like a [message](#messages).
@@ -1209,11 +1250,138 @@ Earlier versions, and what was taken off:
   until old ones end. It can still be deleted, or limited to other roles.
 - Games and sections that were deleted can come back for 30 days, for the same roles. `deleted`
   lists them as `games` and `sections`, each with `id`, `name`, `game_id`, `game_name`, `deleted_at`
-  and `deleted_by`. Sections whose game was deleted come back with it.
+  and `deleted_by`. Sections whose game was deleted come back with it. Its
+  [shared worlds](#shared-worlds) never do.
 
 `shelf_changed` on [the live connection](#live-updates) goes only to people for whom something
 looks different. It has no number, because a gap would tell the others that something is hidden.
 So also load the shelf again after `access_changed`, after `resync` and after connecting again.
+
+### Shared worlds
+
+A game on the [shelf](#game-shelf) can have shared save games. Someone takes a world, plays, and gives it
+back with a new save. Meanwhile the others see who has it. `has_shared_worlds` in `GET /servers/{server}`
+is `true` on servers that know this.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /shelf/worlds/{world}` | | Seeing the world |
+| `POST /shelf/worlds/{world}/take` | | The same |
+| `POST /shelf/worlds/{world}/files` | `size` in bytes, `sha256` | The same |
+| `POST /shelf/worlds/{world}/give-back` | `take`, `file_id`?, `builds_on`, `words`? | Having the world |
+| `POST /shelf/worlds/{world}/copies` | `file_id`, `builds_on`?, `words`? | Seeing the world |
+| `POST /shelf/saves/{save}/newest` | | The same |
+| `POST /shelf/games/{game}/worlds` | `name`, `role_ids`? | `edit_shelf` |
+| `PATCH /shelf/worlds/{world}` | `revision`, `name`?, `role_ids`? | `edit_shelf` |
+| `DELETE /shelf/worlds/{world}` | | `edit_shelf` |
+| `POST /shelf/worlds/{world}/release` | `take` | `edit_shelf` |
+| `GET /me/world-notices` | | |
+| `PUT /me/world-notices/{world}/seen` | | |
+
+All of them answer with the world, apart from `files`, `DELETE` and the last two.
+
+Seeing worlds:
+
+- Each game on the shelf has its `worlds`, by name, each with `id`, `game_id`, `name`, `role_ids`,
+  `revision`, `newest`, `taken` and `released`.
+- `newest` is the save that the next person gets, or `null` for a world that nobody has started. A save
+  has `id`, `file_id`, `size`, `sha256`, `files` (how many, without folders), `unpacked_size`, `words`, `made_by`,
+  `made_by_name`, `made_at` and `builds_on`, which is the save before it, or `null`.
+- `taken` says who has the world: `id`, `by`, `by_name` and `at`. Only that person also gets `device`, the name
+  of the device on which they took it. It is empty once that device was signed out.
+- `released` is only for someone from whom an editor took the world, with `by_name` and `at`. It goes when they take
+  the world again or keep a copy.
+- One world has the same, with `server_id`, `can_edit`, `people`, `saves` and `copies`. `people` is how many
+  can load every save here, with those who have `edit_shelf`. Show it before someone sends a save.
+- `role_ids` works as for a section, and so does **what someone may not see:** they get no world, no name, no
+  size and no count, and every address answers `404`. Whoever sees a world may take it.
+
+Taking it and giving it back:
+
+1. `take` gives the world to the caller. Keep the `id` in `taken`: it is another one each time, and `give-back` needs it.
+   Then load the file of `newest` as [any file](#files), and check its `sha256`.
+2. To give it back, announce the new save in `files` with its size and the SHA-256 of the zip file, in 64
+   hexadecimal digits. Upload it [as always](#files). The server refuses anything with another checksum.
+3. `give-back` takes `file_id`, and in `builds_on` the save that they took, or `null` for a new world. Until it answers,
+   the caller still has the world. **Without `file_id` nothing is sent,** for someone who didn't play.
+
+- `words` can have 100 characters, for what happened.
+- `copies` keeps a save beside the world, whoever has it. That is the only way for everyone who doesn't have the
+  world, and for someone from whom it was taken. A file that `give-back` refused with `409` can still
+  go there without another upload.
+- The last 5 saves and the last 5 copies stay. If these saves are all from one person, the newest of someone else stays as
+  a sixth. Older ones are deleted from the disk at once.
+- `newest` makes a save or a copy the newest again, which is not possible while someone has the world.
+- A save is a zip file as [the app unpacks it](security-model.md#shared-saves). The server reads only the list of names
+  and sizes in it. It refuses what no app would take.
+- [`max_file_bytes`](#servers-and-members), [`file_bytes` and `all_files_bytes`](#limits-for-roles) count here too.
+- During a timeout, and for most people during a [lockdown](#lockdown) that stops writing, someone can only give a world
+  back without a save.
+
+| `code` | Status | What it means |
+| --- | --- | --- |
+| `world_taken` | `409` | Someone has it. Someone else was faster, or it is the caller, maybe on another device |
+| `world_released` | `409` | It isn't theirs any more, or `take` is from an earlier time. Offer to keep a copy |
+| `save_outdated` | `409` | It builds on another save than the one that they took. Offer to keep a copy |
+| `save_too_large` | `400` | It is larger than a file can be here |
+| `save_refused` | `400` | The zip file holds something that no app would unpack |
+| `worlds_would_go` | `409` | See below |
+
+Looking after worlds:
+
+- A game can have 20 worlds. A name can have 80 characters.
+- `revision` is for the name and the roles only. It stays the same when someone takes the world.
+- `release` takes a world from whoever has it, by the `id` in `taken` that the editor saw. That person hears who did it.
+- **Deleted worlds can't come back,** and neither can those of a game that is taken off the shelf. So
+  `DELETE /shelf/games/{game}` needs `?worlds=` with their number, once the person was told the name of each. With another number,
+  or without it, the answer is `409` and nothing is deleted.
+
+Someone who has a world for a day is reminded once. `GET /me/world-notices` has `notices`, each with `world_id`,
+`world_name`, `game_id`, `game_name`, `server_id`, `server_name`, `kind`, `at`, and `by_name` for `released`:
+
+| `kind` | What |
+| --- | --- |
+| `still_yours` | They have had the world for a day |
+| `released` | `by_name` took it from them. It is missing if that account is gone |
+
+`seen` ends both for that world, on all devices. Changes come as `world_notices_changed` on [the live
+connection](#live-updates), and [phones](#notifications) get the same as `worlds`. Other changes to a world come as
+`shelf_changed`, to people who can see it.
+
+### The history of a person
+
+What moderators did about one person and the reports about them, in one list. The server stores
+nothing extra for it: each event goes when the log, the ban or the report does.
+
+Events come newest first, 50 at a time, as `events` and `has_more`. For the next ones, pass the
+last `id` as `before`. `kind=actions` lists only timeouts, removals and bans, and `kind=reports`
+only reports.
+
+| `kind` of an event | What it has | Also needs |
+| --- | --- | --- |
+| `timeout_given` | `reason`, `minutes`, `until` | |
+| `timeout_ended` | `reason` and `until` of the timeout | |
+| `member_kicked` | | `view_bans` |
+| `member_banned` | `reason`, and `minutes` and `until` if it ends | `view_bans` |
+| `member_unbanned` | `reason` of the ban, and `until` if it had an end | `view_bans` |
+| `report` | `report` | `handle_reports`, and being able to [read that report](#who-reads-it) |
+
+- Every event has `id`, `kind` and `created_at`. What does not apply is `null`. `actor_id` is who
+  did it, or `null` for someone who has deleted their account since. It is always `null` for a
+  report, because nobody learns who sent one.
+- `report` has `code`, `kind`, `reasons`, `channel_id`, `taken_by` and `outcome`, as in
+  [the list of reports](#handling-a-report), and never what was reported, added or noted.
+- A ban that is still on stays in the list after the log's 90 days, without `minutes`.
+- `member` is `null` for someone who is not in the server now. Otherwise it has `joined_at`,
+  `role_ids` and `invited_by`, who made the invite they used. That is `null` unless the caller could see that
+  invite in the [list of invites](#servers-and-members), and after 90 days.
+- `people` has the names of everyone mentioned, as in [the log](#the-log).
+
+Nobody reads the history of someone who ranks at or above them, or their own, and the answer is then
+`403`. For someone who left, the highest role that they had then counts for 90 days. If that role is deleted, only the owner and administrators can read it. If the caller
+may not see anything about a person who isn't a member, the answer is `404`, as for someone who was never
+there. Nothing says that something was left out, so an app should always say that it shows only what
+the reader's roles allow.
 
 ### Badges
 
@@ -1915,7 +2083,7 @@ and nothing is saved.
 | Request | Needs |
 | --- | --- |
 | `GET /channels/{channel}/access/{user}` | `explain_access` in the channel |
-| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `explain_access`, and a role or person ranked below. With a role also `channel_id=` or `group_id=`, as if it were held only there |
+| `GET /servers/{server}/preview?role_id=`, `?role_ids=` or `?user_id=` | `explain_access`, and roles or a person ranked below. With `role_id` also `channel_id=` or `group_id=`, as if it were held only there |
 
 `access` explains what one person may do in a channel. `group_id` is set when the
 overrides are a group's, and names that group. It can be the one around the channel's own. Each entry in `permissions` has `permission`, `allowed`,
@@ -1950,7 +2118,14 @@ lists their roles that say [who may act on them](#who-may-act-on-a-role-and-who-
 theirs is a giver.
 
 `preview` gives the `permissions`, `own_only`, `hands_out` and `limits` that a role or person has in the server, and the `permissions` in each of
-the `channels` they can see.
+the `channels` they can see. `role_ids` takes several roles with commas between them, and answers for someone who
+has all of them in the whole server. What everyone may do always counts too.
+
+To see the same before a change is saved, add `see_as=`, with one or more roles like `role_ids`, to a
+[trial run](#trying-a-change-first) or to that [of a role](#limits-for-roles). The answer then also has `seen`, with two
+such previews: `before` and `after` the change. This takes what the change itself takes, and what `preview` takes.
+Without `dry_run=true` it is refused with `400`, and nothing is saved. It does not work for giving someone a role in
+one channel or group, because that changes nothing for the role.
 
 All of these leave out channels that the person asking cannot see. Apps say so every
 time, because saying it only sometimes would give a hidden channel away.
@@ -2780,6 +2955,87 @@ many messages at once leaves it. It goes with the channel, or with the author's 
 This is a promise of the app, not a lock. Whoever can read a channel can copy it by hand or with
 a program of their own, and then nobody is told.
 
+### Shared costs
+
+Lists of who paid what for whom in a text channel, such as a game server or pizza. The server adds up
+who owes whom. It never touches money, and has no bank details and no links to pay.
+
+**Only the people on a list know that there is one.** Everyone else, also an administrator, the owner
+and whoever was only asked, gets the same `404` as for a list that doesn't exist. Nothing about a list
+is an event of the server, in its [log](#the-log) or in a search, so no number has a gap. Whoever
+runs the server can read it in the database, and the app says so.
+
+| Request | Body | Who |
+| --- | --- | --- |
+| `GET /channels/{channel}/costs` | | Everyone who sees the channel. Answers with the `lists` that the caller is on or was asked to join |
+| `POST /channels/{channel}/costs` | `name`, `currency`, `people`? | `send_messages` |
+| `GET /costs/{list}` | | On the list |
+| `PATCH /costs/{list}` | `name` | On the list, with `send_messages` |
+| `DELETE /costs/{list}` | | Whoever runs the list |
+| `PUT /costs/{list}/join` | | Whoever was asked |
+| `PUT /costs/{list}/people/{user}` | | On the list, with `send_messages`. Asks someone who sees the channel |
+| `DELETE /costs/{list}/people/{user}` | | The person themselves, to say no or leave. Whoever runs the list. For an ask, also whoever asked |
+| `POST /costs/{list}/let-go` | | On the list, for the sum between the caller and people who left |
+| `GET /costs/{list}/entries` | | On the list. `before` is the id of an entry, `limit` is 1 to 100 |
+| `POST /costs/{list}/entries` | See below | On the list, with `send_messages` |
+| `PUT /costs/{list}/entries/{entry}` | The same, and `version` | Whoever wrote it or paid, with `send_messages` |
+| `DELETE /costs/{list}/entries/{entry}` | | Whoever wrote it or paid |
+| `PUT /costs/{list}/entries/{entry}/objection` | `words`? | Whoever paid or has a part. `words` need `send_messages` |
+| `DELETE /costs/{list}/entries/{entry}/objection` | | Whoever said so |
+| `GET /costs/{list}/payments` | | On the list. `before` and `limit` as above |
+| `POST /costs/{list}/payments` | `from`, `to`, `amount`, `nonce`? | One of the two people |
+| `PUT /costs/{list}/payments/{payment}/received` | | Whoever got the money |
+| `DELETE /costs/{list}/payments/{payment}` | | Whoever got the money. Until they confirmed it, whoever paid too |
+
+Apart from leaving and saying no, everything also needs `view_channel`. Who lost it gets `404`. What needs `send_messages` is
+refused in a [lockdown](#lockdown) that leaves writing to moderators and in the closed channel of [something that broke](#something-broke).
+The people on a list can still settle it there.
+
+```json
+{
+  "id": "<list id>", "server_id": "<server id>", "channel_id": "<channel id>",
+  "name": "Friday evenings", "currency": "EUR", "run_by": "<Ann's id>",
+  "people": [
+    { "user_id": "<Ann's id>", "name": "Ann", "joined": true, "balance": 1200, "from_people_who_left": 0 },
+    { "user_id": "<Ben's id>", "name": "Ben", "joined": true, "balance": -1200, "from_people_who_left": 0 }
+  ],
+  "transfers": [{ "from": "<Ben's id>", "to": "<Ann's id>", "amount": 1200 }],
+  "waiting": []
+}
+```
+
+- **Amounts** are whole numbers in the smallest unit of the currency, such as cents, from 1 to
+  1,000,000,000. `currency` is three capital letters, and stays.
+- **Joining.** Nobody is on a list without their own yes. Until then, `GET /channels/{channel}/costs` shows them
+  the list with its `name`, its `currency`, the `people` on it, `asked_by` and `asked_by_name`, and no sums.
+  Nobody can write down a cost or a payment for them before. If they [blocked](#blocked-people) whoever asks, they don't hear
+  of it, and whoever asks isn't told.
+- **Who runs a list** is whoever joined first of those who are on it, so at first whoever started it.
+- **`balance`** is what someone gets from the others on the list, or owes them if it is below 0. All of them
+  add up to 0. `transfers` are the fewest payments that get everyone even.
+- **An entry** has `what`, `amount`, `paid_by`, `shared_by`, `day`, such as `2026-12-31`, and `monthly`?.
+  `shared_by` has a `user_id` for each person, and an `amount` for each of them or for nobody. Given amounts have to add up. Otherwise all
+  parts are equal, and what is left over goes to whoever paid. If they have no part, the first people each pay one more.
+- **Answers** have `id`, `version`, `what`, `amount`, `paid_by`, `written_by`, `day`, `repeats_on`, `was_changed`, `shares` and
+  `objections`. `written_by` is `null` once that person is not on the list any more. A change with an old `version` answers `409`.
+- **"This is not right".** An entry with an objection doesn't count until everyone who said so took that back, or until someone
+  changes the entry, which ends all of them.
+- **"Paid back".** A payment counts once `received` is `true`. Whoever got the money can write it down themselves, and then
+  it counts at once. Those that nobody confirmed yet are in `waiting`.
+- **Each month.** With `monthly`, the server adds the same entry on `repeats_on`, which is the same day of the next month, or
+  its last day if it is shorter. Only the newest one repeats. One with an objection waits until that is settled. It stops when someone with a part leaves.
+- **`nonce`** is a UUID that the app makes up. Sending the same again then answers with what is there, and adds nothing.
+- **When someone goes,** because they leave the list or the server, are taken off or delete their account, what was open
+  between them and each other person becomes one sum, `from_people_who_left`. It is more than 0 if that person gets money, and is not in `balance`. Entries
+  that they paid and their payments go, and the other entries keep only the others' parts. So nothing says any more who it was.
+  `let-go` sets that sum to 0 for the caller, whether they get money or owe it: they may never have agreed to a cost that someone wrote down just before leaving, and have nothing left to object to. Nobody else's sum changes. An entry that didn't count leaves nothing in the sum.
+- A list goes with its channel, or when the last person who joined leaves it.
+- **Limits.** `name` has 1 to 60 characters, `what` 1 to 100 and `words` at most 200, each in one line. A list has at most 15 people with
+  those who were asked, and 2,000 entries and payments. A person is on at most 50 lists of a server. `day` is at most 366 days away.
+- **Live.** The people on a list get `costs_changed` after each change. Someone who was taken off, or whose ask was taken back, gets it one last time.
+  Someone who was asked gets `cost_list_asked`. Both have only ids, no number, and are not repeated, so load the lists again
+  after a lost connection or a `resync`. A new cost notifies nobody.
+
 ### Who picks next
 
 Whose turn it is to choose the next game or film. Only voice channels have this list.
@@ -3260,7 +3516,7 @@ Each server has a quote book, for things that its members said.
 | --- | --- | --- |
 | `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
-| `GET /files/{file}` | | `view_channel`, or seeing its section of the [game shelf](#game-shelf) |
+| `GET /files/{file}` | | `view_channel`, or seeing its section or [world](#shared-worlds) on the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
 | `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
 | `GET /files/{file}/words` | | `view_channel` |
@@ -3839,6 +4095,8 @@ kind of message by itself, at the start and whenever it changes:
   from the last day. Each has `task_id`, `server_id`, `server_name`, `channel_id`,
   `channel_name`, `given_by_name` and `title`. The same rules hold for them. There are none from a
   channel that is muted or whose `level` is `nothing`.
+- `costs` is there when someone asked the person to join a [list of costs](#shared-costs), at most 20. Each has `list_id`, `server_id`, `server_name`,
+  `channel_id`, `channel_name`, `asked_by_name` and `name`, and no amount.
 - `stand_ins` is there when a server is about to get [another owner](#a-stand-in-for-the-owner), or someone was asked to stand in. Each has `server_id`, `server_name`, `kind` and `name`, which is the other person's. **Do not
   disturb doesn't hold them back,** because the owner has to hear of it in time.
 
@@ -3855,6 +4113,9 @@ kind of message by itself, at the start and whenever it changes:
 - `incidents` is there when the person was told that [something broke](#something-broke), has not seen
   it and it is still open, at most 20 from the last day. Each has `incident_id`, `server_id`,
   `server_name`, `channel_id`, `channel_name`, `opened_by_name` and `line`. The same rules hold as for tasks.
+- `worlds` is there when the person still has a [shared world](#shared-worlds) after a day, or someone took one from them, and
+  they have not seen that. It has the same as `GET /me/world-notices`, from the last day, and nothing from a muted
+  server. On a locked phone, say no more than "A shared world".
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
@@ -4961,6 +5222,71 @@ that only they see, and whose turn it is.
   server restarts. Deleting an account takes out that person's rolls and turns.
 - Dice in a text channel are a [message](#messages) instead.
 
+### Waiting list for a full team
+
+For a call with more people than can play at once: who plays this round, and who comes in next. It only says so.
+Nobody is moved, muted or put into a game by it. The app does not use this yet.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/waiting-list` | | `view_channel` |
+| `POST /channels/{channel}/waiting-list` | `seats`, `change` | `send_messages`, and this device in the call |
+| `PUT /channels/{channel}/waiting-list/me` | | The same |
+| `POST /channels/{channel}/waiting-list/round-over` | `step` | The same, and being on the list |
+| `PATCH /channels/{channel}/waiting-list` | `step`, `seats`, `change` | The same |
+| `POST /channels/{channel}/waiting-list/take-back` | `step` | The same |
+| `POST /channels/{channel}/waiting-list/people/{user}/replace` | `step` | The same, and playing this round |
+| `PUT /channels/{channel}/waiting-list/me/in` | | Being on the list, and this device in the call |
+| `PUT` or `DELETE /channels/{channel}/waiting-list/me/sit-out` | | The same |
+| `DELETE /channels/{channel}/waiting-list/me` | | Nothing |
+| `DELETE /channels/{channel}/waiting-list` | | `view_channel`, and being on the list or `move_members`. It also works from outside the call |
+
+`GET` answers with the list, or `null` if there is none. `POST` to start one answers `201` with it, and everything else `204`:
+
+```json
+{
+  "revision": 7,
+  "step": "<step id>",
+  "round": 3,
+  "seats": 2,
+  "change": 1,
+  "playing": [
+    { "user_id": "<user id>", "rounds": 1, "answered": true },
+    { "user_id": "<user id>", "rounds": 0, "answered": false }
+  ],
+  "waiting": [{ "user_id": "<user id>", "sits_out": false }],
+  "next": ["<user id>"],
+  "last_step": { "kind": "round_over", "user_id": "<user id>" },
+  "can_take_back": true
+}
+```
+
+- **Starting** puts only the caller on the list. `seats` is how many can play, up to 99. `change` is how many
+  change after each round, from 1 to all of them. A call has one list at most, and another one answers `409`.
+- **Joining.** People put only themselves on the list. The first ones play, and the others wait in that order.
+  Doing it again changes nothing. It has at most 100 people, and another one answers `409`.
+- **`round-over`** sends whoever played longest in a row to the end of the line, and brings in the next. `rounds` is how many
+  someone has finished in a row. If fewer wait than `change`, only that many go out. If nobody waits, it only counts the round.
+- **`next`** is who would come in if the round was over now. A seat that gets free goes to the next one at once.
+- **`step`** is that of the list that the person sees. Each `round-over`, `replace`, `PATCH` and `take-back` makes a new one, so two
+  people who press at the same moment do it once. The other one gets `409`.
+- **`answered`** is false for someone who came in without doing anything for it, until `PUT …/me/in`. Until then, or once they are
+  not in the call any more, anyone who plays can take the next one instead, with `replace`. That person then sits out, with the
+  first place in the line. It answers `409` if nobody else can come in.
+- **Sitting out** lasts until `DELETE …/me/sit-out`. They keep their place, and are passed over. Someone who plays makes
+  way at once, and gets the first place in the line.
+- **`last_step`** says who pressed last: `round_over`, `replaced`, `changed` for a new size, or `taken_back`. It is `null`
+  before the first one. While `can_take_back` is true, `take-back` brings back how it was before. Whoever joined, left or sat out
+  since then still did.
+- **Away.** Someone who left the call keeps their place for 10 minutes, and is passed over until they are back. Then they are
+  taken off. The list ends with the last person on it, so 10 minutes after the call is empty at the latest.
+- **Live.** Everyone who can see the channel gets `waiting_list_changed` with the whole `waiting_list`, or `null` once it is over.
+  Nothing says who was on a list that is over. `your_turn` is there, and `true`, on the devices in the call of someone who just
+  came in and has not answered. The app tells them, as their notification settings, do not disturb and quiet hours allow.
+  It has no number and is not repeated, so load the list again after a lost connection or a `resync`.
+- The server keeps this in memory only. It is never stored or logged, and a restart ends it. Deleting an account takes the
+  person off. [Guests](#guests) take no part, and are not told.
+
 ### Raised hands and breaks
 
 | Request | Needs |
@@ -5234,7 +5560,10 @@ a `resync` instead. The server then sends:
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
+| `waiting_list_changed` | The `waiting_list` of the call in `channel_id` as it is now, or `null` | Replace what it showed before. With `your_turn`, tell the person. See [Waiting list for a full team](#waiting-list-for-a-full-team) |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `costs_changed` | Something changed in the [list of costs](#shared-costs) `list_id` | Load it again if it is shown, and the lists of the channel too. On a `404`, the person is not on it any more |
+| `cost_list_asked` | Someone asked the person to join the list of costs `list_id` in `channel_id` in `server_id` | Load the lists of the channel again |
 | `ai_questions` | All `questions` that wait for [the AI](#the-hosts-own-ai) in `channel_id` of `server_id` as they are now | Replace what it showed before |
 | `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
@@ -5259,6 +5588,7 @@ a `resync` instead. The server then sends:
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
+| `world_notices_changed` | There is something new about a [world](#shared-worlds) that the person has or had, or they saw it on any device | Load `GET /me/world-notices` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `welcome_seen` | The person saw the message of the day in `server_id`, or finished its welcome page, on any device | Load the [welcome](#welcome-page-and-message-of-the-day) of that server again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
@@ -5286,7 +5616,7 @@ a `resync` instead. The server then sends:
 | `decisions_changed` | `channel_id` | Load the [decisions](#decisions) again if those of the channel are shown |
 | `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
 | `incident_changed` | `channel_id`, `incident_id` | Load what [broke](#something-broke) again if the channel shows: its timeline, and who is in charge |
-| `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, look, picture, banner, join sound, status, `about` or [badge](#badges) that they show, or changed what they [can help with](#who-can-help-with-what). Load the members again, and their profile and the list of who can help if they are open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again, and its events |
 | `planned_events_changed` | | Load the [events](#events) again |
 | `emoji_changed` | | Load the [emoji](#emoji) of the server again |
@@ -5697,11 +6027,12 @@ nobody else, not even the person themselves:
 | Game clubs started, changed or ended by one person | 10, then 1 every 20 seconds |
 | Joining and leaving game clubs, finishing parts and opening talks by one person, together | 40, then 1 a second |
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
+| Changes to [shared costs](#shared-costs) by one person. Leaving, taking someone off and deleting a list always work | 30, then 1 every 2 seconds |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Quotes saved or typed by one person, together | 10, then 1 every 20 seconds |
 | Pokes by one person | 10, then 1 every 5 seconds |
-| Rounds and predictions started by one person, together | 5, then 1 every 20 seconds |
-| Answers to rounds, spins, moves in games, guesses, and closing or settling predictions by one person, together | 20, then 1 a second |
+| Rounds, predictions and waiting lists started by one person, together | 5, then 1 every 20 seconds |
+| Answers to rounds, spins, moves in games, guesses, closing or settling predictions, and changes to a waiting list by one person, together | 20, then 1 a second |
 | Pokes from one person to another | 3, then 1 every 20 seconds |
 | Dice rolled by one person | 30, then 1 a second |
 | Changes to the game master and the turns by one person | 30, then 1 a second |
@@ -5719,7 +6050,7 @@ nobody else, not even the person themselves:
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Pictures sent by one person for the backgrounds of channels | 10, then 1 a minute |
 | Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
-| Changes to the game shelf by one person | 30, then 1 every 2 seconds |
+| Changes to the game shelf and its worlds by one person, with taking them and giving them back | 30, then 1 every 2 seconds |
 | Searches, with filtered lists of files and links, and questions about who could read a section, by one person | 10, then 1 a second |
 | Questions to the AI by one person | 20 an hour, and one waiting |
 | Questions to the AI on the whole machine | One at a time, and 20 waiting |

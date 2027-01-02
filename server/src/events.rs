@@ -131,6 +131,19 @@ pub enum Personal {
     TaskSeen {
         task_id: Uuid,
     },
+    /// Someone asked the person to join a list of shared costs. Never says what is on it.
+    CostListAsked {
+        server_id: Uuid,
+        channel_id: Uuid,
+        list_id: Uuid,
+    },
+    /// Something about a list of shared costs that the person is on, was on, or was asked to
+    /// join. This must not become an `Event`: its number would show others that there is one.
+    CostsChanged {
+        server_id: Uuid,
+        channel_id: Uuid,
+        list_id: Uuid,
+    },
     /// Something broke, and the person should know. Goes to whoever has the role or was put in
     /// charge.
     IncidentOpened {
@@ -215,6 +228,8 @@ pub enum Personal {
     ShelfChanged {
         server_id: Uuid,
     },
+    /// What the person has to hear about worlds that they had: see `shelf::world_notices`.
+    WorldNoticesChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -233,7 +248,7 @@ pub enum Event {
     MemberJoined(Uuid),
     MemberLeft(Uuid),
     /// A new display name, look, picture, banner, join sound, status, text about themselves
-    /// or badge that they show.
+    /// or badge that they show, or what they can help with.
     MemberUpdated(Uuid),
     /// Everything that someone wrote here was erased. Apps get a `resync` instead.
     AccountDeleted,
@@ -555,7 +570,7 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND board_id IS NULL
                  AND NOT sent_direct
-                 AND section_id IS NULL
+                 AND section_id IS NULL AND NOT is_save
                  AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
              LIMIT 5000 FOR UPDATE SKIP LOCKED))",
         // What was taken off the game shelf, and what it said before. The same 30 days as in

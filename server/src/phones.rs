@@ -25,7 +25,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
-    clubs,
+    clubs, costs,
     direct::{self, News},
     error::Result,
     events::{self, Personal, Wake},
@@ -37,7 +37,7 @@ use crate::{
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, players, spots, stand_ins, tasks,
+    planned, players, shelf, spots, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -90,12 +90,18 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// Lists of shared costs that others asked the person to join. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    costs: Vec<costs::Notice>,
     /// What broke, where the person should know. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     incidents: Vec<incidents::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
+    /// About worlds that the person has or had. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    worlds: Vec<shelf::WorldNotice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -371,12 +377,17 @@ impl Phone {
             Personal::ThreadFollowed { .. }
             | Personal::EventNews
             | Personal::TaskGiven { .. }
+            | Personal::CostListAsked { .. }
             | Personal::StandInsChanged { .. }
+            | Personal::WorldNoticesChanged
             | Personal::IncidentOpened { .. } => true,
             Personal::IncidentSeen { incident_id } => {
                 self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
             }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
+            Personal::CostsChanged { list_id, .. } => {
+                self.shown.costs.iter().any(|notice| notice.list_id == list_id)
+            }
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
             | Personal::CallUnmuted { .. }
@@ -442,8 +453,10 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            costs: costs::notices(&mut db, user_id).await?,
             incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
+            worlds: shelf::world_notices_for_phone(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

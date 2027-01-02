@@ -47,6 +47,7 @@ mod call_lines;
 mod call_signs;
 mod calls;
 mod cameras;
+mod can_help;
 mod catch_up;
 pub mod celebrations;
 mod certificates;
@@ -57,6 +58,7 @@ mod clubs;
 mod color;
 pub mod config;
 mod copies;
+mod costs;
 mod counters;
 mod decisions;
 pub mod deletion;
@@ -78,6 +80,7 @@ mod gif;
 mod gifs;
 mod guests;
 pub mod health;
+mod history;
 mod home_screen;
 mod incidents;
 mod invites;
@@ -173,6 +176,7 @@ pub mod version;
 mod videos;
 mod voice;
 mod voice_state;
+mod waiting;
 mod wall;
 mod welcome;
 mod wheel;
@@ -236,6 +240,7 @@ pub struct Shared {
     rounds: rounds::Rounds,
     predictions: predictions::Predictions,
     tables: table::Tables,
+    waiting_lists: waiting::WaitingLists,
     signs: call_signs::Signs,
     lines: call_lines::Lines,
     knocks: knocks::Knocks,
@@ -277,6 +282,7 @@ impl App {
             rounds: rounds::Rounds::default(),
             predictions: predictions::Predictions::default(),
             tables: table::Tables::default(),
+            waiting_lists: waiting::WaitingLists::default(),
             signs: call_signs::Signs::default(),
             lines: call_lines::Lines::default(),
             knocks: knocks::Knocks::default(),
@@ -383,7 +389,9 @@ pub async fn serve(
     background.spawn(players::watch(app.clone()));
     background.spawn(game_votes::watch(app.clone()));
     background.spawn(table::watch(app.clone()));
+    background.spawn(waiting::watch(app.clone()));
     background.spawn(counters::watch(app.clone()));
+    background.spawn(costs::watch(app.clone()));
     background.spawn(own_login::renewals::watch(app.clone()));
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
@@ -391,6 +399,7 @@ pub async fn serve(
     background.spawn(celebrations::watch(app.clone()));
     background.spawn(ai::watch(app.clone()));
     background.spawn(game_news::watch(app.clone()));
+    background.spawn(shelf::remind(app.db.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -542,6 +551,8 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/games/compare", post(shared_games::compare))
         .route("/servers/{server}/members/{user}", delete(members::remove))
         .route("/servers/{server}/members/{user}/poke", post(pokes::send))
+        .route("/servers/{server}/can-help", get(can_help::list).put(can_help::set))
+        .route("/servers/{server}/members/{user}/can-help/{topic}", delete(can_help::remove))
         .route(
             "/servers/{server}/members/{user}/roles/{role}",
             put(roles::give).delete(roles::take),
@@ -557,6 +568,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/history/{user}", get(history::show))
         .route("/servers/{server}/reports", get(handling::list).post(reports::send))
         .route("/servers/{server}/reports/sent", get(reports::list_sent))
         .route("/servers/{server}/reports/readers", get(reports::readers))
@@ -737,6 +749,19 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/table/turns", put(table::set_turns))
         .route("/channels/{channel}/table/turns/next", post(table::next_turn))
         .route(
+            "/channels/{channel}/waiting-list",
+            get(waiting::get).post(waiting::start).patch(waiting::resize).delete(waiting::end),
+        )
+        .route("/channels/{channel}/waiting-list/me", put(waiting::join).delete(waiting::leave))
+        .route(
+            "/channels/{channel}/waiting-list/me/sit-out",
+            put(waiting::sit_out).delete(waiting::come_back),
+        )
+        .route("/channels/{channel}/waiting-list/me/in", put(waiting::answer))
+        .route("/channels/{channel}/waiting-list/round-over", post(waiting::end_round))
+        .route("/channels/{channel}/waiting-list/take-back", post(waiting::take_back))
+        .route("/channels/{channel}/waiting-list/people/{user}/replace", post(waiting::replace))
+        .route(
             "/channels/{channel}/call/hand",
             put(call_signs::raise_hand).delete(call_signs::lower_hand),
         )
@@ -817,6 +842,17 @@ fn router(app: App) -> Router {
         .route("/tasks/{task}", get(tasks::show).patch(tasks::update).delete(tasks::remove))
         .route("/tasks/{task}/seen", put(tasks::mark_seen))
         .route("/me/tasks", get(tasks::mine))
+        .route("/channels/{channel}/costs", get(costs::list).post(costs::create))
+        .route("/costs/{list}", get(costs::show).patch(costs::rename).delete(costs::delete))
+        .route("/costs/{list}/join", put(costs::join))
+        .route("/costs/{list}/people/{user}", put(costs::ask).delete(costs::take_off))
+        .route("/costs/{list}/let-go", post(costs::let_go))
+        .route("/costs/{list}/entries", get(costs::entries).post(costs::add))
+        .route("/costs/{list}/entries/{entry}", put(costs::update).delete(costs::remove))
+        .route("/costs/{list}/entries/{entry}/objection", put(costs::object).delete(costs::agree))
+        .route("/costs/{list}/payments", get(costs::payments).post(costs::pay))
+        .route("/costs/{list}/payments/{payment}", delete(costs::remove_payment))
+        .route("/costs/{list}/payments/{payment}/received", put(costs::receive))
         .route("/messages/{message}/quote", put(quotes::save))
         .route("/servers/{server}/quotes", get(quotes::list).post(quotes::create))
         .route("/servers/{server}/quotes/random", get(quotes::random))
@@ -931,6 +967,19 @@ fn router(app: App) -> Router {
         .route("/shelf/sections/{section}/restore", post(shelf::restore_section))
         .route("/shelf/sections/{section}/versions", get(shelf::versions))
         .route("/shelf/versions/{version}", get(shelf::version))
+        .route("/shelf/games/{game}/worlds", post(shelf::add_world))
+        .route(
+            "/shelf/worlds/{world}",
+            get(shelf::show_world).patch(shelf::update_world).delete(shelf::delete_world),
+        )
+        .route("/shelf/worlds/{world}/take", post(shelf::take_world))
+        .route("/shelf/worlds/{world}/files", post(shelf::announce_save))
+        .route("/shelf/worlds/{world}/give-back", post(shelf::give_back_world))
+        .route("/shelf/worlds/{world}/copies", post(shelf::keep_copy))
+        .route("/shelf/worlds/{world}/release", post(shelf::release_world))
+        .route("/shelf/saves/{save}/newest", post(shelf::make_newest))
+        .route("/me/world-notices", get(shelf::world_notices))
+        .route("/me/world-notices/{world}/seen", put(shelf::saw_world_notice))
         .route("/live", get(live::connect))
         .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))
