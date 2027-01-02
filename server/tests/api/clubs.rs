@@ -938,3 +938,33 @@ async fn nobody_can_quote_from_a_talk_or_what_is_only_for_older_apps(db: PgPool)
     let quotes = s.bob.get(&format!("/servers/{}/quotes", s.id)).await.ok(200);
     assert!(!quotes.to_string().contains("dragon"), "{quotes}");
 }
+
+#[sqlx::test]
+async fn nobody_sees_or_clears_a_file_of_a_closed_talk_to_make_space(db: PgPool) {
+    let s = Scene::new(db).await;
+    let cat = s.more(&["cat"]).await.pop().unwrap();
+    s.ann.give_role(&s.id, &s.bob, json!(["manage_messages"])).await;
+    let club = s.start().await;
+    let file = cat.announce(&s.channel, "dragon.png", 5).await;
+    assert_eq!(cat.upload(&file, b"hello".to_vec()).await, 204);
+    let said = json!({ "club_part_id": club.parts[0], "file_ids": [file] });
+    let root = cat.post_message(&s.channel, said).await.ok(201)["thread_root_id"].clone();
+
+    let path = format!("/servers/{}/space", s.id);
+    let found = async || {
+        let all = json!({ "larger_than": 0, "older_than": 0 });
+        let files = s.bob.post(&format!("{path}/files"), all).await.ok(200)["files"].clone();
+        let now = s.bob.get(&path).await.ok(200);
+        let lists = ["channels", "people", "kinds"].map(|list| now[list].as_array().unwrap().len());
+        (files.as_array().unwrap().len(), now["files"].clone(), lists)
+    };
+    let clear = async || {
+        let body = json!({ "file_ids": [file], "pinned_file_ids": [file] });
+        s.bob.post(&format!("{path}/clearings"), body).await.ok(200)["files"].clone()
+    };
+    assert_eq!(found().await, (0, json!(0), [0, 0, 0]));
+    assert_eq!(clear().await, 0);
+    open(&s.bob, &root, true).await.ok(204);
+    assert_eq!(found().await, (1, json!(1), [1, 1, 1]));
+    assert_eq!(clear().await, 1);
+}

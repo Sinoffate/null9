@@ -334,6 +334,10 @@ without the switch "Try what comes after 0.5.0", which
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
   the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
   is removed there is out of Null9 within an hour, with Authelia within a day.
+- **See what takes up space, and clear old large files.** "What takes up space" is behind "Server" in the
+  server settings, for whoever may delete messages. It lists the files before anything goes, leaves out
+  pinned ones and the photo wall, and can bring files back for 7 days. The messages stay. "Health" shows how much each
+  server on the machine takes, without the names of files.
 
 ## Memories
 

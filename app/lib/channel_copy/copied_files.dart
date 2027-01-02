@@ -200,7 +200,7 @@ String folderName(String channel, DateTime day) =>
     '${_shortened(_plainName(channel), 60)}, ${dayInWords(day, withYear: true)}';
 
 /// Why a file is not in the copy.
-enum WhyMissing { tooLarge, gone, unreadable }
+enum WhyMissing { tooLarge, cleared, gone, unreadable }
 
 /// What became of a file. One that nothing is known of was not reached yet.
 @immutable

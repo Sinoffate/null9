@@ -242,6 +242,7 @@ class ServerDetails extends ServerSummary {
     this.cameraLimits,
     this.hasTasks = false,
     this.hasSharedList = false,
+    this.hasClearing = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
@@ -299,6 +300,7 @@ class ServerDetails extends ServerSummary {
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
       hasSharedList = json['has_shared_list'] as bool? ?? false,
+      hasClearing = json['has_clearing'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
@@ -417,6 +419,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to list the files and links of a channel.
   final bool hasSharedList;
+
+  /// Whether it shows what takes up space, and can clear old files. False on an older one.
+  final bool hasClearing;
 
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
@@ -558,6 +563,7 @@ class ServerDetails extends ServerSummary {
     hasCelebrations: hasCelebrations,
     ai: ai,
     hasSharedList: hasSharedList,
+    hasClearing: hasClearing,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
@@ -1159,6 +1165,7 @@ class SharedFile {
     this.hasWords = false,
     this.loadBy,
     this.isGone = false,
+    this.isCleared = false,
   });
 
   SharedFile.fromJson(Json json)
@@ -1167,7 +1174,8 @@ class SharedFile {
       size = json['size'] as int,
       hasWords = json['has_words'] as bool? ?? false,
       loadBy = null,
-      isGone = false;
+      isGone = false,
+      isCleared = json['cleared'] as bool? ?? false;
 
   final String id;
 
@@ -1185,6 +1193,9 @@ class SharedFile {
 
   /// Whether nobody can give it to this device any more.
   final bool isGone;
+
+  /// Someone cleared it to save space, so it can't be loaded.
+  final bool isCleared;
 }
 
 /// How a person can count.
@@ -1933,6 +1944,10 @@ enum SharedKind {
 
   const SharedKind(this.id);
 
+  /// A kind that only a newer server knows is one of the other files.
+  static SharedKind of(Object? id) =>
+      values.firstWhere((kind) => kind.id == id, orElse: () => files);
+
   /// As the server calls it.
   final String id;
 }
@@ -1983,6 +1998,162 @@ class SharedBy {
 
   final String id;
   final String name;
+}
+
+/// How many files, and what they take together in bytes.
+class FilesTotal {
+  const FilesTotal(this.files, this.size);
+
+  FilesTotal.fromJson(Json json)
+    : files = json['files'] as int,
+      size = json['size'] as int;
+
+  final int files;
+  final int size;
+}
+
+/// What takes up space in the channels where the person may delete messages. Each list has the
+/// largest first.
+class ServerSpace {
+  const ServerSpace({
+    required this.total,
+    this.channels = const [],
+    this.people = const [],
+    this.kinds = const [],
+    this.cleared = const [],
+  });
+
+  ServerSpace.fromJson(Json json)
+    : total = FilesTotal.fromJson(json),
+      channels = listOf(
+        json['channels'],
+        (json) => (json['channel_id'] as String, FilesTotal.fromJson(json)),
+      ),
+      people = listOf(
+        json['people'],
+        (json) => (json['name'] as String, FilesTotal.fromJson(json)),
+      ),
+      kinds = listOf(
+        json['kinds'],
+        (json) => (SharedKind.of(json['kind']), FilesTotal.fromJson(json)),
+      ),
+      cleared = listOf(json['cleared'], Clearing.fromJson);
+
+  final FilesTotal total;
+
+  /// By the id of the channel.
+  final List<(String, FilesTotal)> channels;
+
+  /// By name.
+  final List<(String, FilesTotal)> people;
+  final List<(SharedKind, FilesTotal)> kinds;
+
+  /// What can still be brought back, the newest first.
+  final List<Clearing> cleared;
+}
+
+/// Files that someone cleared at once.
+class Clearing {
+  const Clearing({
+    required this.id,
+    required this.byId,
+    required this.byName,
+    required this.at,
+    required this.until,
+    required this.total,
+  });
+
+  Clearing.fromJson(Json json)
+    : id = json['id'] as String,
+      byId = json['cleared_by'] as String,
+      byName = json['cleared_by_name'] as String,
+      at = DateTime.parse(json['cleared_at'] as String),
+      until = DateTime.parse(json['until'] as String),
+      total = FilesTotal.fromJson(json);
+
+  final String id;
+  final String byId;
+  final String byName;
+  final DateTime at;
+
+  /// Until then the files can come back.
+  final DateTime until;
+  final FilesTotal total;
+}
+
+/// A file that could be cleared.
+class OldFile {
+  const OldFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.channelId,
+    required this.authorName,
+    required this.sentAt,
+    this.isPinned = false,
+  });
+
+  OldFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int,
+      channelId = json['channel_id'] as String,
+      authorName = json['author_name'] as String,
+      sentAt = DateTime.parse(json['sent_at'] as String),
+      isPinned = json['pinned'] as bool;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+  final int size;
+  final String channelId;
+  final String authorName;
+  final DateTime sentAt;
+  final bool isPinned;
+}
+
+/// What files take on the whole machine, for whoever runs it. It has no names of files.
+class MachineSpace {
+  const MachineSpace({
+    required this.size,
+    required this.most,
+    required this.servers,
+    required this.private,
+    required this.cleared,
+    this.clearedServers = 0,
+    this.upTo,
+  });
+
+  MachineSpace.fromJson(Json json)
+    : size = json['size'] as int,
+      most = json['most'] as int,
+      servers = listOf(
+        json['servers'],
+        (json) => (json['name'] as String, FilesTotal.fromJson(json)),
+      ),
+      private = FilesTotal.fromJson(json['private'] as Json),
+      cleared = FilesTotal.fromJson(json['cleared'] as Json),
+      clearedServers = (json['cleared'] as Json)['servers'] as int,
+      upTo = (json['cleared'] as Json)['up_to'] as String?;
+
+  final int size;
+
+  /// The most that all files may take.
+  final int most;
+
+  /// By name, the largest first.
+  final List<(String, FilesTotal)> servers;
+
+  /// Files in private messages.
+  final FilesTotal private;
+  final FilesTotal cleared;
+
+  /// On how many servers something is cleared.
+  final int clearedServers;
+
+  /// The newest clearing. What came after it is not freed with it.
+  final String? upTo;
 }
 
 class MessagePage {
