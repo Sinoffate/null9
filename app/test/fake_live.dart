@@ -143,6 +143,13 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
       'marked_by_name': mark.markedByName,
       'replaced_by': mark.replacedBy,
     },
+  if (message.news case final news?)
+    'game_news': {
+      'app_id': news.appId,
+      'name': news.name,
+      'title': news.title,
+      'link': news.link,
+    },
   if (message.poll case final poll?)
     'poll': {
       'question': poll.question,

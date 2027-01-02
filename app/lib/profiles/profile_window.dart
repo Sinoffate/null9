@@ -18,6 +18,8 @@ import '../status/person_status.dart';
 import '../status/status_look.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
+import 'banner.dart';
+import 'person_name.dart';
 import 'person_picture.dart';
 
 /// Whether there is something to show about this person: they are on the server on screen.
@@ -96,99 +98,125 @@ class _ProfileWindowState extends State<ProfileWindow> {
       final username = _profile?.username ?? session.memberOf(userId)?.username;
       final roles = session.rolesOf(userId);
       final status = session.statusOf(userId);
+      final banner = ProfileScope.of(context)?.showsBanners ?? false
+          ? session.bannerOf(userId)
+          : null;
+      final picture = WithStatusSign(
+        availability: status.availability,
+        size: BannerHeader.pictureSize,
+        back: palette.panel,
+        child: PersonPicture(
+          id: userId,
+          name: name,
+          size: BannerHeader.pictureSize,
+          isLarge: true,
+        ),
+      );
+      final words = [
+        Semantics(
+          header: true,
+          child: PersonName(
+            isMe ? '$name (you)' : name,
+            id: userId,
+            style: palette.heading(20),
+            roleColour: palette.roleOnMain(session.colourRoleOf(userId)?.color),
+          ),
+        ),
+        // Nobody else can have it, unlike the name and the picture.
+        if (username != null && !(isMe && StreamerScope.hidesDetails(context)))
+          Text('@$username', style: muted),
+        if (status.availability != Availability.online)
+          Row(
+            spacing: 8,
+            children: [
+              Icon(availabilityIcon(status.availability), size: 18),
+              Flexible(
+                child: Text(
+                  status.availability.title,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+      ];
+      final header = banner == null
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: [
+                picture,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: words,
+                  ),
+                ),
+              ],
+            )
+          : BannerHeader(
+              banner: ProfileBanner(BannerImage(session.banners, banner)),
+              picture: picture,
+              words: words,
+              onClose: () => Navigator.pop(context),
+            );
+      final rest = [
+        if (status.line.isNotEmpty) StatusPanel(status: status),
+        if (session.activityOf(userId) case final activity?)
+          ActivityPanel(activity: activity),
+        if (_profile case Profile(:final about) when about.isNotEmpty)
+          SelectableText(about, style: const TextStyle(fontSize: 16)),
+        if (_problem case final problem?)
+          // An older server has no profiles, and that is no problem.
+          if (problem.problem != ApiProblem.notFound)
+            Note(
+              text: problem.message,
+              isBelow: true,
+              action: OutlinedButton(
+                onPressed: _load,
+                child: const Text('Try again'),
+              ),
+            ),
+        if (roles.isNotEmpty)
+          Text(
+            '${roles.length == 1 ? 'Role' : 'Roles'}: '
+            '${[for (final role in roles) role.name].join(', ')}',
+            style: muted,
+          ),
+        if (session.triesLater)
+          BadgesOnProfile(session: session, userId: userId),
+        if (isMe)
+          Text(
+            session.triesLater
+                ? 'You can change your profile in the settings, under Profile.'
+                : 'You can change your profile in the settings, under Account.',
+            style: muted,
+          ),
+      ];
       return AlertDialog(
         scrollable: true,
+        // The banner goes from one edge to the other.
+        contentPadding: banner == null ? null : EdgeInsets.zero,
+        clipBehavior: banner == null ? Clip.none : Clip.antiAlias,
         content: SizedBox(
-          width: 360,
+          width: banner == null ? 360 : 360 + BannerHeader.inset * 2,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  WithStatusSign(
-                    availability: status.availability,
-                    size: 96,
-                    back: palette.panel,
-                    child: PersonPicture(
-                      id: userId,
-                      name: name,
-                      size: 96,
-                      isLarge: true,
-                    ),
+              header,
+              if (banner == null)
+                ...rest
+              else if (rest.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: BannerHeader.inset,
                   ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            isMe ? '$name (you)' : name,
-                            style: palette.heading(
-                              20,
-                              colour: palette.roleOnMain(
-                                session.colourRoleOf(userId)?.color,
-                              ),
-                            ),
-                          ),
-                        ),
-                        // Nobody else can have it, unlike the name and the picture.
-                        if (username != null &&
-                            !(isMe && StreamerScope.hidesDetails(context)))
-                          Text('@$username', style: muted),
-                        if (status.availability != Availability.online)
-                          Row(
-                            spacing: 8,
-                            children: [
-                              Icon(
-                                availabilityIcon(status.availability),
-                                size: 18,
-                              ),
-                              Flexible(
-                                child: Text(
-                                  status.availability.title,
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
+                    children: rest,
                   ),
-                ],
-              ),
-              if (status.line.isNotEmpty) StatusPanel(status: status),
-              if (session.activityOf(userId) case final activity?)
-                ActivityPanel(activity: activity),
-              if (_profile case Profile(:final about) when about.isNotEmpty)
-                SelectableText(about, style: const TextStyle(fontSize: 16)),
-              if (_problem case final problem?)
-                // An older server has no profiles, and that is no problem.
-                if (problem.problem != ApiProblem.notFound)
-                  Note(
-                    text: problem.message,
-                    isBelow: true,
-                    action: OutlinedButton(
-                      onPressed: _load,
-                      child: const Text('Try again'),
-                    ),
-                  ),
-              if (roles.isNotEmpty)
-                Text(
-                  '${roles.length == 1 ? 'Role' : 'Roles'}: '
-                  '${[for (final role in roles) role.name].join(', ')}',
-                  style: muted,
-                ),
-              if (session.triesLater)
-                BadgesOnProfile(session: session, userId: userId),
-              if (isMe)
-                Text(
-                  'You can change your profile in the settings, under Account.',
-                  style: muted,
                 ),
             ],
           ),
@@ -247,10 +275,11 @@ class _ProfileWindowState extends State<ProfileWindow> {
               ),
               child: const Text('Report…'),
             ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
+          if (banner == null)
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
         ],
       );
     },

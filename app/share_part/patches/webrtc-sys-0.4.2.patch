@@ -48,3 +48,226 @@
  #[cfg(target_os = "android")]
  pub mod android;
  pub mod apm;
+--- a/include/livekit/encoded_video_frame_buffer.h
++++ b/include/livekit/encoded_video_frame_buffer.h
+@@ -20,6 +20,7 @@
+ #include <cstdint>
+ #include <memory>
+ #include <mutex>
++#include <utility>
+ 
+ #include "api/video/encoded_image.h"
+ #include "api/video/video_frame_buffer.h"
+@@ -108,6 +109,21 @@
+     sequence_number_ = sequence_number;
+   }
+ 
++  // Null9: the same picture in a smaller size, for the lower layer of a track that has two.
++  // `light` may be missing, and then that layer skips this picture. The flag is there anyway,
++  // so that the layer can still ask for a keyframe. Set before anything else sees the buffer.
++  void set_light(webrtc::scoped_refptr<EncodedVideoFrameBuffer> light,
++                 std::shared_ptr<std::atomic<bool>> keyframe_request_flag) {
++    light_ = std::move(light);
++    light_keyframe_request_flag_ = std::move(keyframe_request_flag);
++  }
++  EncodedVideoFrameBuffer* light() const { return light_.get(); }
++  void request_light_keyframe() const {
++    if (light_keyframe_request_flag_) {
++      light_keyframe_request_flag_->store(true, std::memory_order_relaxed);
++    }
++  }
++
+   // Asks the capture side to produce a keyframe (e.g. on PLI/FIR).
+   void request_keyframe() const;
+ 
+@@ -127,6 +143,8 @@
+   std::shared_ptr<EncodedRateControlState> rate_control_state_;
+   const void* stream_id_ = nullptr;
+   uint64_t sequence_number_ = 0;
++  webrtc::scoped_refptr<EncodedVideoFrameBuffer> light_;
++  std::shared_ptr<std::atomic<bool>> light_keyframe_request_flag_;
+ };
+ 
+ }  // namespace livekit
+--- a/include/livekit/video_track.h
++++ b/include/livekit/video_track.h
+@@ -116,6 +116,14 @@
+         const {
+       return rate_control_state_;
+     }
++    // Null9: the same two for the smaller of two sizes.
++    std::shared_ptr<std::atomic<bool>> light_keyframe_request_flag() const {
++      return light_keyframe_request_flag_;
++    }
++    std::shared_ptr<livekit::EncodedRateControlState> light_rate_control_state()
++        const {
++      return light_rate_control_state_;
++    }
+ 
+    private:
+     mutable webrtc::Mutex mutex_;
+@@ -128,6 +136,11 @@
+         std::make_shared<std::atomic<bool>>(false);
+     std::shared_ptr<livekit::EncodedRateControlState> rate_control_state_ =
+         std::make_shared<livekit::EncodedRateControlState>();
++    std::shared_ptr<std::atomic<bool>> light_keyframe_request_flag_ =
++        std::make_shared<std::atomic<bool>>(false);
++    std::shared_ptr<livekit::EncodedRateControlState> light_rate_control_state_ =
++        std::make_shared<livekit::EncodedRateControlState>();
++    uint64_t light_sequence_number_ = 0;
+     // Numbers encoded frames in delivery order; guarded by `mutex_`.
+     uint64_t encoded_sequence_number_ = 0;
+     bool is_screencast_;
+@@ -148,6 +161,19 @@
+                              rust::Slice<const uint8_t> payload,
+                              const FrameMetadata& frame_metadata) const;
+ 
++  // Null9: one picture in two sizes. An empty `light` payload means that there is only the
++  // large one this time.
++  bool capture_encoded_pair(int width,
++                            int height,
++                            const EncodedVideoFrameData& frame,
++                            rust::Slice<const uint8_t> payload,
++                            int light_width,
++                            int light_height,
++                            const EncodedVideoFrameData& light,
++                            rust::Slice<const uint8_t> light_payload) const;
++  bool take_light_keyframe_request() const;
++  EncodedRateControlRequest take_light_rate_control_request() const;
++
+   // Returns and clears the pending upstream keyframe request raised by the
+   // pass-through encoder (PLI/FIR or post-reconfigure). Poll from the
+   // capture loop.
+--- a/src/passthrough_video_encoder.cpp
++++ b/src/passthrough_video_encoder.cpp
+@@ -234,6 +234,26 @@
+       return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
+     }
+ 
++    const bool keyframe_requested =
++        frame_types != nullptr &&
++        std::any_of(frame_types->begin(), frame_types->end(),
++                    [](VideoFrameType type) {
++                      return type == VideoFrameType::kVideoFrameKey;
++                    });
++
++    // Null9: with two layers, each has an encoder of its own, and both get the same buffer. The
++    // lower layer is the one that WebRTC wants to be clearly smaller than the picture.
++    if (codec_.height * 8 <= encoded_buffer->height() * 7) {
++      EncodedVideoFrameBuffer* light = encoded_buffer->light();
++      if (!light) {
++        if (keyframe_requested) {
++          encoded_buffer->request_light_keyframe();
++        }
++        return WEBRTC_VIDEO_CODEC_OK;
++      }
++      encoded_buffer = light;
++    }
++
+     if (CodecTypeFromBuffer(encoded_buffer->codec()) != codec_type_) {
+       RTC_LOG(LS_ERROR)
+           << "PassthroughVideoEncoder frame codec does not match sender codec";
+@@ -246,12 +266,6 @@
+     // A pass-through cannot synthesize the keyframe the RTP layer wants
+     // (PLI/FIR, late subscriber, reconfiguration); forward the request to
+     // the capture source so the upstream encoder can produce an IDR.
+-    const bool keyframe_requested =
+-        frame_types != nullptr &&
+-        std::any_of(frame_types->begin(), frame_types->end(),
+-                    [](VideoFrameType type) {
+-                      return type == VideoFrameType::kVideoFrameKey;
+-                    });
+     if (keyframe_requested && !is_keyframe) {
+       encoded_buffer->request_keyframe();
+     }
+--- a/src/video_track.cpp
++++ b/src/video_track.cpp
+@@ -202,6 +202,10 @@
+     // Numbered under `mutex_`, which also serializes OnFrame, so the
+     // pass-through encoder sees the numbers in delivery order.
+     encoded->set_stream_position(this, encoded_sequence_number_++);
++    // Null9: numbered on its own, so that the lower layer notices only its own gaps.
++    if (auto* light = encoded->light()) {
++      light->set_stream_position(this, light_sequence_number_++);
++    }
+     if (packet_trailer_handler_) {
+       packet_trailer_handler_->emit_publish_timing(
+           VideoPublishTimingStage::EncoderUpload,
+@@ -301,6 +305,54 @@
+   return source_->on_captured_frame(frame, frame_metadata);
+ }
+ 
++bool VideoTrackSource::capture_encoded_pair(
++    int width,
++    int height,
++    const EncodedVideoFrameData& encoded_frame,
++    rust::Slice<const uint8_t> payload,
++    int light_width,
++    int light_height,
++    const EncodedVideoFrameData& light_frame,
++    rust::Slice<const uint8_t> light_payload) const {
++  auto buffer = webrtc::make_ref_counted<livekit::EncodedVideoFrameBuffer>(
++      width, height, ToNativeEncodedCodec(encoded_frame.codec),
++      ToNativeEncodedFrameType(encoded_frame.frame_type),
++      webrtc::EncodedImageBuffer::Create(payload.data(), payload.size()),
++      source_->keyframe_request_flag(), source_->rate_control_state());
++  webrtc::scoped_refptr<livekit::EncodedVideoFrameBuffer> light;
++  if (!light_payload.empty()) {
++    light = webrtc::make_ref_counted<livekit::EncodedVideoFrameBuffer>(
++        light_width, light_height, ToNativeEncodedCodec(light_frame.codec),
++        ToNativeEncodedFrameType(light_frame.frame_type),
++        webrtc::EncodedImageBuffer::Create(light_payload.data(),
++                                           light_payload.size()),
++        source_->light_keyframe_request_flag(),
++        source_->light_rate_control_state());
++  }
++  buffer->set_light(std::move(light), source_->light_keyframe_request_flag());
++
++  auto frame = webrtc::VideoFrame::Builder()
++                   .set_video_frame_buffer(std::move(buffer))
++                   .set_rotation(webrtc::kVideoRotation_0)
++                   .set_timestamp_us(encoded_frame.timestamp_us)
++                   .build();
++
++  return source_->on_captured_frame(frame, FrameMetadata{});
++}
++
++bool VideoTrackSource::take_light_keyframe_request() const {
++  return source_->light_keyframe_request_flag()->exchange(
++      false, std::memory_order_relaxed);
++}
++
++EncodedRateControlRequest VideoTrackSource::take_light_rate_control_request()
++    const {
++  auto request = source_->light_rate_control_state()->Take();
++  return EncodedRateControlRequest{request.has_request,
++                                   request.target_bitrate_bps,
++                                   request.framerate_fps};
++}
++
+ bool VideoTrackSource::take_keyframe_request() const {
+   return source_->keyframe_request_flag()->exchange(false,
+                                                     std::memory_order_relaxed);
+--- a/src/video_track.rs
++++ b/src/video_track.rs
+@@ -124,6 +124,20 @@
+             payload: &[u8],
+             frame_metadata: &FrameMetadata,
+         ) -> bool;
++        #[allow(clippy::too_many_arguments)]
++        fn capture_encoded_pair(
++            self: &VideoTrackSource,
++            width: i32,
++            height: i32,
++            frame: &EncodedVideoFrameData,
++            payload: &[u8],
++            light_width: i32,
++            light_height: i32,
++            light: &EncodedVideoFrameData,
++            light_payload: &[u8],
++        ) -> bool;
++        fn take_light_keyframe_request(self: &VideoTrackSource) -> bool;
++        fn take_light_rate_control_request(self: &VideoTrackSource) -> EncodedRateControlRequest;
+         fn take_keyframe_request(self: &VideoTrackSource) -> bool;
+         fn take_rate_control_request(self: &VideoTrackSource) -> EncodedRateControlRequest;
+         fn set_packet_trailer_handler(

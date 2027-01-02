@@ -11,9 +11,11 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
+import 'package:null9/terminal/terminal_socket.dart';
 
 final _bytes = base64Encode([1, 2, 3]);
 const _me = 'me:1';
@@ -86,7 +88,13 @@ class _Server implements WatchServer {
   @override
   Listenable get trustChanges => trust;
   @override
-  void send(Map<String, Object?> message) => sent.add(message['type']);
+  void send(Map<String, Object?> message) {
+    sent.add(message['type']);
+    if (message['type'] == 'watch_ask') asked.add(message['formats']);
+  }
+
+  /// The formats that each question named.
+  final asked = <Object?>[];
   @override
   CallDevices get devices => _Devices();
   @override
@@ -94,6 +102,10 @@ class _Server implements WatchServer {
   @override
   List<String> sharesOf(String channelId, String userId) =>
       shares[userId] ?? const [];
+  @override
+  List<String> terminalsOf(String channelId, String userId) => const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async => null;
   @override
   Map<String, String> streamsIn(String channelId) => streams;
   @override
@@ -127,6 +139,9 @@ class _Receiver implements ShareConnection {
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
+  bool isHeldBack = false;
+  @override
+  bool isPaused(Watch watch) => watches.contains(watch) && isHeldBack;
   @override
   bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
   bool isLoud = false;
@@ -250,6 +265,23 @@ void main() {
     expect(watching.state.value.watched, isEmpty);
   });
 
+  testWatching('asks for another format as soon as H.265 is off', (
+    tester,
+  ) async {
+    addTearDown(() => ShareFormat.h265Played.value = false);
+    ShareFormat.h265Played.value = true;
+    await open(tester);
+    expect(server.asked.single, contains('h265'));
+    ShareFormat.h265Played.value = false;
+    expect(server.asked, hasLength(2));
+    expect(server.asked.last ?? const <Object?>[], isNot(contains('h265')));
+    // So the H.265 that still comes in is gone, and the next picture is another track.
+    expect(alone['here']!.isClosed, isTrue);
+    welcome();
+    say('watch_sending', {'epoch': 1});
+    expect(shown().phase, WatchPhase.watching);
+  });
+
   testWatching('keeps the last seconds of a share only when asked', (
     tester,
   ) async {
@@ -288,6 +320,19 @@ void main() {
     server.streams = {'hills': 'g'};
     await open(tester);
     expect(shown().streamId, 'hills');
+  });
+
+  testWatching('says when the sharer paused the picture', (tester) async {
+    await open(tester);
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    expect((shown().isPausedBySharer, shown().isResting), (false, false));
+    there.isHeldBack = true;
+    pictureChanged();
+    expect((shown().isPausedBySharer, shown().isResting), (true, true));
+    there.isHeldBack = false;
+    pictureChanged();
+    expect(shown().isResting, isFalse);
   });
 
   testWatching('says when there is sound, and keeps its volume', (
@@ -557,6 +602,53 @@ void main() {
     expect(resting(), [true, false, false]);
   });
 
+  testWatching('lets every picture rest while the app is off the screen', (
+    tester,
+  ) async {
+    await openThree(tester);
+    final [first, second, _] = watching.state.value.watched;
+    List<bool> resting() => alone['here']!.resting;
+    watching
+      ..place(first.id, 'tile', const Size(1280, 720))
+      ..place(second.id, 'tile', const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    // A look at another app is over soon.
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 4));
+    watching.isOffScreen = false;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [false, false, true]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(resting(), [true, true, true]);
+    expect(server.sent, isNot(contains('watch_leave')));
+    // One that was closed meanwhile does not wake up with the others.
+    watching.place(second.id, 'tile', null);
+    expect(resting(), [true, true, true]);
+    watching.isOffScreen = false;
+    expect(resting(), [false, true, true]);
+  });
+
+  testWatching('a picture that first comes off the screen rests too', (
+    tester,
+  ) async {
+    watching.isOffScreen = true;
+    await open(tester);
+    final here = alone['here']!;
+    watching.place(
+      watching.state.value.watched.single.id,
+      'tile',
+      const Size(320, 180),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isFalse);
+    here.picture = _Picture();
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+  });
+
   testWatching('a share that is kept for clips never rests', (tester) async {
     await open(tester);
     final here = alone['here']!..picture = _Picture();
@@ -568,6 +660,10 @@ void main() {
     expect(here.resting, [false]);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [false]);
+    watching.isOffScreen = true;
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [false]);
+    watching.isOffScreen = false;
     watching.keep(share, isKept: false);
     await tester.pump(const Duration(seconds: 6));
     expect(here.resting, [true]);

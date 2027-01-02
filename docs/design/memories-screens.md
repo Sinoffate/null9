@@ -265,7 +265,8 @@ to a day and a month, without a year and without ever calling it a birthday, as 
   "birthday".
 - **The words** take 1 to 60 characters. They are needed, because a day without them would make people guess.
 - **Before it is added,** the window names the channel in which everyone will read it. If the person
-  can't see that channel, it says "one of its channels".
+  can't see that channel or may not write in it, the window says that the day won't be shown there, because the server leaves
+  their words out.
 
 ![One day, the menu, the server's setting, no days yet, no channel, not saved, 29 February, and an older app](desktop-celebration-states.png)
 

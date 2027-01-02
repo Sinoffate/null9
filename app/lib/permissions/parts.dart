@@ -26,8 +26,14 @@ Future<bool> attempt(
   BuildContext context,
   Session session,
   Future<void> Function() action,
+) => attemptWith(ScaffoldMessenger.of(context), session, action);
+
+/// The same, for what outlives the widget that starts it.
+Future<bool> attemptWith(
+  ScaffoldMessengerState messenger,
+  Session session,
+  Future<void> Function() action,
 ) async {
-  final messenger = ScaffoldMessenger.of(context);
   try {
     await action();
     await session.reload();

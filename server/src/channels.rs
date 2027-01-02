@@ -11,7 +11,9 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{self, Access, require_changes},
+    ai,
     auth::Caller,
+    backgrounds::{self, Background},
     color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
@@ -78,6 +80,9 @@ pub struct Channel {
     emoji: Option<String>,
     /// The color of its icon in the list.
     color: Option<Color>,
+    /// What stands behind its messages.
+    #[sqlx(skip)]
+    background: Option<Background>,
     /// How long everyone waits between two messages. 0 when slow mode is off.
     slow_mode_seconds: i32,
     /// How many seconds this person still has to wait before they can write here.
@@ -113,6 +118,9 @@ pub struct Channel {
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
     pub temporary: Option<Temporary>,
+    /// Set where the host's own AI is allowed.
+    #[sqlx(skip)]
+    ai: Option<ai::Allowed>,
     /// Set for the text channel of something broken. Left out otherwise.
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,7 +243,11 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
                  WHERE x.channel_id = c.id AND x.thread_root_id IS NULL AND x.seq > read.seq
                      -- A new stream makes nothing unread.
                      AND c.kind = 'text'
-                     AND x.deleted_at IS NULL AND x.author_id <> $2
+                     AND x.deleted_at IS NULL
+                     -- Nobody wrote the message that starts a talk of a game club.
+                     AND NOT x.is_talk
+                     -- The server's own lines are news to all but whoever caused them.
+                     AND coalesce(x.author_id, x.by_id) IS DISTINCT FROM $2
                  LIMIT 100) few) unread
          CROSS JOIN LATERAL (
              SELECT count(*) FROM (
@@ -250,12 +262,17 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
+    let mut backgrounds = backgrounds::among(&mut *db, &ids).await?;
     let mut incidents = incidents::among(&mut *db, access, &ids).await?;
     let mut pets = pets::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
+    let mut allowed = ai::allowed_in(&mut *db, &ids).await?;
     for channel in &mut channels {
+        let ai = allowed.iter().position(|ai| ai.channel_id == channel.id);
+        channel.ai = ai.map(|at| allowed.swap_remove(at));
         channel.pet = pets.remove(&channel.id);
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
+        channel.background = backgrounds.remove(&channel.id);
         channel.temporary = temporary.remove(&channel.id);
         channel.incident = incidents.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
@@ -482,6 +499,7 @@ pub async fn create(
         sound,
         emoji: None,
         color: None,
+        background: None,
         slow_mode_seconds: 0,
         slow_mode_wait: 0,
         allows_visitors: false,
@@ -496,6 +514,7 @@ pub async fn create(
         camera_stopped: false,
         removed: false,
         temporary,
+        ai: None,
         incident: None,
         pet: None,
     };
@@ -747,6 +766,40 @@ pub async fn remove(
     Ok(())
 }
 
+/// Fails if this person can't have another temporary channel now. Whoever calls this checks the
+/// permission, and locks the server first.
+pub async fn check_temporary(app: &App, db: &mut PgConnection, access: &Access) -> Result<()> {
+    require_room(db, access.server_id, 1).await?;
+    temporary::Create::default().check(app, db, access).await?;
+    app.limits.temporary_channel(access.user_id)
+}
+
+/// Makes a temporary channel for a game, as if this person had made it themselves. Call
+/// `check_temporary` first.
+pub async fn make_temporary(
+    db: &mut PgConnection,
+    access: &Access,
+    group_id: Uuid,
+    game: &str,
+) -> Result<Uuid> {
+    // As long as a name can be.
+    let name: String = game.chars().take(60).collect();
+    let new = New {
+        group_id: Some(group_id),
+        name: name.trim_end(),
+        topic: "",
+        position: i32::MAX,
+        kind: Kind::Voice,
+        sound: Sound::default(),
+    };
+    let id = new.insert(db, access.server_id).await?;
+    temporary::Create::default().save(db, id, access.user_id).await?;
+    new.entry(id).detail("temporary", true).add(db, access).await?;
+    place_roles::give_to_maker(db, access.server_id, id, access.user_id).await?;
+    events::emit(db, access.server_id, Event::ChannelsChanged).await?;
+    Ok(id)
+}
+
 /// Makes a temporary channel in the same group as another one, with the same sound. It
 /// belongs to nobody. Whoever calls this copies the overrides that the other one has.
 pub async fn insert_like(db: &mut PgConnection, id: Uuid, other: Uuid, name: &str) -> Result<()> {
@@ -790,6 +843,14 @@ async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind
             .fetch_one(db)
             .await?;
     Ok((row.kind, row.sound))
+}
+
+pub async fn kind(db: &mut PgConnection, channel_id: Uuid) -> Result<Kind> {
+    let kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(db)
+        .await?;
+    Ok(kind)
 }
 
 /// The server that a channel is in. It never changes.

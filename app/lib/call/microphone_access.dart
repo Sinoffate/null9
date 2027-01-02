@@ -30,6 +30,28 @@ abstract interface class MicrophoneAccess {
   Future<bool> openSettings();
 }
 
+/// A TV. While [onlyListens] says so, nobody is asked for a microphone and none is opened.
+class TvMicrophoneAccess implements MicrophoneAccess {
+  const TvMicrophoneAccess({
+    required this.onlyListens,
+    this.usual = const AndroidMicrophoneAccess(),
+  });
+
+  final bool Function() onlyListens;
+  final MicrophoneAccess usual;
+
+  @override
+  Future<MicrophoneProblem?> ask() async =>
+      onlyListens() ? MicrophoneProblem.listens : await usual.ask();
+
+  @override
+  Future<MicrophoneProblem?> look() async =>
+      onlyListens() ? MicrophoneProblem.listens : await usual.look();
+
+  @override
+  Future<bool> openSettings() => usual.openSettings();
+}
+
 class AndroidMicrophoneAccess implements MicrophoneAccess {
   const AndroidMicrophoneAccess();
 

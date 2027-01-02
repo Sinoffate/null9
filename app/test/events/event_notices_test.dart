@@ -343,7 +343,7 @@ void main() {
       await hear(notice('n1', streamer: 'Mako'));
       await hear(started('n2'));
       expect(system.visible, isEmpty);
-      StreamerMode.setTellingLive(device, isOn: true);
+      StreamerMode.setTellingNews(device, isOn: true);
       await hear(notice('n3', event: 'e2', streamer: 'Mako'));
       await hear(started('n4'));
       expect(
@@ -359,7 +359,7 @@ void main() {
       await hear(started('n5'));
       expect(notifications.liveNews.value.single.title, 'Someone is live');
       // A start that nobody was told of is no news hours later.
-      StreamerMode.setTellingLive(device, isOn: false);
+      StreamerMode.setTellingNews(device, isOn: false);
       isInFront = false;
       await hear(started('n6'));
       StreamerMode.setUse(device, StreamerModeUse.never);
@@ -369,7 +369,7 @@ void main() {
 
     test('takes names off the screen once streamer mode is on', () async {
       isInFront = false;
-      StreamerMode.setTellingLive(device, isOn: true);
+      StreamerMode.setTellingNews(device, isOn: true);
       StreamerMode.setHolding(device, isOn: false);
       await start();
       api.posted.add(stream());

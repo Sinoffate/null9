@@ -283,14 +283,14 @@ it take over, and remove this one: ./spare.sh add"
     # shellcheck disable=SC2086 # One word for each.
     [ -z "$helpers" ] || docker stop $helpers > /dev/null
     [ ! -e update/work ] || fail "an update began at the same moment"
-    dc --profile backups stop caddy livekit backup backup-check server > /dev/null 2>&1
+    stop caddy livekit backup backup-check server || fail "the server did not stop"
     # Would it look at the record? It has to say so, and then it stops again.
     start --no-deps server || fail "the server does not start with a number"
     group=$(in_spares -c "SELECT group_id FROM sign_of_life")
     if ! wait_until 60 in_charge || [ "$said_number $said_group" != "$number $group" ]; then
         fail "the server does not say that it is in charge as machine $number"
     fi
-    dc stop server > /dev/null 2>&1
+    stop server || fail "the server did not stop"
 
     echo "Writing the file."
     in_server sign-move "$new" < /dev/null > move/packing/record 2> spare/log || { cat spare/log >&2; fail "the record could not be signed"; }
@@ -418,6 +418,12 @@ undo() {
     echo "begun to open it, run ./move.sh cancel there."
 }
 
+# All of this server, also the programs of game-servers.sh, which are a project of their own.
+containers() {
+    docker ps -aq --filter "label=com.docker.compose.project=$project"
+    docker ps -aq --filter "label=com.docker.compose.project=$project-game-servers"
+}
+
 erase() {
     if [ ! -e move/erasing ]; then
         has_moved || fail "this server didn't move, so it is not erased"
@@ -437,13 +443,12 @@ is left of your server"
     # By their labels, because Docker Compose needs settings that may be gone already.
     helpers=$(helper)
     # shellcheck disable=SC2046,SC2086 # One word for each.
-    docker rm -f -v $helpers $(docker ps -aq --filter "label=com.docker.compose.project=$project") \
-        $(docker ps -aq --filter "label=com.docker.compose.project=$project-game-servers") > /dev/null 2>&1 || true
+    docker rm -f -v $helpers $(containers) > /dev/null 2>&1 || true
     COMPOSE_PROJECT_NAME=$project ./try-update.sh clear
     docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm > /dev/null
     docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm > /dev/null 2>&1 || true
     docker network ls -q --filter "label=com.docker.compose.project=$project-game-servers" | xargs -r docker network rm > /dev/null 2>&1 || true
-    [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ] ||
+    [ -z "$(containers)$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ] ||
         fail "some containers or volumes are still there. Run this again"
     # The record goes last, when there is nothing left that it could keep off.
     rm -rf files nightly backups update games game-servers.conf secrets settings.env settings.env.before-move .env spare
@@ -504,6 +509,17 @@ receive() {
 
 # Prints the unlocked file. What it says about a failure would be about the key.
 unlock() { "$age" -d -i move/key "$file" 2> move/log; }
+# Gives all of it to a command, and fails if either does. If only the empty end of the archive is
+# missing, tar doesn't notice, but age does.
+unlock_for() {
+    rm -f move/cut-off
+    { unlock || touch move/cut-off; } | {
+        result=0
+        "$@" || result=$?
+        cat > /dev/null
+        exit "$result"
+    } && [ ! -e move/cut-off ]
+}
 
 open() {
     if [ ! -e move/placed ]; then
@@ -556,7 +572,7 @@ unpack() {
 
     echo "Looking through the file."
     # Only plain files with a name that Null9 gives, before any of it is on the disk.
-    unlock | tar -tvf - --numeric-owner --quoting-style=escape > move/listing 2> /dev/null || fail "the file is damaged"
+    unlock_for tar -tvf - --numeric-owner --quoting-style=escape > move/listing 2> /dev/null || fail "the file is damaged"
     keys=$(sh spare-parts.sh moved-keys | sed 's/\./\\./g; s/ /|/g')
     wrong=$(awk '{ print substr($1, 1, 1), NF, $6 }' move/listing |
         grep -Evcx -- "- 6 (note|record|sums|database|settings\.env|$keys|files/([0-9a-f]{2}|kept)/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})") || true
@@ -567,7 +583,7 @@ unpack() {
     left=$(free_in .)
     [ "$left" -gt "$need" ] || fail "this disk needs $(megabytes "$need") free, and has $(megabytes "$left")"
     echo "Unpacking $(megabytes "$need") at most."
-    unlock | tar -xf - -C move/unpacked --no-same-owner --no-same-permissions 2> move/log || fail "the file could not be unpacked"
+    unlock_for tar -xf - -C move/unpacked --no-same-owner --no-same-permissions 2> move/log || fail "the file could not be unpacked"
     [ -z "$(find move/unpacked ! -type f ! -type d | head -n 1)" ] || fail "there are things in the file that Null9 does not put there"
     (cd move/unpacked && find . -type f ! -path ./sums | sed 's|^\./||' | LC_ALL=C sort) > move/found
     awk '{ print $3 }' move/unpacked/sums | LC_ALL=C sort | cmp -s - move/found || fail "the file is not complete"
@@ -713,7 +729,7 @@ cancel() {
         mkdir -p files
         give files
         new_key two-factor-key
-        for key in login-client-secret login-ca.pem; do
+        for key in login-client-secret login-ca.pem ai-key; do
             : > "secrets/$key"
             give "secrets/$key"
         done

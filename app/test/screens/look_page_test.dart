@@ -60,6 +60,9 @@ void main() {
   late _FakePicker picker;
   final ember = Look.readyMade[2];
 
+  // The page shows a sample of it.
+  setUpAll(Reading.loadFont);
+
   setUp(() {
     store = FakeSettingsStore();
     settings = Settings(store);
@@ -356,6 +359,32 @@ void main() {
     await tapOn(tester, find.text('Background'));
     await tapOn(tester, find.text('Cancel'));
     expect(settings.look, Look.standard);
+  });
+
+  testWidgets('turns off what others may show', (tester) async {
+    await open(tester);
+    expect(find.text('What others may show you'), findsNothing);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await findOnLook(tester, find.text('Banners'));
+    await tapOn(tester, find.text('Name effects and frames'));
+    await tapOn(tester, find.text('Banners'));
+    expect((settings.showsLooks, settings.showsBanners), (false, false));
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Your system asks for more contrast, so names have plain colors.',
+      ),
+      findsOneWidget,
+    );
+    await tapOn(tester, find.text('Name effects and frames'));
+    expect(settings.showsLooks, isFalse);
   });
 
   testWidgets(

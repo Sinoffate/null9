@@ -15,11 +15,11 @@ use crate::{
     auth::Caller,
     boards,
     challenges::Purpose,
-    counters, direct,
+    clubs, counters, direct,
     error::{Error, Result},
     events::{self, Event},
     extract::Json,
-    friends, members, messages,
+    friends, game_votes, members, messages,
     own_login::ties,
     reports,
     servers::{self, Handover},
@@ -283,16 +283,24 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
          JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM poll_votes v JOIN messages m ON m.id = v.message_id
          JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM game_vote_choices v JOIN messages m ON m.id = v.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE v.user_id = $1 LIMIT 1",
         "SELECT c.server_id FROM tournaments t JOIN channels c ON c.id = t.channel_id
          WHERE t.made_by = $1 LIMIT 1",
         "SELECT server_id FROM planned_events WHERE made_by = $1 LIMIT 1",
         "SELECT server_id FROM emoji WHERE added_by = $1 LIMIT 1",
+        "SELECT server_id FROM daily_messages WHERE author_id = $1 LIMIT 1",
         "SELECT c.server_id FROM boards b JOIN channels c ON c.id = b.channel_id
          WHERE b.opened_by = $1 OR b.named_by = $1
              OR b.id IN (SELECT board_id FROM files WHERE uploader_id = $1)
              OR b.id IN (SELECT board_id FROM board_shapes WHERE author_id = $1) LIMIT 1",
         "SELECT server_id FROM gifs WHERE added_by = $1 LIMIT 1",
         "SELECT server_id FROM tasks WHERE title_by = $1 LIMIT 1",
+        "SELECT server_id FROM clubs WHERE title_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM club_parts p JOIN clubs c ON c.id = p.club_id
+         WHERE p.name_by = $1 LIMIT 1",
+        "SELECT c.server_id FROM channel_backgrounds b JOIN channels c ON c.id = b.channel_id
+         WHERE b.set_by = $1 LIMIT 1",
         "SELECT i.server_id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
          WHERE e.added_by = $1 AND e.words <> '' LIMIT 1",
         "SELECT c.server_id FROM decisions d JOIN channels c ON c.id = d.channel_id
@@ -345,6 +353,10 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         .bind(&messages)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *tx)
+        .await?;
     messages::erase_parts(&mut tx, &messages).await?;
     let is_done = (messages.len() as i64) < BATCH;
     if is_done {
@@ -360,6 +372,9 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
             // With the reactions that others made with them.
             "DELETE FROM emoji WHERE added_by = $1 AND server_id = $2",
+            "DELETE FROM channel_backgrounds b USING channels c
+             WHERE b.set_by = $1 AND c.id = b.channel_id AND c.server_id = $2",
+            "DELETE FROM daily_messages WHERE author_id = $1 AND server_id = $2",
             // Other people's messages with one still list a file, which has its name.
             "UPDATE files SET name = 'GIF.gif' WHERE gif_id IN (
                  SELECT id FROM gifs WHERE added_by = $1 AND server_id = $2)",
@@ -368,6 +383,14 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "UPDATE tasks SET version = version + 1, title = '', title_by = NULL,
                  is_copied = false
              WHERE title_by = $1 AND server_id = $2",
+            // So do game clubs, for whoever plays along.
+            "UPDATE clubs c SET version = version + 1,
+                 title = CASE WHEN title_by = $1 THEN '' ELSE title END,
+                 title_by = nullif(title_by, $1)
+             WHERE server_id = $2 AND (title_by = $1 OR EXISTS (
+                 SELECT FROM club_parts p WHERE p.club_id = c.id AND p.name_by = $1))",
+            "UPDATE club_parts p SET name = '', name_by = NULL FROM clubs c
+             WHERE p.name_by = $1 AND c.id = p.club_id AND c.server_id = $2",
             // The entry stays, so that the timeline shows that something was there.
             "UPDATE incident_entries e SET words = '' FROM incidents i
              WHERE e.added_by = $1 AND e.words <> '' AND i.id = e.incident_id
@@ -379,6 +402,8 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         ] {
             sqlx::query(query).bind(user_id).bind(server_id).execute(&mut *tx).await?;
         }
+        clubs::tidy(&mut tx, server_id).await?;
+        game_votes::forget_votes(&mut tx, server_id, user_id).await?;
         boards::erase(&mut tx, server_id, user_id).await?;
         shelf::erase(&mut tx, server_id, user_id).await?;
         events::emit(&mut tx, server_id, Event::AccountDeleted).await?;

@@ -189,6 +189,7 @@ class _SearchViewState extends State<SearchView> {
         nameColour: context.palette.roleOnMain(
           session.colourRoleOf(message.authorId)?.color,
         ),
+        news: session.showsGameNews ? message.news : null,
         time: message.createdAt,
         detail: place,
         children: [

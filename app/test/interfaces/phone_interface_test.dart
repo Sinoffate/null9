@@ -207,8 +207,8 @@ void main() {
       );
       interfaces.add(forComputers);
       addTearDown(() => interfaces.remove(forComputers));
-      expect(offeredInterfaces, contains(sample));
-      expect(offeredInterfaces, isNot(contains(forComputers)));
+      expect(offeredInterfaces(it.settings), contains(sample));
+      expect(offeredInterfaces(it.settings), isNot(contains(forComputers)));
       it.settings.interface = forComputers.id;
       await it.open(tester, size: phone);
       expect(find.byType(ChannelList), findsOne);

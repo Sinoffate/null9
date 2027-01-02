@@ -12,6 +12,7 @@ use null9_server::{
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::io::AsyncReadExt;
 
 use crate::{
@@ -122,6 +123,8 @@ impl Scene {
             machine: Machine::real(None, None, None, None),
             spare: None,
             time_zone: "UTC".into(),
+            ai: None,
+            steam: None,
         };
         App::new(self.server.db.clone(), config)
     }
@@ -456,6 +459,7 @@ async fn hiding_ends_a_pin_and_showing_again_brings_back_the_emoji(db: PgPool) {
 #[sqlx::test]
 async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     let s = Scene::start(db).await;
+    let voice = s.ann.voice_channel(&s.id).await;
     let hide_and_show = async |message: &str| {
         let code = s.report(&s.bob, json!({ "message_id": message, "reason": "spam" })).await;
         let reported = s.list(&s.mo).await[0]["body"].clone();
@@ -493,6 +497,27 @@ async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     assert_eq!(reported, "Finish the last dungeon");
     assert_eq!((&gone["body"], &gone["free_times"]), (&json!(""), &Value::Null));
     assert_eq!((&shown["body"], &shown["free_times"]), (&sent["body"], &sent["free_times"]));
+
+    let asked =
+        json!({ "body": "Deep Rock Galactic", "players": { "places": 4, "channel_id": voice } });
+    let sent = s.dan.post_message(&s.channel, asked).await.ok(201);
+    let (reported, gone, shown) = hide_and_show(&text(&sent["id"])).await;
+    assert_eq!(reported, "Deep Rock Galactic");
+    assert_eq!((&gone["body"], &gone["players"]), (&json!(""), &Value::Null));
+    assert_eq!(shown["body"], sent["body"]);
+
+    s.ann.give_role(&s.id, &s.dan, json!(["make_events"])).await;
+    let at = |days: i64| {
+        let at = OffsetDateTime::now_utc() + time::Duration::days(days);
+        at.replace_nanosecond(0).unwrap().format(&Rfc3339).unwrap()
+    };
+    let asked = json!({ "games": ["Valheim", "Rust <@x>"], "times": [at(2)], "channel_id": voice,
+        "ends_at": at(1) });
+    let sent = s.dan.post_message(&s.channel, json!({ "game_vote": asked })).await.ok(201);
+    let (reported, gone, shown) = hide_and_show(&text(&sent["id"])).await;
+    assert_eq!(reported, "- Valheim\n- Rust < @x>\n");
+    assert_eq!((&gone["body"], &gone["game_vote"]), (&json!(""), &Value::Null));
+    assert_eq!((&shown["body"], &shown["game_vote"]), (&sent["body"], &sent["game_vote"]));
 
     let poll = json!({ "answers": ["Yes", "No"], "several": true, "minutes": 60 });
     let sent = s.dan.post_message(&s.channel, json!({ "body": "Raid?", "poll": poll })).await;
@@ -791,6 +816,13 @@ async fn a_report_stays_when_its_channel_is_deleted(db: PgPool) {
     let close = json!({ "outcome": "acted" });
     s.mo.post(&s.path(&format!("/{}/close", codes[2])), close.clone()).await.ok(204);
     s.mo.post(&s.path(&format!("/{}/close", codes[1])), close).await.ok(404);
+
+    // Whoever never sees channels doesn't see what was said in them either.
+    let blind = json!({ "name": "Blind", "never": ["view_channel"], "knows_parts": true });
+    let blind = s.ann.post(&format!("/servers/{}/roles", s.id), blind).await.ok(201);
+    let held = format!("/servers/{}/members/{}/roles/{}", s.id, s.mo.id, text(&blind["id"]));
+    s.ann.put(&held, serde_json::Value::Null).await.ok(204);
+    assert_eq!(s.codes(&s.mo).await.len(), 0);
 }
 
 #[sqlx::test]

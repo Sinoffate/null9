@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
+import 'cover.dart';
 import 'media_keys.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -81,6 +82,9 @@ enum ShareReport {
 
   /// The picture goes out without sound. See [SharePart.whyNoSound].
   noSound,
+
+  /// Viewers get the newest [SharePart.cover], and nothing else.
+  covered,
 }
 
 /// Why the sound of a share does not go along.
@@ -188,6 +192,9 @@ class SharePart implements KeyHolder {
 
   /// How long it may take to confirm.
   static const _patience = Duration(seconds: 1);
+
+  /// The same while it takes in a [cover], whose picture has up to 8 megabytes.
+  static const _patienceForCover = Duration(seconds: 4);
 
   /// How long it may take to give its first answer. Loading it from a slow disk can take
   /// seconds. It has no key before that.
@@ -368,18 +375,52 @@ class SharePart implements KeyHolder {
     await ended;
   }
 
-  Future<void> _say(Object command) {
+  /// Shows viewers [cover] instead of the picture, or the picture again with null. Nothing of
+  /// the screen goes on once the program hears of it, and [ShareReport.covered] says when
+  /// viewers get the cover. Not for [receive].
+  Future<void> cover(Cover? cover) {
+    final picture = cover?.picture;
+    final isConfirmed = _say({
+      'cover': cover == null
+          ? null
+          : {
+              'color': [cover.color.red, cover.color.green, cover.color.blue],
+              if (picture != null)
+                'picture': {'width': picture.width, 'height': picture.height},
+              'keeps_sound': cover.keepsSound,
+            },
+    }, picture?.pixels);
+    _cover = cover == null ? null : _count;
+    return isConfirmed;
+  }
+
+  /// The number of the command for the cover that is wanted now.
+  int? _cover;
+
+  /// The number of the newest command that came with a picture.
+  int? _drawn;
+
+  /// Says [command], and then sends [pixels] if it needs them.
+  Future<void> _say(Object command, [Uint8List? pixels]) {
     if (_ended.isCompleted || _why != null) {
       return ended;
     }
     final n = ++_count;
     final done = Completer<void>();
+    if (pixels != null) _drawn = n;
     _waiting[n] = (done: done, timer: _wait());
     _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
+    if (pixels != null) _program.stdin.add(pixels);
     return done.future;
   }
 
-  Timer _wait() => Timer(_hasAnswered ? _patience : _starting, _end);
+  Timer _wait() => Timer(switch (_hasAnswered) {
+    false => _starting,
+    // It reads in order, so this waits for the picture too.
+    true when _waiting.containsKey(_drawn) || _drawn == _count =>
+      _patienceForCover,
+    true => _patience,
+  }, _end);
 
   /// It runs now, so what it has not confirmed yet has to come as fast as anything later.
   void _answered() {
@@ -497,6 +538,11 @@ class SharePart implements KeyHolder {
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
         _reports.add(ShareReport.encrypted);
+      case {'is': 'covered'}:
+        // It can be about the cover before the newest one.
+        if (_cover case final n? when !_waiting.containsKey(n)) {
+          _reports.add(ShareReport.covered);
+        }
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
       case {'is': 'problem', 'what': 'service'}:

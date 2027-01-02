@@ -218,6 +218,7 @@ class _LogViewState extends State<LogView> {
               id: actorId,
               name: logPersonName(_session, actorId, entry.actor),
               size: 28,
+              showsFrame: false,
             ),
           Expanded(
             child: Column(
@@ -286,10 +287,12 @@ class _LogViewState extends State<LogView> {
                           )) &&
                       (_session.triesLater ||
                           key != 'moved_in' &&
+                              !key.startsWith('banner_') &&
                               !key.startsWith('badge_') &&
                               key != 'channel_copied' &&
                               !key.startsWith('event_') &&
                               !key.startsWith('form_') &&
+                              !key.startsWith('game_news_') &&
                               !key.startsWith('tournament_')))
                     key: value,
               },

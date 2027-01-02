@@ -21,7 +21,8 @@ without the switch "Try what comes after 0.5.0", which
 - Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
   Arrow keys choose, and Enter goes there. On Android, the search button opens it.
   "Jump to a channel or person" on the search page opens it without the key.
-- Before you type, it lists where you were last and what is unread.
+- Choosing a person in it opens your private messages with them, or their profile if they can't be written to.
+- Before you type, it lists where you were last and what is unread, private messages too.
 - A voice channel first shows who is there and whether your microphone will be on. A second press
   joins.
 - To search messages, choose the last line of the box or press the search button at the top.
@@ -31,10 +32,18 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Type to talk.** Type a line in a call, and a computer's voice reads it out to everyone. It works
+  while you are muted. Open it under "More" in the call panel, or set a key for it under Hotkeys. The
+  voice is made on your device, and the text is not sent or kept. You can send from Windows and Linux.
 - **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
   the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
   Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
   H.264, and AV1 comes back by itself.
+- **Share your screen in H.265.** It looks better than H.264 at the same bitrate, and more graphics
+  cards can make it than AV1. Choose it under "Format" in the share window. People can watch it on
+  Windows if their graphics card decodes it and they try what comes after 0.5.0, too. While someone
+  watches who can't, such as on Linux or a phone, everyone gets H.264, and H.265 comes back by
+  itself. Whoever runs your server has to update it first.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
@@ -66,16 +75,43 @@ without the switch "Try what comes after 0.5.0", which
   people can lower any hand. The sound for it has its own volume, and can be turned off.
 - **Be right back.** One press mutes you and shows others a cup, with how long you have been gone. It
   ends when you unmute or press your talk key. "I'm back" ends it and leaves you muted.
+- **Knock on a channel.** Where you can't just join, because a temporary channel is full or because
+  you may not, "Knock" on the page of the channel asks the people inside, with a few words if you like. Anyone of
+  them can let you in for that one visit. You then get two minutes to join, with your microphone off.
+  If nobody does, you don't learn who saw it.
+- **Let people in.** Who knocks shows above the people in the call, in the panel of the call and in a
+  notification that you can answer from there. The sound has its own volume, and can be turned off. For a channel that not
+  everyone may join, someone who may change its permissions turns this on in the channel's settings. In
+  streamer mode, knocks are held back unless you ask to be told of them without a name.
+- **Say what is going on.** Anyone in a call who may speak can write one line, such as "Last round",
+  below the title of the call's page. It stands below the channel's name for everyone who sees the
+  channel, so they know before they join, and goes when the call ends. It is not encrypted, and
+  whoever runs the server can read it.
 - **Your voice channels on the home screen of an Android phone.** Add the Null9 widget and choose up to 4
   voice channels. You see who is there without opening the app, and a press joins the call. It is right
   within a minute while you use your phone, and says how old it is without a connection. It can show
   numbers in place of names, and needs "Notifications on this phone".
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
-  in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
-  each one may do. It does not protect you from a bad program.
+  in the settings, and give each program a key. It can then mute you, join a channel, play a sound or put up
+  the pause card, and you choose what each one may do. It does not protect you from a bad program.
+- **Show the others a terminal.** On Windows and Linux, the share window has a tab "Terminal", and there is
+  the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
+  Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
+  anything, and you can pause it at any time.
+- **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
+  arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
+  send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
+  game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
+  An Android TV starts in it, with a sign-in page for the remote. There you only listen, and the screen stays on
+  while you watch a stream. Nobody has tried this on a real TV yet, so please tell us how it goes.
 
 ## Streams
 
+- **Cover your screen with a card.** While you share or stream, press "Cover", or a key of your own. Viewers stay and see
+  a card instead of your screen: a few words on a color, or a picture of yours, from the page "Streams" in the settings. Null9
+  says "Viewers see the pause card" once it is up. Look for that before you open something private. The sound of your computer
+  stops meanwhile, unless you choose otherwise. Your microphone stays as it is. In some shares viewers see "Paused" and no
+  picture instead of the card, such as from a phone. Not for streams from OBS, which has scenes for this.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's
@@ -137,6 +173,16 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
+  into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
+  and "Bring everyone back" ends it. This needs the permission to move people.
+- Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
+- Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -158,6 +204,9 @@ without the switch "Try what comes after 0.5.0", which
 - Everyone who can see the channel of a tournament sees who plays next and every result. Whoever
   planned it enters the results, and can let the players enter their own.
 - Null9 tells you when you can play, and against whom.
+- **Game news.** When a game gets an update on Steam, a post in a channel says so, with a button to read it in
+  your browser. Whoever manages the server chooses the games and their channels under "Game news" in its
+  settings. The app offers the Steam games on your computer, and only the one that you choose leaves it.
 
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
@@ -190,6 +239,9 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- **Night voice.** When others sleep, press "Microphone" in a call and turn on "Night voice". Talk softly,
+  and others hear you about as loud as always. A laugh doesn't get louder. If your room is not quiet, they
+  hear more of it too, and Null9 tells you. It goes off when you leave the call. On Windows and Linux.
 - **Start from a ready-made server.** "Make a server" asks what it is for: gaming, a project or a
   family. You see its channels and roles first, and what each role can do. Rename or untick what you
   like.
@@ -203,6 +255,12 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Make it yours
 
+- Choose a color for your name and a frame around your picture. In the settings, open
+  "Profile". Where a role gives your name a color, people see that color.
+- Put a banner at the top of your profile, and pick which part of a picture it shows.
+- If you would rather not see the effects, frames or banners of others, turn them off on the
+  page "Look", under "What others may show you".
+- Moderators can turn off someone's banner on their server, from the menu of that person.
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.
@@ -230,6 +288,8 @@ without the switch "Try what comes after 0.5.0", which
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
 - The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
   when there was no good backup for 3 days.
+- News of games is off until you turn it on at the machine. "Health" says how, and what Steam then sees: the
+  internet address of your server and the chosen games, and nothing about people.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as
@@ -247,6 +307,12 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Sound
 
-- **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
+- **Place people around you.** You can hear each person in a call from their own
   side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
   headphones. Only your device knows where you put them.
+
+## Finding things again
+
+- Find the files and links of a channel. The button with the pin opens "Kept here", and its new tab
+  "Files" lists them, the newest first. You can look for one kind, one person or a name, and go to
+  the message. "Make wider" gives the list more room. A link opens only when you press it.
