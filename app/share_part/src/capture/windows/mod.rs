@@ -295,6 +295,7 @@ impl<'a> Watch<'a> {
         let wants_again = self.apps.list.wants_again();
         if let Some(apps) = self.apps.list.changed() {
             self.watched = apps;
+            self.gate.list_changed();
             // The old one first, because both hear of the same windows.
             self.guard = None;
             self.guard =

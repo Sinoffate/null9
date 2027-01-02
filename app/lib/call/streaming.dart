@@ -52,6 +52,12 @@ abstract interface class Streaming {
   /// The same as [CallService.zoom], for the stream.
   void zoom({required bool isOn});
 
+  /// The same as [CallService.coverFor], for the stream. That one passes it on.
+  void coverFor(List<CoveringApp> apps);
+
+  /// The same as [CallService.checkAgain], for the stream.
+  void checkAgain();
+
   /// The same as [CallService.sharedPart], for the stream.
   SharedPart? get sharedPart;
 
@@ -93,6 +99,7 @@ class StreamState {
     this.covering = Covering.off,
     this.zooming = Zooming.impossible,
     this.framing = Framing.whole,
+    this.check = ScreenCheck.none,
   });
 
   final StreamPhase phase;
@@ -134,6 +141,9 @@ class StreamState {
   /// How much of the screen viewers see.
   final Framing framing;
 
+  /// Whether an app that covers the screen is open there.
+  final ScreenCheck check;
+
   bool get isOn => phase != StreamPhase.off;
 
   List<Object?> get _all => [
@@ -150,6 +160,7 @@ class StreamState {
     covering,
     zooming,
     framing,
+    check,
   ];
   @override
   bool operator ==(Object other) =>

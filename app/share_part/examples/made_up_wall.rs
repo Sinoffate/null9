@@ -56,6 +56,7 @@ impl Source for MadeUp {
             // As on Windows.
             if let Some(new) = apps.list.changed() {
                 watched = new;
+                gate.list_changed();
                 gate.try_again(now);
             }
             if apps.list.wants_again() {

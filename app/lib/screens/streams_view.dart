@@ -73,6 +73,7 @@ Future<Message?> startStream(
           offersFormats: session.triesLater,
           mayHaveLight: session.triesLater,
           offersPart: session.triesLater,
+          coveringIn: session.triesLater ? settings : null,
           startsWithEncoder: encoderIn(settings),
           startsWithPicks: SharePicks.load(settings),
           startsWithSound: sharesSound(settings),

@@ -18,6 +18,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/two_sizes.rs` | The smaller of two sizes: its frames, and whether there is room for it |
 | `src/checks.rs` | What must be true before a picture may leave |
 | `src/cover.rs` | Draws the pause card, and marks which pictures show it |
+| `src/apps.rs` | The rules for apps that cover the screen: when pictures rest, and when they go on |
 | `src/zoom.rs` | Which part of the picture goes out while the person zooms in |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
@@ -170,6 +171,32 @@ The person draws a frame on a picture of their screen, and viewers see only what
 
 `tests/part.rs` looks for dots from outside in what a viewer gets, also while the frame moves and with a slow capture.
 `tests/windows.rs` does it with a real screen. A new way to capture has to ask `Scope::within` for each picture.
+
+## Apps that cover the screen
+
+On Windows, nothing of a screen goes out while a window of a chosen app is open on it
+([#886](https://github.com/Sinoffate/null9/issues/886)). The app gives the list in `start` as
+`"apps": [{"file": "mail.exe", "name": "Mail"}]`, and another one at any time with `{"apps": […]}`. An empty list ends it.
+
+- **Each picture waits for a check after it.** `Guard` in `src/capture/windows/guard.rs` looks at all windows, and listens to
+  what Windows tells about them, because some show for less than 20 ms. Only after a clean check does the picture go on to the encoder.
+- **After the last sign of an app, pictures rest for one second,** because Windows fades windows out. Then a new capture begins, and
+  what the old one still had is thrown away. `Gate` in `src/apps.rs` decides that, and `tests/never_show/` has the numbers behind it.
+- **When in doubt, it counts.** That goes for a window whose program Windows doesn't name, one whose place isn't known, and Windows' own
+  views, such as Alt+Tab, while a chosen app has a window.
+- **If a check fails, nothing goes out** until the app says `"check_again"` and a check is clean for a second.
+- **An app is the name of its program's file,** in small or large letters. Many programs move to another folder with each update. A
+  program under another name isn't found.
+- **All of the screen counts,** also for a share of [a part](#a-part-of-the-screen). A window on another screen doesn't.
+- **The app hears** `app_open` with the place in the list (`null` if nobody knows whose window it is), `apps_gone`, and `unchecked`.
+  The share part doesn't cover anything by itself: viewers keep the last picture until the app sends the [pause card](#the-pause-card).
+- **A sign stands on the shared screen** while the card is out (`sign.cc`). It says which app it is, takes no clicks and no
+  focus, and is left out of every capture. Where Windows can't leave it out, it doesn't show.
+- **The names go nowhere else:** not into the log, and not into a report.
+
+Under Wayland no program may know which windows are open, so a list there ends the share before it starts.
+`tests/apps.rs` looks for a made-up app in what a viewer gets, and `tests/windows.rs` for a real window. A new way to capture on
+Windows has to ask `Watch` before each picture goes on.
 
 ## The test for covered shares
 

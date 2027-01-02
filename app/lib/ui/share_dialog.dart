@@ -6,7 +6,10 @@ import '../call/call_service.dart';
 import '../live_alerts/live_follows.dart';
 import '../call/picture_sizes.dart';
 import '../call/screen_part.dart';
+import '../covering_apps/app_finder.dart';
+import '../covering_apps/covering_line.dart';
 import '../screen_part/part_choice.dart';
+import '../state/settings.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/share_picks.dart';
@@ -138,6 +141,8 @@ class ShareDialog extends StatefulWidget {
     this.startsPlanned = true,
     this.onTerminal,
     this.offersPart = false,
+    this.coveringIn,
+    this.finder = const SystemAppFinder(),
   });
 
   final CallService calls;
@@ -207,6 +212,10 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether someone can share only a part of a screen.
   final bool offersPart;
+
+  /// Where the list of the apps that cover a shared screen is. Null before that is released.
+  final Settings? coveringIn;
+  final AppFinder finder;
 
   @override
   State<ShareDialog> createState() => _ShareDialogState();
@@ -462,6 +471,14 @@ class _ShareDialogState extends State<ShareDialog> {
   void _useAdvice() {
     _size = _Pick.recommended;
     _rate = _Pick.recommended;
+  }
+
+  Future<void> _askAndShare(ShareSource source) async {
+    final settings = widget.coveringIn;
+    final may =
+        settings == null ||
+        await mayShareWindow(context, source, settings, widget.finder);
+    if (may && mounted) _share(source);
   }
 
   void _share(ShareSource source) {
@@ -884,6 +901,15 @@ class _ShareDialogState extends State<ShareDialog> {
                   _advise();
                 }),
               ),
+            if (widget.coveringIn case final settings?
+                when (isStream || source?.kind == ShareKind.screen) &&
+                    !_isPhone)
+              CoveringLine(
+                settings: settings,
+                calls: widget.calls,
+                isFromObs: isStream,
+                finder: widget.finder,
+              ),
             if (_offersSound && !isStream)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1112,7 +1138,9 @@ class _ShareDialogState extends State<ShareDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: source == null ? null : () => _share(source),
+          onPressed: source == null
+              ? null
+              : () => unawaited(_askAndShare(source)),
           child: Text(
             widget.button ??
                 switch (source) {

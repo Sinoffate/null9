@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../covering_apps/cover_controls.dart';
 import '../screen_part/frame_controls.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -36,6 +37,7 @@ class _CardControlsState extends State<CardControls> {
     _calls.streaming.state,
     _settings,
     _session.shareFrame,
+    _session.appCover,
   ]);
 
   @override
@@ -79,19 +81,16 @@ class _CardControlsState extends State<CardControls> {
       final card = _session.pauseCard;
       // Someone may turn the setting off meanwhile, and still has to get rid of the card.
       final hasCard = card.canCover && (_settings.triesLater || frame != null);
-      if (!hasCard) return frame ?? const SizedBox.shrink();
-      if (frame != null) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            frame,
-            // The question comes first.
-            if (!card.mustStay()) _card(context.palette),
-          ],
-        );
-      }
-      return _card(context.palette);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          ?CoverControls.of(_session),
+          ?frame,
+          // What keeps the card there comes first.
+          if (hasCard && !card.mustStay) _card(context.palette),
+        ],
+      );
     },
   );
 

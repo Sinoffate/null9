@@ -100,8 +100,10 @@ async fn never_shows_an_app_that_comes_and_goes() {
             sharer.find("");
             let gone = Instant::now();
             sharer.app.expect(json!({ "is": "apps_gone" }));
-            assert!(gone.elapsed() >= Duration::from_secs(1));
+            // The pictures first: they are what this is about.
+            let rested = gone.elapsed();
             sharer.take();
+            assert!(rested >= Duration::from_secs(1), "{rested:?}");
         }
         sharer.viewer.sees_more().await;
         sharer.take();

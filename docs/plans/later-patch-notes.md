@@ -133,6 +133,10 @@ without the switch "Try what comes after 0.5.0", which
   it later, and viewers see the pause card meanwhile. The same happens when your screen changes its size, until you have
   looked at the frame again. What opens inside the frame is seen too, such as a notification. It needs Wayland, or Windows
   with a graphics card that encodes the share.
+- **Apps that cover your screen, on Windows.** Choose apps under Streams in the settings, such as your mail. While you share a
+  whole screen and a window of one of them is open on it, viewers see the pause card. Your picture comes back about a second after it is
+  gone, and a sign on your screen tells you meanwhile. It can't hide everything, such as your mail in a browser, and the
+  settings say what. To be sure, share a single window.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS, under Wayland and from a graphics card's

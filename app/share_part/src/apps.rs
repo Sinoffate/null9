@@ -156,6 +156,8 @@ impl Told {
 pub struct Gate {
     state: State,
     told: Option<Hides>,
+    /// The places in the list may mean other apps than what was told.
+    is_list_new: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -219,6 +221,11 @@ impl Gate {
         self.state = State::Open;
     }
 
+    /// The list is another one from the next check on.
+    pub fn list_changed(&mut self) {
+        self.is_list_new = true;
+    }
+
     /// What was found last, while nothing goes out because of it.
     pub fn sign(&self) -> Option<Sign> {
         match self.state {
@@ -234,8 +241,11 @@ impl Gate {
             State::Held { sign, .. } => Some(Hides::Sign(sign)),
             State::Stopped => Some(Hides::Failed),
         };
+        // Only what a check with the new list found has its place there.
+        let is_found = matches!(self.state, State::Held { was_there: true, .. });
+        let is_renamed = is_found && std::mem::take(&mut self.is_list_new);
         // The new capture has to show that it works first.
-        if now == self.told || (now.is_none() && !is_out) {
+        if (now == self.told && !is_renamed) || (now.is_none() && !is_out) {
             return None;
         }
         self.told = now;
@@ -316,6 +326,21 @@ mod tests {
         assert!(!gate.passes(CLEAN, start));
         gate.try_again(start + ms(900));
         assert!(gate.is_over(start + ms(1000)));
+    }
+
+    #[test]
+    fn says_again_what_is_open_when_the_list_changed() {
+        let (mut gate, start) = (Gate::default(), Instant::now());
+        gate.passes(MAIL, start);
+        assert_eq!(gate.news(false), Some(Report::AppOpen { app: Some(1) }));
+        gate.list_changed();
+        // Nothing is there now, so the place is still one of the old list.
+        gate.passes(CLEAN, start);
+        assert_eq!(gate.news(false), None);
+        // The same place, and another app.
+        gate.passes(MAIL, start);
+        assert_eq!(gate.news(false), Some(Report::AppOpen { app: Some(1) }));
+        assert_eq!(gate.news(false), None);
     }
 
     #[test]

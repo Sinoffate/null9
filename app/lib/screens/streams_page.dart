@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/card_decoding.dart';
+import '../covering_apps/app_cover.dart';
+import '../covering_apps/app_finder.dart';
+import '../covering_apps/covering_settings.dart';
 import '../files/file_picker.dart';
 import '../pause_card/card_settings.dart';
 import '../state/settings.dart';
@@ -16,7 +19,9 @@ class StreamsPage extends StatelessWidget {
     this.hasCardDecoding = true,
     this.hasPauseCard = false,
     this.zoomOf,
+    this.cover,
     this.picker = const SystemFilePicker(),
+    this.finder = const SystemAppFinder(),
   });
 
   final Settings settings;
@@ -26,8 +31,13 @@ class StreamsPage extends StatelessWidget {
   /// Whose shares can be enlarged. Null on a phone, and before that is released.
   final CallService? zoomOf;
 
+  /// What covers a shared screen while some apps are open. Null where nobody can look for
+  /// them, and before that is released.
+  final AppCover? cover;
+
   /// For the picture on the pause card.
   final FilePicker picker;
+  final AppFinder finder;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -43,6 +53,15 @@ class StreamsPage extends StatelessWidget {
             children: [
               if (hasPauseCard) ...[
                 CardSettings(settings: settings, picker: picker),
+                if (cover != null || zoomOf != null || hasCardDecoding)
+                  const Divider(height: 33),
+              ],
+              if (cover != null) ...[
+                CoveringSettings(
+                  settings: settings,
+                  cover: cover,
+                  finder: finder,
+                ),
                 if (zoomOf != null || hasCardDecoding)
                   const Divider(height: 33),
               ],

@@ -21,10 +21,12 @@ import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
+import 'covering_app.dart';
 import 'screen_part.dart';
 import 'zoom.dart';
 
 export 'cover.dart' show Covering;
+export 'covering_app.dart' show CoveringApp, ScreenCheck;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
 export 'screen_part.dart' show Framing, PickPart, ScreenLook, SharedPart;
 export 'zoom.dart' show Zooming;
@@ -300,6 +302,15 @@ abstract interface class CallService {
   /// they share nothing.
   SharedPart? get sharedPart;
 
+  /// Lets nothing of a whole screen out while a window of one of [apps] is open on it, in the
+  /// share or stream that runs and in those after it. [CallState.check] says what is found.
+  /// Where nobody can look, a screen is not shared at all. An empty list ends that. Only where
+  /// [ShareSupport.checksApps] says so.
+  void coverFor(List<CoveringApp> apps);
+
+  /// Goes on with a share after [ScreenCheck.failed], once a check works.
+  void checkAgain();
+
   /// Whether a share from this computer can be enlarged. It can take a few seconds to find
   /// out.
   Future<bool> canZoom();
@@ -461,6 +472,7 @@ class CallState {
     this.covering = Covering.off,
     this.zooming = Zooming.impossible,
     this.framing = Framing.whole,
+    this.check = ScreenCheck.none,
     this.heardByViewers = const {},
     this.isMoving = false,
     this.wasLost = false,
@@ -573,6 +585,9 @@ class CallState {
 
   /// How much of the screen viewers see of this person's share.
   final Framing framing;
+
+  /// Whether an app that covers the screen is open there. See [CallService.coverFor].
+  final ScreenCheck check;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.

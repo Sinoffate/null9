@@ -118,6 +118,7 @@ class ShareSupport {
     this.sound = false,
     this.streams = false,
     this.encodesOnCard = false,
+    this.checksApps = false,
     this.isPhone = false,
   });
 
@@ -141,6 +142,7 @@ class ShareSupport {
           sound: int.parse(build ?? '0') >= 19041,
           streams: hasSharePart,
           encodesOnCard: hasSharePart,
+          checksApps: hasSharePart,
         );
       case 'linux':
         final isWayland =
@@ -185,6 +187,10 @@ class ShareSupport {
 
   /// Whether a share can use the encoder of the graphics card, if there is one.
   final bool encodesOnCard;
+
+  /// Whether a share of a whole screen can tell which apps are open on it. Only Windows lets
+  /// a program know.
+  final bool checksApps;
 
   /// Whether this is a phone. It asks what to show only once the share starts, and can be
   /// turned meanwhile.
