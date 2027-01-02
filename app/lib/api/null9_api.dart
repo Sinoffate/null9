@@ -28,6 +28,7 @@ import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../watch_together/shared_video.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -411,8 +412,33 @@ abstract interface class Null9Api implements FileSource {
     bool isPlanned = true,
   });
 
-  /// Only for the person who streams.
+  /// Only for the person who streams. A video can also be ended by who may take that person
+  /// out of the channel.
   Future<void> endStream(String streamId);
+
+  /// Starts a video from YouTube in a voice channel, paused at [position]. Any other video of
+  /// this person ends. The [title] may be empty.
+  Future<Message> startVideo(
+    String channelId, {
+    required String title,
+    required String nonce,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  });
+
+  /// How a running video is now.
+  Future<SharedVideo> video(String videoId);
+
+  /// Plays, pauses or skips for everyone. Answers [ApiProblem.stale] if [revision] isn't the
+  /// newest.
+  Future<SharedVideo> setPlayback(
+    String videoId, {
+    required int revision,
+    required bool isPlaying,
+    required Duration position,
+  });
+  Future<void> letViewersControl(String videoId, {required bool mayThey});
 
   /// The counters of a channel, in the order in which they were added.
   Future<List<Counter>> counters(String channelId);

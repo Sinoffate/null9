@@ -42,6 +42,7 @@ import '../predictions/predictions.dart';
 import '../profiles/profile_pictures.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../terminal/terminal_socket.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -55,6 +56,7 @@ import '../tasks/channel_tasks.dart';
 import '../teams/call_teams.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
+import '../watch_together/watch_together.dart';
 import 'channel_people.dart';
 import 'closed.dart';
 import 'connection_news.dart';
@@ -155,6 +157,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
+    this._connectTerminal,
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
@@ -246,6 +249,7 @@ class Session extends ChangeNotifier {
     knocks = Knocks(this);
   }
 
+  final Future<TerminalSocket?> Function(String groupId)? _connectTerminal;
   final ServerAddress address;
   final Null9Api api;
   final void Function(SessionEnd end) _onEnded;
@@ -319,6 +323,46 @@ class Session extends ChangeNotifier {
 
   /// The predictions in the call of this device and on its streams.
   late final predictions = Predictions(api);
+
+  /// The video that this device watches together with others.
+  late final videos = WatchTogether(api, send: _live.send);
+
+  /// Whether people can watch videos together in a channel, and this person sees what comes
+  /// after the next release.
+  bool hasVideos(String channelId) =>
+      triesLater && (_details[_serverOf(channelId)]?.hasVideos ?? false);
+
+  /// Starts a video from YouTube in the voice channel [channel], and watches it. Throws an
+  /// [ApiException].
+  Future<Message?> startVideo(
+    Channel channel, {
+    required String title,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) async {
+    final serverId = _serverOf(channel.id);
+    if (serverId == null) return null;
+    final made = await api.startVideo(
+      channel.id,
+      title: title,
+      nonce: PendingMessage.newNonce(),
+      youtubeId: youtubeId,
+      position: position,
+      viewersControl: viewersControl,
+    );
+    if (_isDisposed) return null;
+    videos.watch(made.id);
+    if (streams.of(serverId) == null) {
+      try {
+        await streams.load(serverId);
+      } on ApiException {
+        // The video runs all the same, and its page doesn't need the list.
+      }
+    }
+    streams.apply(serverId, made, isNew: true);
+    return made;
+  }
 
   /// Whether people can guess who wins in a channel, and this person sees what comes after the
   /// next release.
@@ -1579,6 +1623,7 @@ class Session extends ChangeNotifier {
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
         knocks.reconnected();
+        videos.reconnected();
       case LiveSignInRests(:final at):
         _restsAt = at;
         _lookWhetherItRests();
@@ -1688,6 +1733,8 @@ class Session extends ChangeNotifier {
         _tableNews.add(update);
       case LiveStreamReactions():
         streamReactions.onNews(update);
+      case LiveVideoNews():
+        videos.onNews(update);
       case LivePrediction(:final channelId, :final prediction):
         if (prediction != null && hasPredictions(channelId)) {
           predictions.onNews(channelId, prediction);
@@ -3889,6 +3936,7 @@ class Session extends ChangeNotifier {
     banners.dispose();
     typing.dispose();
     streamReactions.dispose();
+    videos.dispose();
     predictions.dispose();
     _friends.dispose();
     _startAgain?.cancel();
@@ -4060,6 +4108,12 @@ class _WatchServer implements WatchServer {
         if (stream.userId == userId) stream.watchGroup,
     },
   ];
+  @override
+  List<String> terminalsOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.terminals ?? const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async =>
+      _session._connectTerminal?.call(groupId);
   @override
   Map<String, String> streamsIn(String channelId) => {
     for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)

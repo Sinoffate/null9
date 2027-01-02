@@ -431,7 +431,11 @@ class _Pages {
     else if (message.isSavedCopy)
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
     else if (message.isStream)
-      Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+      Html.tag(Tag.p, [
+        _text(
+          '${message.isVideo ? 'Video' : 'Stream'}: ${streamTitle(message)}',
+        ),
+      ], isTyped: true)
     else if (message.form case final form?)
       _form(message, form)
     else ...[
@@ -616,7 +620,9 @@ class _Pages {
 
   static String _firstLine(Message message) {
     if (message.isDeleted) return 'A deleted message';
-    if (message.isStream) return 'Stream: ${streamTitle(message)}';
+    if (message.isStream) {
+      return '${message.isVideo ? 'Video' : 'Stream'}: ${streamTitle(message)}';
+    }
     final line = message.words
         .split('\n')
         .firstWhere((one) => one.trim().isNotEmpty, orElse: () => 'A file');

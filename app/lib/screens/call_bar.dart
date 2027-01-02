@@ -34,6 +34,8 @@ import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
 import '../start/start_parts.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_places.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
 import '../tabletop/table_parts.dart';
@@ -139,9 +141,11 @@ Future<void> pickShare(
   );
   final plan = ownPlanAbout(session, session.callChannel?.id);
   final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
+  final terminal = terminalOf(context, session);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
+      onTerminal: terminal,
       calls: session.calls,
       plannedFor: plannedFor,
       // Often meant for the people there, as with [tellsFollowers].
@@ -271,6 +275,9 @@ class CallActions {
           !_session.isVisiting
       ? () => pickShare(_context, _session, _settings)
       : null;
+
+  /// Opens a terminal that nobody else sees yet.
+  Future<void> Function()? get terminal => terminalOf(_context, _session);
 
   Future<void> Function()? get stopCamera => _session.isCameraOn
       ? () => attemptCall(_context, _calls.cameras.turnOff)
@@ -540,6 +547,11 @@ List<Widget> _shares(
       OwnSharePanel(session: session, onStop: stopSharing)
     else if (session.streamLog case final log? when log.news != null)
       StreamEndedLine(log: log),
+    for (final opened in calls.watching.terminals.watched)
+      if (!opened.isEnded)
+        WatchedTerminalPanel(session: session, opened: opened),
+    if (calls.watching.terminals.own case final own? when own.isShared)
+      OwnTerminalPanel(terminals: calls.watching.terminals),
   ];
 }
 
@@ -721,6 +733,10 @@ class CallBar extends StatelessWidget {
       if (hasCamera)
         if (actions.camera case final open?)
           MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
+      // Otherwise the window for sharing offers it.
+      if (actions.share == null)
+        if (actions.terminal case final open?)
+          MoreEntry(icon: Icons.terminal, text: 'Open a terminal', onTap: open),
       // Whatever is set can be changed, also without the switch for new things.
       // A guest would use up their pass with it.
       if (isIn &&
@@ -807,6 +823,7 @@ class CallBar extends StatelessWidget {
       listenable: Listenable.merge([
         calls.state,
         calls.watching.state,
+        calls.watching.terminals,
         calls.streaming.state,
         calls.viewerVoice.state,
         calls.cameras,

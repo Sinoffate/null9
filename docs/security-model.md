@@ -707,6 +707,9 @@ places, and only for people who use it. Plex gets the sign-in that a person star
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.
 
+Someone who [watches a video together](#videos-from-youtube) loads YouTube's player, after they agreed. YouTube and
+the other Google addresses that its player uses then see their internet address and which video it is.
+
 When someone sends a link in a channel, their app opens that page once and adds its title, a few words and a
 small picture to the message. The site then sees the sender's internet address, as if they had opened it. People who only
 read the message contact nobody but the server, and the server never opens a link. People can turn this off in
@@ -846,6 +849,20 @@ AV1. Every app for Windows and Linux plays AV1, so that says no more than the ki
 server passes it on to the app of the person who shares and to nobody else. It keeps it in
 memory only until that person's app has let the viewer in, and never writes it down. It passes
 on only names that it knows, and refuses a list of more than 8.
+
+## Videos from YouTube
+
+[Watching together](watch-together.md) shows YouTube's own player, which runs YouTube's code.
+
+- **Nothing of YouTube loads before the person agreed,** after they read that YouTube sees their internet
+  address. Another member can't cause it.
+- **The system's web view runs that code in programs of its own,** without the app's keys, files,
+  microphone or camera. Under Linux the app opens it only if WebKit's sandbox works.
+- **Only YouTube's script and player load in it.** A link opens in the browser, after a press and only if
+  it leads to YouTube.
+- **YouTube's code can lie to the app.** The app takes a state, a position and a few fixed words from it, and
+  uses them only to keep this player in step. Nothing of it goes to the server or other members.
+- **Members and the server send 11 characters,** never an address. The server and the app both check them.
 
 ## Hearing oneself back
 
@@ -1245,7 +1262,8 @@ These have a security design. Nothing of them is built yet, except where it says
 
 - [Linked servers](linked-servers.md), where two groups share a channel
 - [A spare server](spare-server.md), which holds a copy of everything the server can read
-- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into
+- [Sharing a terminal](shared-terminal.md) in a call, as text that nobody else can type into. It is built, and
+  test versions can turn it on
 - [Asking your own AI](own-ai.md), which can only answer, and only reads the thread it is asked in
 - [Hosting an evening](host-an-evening.md) from a PC, trusted by a fingerprint in the invite
 - [Moving a server](move-server.md) to another machine, in a file that only that machine can open

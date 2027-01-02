@@ -85,6 +85,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
   in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
   each one may do. It does not protect you from a bad program.
+- **Show the others a terminal.** On Windows and Linux, the share window has a tab "Terminal", and there is
+  the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
+  Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
+  anything, and you can pause it at any time.
 - **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
   arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
   send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
@@ -114,6 +118,12 @@ without the switch "Try what comes after 0.5.0", which
   own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
   their stream and over their preview. You can turn reactions off for yourself. The person who runs
   the server has to update it first.
+- **Watch a video together.** Press "Watch a video" on the page "Streams", or "Watch together" under "Activities"
+  in a call, and paste a link to a video on YouTube. Everyone who watches follows the same moment, and anyone can
+  pause and skip, unless you turn that off. The video plays inside Null9, in YouTube's own player, after
+  you agreed to load it: YouTube sees your internet address and may show its own ads. On Linux this needs
+  WebKitGTK 4.1. Without it, the video opens in your browser. Everyone who can see the channel can read the
+  chat, and the server knows which video it is. The person who runs the server has to update it first.
 
 ## Chat
 

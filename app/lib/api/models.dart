@@ -252,6 +252,7 @@ class ServerDetails extends ServerSummary {
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
+    this.hasVideos = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
   });
@@ -304,6 +305,7 @@ class ServerDetails extends ServerSummary {
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
+      hasVideos = json['has_videos'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
       super.fromJson();
@@ -454,6 +456,9 @@ class ServerDetails extends ServerSummary {
   /// Whether people can guess who wins, in calls and on streams.
   final bool hasPredictions;
 
+  /// Whether people can watch videos together there.
+  final bool hasVideos;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
@@ -520,6 +525,7 @@ class ServerDetails extends ServerSummary {
     hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
+    hasVideos: hasVideos,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
@@ -897,6 +903,7 @@ class Caller {
     this.raisedHand,
     this.breakMinutes,
     this.letInBy,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -916,7 +923,10 @@ class Caller {
       ],
       raisedHand = json['raised_hand'] as int?,
       breakMinutes = json['break_minutes'] as int?,
-      letInBy = json['let_in_by'] as String?;
+      letInBy = json['let_in_by'] as String?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -957,6 +967,9 @@ class Caller {
   /// Who let them in after a knock. Null for who is there without that.
   final String? letInBy;
 
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -972,7 +985,8 @@ class Caller {
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
       other.letInBy == letInBy &&
-      listEquals(other.watchGroups, watchGroups);
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -989,13 +1003,14 @@ class Caller {
     raisedHand,
     breakMinutes,
     letInBy,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes, $letInBy)';
+      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
 }
 
 @immutable
@@ -1411,6 +1426,7 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.videoFrom,
   });
 
   Message.fromJson(Json json)
@@ -1434,6 +1450,7 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      videoFrom = json['video_from'] as String?,
       streamCounter = switch (json['stream_counter']) {
         final Json counter => StreamCounter.fromJson(counter),
         _ => null,
@@ -1504,6 +1521,11 @@ class Message {
   /// and the thread is the chat.
   final bool isStream;
 
+  /// Where the video is from, if this is one that people watch together and no stream of a
+  /// screen. [isStream] is true then as well.
+  final String? videoFrom;
+  bool get isVideo => videoFrom != null;
+
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
@@ -1566,6 +1588,7 @@ class Message {
       lastReplyBy: reply.authorId,
       files: files,
       isStream: isStream,
+      videoFrom: videoFrom,
       streamEndedAt: streamEndedAt,
       streamCounter: streamCounter,
       isPinned: isPinned,

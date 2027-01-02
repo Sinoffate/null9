@@ -1,10 +1,10 @@
 use std::{cmp::Ordering, sync::Arc};
 
 use openmls::prelude::{
-    LeafNodeIndex, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn,
-    OpenMlsProvider, PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
-    ProcessedMessageContent, Proposal, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
-    tls_codec::Serialize as _,
+    ContentType, CreateMessageError, LeafNodeIndex, MlsGroup, MlsGroupCreateConfig,
+    MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider, PURE_PLAINTEXT_WIRE_FORMAT_POLICY,
+    ProcessMessageError, ProcessedMessage, ProcessedMessageContent, Proposal, ProtocolMessage,
+    Sender, StageCommitError, StagedWelcome, tls_codec::Serialize as _,
 };
 use zeroize::Zeroizing;
 
@@ -77,6 +77,15 @@ pub enum Outcome {
     /// For a later epoch, so this app missed something. Someone who was removed since may
     /// know its keys, so it has none any more.
     OutOfStep,
+}
+
+/// What came of a sealed message. Not `Debug`, so that no log can hold it.
+pub enum Opened {
+    Content(Zeroizing<Vec<u8>>),
+    /// For a later epoch. It can be opened once the commit for that has come.
+    Early,
+    /// For an epoch that is over. Its keys are gone.
+    Late,
 }
 
 impl Group {
@@ -269,6 +278,60 @@ impl Group {
             return Err(Error::NotInGroup);
         }
         self.export(label, sender.to_string().as_bytes())
+    }
+
+    pub(crate) fn id(&self) -> Result<Vec<u8>, Error> {
+        Ok(self.group()?.group_id().to_vec())
+    }
+
+    /// Seals and signs `content` for everyone in the group. `heading` can be read by the
+    /// server, and is checked with the rest. The caller fills the content up.
+    pub(crate) fn seal(&mut self, heading: Vec<u8>, content: &[u8]) -> Result<Vec<u8>, Error> {
+        let (group, device) = self.parts()?;
+        group.set_aad(heading);
+        let sealed = group.create_message(&device.provider, &*device.signer, content);
+        let sealed = sealed.map_err(|error| match error {
+            // Someone is about to come or go.
+            CreateMessageError::GroupStateError(_) => Error::NotAllowed,
+            _ => Error::Internal,
+        })?;
+        write(&sealed)
+    }
+
+    /// Opens a message from whoever made the group, with exactly this heading.
+    pub(crate) fn open_from_first(
+        &mut self,
+        heading: &[u8],
+        message: &[u8],
+    ) -> Result<Opened, Error> {
+        let MlsMessageBodyIn::PrivateMessage(message) = read(message, MAX_MESSAGE)? else {
+            return Err(Error::Invalid);
+        };
+        let message = ProtocolMessage::PrivateMessage(message);
+        let (group, device) = self.parts()?;
+        if message.group_id() != group.group_id() {
+            return Err(Error::WrongGroup);
+        }
+        match message.epoch().cmp(&group.epoch()) {
+            Ordering::Less => return Ok(Opened::Late),
+            Ordering::Greater => return Ok(Opened::Early),
+            Ordering::Equal => {}
+        }
+        // Commits and proposals are never sealed here, so nothing else is even looked at.
+        if message.content_type() != ContentType::Application {
+            return Err(Error::NotAllowed);
+        }
+        let opened =
+            group.process_message(&device.provider, message).map_err(|_| Error::Invalid)?;
+        if *opened.sender() != Sender::Member(first()) || opened.aad() != heading {
+            return Err(Error::NotAllowed);
+        }
+        match opened.into_content() {
+            ProcessedMessageContent::ApplicationMessage(content) => {
+                Ok(Opened::Content(Zeroizing::new(content.into_bytes())))
+            }
+            _ => Err(Error::NotAllowed),
+        }
     }
 
     /// Six groups of five digits. Two people who see the same code share this group.
