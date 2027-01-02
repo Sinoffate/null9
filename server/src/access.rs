@@ -696,6 +696,17 @@ impl Access {
         require(self.server, permission)
     }
 
+    /// Refuses a save for a world to someone who may not write for a while, and during a
+    /// lockdown to everyone but moderators and those who may edit the shelf. To see the world is
+    /// all that it takes otherwise.
+    pub fn require_sharing(&self) -> Result<()> {
+        if self.timed_out_until.is_some() {
+            return Err(Error::Forbidden("You can't do that during a timeout."));
+        }
+        let goes_on = self.server.contains(Permissions::EDIT_SHELF);
+        if self.keeps_quiet(self.from_roles) && !goes_on { Err(READ_ONLY) } else { Ok(()) }
+    }
+
     /// Checks a permission in a channel or group of this server. Fails with `NotFound`
     /// when they cannot see it at all.
     pub fn require_in(&self, place: Uuid, permission: Permissions) -> Result<()> {

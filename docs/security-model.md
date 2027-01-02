@@ -384,7 +384,7 @@ has to say.
 
 ## Shared saves
 
-Only the unpacking is built. Nothing in the app uses it yet. A save is a zip file that another member
+In the app, only the unpacking is built, and nothing uses it yet. A save is a zip file that another member
 made, so the app treats it like any stranger's file:
 
 - **Nothing lands outside the folder.** Names that lead elsewhere, links and special files are
@@ -414,6 +414,23 @@ made, so the app treats it like any stranger's file:
   has to say so and name who made it.
 
 The app reads the zip file with its own Dart code. Dart's own library unpacks the content.
+
+The server has [its part](server-api.md#shared-worlds):
+
+- **Nobody overwrites anyone.** Only whoever has the world can give back a save, and only on the save
+  that they took. All of it is checked again while nobody else can change the world.
+- **It checks a save too,** before it goes into a world: the names, kinds and sizes in the list of the zip file, by the
+  same rules. It never unpacks one. What only shows in front of each file and in the content is left to the app.
+- **It can't see which folder someone picked.** So it refuses a save with names that are only in a home folder or
+  on a whole drive, such as `.ssh` or `NTUSER.DAT`. That catches an app with a mistake. It can't
+  know every such name.
+- **The checksum** of a save comes before the upload. Nothing else is taken, and the next person's app
+  can check it too.
+- **Who can't see a world** gets no name, size or count of it, no change and no file. Whoever loses the role while
+  they have a world loses sight of it too, and an editor can free it.
+- **Everyone who sees a world can load all of its saves,** and so can people with `edit_shelf`. The app has to say how many that are
+  before it sends one.
+- **Saves are stored as they are,** so the host can read them, and they are in backups.
 
 ## Lists of mods
 

@@ -302,6 +302,8 @@ async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
         "SELECT g.server_id FROM shelf_pictures p JOIN shelf_games g ON g.id = p.game_id
          WHERE p.added_by = $1 LIMIT 1",
         "SELECT shelf_of FROM files WHERE uploader_id = $1 AND shelf_of IS NOT NULL LIMIT 1",
+        "SELECT g.server_id FROM world_takes t JOIN worlds w ON w.id = t.world_id
+         JOIN shelf_games g ON g.id = w.game_id WHERE t.user_id = $1 LIMIT 1",
     ] {
         let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
         if found.is_some() {

@@ -366,6 +366,7 @@ pub async fn serve(
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
     background.spawn(stand_ins::watch(app.clone()));
+    background.spawn(shelf::remind(app.db.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -845,6 +846,19 @@ fn router(app: App) -> Router {
         .route("/shelf/sections/{section}/restore", post(shelf::restore_section))
         .route("/shelf/sections/{section}/versions", get(shelf::versions))
         .route("/shelf/versions/{version}", get(shelf::version))
+        .route("/shelf/games/{game}/worlds", post(shelf::add_world))
+        .route(
+            "/shelf/worlds/{world}",
+            get(shelf::show_world).patch(shelf::update_world).delete(shelf::delete_world),
+        )
+        .route("/shelf/worlds/{world}/take", post(shelf::take_world))
+        .route("/shelf/worlds/{world}/files", post(shelf::announce_save))
+        .route("/shelf/worlds/{world}/give-back", post(shelf::give_back_world))
+        .route("/shelf/worlds/{world}/copies", post(shelf::keep_copy))
+        .route("/shelf/worlds/{world}/release", post(shelf::release_world))
+        .route("/shelf/saves/{save}/newest", post(shelf::make_newest))
+        .route("/me/world-notices", get(shelf::world_notices))
+        .route("/me/world-notices/{world}/seen", put(shelf::saw_world_notice))
         .route("/live", get(live::connect))
         .route("/terminals/{group}/live", get(terminals::connect))
         .route("/me/direct", get(direct::settings).put(direct::change_settings))

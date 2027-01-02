@@ -623,6 +623,8 @@ see it, in the account, the profile and the list of members:
   section was theirs last, the newest text of someone else counts again, and only people with
   `edit_shelf` see it until one of them opens it: it may hold an old password. If there is no
   such text, the section goes.
+- Every save and copy that they made in a [shared world](#shared-worlds) goes. The newest one of someone else
+  counts again. A world that they had is free.
 - Private conversations between two people go at once, for both. In a group the person is gone at
   once, and an empty entry takes the place of each message that some device had not fetched yet. Their
   devices stay in the list of the group until someone's app has made the next commit.
@@ -664,7 +666,7 @@ see it, in the account, the profile and the list of members:
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
 `has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), and `has_stream_reactions`, for
-[reactions to a stream](#reactions-to-a-stream). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
+[reactions to a stream](#reactions-to-a-stream). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_shared_worlds` for those with [shared worlds](#shared-worlds), and `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
@@ -1047,11 +1049,16 @@ or name of a person.
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 | `shelf_game_added` | `name`, `roles` |
-| `shelf_game_deleted`, `shelf_game_restored` | `name` |
+| `shelf_game_deleted`, `shelf_game_restored` | `name`. Deleted: `worlds`, the names of those that went with it |
 | `shelf_game_updated` | `game`. Changed: `name`, `roles`. `picture` is `true` when that changed |
 | `shelf_section_added` | `game`, `title`, `roles` |
 | `shelf_section_deleted`, `shelf_section_restored` | `game`, `title` |
 | `shelf_section_updated` | `game`, `title`, which has `from` and `to` if it changed. Changed: `roles`. `text`, `fields`, `files` and `reordered` are `true` when they changed |
+| `shelf_world_added` | `game`, `name`, `roles` |
+| `shelf_world_updated` | `game`, `name`, which has `from` and `to` if it changed. Changed: `roles` |
+| `shelf_world_deleted` | `game`, `name` |
+| `shelf_world_released` | `game`, `name`. `user_id` is who had it |
+| `shelf_save_made_newest` | `game`, `name`. `user_id` is who made the save |
 | `shelf_section_reverted` | `title`. Someone deleted their account, so an older text counts again, for nobody but editors |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
@@ -1085,7 +1092,7 @@ sections, and a game or a section can be limited to roles.
 | `PATCH /shelf/games/{game}` | `revision`, `name`?, `role_ids`? | |
 | `PUT /shelf/games/{game}/picture` | The picture itself, not JSON | |
 | `DELETE /shelf/games/{game}/picture` | | |
-| `DELETE /shelf/games/{game}` | | |
+| `DELETE /shelf/games/{game}` | With [shared worlds](#shared-worlds), `?worlds=` and their number | |
 | `POST /shelf/games/{game}/restore` | | |
 | `POST /shelf/games/{game}/sections` | `title`, `text`?, `fields`?, `file_ids`?, `role_ids`? | |
 | `PATCH /shelf/sections/{section}` | `revision`, and any of those | |
@@ -1102,7 +1109,8 @@ Reading the shelf:
 
 - The shelf has `can_edit` and `games`, by name. A game has `id`, `name`, `picture`, `role_ids`,
   `revision`, its `sections` with `id` and `title` in the order that the group chose, and
-  `last_change`: `changed_at`, `changed_by` and `changed_by_name`, or `null` without a section.
+  `last_change`: `changed_at`, `changed_by` and `changed_by_name`, or `null` without a section. Its
+  `worlds` are the [shared worlds](#shared-worlds).
 - One game has the same, with `server_id` and `can_edit`, and its sections in full: `id`, `title`,
   `text`, `fields`, `files`, `role_ids`, `revision`, `changed_at`, `changed_by` and
   `changed_by_name`. The text is formatted like a [message](#messages).
@@ -1152,11 +1160,102 @@ Earlier versions, and what was taken off:
   until old ones end. It can still be deleted, or limited to other roles.
 - Games and sections that were deleted can come back for 30 days, for the same roles. `deleted`
   lists them as `games` and `sections`, each with `id`, `name`, `game_id`, `game_name`, `deleted_at`
-  and `deleted_by`. Sections whose game was deleted come back with it.
+  and `deleted_by`. Sections whose game was deleted come back with it. Its
+  [shared worlds](#shared-worlds) never do.
 
 `shelf_changed` on [the live connection](#live-updates) goes only to people for whom something
 looks different. It has no number, because a gap would tell the others that something is hidden.
 So also load the shelf again after `access_changed`, after `resync` and after connecting again.
+
+### Shared worlds
+
+A game on the [shelf](#game-shelf) can have shared save games. Someone takes a world, plays, and gives it
+back with a new save. Meanwhile the others see who has it. `has_shared_worlds` in `GET /servers/{server}`
+is `true` on servers that know this.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /shelf/worlds/{world}` | | Seeing the world |
+| `POST /shelf/worlds/{world}/take` | | The same |
+| `POST /shelf/worlds/{world}/files` | `size` in bytes, `sha256` | The same |
+| `POST /shelf/worlds/{world}/give-back` | `take`, `file_id`?, `builds_on`, `words`? | Having the world |
+| `POST /shelf/worlds/{world}/copies` | `file_id`, `builds_on`?, `words`? | Seeing the world |
+| `POST /shelf/saves/{save}/newest` | | The same |
+| `POST /shelf/games/{game}/worlds` | `name`, `role_ids`? | `edit_shelf` |
+| `PATCH /shelf/worlds/{world}` | `revision`, `name`?, `role_ids`? | `edit_shelf` |
+| `DELETE /shelf/worlds/{world}` | | `edit_shelf` |
+| `POST /shelf/worlds/{world}/release` | `take` | `edit_shelf` |
+| `GET /me/world-notices` | | |
+| `PUT /me/world-notices/{world}/seen` | | |
+
+All of them answer with the world, apart from `files`, `DELETE` and the last two.
+
+Seeing worlds:
+
+- Each game on the shelf has its `worlds`, by name, each with `id`, `game_id`, `name`, `role_ids`,
+  `revision`, `newest`, `taken` and `released`.
+- `newest` is the save that the next person gets, or `null` for a world that nobody has started. A save
+  has `id`, `file_id`, `size`, `sha256`, `files` (how many, without folders), `unpacked_size`, `words`, `made_by`,
+  `made_by_name`, `made_at` and `builds_on`, which is the save before it, or `null`.
+- `taken` says who has the world: `id`, `by`, `by_name` and `at`. Only that person also gets `device`, the name
+  of the device on which they took it. It is empty once that device was signed out.
+- `released` is only for someone from whom an editor took the world, with `by_name` and `at`. It goes when they take
+  the world again or keep a copy.
+- One world has the same, with `server_id`, `can_edit`, `people`, `saves` and `copies`. `people` is how many
+  can load every save here, with those who have `edit_shelf`. Show it before someone sends a save.
+- `role_ids` works as for a section, and so does **what someone may not see:** they get no world, no name, no
+  size and no count, and every address answers `404`. Whoever sees a world may take it.
+
+Taking it and giving it back:
+
+1. `take` gives the world to the caller. Keep the `id` in `taken`: it is another one each time, and `give-back` needs it.
+   Then load the file of `newest` as [any file](#files), and check its `sha256`.
+2. To give it back, announce the new save in `files` with its size and the SHA-256 of the zip file, in 64
+   hexadecimal digits. Upload it [as always](#files). The server refuses anything with another checksum.
+3. `give-back` takes `file_id`, and in `builds_on` the save that they took, or `null` for a new world. Until it answers,
+   the caller still has the world. **Without `file_id` nothing is sent,** for someone who didn't play.
+
+- `words` can have 100 characters, for what happened.
+- `copies` keeps a save beside the world, whoever has it. That is the only way for everyone who doesn't have the
+  world, and for someone from whom it was taken. A file that `give-back` refused with `409` can still
+  go there without another upload.
+- The last 5 saves and the last 5 copies stay. Older ones are deleted from the disk at once.
+- `newest` makes a save or a copy the newest again, which is not possible while someone has the world.
+- A save is a zip file as [the app unpacks it](security-model.md#shared-saves). The server reads only the list of names
+  and sizes in it. It refuses what no app would take.
+- [`max_file_bytes`](#servers-and-members), [`file_bytes` and `all_files_bytes`](#limits-for-roles) count here too.
+- During a timeout, and for most people during a [lockdown](#lockdown) that stops writing, someone can only give a world
+  back without a save.
+
+| `code` | Status | What it means |
+| --- | --- | --- |
+| `world_taken` | `409` | Someone has it. Someone else was faster, or it is the caller, maybe on another device |
+| `world_released` | `409` | It isn't theirs any more, or `take` is from an earlier time. Offer to keep a copy |
+| `save_outdated` | `409` | It builds on another save than the one that they took. Offer to keep a copy |
+| `save_too_large` | `400` | It is larger than a file can be here |
+| `save_refused` | `400` | The zip file holds something that no app would unpack |
+| `worlds_would_go` | `409` | See below |
+
+Looking after worlds:
+
+- A game can have 20 worlds. A name can have 80 characters.
+- `revision` is for the name and the roles only. It stays the same when someone takes the world.
+- `release` takes a world from whoever has it, by the `id` in `taken` that the editor saw. That person hears who did it.
+- **Deleted worlds can't come back,** and neither can those of a game that is taken off the shelf. So
+  `DELETE /shelf/games/{game}` needs `?worlds=` with their number, once the person was told the name of each. With another number,
+  or without it, the answer is `409` and nothing is deleted.
+
+Someone who has a world for a day is reminded once. `GET /me/world-notices` has `notices`, each with `world_id`,
+`world_name`, `game_id`, `game_name`, `server_id`, `server_name`, `kind`, `at`, and `by_name` for `released`:
+
+| `kind` | What |
+| --- | --- |
+| `still_yours` | They have had the world for a day |
+| `released` | `by_name` took it from them. It is missing if that account is gone |
+
+`seen` ends both for that world, on all devices. Changes come as `world_notices_changed` on [the live
+connection](#live-updates), and [phones](#notifications) get the same as `worlds`. Other changes to a world come as
+`shelf_changed`, to people who can see it.
 
 ### Badges
 
@@ -2561,7 +2660,7 @@ whoever runs the machine stay whole until their end date.
 | --- | --- | --- |
 | `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
-| `GET /files/{file}` | | `view_channel`, or seeing its section of the [game shelf](#game-shelf) |
+| `GET /files/{file}` | | `view_channel`, or seeing its section or [world](#shared-worlds) on the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
 | `PUT /files/{file}/words` | `words` | Having announced it, and not sent it yet. Never for a private message |
 | `GET /files/{file}/words` | | `view_channel` |
@@ -3024,6 +3123,9 @@ kind of message by itself, at the start and whenever it changes:
 - `incidents` is there when the person was told that [something broke](#something-broke), has not seen
   it and it is still open, at most 20 from the last day. Each has `incident_id`, `server_id`,
   `server_name`, `channel_id`, `channel_name`, `opened_by_name` and `line`. The same rules hold as for tasks.
+- `worlds` is there when the person still has a [shared world](#shared-worlds) after a day, or someone took one from them, and
+  they have not seen that. It has the same as `GET /me/world-notices`, from the last day, and nothing from a muted
+  server. On a locked phone, say no more than "A shared world".
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
@@ -4405,6 +4507,7 @@ a `resync` instead. The server then sends:
 | `stream_started` | Someone whom the person [follows](#following-someones-streams) started the stream `message_id` in `channel_id` of `server_id` | Load the message for the name and title, and show a notification |
 | `badges_changed` | The person was given a badge in `server_id`, lost one, or answered on any device | Load [their badges](#badges) there again, and ask about each that is `waiting` |
 | `shelf_changed` | Something that the person can see on the [game shelf](#game-shelf) of `server_id` changed | Load it again |
+| `world_notices_changed` | There is something new about a [world](#shared-worlds) that the person has or had, or they saw it on any device | Load `GET /me/world-notices` again |
 | `friends_changed` | A friend or a request came or went, on any device | Load `GET /me/friends` again |
 | `catch_up_changed` | Something was ticked off in [Catch up](#catch-up), or that was taken back, on any device | Load it again if it is on the screen |
 | `wall_news` | Someone put a picture of theirs on the [wall](#photo-wall), or another device showed that | Load `GET /me/wall` again |
@@ -4853,7 +4956,7 @@ nobody else, not even the person themselves:
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |
 | Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
-| Changes to the game shelf by one person | 30, then 1 every 2 seconds |
+| Changes to the game shelf and its worlds by one person, with taking them and giving them back | 30, then 1 every 2 seconds |
 | Searches, and questions about who could read a section, by one person | 10, then 1 a second |
 | Files announced and GIFs sent by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |

@@ -35,7 +35,7 @@ use crate::{
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, stand_ins, tasks,
+    planned, shelf, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -85,6 +85,9 @@ struct Notices {
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
+    /// About worlds that the person has or had. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    worlds: Vec<shelf::WorldNotice>,
     /// Only for people who run this machine.
     #[serde(skip_serializing_if = "none")]
     warnings: Arc<Vec<Warning>>,
@@ -331,6 +334,7 @@ impl Phone {
             | Personal::EventNews
             | Personal::TaskGiven { .. }
             | Personal::StandInsChanged { .. }
+            | Personal::WorldNoticesChanged
             | Personal::IncidentOpened { .. } => true,
             Personal::IncidentSeen { incident_id } => {
                 self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
@@ -394,6 +398,7 @@ impl Phone {
             tasks: tasks::notices(&mut db, user_id).await?,
             incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
+            worlds: shelf::world_notices_for_phone(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
                 false => planned::notices(&mut db, user_id, None).await?,

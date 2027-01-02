@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+mod worlds;
+pub use worlds::fill as fill_worlds;
+
 use crate::{
     common::{Client, PASSWORD, Reply, TestServer, text},
     deletion::holding,

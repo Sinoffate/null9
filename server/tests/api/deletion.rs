@@ -165,6 +165,11 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("shelf_versions.body", "goes with the row"),
     ("shelf_versions.fields", "goes with the row"),
     ("shelf_versions.search", "goes with the row"),
+    ("world_releases.released_by", "emptied"),
+    ("world_releases.user_id", "goes with the row"),
+    ("world_saves.made_by", "goes with the row, and the save with it"),
+    ("world_saves.words", "goes with the row"),
+    ("world_takes.user_id", "goes with the row, and the world is free"),
     ("slow_mode_writes.user_id", "goes with the row"),
     ("sound_packs.file", "goes with the row"),
     ("sound_packs.name", "goes with the row"),
@@ -258,7 +263,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at subject_ids
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
-        gif_id in_backup shelf_of section_id
+        gif_id in_backup shelf_of section_id world_id is_save sha256
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
@@ -363,6 +368,10 @@ const OTHERS: &str = "
         accepts_pokes event_reminders who_may_write connect_directly name_effect frame
     videos: message_id youtube_id viewers_control playing position_ms moved_at revision
     wall: file_id for_good put_at stays_off seen
+    world_releases: world_id released_at is_seen
+    world_saves: id world_id file_id is_copy file_count unpacked_size builds_on made_at newest_since
+    world_takes: id world_id session_id base taken_at reminded_at reminder_seen
+    worlds: id game_id name role_ids revision state
 ";
 
 fn others() -> Vec<String> {
@@ -453,6 +462,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
     ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
     crate::shelf::fill(zan, id).await;
+    crate::shelf::fill_worlds(ann, zan, id).await;
     let voice = ann.voice_channel(id).await;
     zan.post(&format!("/channels/{voice}/guest-passes"), json!({})).await.ok(201);
 

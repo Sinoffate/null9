@@ -141,6 +141,8 @@ pub struct Details {
     has_pins: bool,
     /// The same for the game shelf.
     has_shelf: bool,
+    /// The same for shared save games.
+    has_shared_worlds: bool,
     /// The same for polls.
     has_polls: bool,
     /// So that an app can tell that groups can lie in other groups.
@@ -328,6 +330,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         deletes_many: true,
         has_pins: true,
         has_shelf: true,
+        has_shared_worlds: true,
         has_polls: true,
         has_inner_groups: true,
         has_forms: true,

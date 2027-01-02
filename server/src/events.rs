@@ -176,6 +176,8 @@ pub enum Personal {
     ShelfChanged {
         server_id: Uuid,
     },
+    /// What the person has to hear about worlds that they had: see `shelf::world_notices`.
+    WorldNoticesChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -502,7 +504,7 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         "DELETE FROM files WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM files WHERE message_id IS NULL AND board_id IS NULL
                  AND NOT sent_direct
-                 AND section_id IS NULL
+                 AND section_id IS NULL AND NOT is_save
                  AND in_backup IS NOT TRUE AND created_at < now() - interval '1 day'
              LIMIT 5000 FOR UPDATE SKIP LOCKED))",
         // What was taken off the game shelf, and what it said before. The same 30 days as in
