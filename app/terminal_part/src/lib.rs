@@ -4,7 +4,7 @@
 pub mod answers;
 pub mod keys;
 mod old_text;
-pub mod picture;
+pub use null9_terminal_picture as picture;
 pub mod process;
 pub mod protocol;
 pub mod run;

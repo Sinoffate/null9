@@ -176,8 +176,13 @@ class _Tables {
     return found;
   }
 
+  /// Many attributes can have the same maker, so each answer is kept.
+  final _plugins = <int, bool>{};
+
   /// Whether the function that makes an attribute belongs to BepInEx's own.
-  bool _isPlugin(int maker) {
+  bool _isPlugin(int maker) => _plugins[maker] ??= _makesPlugin(maker);
+
+  bool _makesPlugin(int maker) {
     const inMemberRef = 3;
     const inTypeRef = 1;
     if (maker & 7 != inMemberRef) return false;
@@ -185,11 +190,17 @@ class _Tables {
     if (parent & 7 != inTypeRef) return false;
     final type = _row(_typeRef, parent >> 3);
     final name = _rowSize[_typeRef]! - 2 * _stringSize;
-    return _string(type.number(name, _stringSize)) == 'BepInPlugin' &&
-        _string(type.number(name + _stringSize, _stringSize)) == 'BepInEx';
+    return _isString(type.number(name, _stringSize), 'BepInPlugin') &&
+        _isString(type.number(name + _stringSize, _stringSize), 'BepInEx');
   }
 
-  String _string(int place) => _textAt(_strings, place);
+  /// Stops at the first byte that differs, because a file can ask for this very often.
+  bool _isString(int place, String text) {
+    for (var i = 0; i < text.length; i++) {
+      if (_strings.one(place + i) != text.codeUnitAt(i)) return false;
+    }
+    return _strings.one(place + text.length) == 0;
+  }
 
   PluginFacts _facts(int place) {
     final (size, start) = _length(_blobs, place);
