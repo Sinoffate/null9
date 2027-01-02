@@ -24,20 +24,23 @@ most_at_once=4
 
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 
+# One line for each container. An image can bring any label along, so that one is written as
+# JSON: a line break in it must not look like a line about another container.
 look() {
     docker ps --all --no-trunc \
-        --format '{{.Names}} {{.State}} {{.ID}} {{.Label "com.docker.compose.project"}}' \
+        --format '{{.Names}} {{.State}} {{.ID}} {{json (.Label "com.docker.compose.project")}}' \
         > /tmp/look && mv /tmp/look /tmp/all
 }
 
 # Sets state and docker_id of the container with exactly this name. One of Null9's own
-# counts as missing.
+# counts as missing. Without the quotes, awk takes 010 and 10 for the same name.
 find_container() {
     # shellcheck disable=SC2046 # The words are what is wanted.
-    set -- $(awk -v name="$1" '$1 == name { print $2, $3, $4; exit }' /tmp/all)
+    set -- $(awk -v name="$1" '$1 "" == name "" { print $2, $3, $4; exit }' /tmp/all)
     state=missing docker_id=
     [ $# -ge 2 ] || return 0
-    case " $OWN_PROJECTS " in *" ${3:-none} "*) return 0 ;; esac
+    project=${3#\"}
+    case " $OWN_PROJECTS " in *" ${project%\"} "*) return 0 ;; esac
     docker_id=$2
     if [ "$1" = running ]; then state=running; else state=stopped; fi
 }

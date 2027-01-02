@@ -618,6 +618,9 @@ does not run at all.
   `stop_grace_period` in its compose file, or `--stop-timeout` with `docker run`. Up to ten minutes count.
   Try once whether your game really saves then: some don't.
 - Each one can be restarted once in 10 minutes, and only while it runs. One that you stopped stays stopped.
+- **Only the containers in your list.** The name has to be exactly the same. A new container with that name counts
+  too, so that it still works after you update the game. The list changes only when you run
+  `./game-servers.sh on`; nobody can change it from the app.
 - **The program that does this has full control of the machine,** because Docker gives nothing less. It has no
   network, and the Null9 server can only ask it to restart something in your list. To see what it did, run
   `docker logs null9-game-servers-restart-1`.
