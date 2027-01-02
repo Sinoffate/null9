@@ -8,6 +8,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/check_microphone.dart';
 import 'package:null9/call/check_room.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/night_voice.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
@@ -21,6 +22,7 @@ import 'package:null9/call/whispers.dart';
 import 'package:null9/terminal/terminal_part.dart';
 import 'package:null9/terminal/terminals.dart';
 
+import 'call/fake_voice_lift.dart';
 import 'call_check/fake_check_room.dart';
 import 'fake_cameras.dart';
 import 'terminal/fake_terminal.dart';
@@ -297,6 +299,10 @@ class FakeCallService implements CallService {
   @override
   final FakeViewerVoice viewerVoice = FakeViewerVoice();
 
+  final voiceLift = FakeVoiceLift();
+  @override
+  late final nightVoice = NightVoice(lift: voiceLift, onChanged: () {});
+
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
@@ -394,6 +400,7 @@ class FakeCallService implements CallService {
   @override
   Future<void> leave() async {
     leaveCount++;
+    nightVoice.turnOff();
     check.now = null;
     await holdLeave?.future;
     state.value = const CallState();
@@ -581,9 +588,14 @@ class FakeCallService implements CallService {
   CallException? soundError;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     if (soundError case final error?) throw error;
     playedSound = sound;
+    _use = use;
     soundVolume = volume;
     soundPosition = Duration.zero;
     _change();
@@ -597,6 +609,10 @@ class FakeCallService implements CallService {
 
   @override
   Duration? soundPosition;
+
+  SentSound? _use;
+  @override
+  SentSound? get sentSound => soundPosition == null ? null : _use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async =>

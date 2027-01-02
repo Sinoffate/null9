@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::{self, Access, require_changes},
+    ai,
     auth::Caller,
     color::Color,
     error::{Error, Result, invalid},
@@ -113,6 +114,9 @@ pub struct Channel {
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
     pub temporary: Option<Temporary>,
+    /// Set where the host's own AI is allowed.
+    #[sqlx(skip)]
+    ai: Option<ai::Allowed>,
     /// Set for the text channel of something broken. Left out otherwise.
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,7 +239,9 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
                  WHERE x.channel_id = c.id AND x.thread_root_id IS NULL AND x.seq > read.seq
                      -- A new stream makes nothing unread.
                      AND c.kind = 'text'
-                     AND x.deleted_at IS NULL AND x.author_id <> $2
+                     AND x.deleted_at IS NULL
+                     -- The server's own lines are news to all but whoever caused them.
+                     AND coalesce(x.author_id, x.by_id) IS DISTINCT FROM $2
                  LIMIT 100) few) unread
          CROSS JOIN LATERAL (
              SELECT count(*) FROM (
@@ -253,7 +259,10 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let mut incidents = incidents::among(&mut *db, access, &ids).await?;
     let mut pets = pets::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
+    let mut allowed = ai::allowed_in(&mut *db, &ids).await?;
     for channel in &mut channels {
+        let ai = allowed.iter().position(|ai| ai.channel_id == channel.id);
+        channel.ai = ai.map(|at| allowed.swap_remove(at));
         channel.pet = pets.remove(&channel.id);
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
         channel.temporary = temporary.remove(&channel.id);
@@ -496,6 +505,7 @@ pub async fn create(
         camera_stopped: false,
         removed: false,
         temporary,
+        ai: None,
         incident: None,
         pet: None,
     };

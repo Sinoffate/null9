@@ -2,7 +2,9 @@
 
 use std::fmt::Display;
 
-use unicode_properties::{UnicodeEmoji, emoji::is_regional_indicator};
+use unicode_properties::{
+    GeneralCategory, UnicodeEmoji, UnicodeGeneralCategory, emoji::is_regional_indicator,
+};
 
 use crate::error::{Error, Result, invalid};
 
@@ -149,6 +151,69 @@ pub fn at_most<T: PartialOrd + Display>(field: &str, value: T, max: T) -> Result
     Ok(())
 }
 
+/// Whether a message has `@ai` as a word of its own.
+pub fn asks_ai(body: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let body = body.to_lowercase();
+    body.match_indices("@ai").any(|(at, word)| {
+        !body[..at].ends_with(is_part) && !body[at + word.len()..].starts_with(is_part)
+    })
+}
+
+/// What is left of a text that a program wrote: letters, digits, signs, spaces and line ends.
+/// Everything else goes, so that nothing in it can hide or change how the rest looks. Also says
+/// whether it was longer than `max`.
+pub fn plain(value: &str, max: usize) -> (String, bool) {
+    let mut kept = String::new();
+    let mut marks = 0;
+    let chars: Vec<char> = value.replace("\r\n", "\n").chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = if chars[at] == '\t' { ' ' } else { chars[at] };
+        let is_mark = matches!(
+            c.general_category(),
+            GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
+        );
+        marks = if is_mark { marks + 1 } else { 0 };
+        let is_fine = c == '\n'
+            || is_visible(c) && marks <= MOST_MARKS
+            || works_here(&chars, at, kept.chars().next_back());
+        if is_fine {
+            kept.push(c);
+        }
+        at += 1;
+        if c == '\u{1F3F4}' {
+            let length = region_length(&chars[at..]);
+            kept.extend(&chars[at..at + length]);
+            at += length;
+        }
+    }
+    let kept = kept.trim();
+    let mut chars = kept.char_indices();
+    match chars.nth(max) {
+        Some((end, _)) => (kept[..end].trim_end().to_owned(), true),
+        None => (kept.to_owned(), false),
+    }
+}
+
+/// More than any language stacks on one letter. A pile of them would cover other lines.
+const MOST_MARKS: usize = 4;
+
+fn is_visible(c: char) -> bool {
+    use GeneralCategory::*;
+    let is_kind = match c.general_category() {
+        UppercaseLetter | LowercaseLetter | TitlecaseLetter | ModifierLetter | OtherLetter
+        | NonspacingMark | SpacingMark | EnclosingMark | DecimalNumber | LetterNumber
+        | OtherNumber | ConnectorPunctuation | DashPunctuation | OpenPunctuation
+        | ClosePunctuation | InitialPunctuation | FinalPunctuation | OtherPunctuation
+        | MathSymbol | CurrencySymbol | ModifierSymbol | OtherSymbol | SpaceSeparator => true,
+        LineSeparator | ParagraphSeparator | Control | Format | Surrogate | PrivateUse
+        | Unassigned => false,
+    };
+    // Some of these kinds have members without a picture.
+    is_kind && !is_invisible(c) && !matches!(c, '\u{FE0E}' | '\u{FE0F}')
+}
+
 /// Finds characters that nobody can see, which could make a name look empty or like
 /// another one. Some scripts and emoji are built with such characters, so those pass
 /// in the places where they do their work.
@@ -157,14 +222,9 @@ fn hides_something(value: &str) -> bool {
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
-        let before = at.checked_sub(1).map_or('\0', |i| chars[i]);
-        let after = chars.get(at + 1).copied().unwrap_or('\0');
+        let before = at.checked_sub(1).map(|i| chars[i]);
         let fine = match c {
-            '\u{200C}' | '\u{200D}' => can_join(before, c, after),
-            // Selects the colourful or the plain form of a symbol, or makes a keycap.
-            '\u{FE0E}' | '\u{FE0F}' => {
-                is_symbol(before) || is_keycap(before) && after == '\u{20E3}'
-            }
+            '\u{200C}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}' => works_here(&chars, at, before),
             '\u{1F3F4}' => {
                 at += region_length(&chars[at + 1..]);
                 true
@@ -177,6 +237,19 @@ fn hides_something(value: &str) -> bool {
         at += 1;
     }
     false
+}
+
+/// Whether this is a character that nobody can see, in one of the places where it does its work.
+/// `before` is what stands before it.
+fn works_here(chars: &[char], at: usize, before: Option<char>) -> bool {
+    let before = before.unwrap_or('\0');
+    let after = chars.get(at + 1).copied().unwrap_or('\0');
+    match chars[at] {
+        joiner @ ('\u{200C}' | '\u{200D}') => can_join(before, joiner, after),
+        // Selects the colourful or the plain form of a symbol, or makes a keycap.
+        '\u{FE0E}' | '\u{FE0F}' => is_symbol(before) || is_keycap(before) && after == '\u{20E3}',
+        _ => false,
+    }
 }
 
 /// Joiners are for joined emoji, for Persian and its relatives, and for Indian scripts,
@@ -355,6 +428,68 @@ mod tests {
         assert!(about(&"é".repeat(300)).is_ok());
         for bad in ["a\u{202E}b", "a\tb", "a\rb", &"é".repeat(301), &"a\n".repeat(11)] {
             assert!(about(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_program_wrote_is_cut_down_to_what_people_can_see() {
+        for same in [
+            "Zoë 東京 한국\n\n1. <b>\"x\"</b> $5 → €3",
+            "👩\u{200D}💻 می\u{200C}خواهم क्\u{200D}ष 1\u{FE0F}\u{20E3} ❤\u{FE0F}",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} e\u{301}\u{323}",
+        ] {
+            assert_eq!(plain(same, 100), (same.into(), false));
+        }
+        for hidden in [
+            '\0',
+            '\u{7}',
+            '\u{1B}',
+            '\r',
+            '\u{85}',
+            '\u{AD}',
+            '\u{34F}',
+            '\u{61C}',
+            '\u{115F}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{200D}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{E000}',
+            '\u{FE0F}',
+            '\u{FEFF}',
+            '\u{FFF9}',
+            '\u{FFFE}',
+            '\u{E0041}',
+            '\u{F0000}',
+            // Not a character yet.
+            '\u{378}',
+        ] {
+            assert_eq!(plain(&format!("a{hidden}b"), 9).0, "ab", "{hidden:?}");
+        }
+        assert_eq!(plain("a\tb\r\nc", 9).0, "a b\nc");
+        assert_eq!(plain(&format!("a{}b", "\u{301}".repeat(50)), 99).0.chars().count(), 6);
+        assert_eq!(plain("🏴\u{E0067}\u{E007F}", 9).0, "🏴");
+        assert_eq!(plain("  \n\u{200B} ", 9), (String::new(), false));
+        assert_eq!(plain("abc d", 4), ("abc".into(), true));
+    }
+
+    #[test]
+    fn asking_the_ai_takes_a_word_of_its_own() {
+        for asks in ["@ai", "hi @AI, why?", "(@ai)", "@aid @ai"] {
+            assert!(asks_ai(asks), "{asks}");
+        }
+        for not in ["ai", "@aid", "a@ai", "@ai2", "@ai_", "@ aı", "@aié"] {
+            assert!(!asks_ai(not), "{not}");
         }
     }
 

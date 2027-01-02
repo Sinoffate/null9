@@ -563,7 +563,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// The window hears about keys only, and so do Wayland's desktops.
   bool _takesButtons(HotkeyUse action) =>
-      action.reach == HotkeyReach.call && !_onWayland;
+      action.reach != HotkeyReach.app && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);

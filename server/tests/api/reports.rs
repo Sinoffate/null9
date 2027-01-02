@@ -122,6 +122,8 @@ impl Scene {
             machine: Machine::real(None, None, None, None),
             spare: None,
             time_zone: "UTC".into(),
+            ai: None,
+            steam: None,
         };
         App::new(self.server.db.clone(), config)
     }

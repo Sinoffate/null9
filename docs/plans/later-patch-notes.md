@@ -21,7 +21,8 @@ without the switch "Try what comes after 0.5.0", which
 - Ctrl+K opens a box that finds any channel, stream or person on all your servers from a few letters.
   Arrow keys choose, and Enter goes there. On Android, the search button opens it.
   "Jump to a channel or person" on the search page opens it without the key.
-- Before you type, it lists where you were last and what is unread.
+- Choosing a person in it opens your private messages with them, or their profile if they can't be written to.
+- Before you type, it lists where you were last and what is unread, private messages too.
 - A voice channel first shows who is there and whether your microphone will be on. A second press
   joins.
 - To search messages, choose the last line of the box or press the search button at the top.
@@ -31,6 +32,9 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Calls
 
+- **Type to talk.** Type a line in a call, and a computer's voice reads it out to everyone. It works
+  while you are muted. Open it under "More" in the call panel, or set a key for it under Hotkeys. The
+  voice is made on your device, and the text is not sent or kept. You can send from Windows and Linux.
 - **Share your screen in AV1.** AV1 looks better than H.264 at the same bitrate. Under "Format" in
   the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
   Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
@@ -77,6 +81,10 @@ without the switch "Try what comes after 0.5.0", which
   the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
   Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
   anything, and you can pause it at any time.
+- **Big screen mode for the couch.** Large text and large buttons that work with a gamepad alone, or with the
+  arrow keys, Enter and Escape. Join voice channels, change how loud people are, watch streams and
+  send a quick answer. X mutes and Y deafens. Null9 hears the gamepad only while it is in front, so a press in a
+  game does nothing here. Choose it in the settings under Look, where you can also have Null9 start in it.
 
 ## Streams
 
@@ -194,6 +202,9 @@ without the switch "Try what comes after 0.5.0", which
   roles with what they may do. You see all of it first and untick what you don't want. Then all
   of it is made at once, or nothing. Find it under "Add a server", or in the settings of a server
   on the page "Server". Nobody becomes an administrator by moving in.
+- **Night voice.** When others sleep, press "Microphone" in a call and turn on "Night voice". Talk softly,
+  and others hear you about as loud as always. A laugh doesn't get louder. If your room is not quiet, they
+  hear more of it too, and Null9 tells you. It goes off when you leave the call. On Windows and Linux.
 - **Start from a ready-made server.** "Make a server" asks what it is for: gaming, a project or a
   family. You see its channels and roles first, and what each role can do. Rename or untick what you
   like.
@@ -207,6 +218,12 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Make it yours
 
+- Choose a color for your name and a frame around your picture. In the settings, open
+  "Profile". Where a role gives your name a color, people see that color.
+- Put a banner at the top of your profile, and pick which part of a picture it shows.
+- If you would rather not see the effects, frames or banners of others, turn them off on the
+  page "Look", under "What others may show you".
+- Moderators can turn off someone's banner on their server, from the menu of that person.
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
   everyone, or save it as a file. "Voice and sound" has it all in one place.
 - Listen to a pack before you use it. "Undo" brings back the sounds that you had.

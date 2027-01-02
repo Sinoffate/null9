@@ -301,6 +301,17 @@ void main() {
     });
   });
 
+  test('tells whether a hotkey counted, also while deafened', () {
+    run((time) {
+      sounds.counted(worked: true);
+      expect(played(time), [Tone.counted]);
+      show([], isDeafened: true);
+      played(time);
+      sounds.counted(worked: false);
+      expect(played(time), [Tone.notCounted]);
+    });
+  });
+
   group('the button on a headset', () {
     late FakePlayer headset;
 

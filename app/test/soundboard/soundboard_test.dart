@@ -156,6 +156,44 @@ void main() {
   });
 
   group('a press', () {
+    test('comes after a typed line, unless it is taken back', () async {
+      final sound = await add('One.wav');
+      await calls.playSound(Int16List(9), use: SentSound.line);
+      final press = board.press(sound);
+      await pumpEventQueue();
+      expect(board.isHeld, isTrue);
+      expect(calls.sentSound, SentSound.line);
+      calls.soundPosition = null;
+      await press;
+      expect(board.isHeld, isFalse);
+      expect(calls.sentSound, SentSound.board);
+      await board.stop();
+
+      await calls.playSound(Int16List(9), use: SentSound.line);
+      final again = board.press(sound);
+      await pumpEventQueue();
+      await board.press(sound);
+      await again;
+      expect(board.playing, isNull);
+      expect(calls.sentSound, SentSound.line);
+    });
+
+    test('is over when a moderator mutes the person meanwhile', () async {
+      final sound = await add('One.wav');
+      await calls.playSound(Int16List(9), use: SentSound.line);
+      final press = board.press(sound);
+      await pumpEventQueue();
+      calls
+        ..soundPosition = null
+        ..state.value = const CallState(
+          phase: CallPhase.inCall,
+          maySpeak: false,
+        );
+      await press;
+      expect(board.playing, isNull);
+      expect(calls.sentSound, isNull);
+    });
+
     test('plays into the call and to the person, at its volume', () async {
       final sound = await add('a.wav');
       board.setVolume(sound, 0.5);

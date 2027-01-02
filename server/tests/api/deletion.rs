@@ -2,9 +2,10 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use null9_server::deletion;
+use null9_server::{celebrations, deletion};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::{Date, Month};
 use uuid::Uuid;
 
 use crate::{
@@ -35,6 +36,7 @@ const NAME: &str = "zanzibar";
 /// it. **A new column has to be added here or to `OTHERS`,** or the test fails. When it
 /// goes here, also give the person something in it in `fill`.
 const ABOUT_PEOPLE: &[(&str, &str)] = &[
+    ("ai_answers.text", "goes with the row, if the AI was given anything they wrote"),
     ("banners.user_id", "goes with the row, and the banner with it"),
     ("bans.banned_by", "emptied"),
     ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
@@ -47,11 +49,15 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("boards.opened_by", "emptied"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("celebrated_people.user_id", "goes with the row, and the message if it was about nobody else"),
+    ("celebration_days.user_id", "goes with the row"),
+    ("celebration_days.words", "goes with the row"),
     ("caught_up_mentions.user_id", "goes with the row"),
     ("caught_up_polls.user_id", "goes with the row"),
     ("caught_up_servers.user_id", "goes with the row"),
     ("caught_up_threads.user_id", "goes with the row"),
     ("channel_notify.user_id", "goes with the row"),
+    ("channels.ai_allowed_by", "emptied"),
     ("event_notices.user_id", "goes with the row"),
     ("event_people.user_id", "goes with the row"),
     ("counters.changed_by", "emptied"),
@@ -114,6 +120,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("members.user_id", "goes with the row"),
     ("mentions.user_id", "goes with the row"),
     ("messages.author_id", "emptied"),
+    ("messages.by_id", "emptied"),
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.form", "emptied"),
     ("messages.roll", "emptied"),
@@ -219,6 +226,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
 const OTHERS: &str = "
     banners: id image
     badges: id server_id emoji custom_id name created_at
+    game_news: id server_id channel_id app_id name only_updates since
+    game_news_seen: news_id gid published_at
+    game_posts: message_id app_id name title link
     given_badges: server_id badge_id state given_at
     bans: server_id created_at until
     board_changes: board_id id created_at
@@ -226,6 +236,9 @@ const OTHERS: &str = "
     boards: id channel_id grid is_open kept last_position created_at opened_at
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
+    celebrated_people: message_id place server_id day_id years
+    celebration_days: id server_id month day
+    celebrations: message_id month day
     caught_up_mentions: message_id at
     caught_up_polls: message_id at
     caught_up_servers: server_id seq at
@@ -236,6 +249,11 @@ const OTHERS: &str = "
     channel_pets: channel_id name kind game_nights last_counted_at
     channels: id server_id group_id name topic position created_at kind follows_group
         emoji color sound_mode sound_kbps slow_mode_seconds allows_visitors form_only
+        ai_since_seq ai_since
+    ai_answers: message_id question_id cut_off
+    ai_given: answer_id message_id edited_at
+    ai_machine: is_only_row is_on setup setup_id words
+    ai_questions: message_id state
     event_notices: event_id id kind old_starts_at told
     event_people: event_id server_id said_at wants_reminder reminded_for
     counters: id channel_id name number
@@ -292,9 +310,10 @@ const OTHERS: &str = "
     log_messages: log_id message_id
     member_roles: server_id role_id
     members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
+        celebrates_years
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at saved_copy
-        emoji
+        emoji kind
     owner_changes: server_id by_host hours old_owner_saw new_owner_saw
     overrides: server_id channel_id group_id role_id allow deny
     picks: channel_id server_id place last_turn
@@ -327,6 +346,7 @@ const OTHERS: &str = "
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
         screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
         max_cameras camera_max_height seerr_address link_previews temporary_role_id
+        celebrations_channel_id celebrated_on
     sessions: id token_hash created_at last_used_at expires_at resting_until lasts_until says_here
     shared_games: steam_app
     shelf_games: id server_id name role_ids revision deleted_at
@@ -338,6 +358,7 @@ const OTHERS: &str = "
     spacers: id server_id group_id position kind style text align
     settings: change
     stand_ins: server_id phase days hours ended owner_saw stand_in_saw ask_again is_untold
+    steam_asked: app_id asked_at works
     statuses: availability emoji ends_at
     stream_counters: message_id counter_id corner
     stream_follows: told_at told_of
@@ -538,6 +559,32 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
 
+    // A day of theirs, and the message about it.
+    ann.patch(&format!("/servers/{id}"), json!({ "celebrations_channel_id": channel }))
+        .await
+        .ok(204);
+    let day = json!({ "month": 5, "day": 4, "words": "Zanzibar" });
+    zan.post(&format!("/servers/{id}/celebrations/days"), day).await.ok(201);
+    let today = Date::from_calendar_date(2030, Month::May, 4).unwrap();
+    celebrations::celebrate(&server.db, "UTC", today).await.unwrap();
+
+    // An answer of the AI that was given what they wrote.
+    sqlx::raw_sql(
+        "UPDATE channels c SET ai_allowed_by = m.author_id, ai_since = now(), ai_since_seq = 0
+         FROM messages m WHERE m.channel_id = c.id AND m.body = 'zanzibar again';
+         INSERT INTO messages
+                 (id, channel_id, seq, thread_root_id, kind, by_id, body, nonce)
+             SELECT gen_random_uuid(), channel_id, 1000000, thread_root_id, 'ai_answer', author_id,
+                 'An AI answered.', gen_random_uuid()
+             FROM messages WHERE body = 'zanzibar again';
+         INSERT INTO ai_answers (message_id, question_id, text, cut_off)
+             SELECT a.id, q.id, 'zanzibar asked', false FROM messages a, messages q
+             WHERE a.kind = 'ai_answer' AND q.body = 'zanzibar again';
+         INSERT INTO ai_given (answer_id, message_id) SELECT message_id, question_id FROM ai_answers",
+    )
+    .execute(&server.db)
+    .await
+    .unwrap();
     zan.patch("/me/games", json!({ "add": [{ "name": "Zanzibar" }] })).await.ok(204);
 
     // One file in a message, and one that was not sent yet.

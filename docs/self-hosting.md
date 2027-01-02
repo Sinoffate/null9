@@ -546,6 +546,67 @@ address in the server's settings, under "Server". What it needs:
 **If you are a member:** a separate, free Plex account that has only the group's library shared with
 it is safer than your main one. Whoever misuses its token then gets little.
 
+### Let people ask your own AI
+
+If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
+`@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
+model here, and then until someone who may manage the server allows it in a channel.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
+have the screens for it yet.
+
+1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
+   `ollama pull <model>`.
+2. **Keep the text on your machine.** Ollama can also use models that run at a company. Turn that off
+   with `sudo systemctl edit ollama.service`. This also closes the network to it, so that a trick in a
+   message can't make it reach anything else:
+
+   ```ini
+   [Service]
+   Environment="OLLAMA_NO_CLOUD=1"
+   IPAddressDeny=any
+   IPAddressAllow=localhost
+   ```
+
+   Then run `sudo systemctl restart ollama`. Its log then says `Ollama cloud disabled: true`. To load another model later,
+   take out the last two lines for that time. With another program, check in its own guide that it
+   passes nothing on. **Null9 can't check any of this,** and tells members so.
+3. Add this to `deploy/settings.env`, then run `docker compose up -d`:
+
+   ```sh
+   NULL9_AI_URL=http://127.0.0.1:11434
+   NULL9_AI_MODEL="the name from ollama list"
+   NULL9_AI_NAME="A small model on the server at my home"
+   ```
+
+- **Members read the last line** before they ask, marked as your words. Say what it is and where it runs.
+- `NULL9_AI=off` turns it off everywhere. After any change here, each channel that allows the AI
+  counts anew if it was off in between: it never gets what people wrote before.
+- **Any program works that speaks the same way as OpenAI's chats,** as Ollama, llama.cpp and vLLM do. If
+  it wants a key, put that alone in `deploy/secrets/ai-key`, then run
+  `docker compose up -d --force-recreate server`.
+- **Only private addresses work:** the same machine, your home network and Tailscale. Null9 refuses all others.
+- On another machine in your home network, others in that network could read along, unless the
+  address starts with `https://` and has a certificate that browsers accept. Tailscale is the easier way: it encrypts
+  everything. Never open the port of the model to the internet, because Ollama asks nobody for a password.
+- Ollama uses much memory and processor time while it answers. If calls suffer, use another machine.
+
+### Post news of games
+
+The server can post in a channel when a game on Steam gets an update. For this, **your server contacts
+Steam,** at `api.steampowered.com`. It is off until you turn it on. Add this to `deploy/settings.env`, then run
+`docker compose up -d`:
+
+```sh
+NULL9_GAME_NEWS=on
+```
+
+- Someone who may manage the server then chooses the games and a channel for each. The app does not have
+  the screens for it yet.
+- **Steam sees** the internet address of your server and which games it asks about, at most every 30
+  minutes for each. It sees nothing about people. Without a chosen game, it is never asked.
+- It needs no account and no key. The log says at each start that it is on.
+- `NULL9_GAME_NEWS=off` stops it. What was posted stays.
+
 ### Show your game servers
 
 If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
@@ -601,7 +662,8 @@ show-names = yes
 
 ### Set the clock
 
-The points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is 6:00 UTC, which can be in the
+Two things on a server follow a clock. It [celebrates days](server-api.md#celebrations) that its members picked, at 9 in the
+morning, and the points of a [prediction](server-api.md#predictions) are gone at 6 in the morning. That is in UTC, which can be in the
 middle of your evening, until you say in `deploy/settings.env` whose clock counts. Then run `docker compose up -d`:
 
 ```sh
@@ -610,7 +672,7 @@ NULL9_TIME_ZONE=Europe/Berlin
 
 - The name is one from the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). With
   one that doesn't exist, the server uses UTC and says so in its log.
-- The app does not have the screens for predictions yet.
+- The app does not have the screens for celebrations and predictions yet.
 
 ### Delete an account
 
@@ -935,10 +997,10 @@ The keys in `deploy/secrets/` are not in the backup. Keep a copy of `secrets/two
 apart from the backup: without it, people with two-factor sign-in need a recovery code to get
 in. To move to another machine, put it in `deploy/secrets/` there before you start the server.
 Losing the others is harmless, because `setup.sh` makes new ones. Only the secret of your [login service](#sign-in-with-your-own-login-service),
-if you use one, has to be put in again. Anyone who has them can join any call as anyone,
+if you use one, and the key of your [own AI](#let-people-ask-your-own-ai), if it has one, have to be put in again. Anyone who has them can join any call as anyone,
 though call encryption is designed to keep the sound from them.
 
-To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret` and `login-ca.pem`, then run `setup.sh` and
+To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, `login-client-secret`, `login-ca.pem` and `ai-key`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
 ### Keep a copy on a second machine
@@ -1046,6 +1108,9 @@ minutes. Don't send it to anyone.
   the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
   nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
   Until then, someone who is removed there is out within an hour and not at once.
+- **If you turned on [news of games](#post-news-of-games),** copy the line `NULL9_GAME_NEWS=on` to `deploy/settings.env` on
+  the spare yourself too. Until a takeover, the spare asks Steam nothing. The same goes for the line `NULL9_TIME_ZONE` if you
+  [set the clock](#set-the-clock).
 - **If you add a `compose.override.yaml` later,** run `setup.sh` again on that machine, or it doesn't count.
 - **If the private address of your server changes,** remove the spare and add it again. If only that of the
   spare or its public name does, run `./spare.sh renew 2` on your server and `./spare.sh join` with the new ones

@@ -16,7 +16,8 @@ target_link_libraries(hw_watch PRIVATE advapi32.lib userenv.lib)
 set_up(hw_watch)
 
 add_library(hw_watch_program STATIC
-  decoder.cc h264_filter.cc h265_decoder.cc h265_filter.cc on_card.cc program.cc)
+  av1_decoder.cc av1_filter.cc decoder.cc driver.cc h264_filter.cc h265_decoder.cc h265_filter.cc
+  on_card.cc program.cc)
 target_include_directories(hw_watch_program PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hw_watch_program PRIVATE
   d3d11.lib dxgi.lib dxguid.lib mfplat.lib mfuuid.lib ole32.lib strmiids.lib wmcodecdspuuid.lib)

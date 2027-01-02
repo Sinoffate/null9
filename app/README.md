@@ -288,8 +288,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
-  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`,
+  `readFactorioMods` and `readTerrariaMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -361,6 +361,9 @@ first.
   through the server, and `terminals.dart` holds them together. `terminal_text.dart` draws the rows.
   It must draw every color exactly as it comes, because hidden text was found by comparing them.
   Nothing there may ever send what a viewer types.
+- `lib/type_to_talk/` has the box for lines that such a voice reads out in a call. It sends them
+  with the soundboard's track, and takes turns with it. The text must never get into a log, a
+  file or an error.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
@@ -597,8 +600,8 @@ with `null9-server create-admin ann` first.
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
-- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
-  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+- `even_voices_test.dart` has a loud and a quiet person in a call, then night voice, also with places, and
+  then a bad microphone. It needs the same and PulseAudio with `parec`, but no microphone. The people who talk are copies of the program,
   so build it first:
 
   ```sh
