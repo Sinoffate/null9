@@ -134,6 +134,9 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
+      this.watching.state.addListener(
+        () => PhoneCall.tellListening(this.watching.state.value.isListening),
+      );
     }
     // It can also start behind a dark screen, or beside the clock.
     _onLifecycle(WidgetsBinding.instance.lifecycleState);

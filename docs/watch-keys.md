@@ -249,6 +249,10 @@ Someone who is not in the call connects to the channel's room as
   suffers. They come back one by one. The one that the person made large is the last to
   pause. The first one of their own call never does, because it shares the connection of the
   voice, but others in that call do. A paused one keeps its place in the group.
+- Someone who wants only the sound keeps their place in the group and its keys. Their app
+  unsubscribes from the picture, so the media server stops sending it, and forgets the key of
+  the picture until they want it back. Such a share doesn't pause for the voice of a call: the
+  sound alone is too little to help it.
 - Without a call there is no voice to go by. Then the app looks at how many packets of the
   pictures get lost, and pauses in the same way. One picture always stays.
 - A picture that is nowhere on the screen for 5 seconds is not sent to that viewer until it is
@@ -391,6 +395,8 @@ H.265 at once.
   Null9 server writes none of it down.
 - **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
   they talk, as for a voice in a call.
+- **The media server** sees who has closed the picture and only listens. The app of the person who
+  shares isn't told.
 - **A viewer** can record the picture or pass it on.
 - **Withheld removals, replays and faking by a viewer who also controls the media server**
   work as described in call keys. Someone who was not really removed stays on the list.
@@ -430,6 +436,8 @@ With real media, and with a changed server for the first four:
 15. An app from before shows nobody new and no problem while that voice is on.
 16. The media connection of a viewer is rebuilt, in the call and outside it. The picture comes
     back each time.
+17. A viewer closes the picture and opens it again, in the call and outside it. No picture arrives
+    meanwhile, the sound has no gap, the picture is back within 2 seconds, and the list stays.
 
 ### What was measured
 

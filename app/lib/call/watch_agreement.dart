@@ -841,6 +841,10 @@ class Watch {
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 
+  /// Whether the person wants only the sound, so that the picture must not come in. Nobody
+  /// else is told.
+  bool isPictureClosed = false;
+
   /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
   /// and before it first came.
   Size? shownSize;

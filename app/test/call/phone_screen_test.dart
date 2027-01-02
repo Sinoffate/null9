@@ -8,6 +8,7 @@ import 'package:null9/call/phone_call.dart';
 import 'package:null9/call/phone_screen.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/viewer_voice.dart';
+import 'package:null9/call/watching.dart';
 
 /// Stands in for Android and for the media library.
 class _Phone {
@@ -20,6 +21,7 @@ class _Phone {
       })
       ..setMockMethodCallHandler(_background, (call) async {
         if (call.method == 'call') told.add(call.arguments as String);
+        if (call.method == 'listening') listening.add(call.arguments as bool);
         return null;
       })
       ..setMockMethodCallHandler(_media, (call) async {
@@ -58,6 +60,9 @@ class _Phone {
 
   /// What Android was told about the call.
   final told = <String>[];
+
+  /// What it was told about the sound of a stream without its picture.
+  final listening = <bool>[];
 
   /// What Android says to "start": the id of the track, or null if the person refused.
   FutureOr<String?> Function() answer = () => 'track';
@@ -167,6 +172,37 @@ void main() {
     expect(phone.told.last, 'VIEWERS');
     voice.value = const ViewerVoiceState();
     expect(phone.told, ['OPEN', 'MUTED', 'VIEWERS', 'NONE']);
+  });
+
+  test('a phone goes on with the sound of a stream', () async {
+    PhoneCall.forget();
+    final phone = _Phone();
+    final service = LiveKitCallService(
+      shareSupport: ShareSupport.detect(
+        operatingSystem: 'android',
+        environment: {},
+      ),
+    );
+    void show(WatchPhase phase, {bool isPictureClosed = true}) =>
+        service.watching.state.value = WatchState(
+          watched: [
+            WatchedShare(
+              id: 1,
+              channelId: 'here',
+              userId: 'ben',
+              name: 'Ben',
+              phase: phase,
+              isPictureClosed: isPictureClosed,
+            ),
+          ],
+        );
+    show(WatchPhase.watching, isPictureClosed: false);
+    expect(phone.listening, isEmpty);
+    show(WatchPhase.watching);
+    show(WatchPhase.reconnecting);
+    expect(phone.listening, [true]);
+    show(WatchPhase.ended);
+    expect(phone.listening, [true, false]);
   });
 
   test('only someone who did not end it themselves is told why', () {

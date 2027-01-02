@@ -4,6 +4,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/notifications/phone.dart';
 import 'package:null9/state/app_model.dart';
@@ -123,6 +124,39 @@ void main() {
     expect(quiet.socket.isClosed, isTrue);
     expect(phone.wakesIn, isNull);
     expect(live.sockets, hasLength(2));
+  });
+
+  test('the sound of a stream goes on without the screen', () async {
+    await start();
+    live.ready({'s1': 100});
+    WatchState listening(WatchPhase phase) => WatchState(
+      watched: [
+        WatchedShare(
+          id: 1,
+          channelId: 'workshop',
+          userId: 'mako',
+          name: 'Mako',
+          phase: phase,
+          isPictureClosed: true,
+        ),
+      ],
+    );
+    calls.watching.state.value = listening(WatchPhase.watching);
+    await go(AppLifecycleState.paused);
+    expect(live.socket.isClosed, isFalse);
+    expect(quiet.sockets, isEmpty);
+    phone.stopListening();
+    expect(calls.watching.asked, ['stop listening']);
+
+    // It ended meanwhile, so nothing needs the usual connection any more.
+    calls.watching.state.value = listening(WatchPhase.ended);
+    await pumpEventQueue();
+    expect(live.socket.isClosed, isTrue);
+    expect(quiet.sockets, hasLength(1));
+
+    // Nothing plays on once the person has put the app away.
+    await go(AppLifecycleState.detached);
+    expect(calls.watching.asked, ['stop listening', 'stop listening']);
   });
 
   test('warnings about the machine come while the app is closed too', () async {

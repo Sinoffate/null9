@@ -82,6 +82,10 @@ class BackgroundChannel(private val context: Context, messenger: BinaryMessenger
                 )
                 result.success(null)
             }
+            "listening" -> {
+                BackgroundService.setListening(context, call.arguments as Boolean)
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -148,6 +152,9 @@ class BackgroundChannel(private val context: Context, messenger: BinaryMessenger
             },
         )
     }
+
+    /** The person pressed "Stop" in the notification about the sound of a share. */
+    fun stopListening() = channel.invokeMethod("stopListening", null)
 
     /** Android ended the service while it was still wanted. */
     fun stopped() = channel.invokeMethod("stopped", null)

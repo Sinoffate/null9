@@ -82,6 +82,14 @@ class FakeWatching implements Watching {
   @override
   Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
 
+  @override
+  void closePicture(WatchedShare share) =>
+      asked.add('close picture ${share.id}');
+  @override
+  void openPicture(WatchedShare share) => asked.add('open picture ${share.id}');
+  @override
+  void stopListening() => asked.add('stop listening');
+
   StreamDetails? details;
   @override
   Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);

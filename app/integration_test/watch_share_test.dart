@@ -618,6 +618,91 @@ void main() {
     );
   }
 
+  // Nothing else may play on this machine meanwhile.
+  testWidgets('only the sound of a share, and its picture again', (
+    tester,
+  ) async {
+    await addSpeaker('Null9TestSpeaker');
+    await chooseSpeaker('Null9TestSpeaker');
+    await addSpeaker('Null9TestGame');
+    await play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share(withSound: true);
+    await inside.watch(sharer, call.channel);
+    await outside.watch(sharer, call.channel);
+    final everyone = {inside.id, outside.id};
+    for (final one in [inside, outside]) {
+      await until('there is sound', () => one.watched.hasSound);
+    }
+    await until(
+      'all are on the list',
+      () => setEquals(sharer.viewersOfOwn, everyone),
+    );
+    // The estimate of the connection settles first.
+    await Future<void>.delayed(const Duration(seconds: 5));
+
+    for (final one in [inside, outside]) {
+      final name = one == inside ? 'inside' : 'outside';
+      final room = one == inside
+          ? one.service.room
+          : (one.watching.connectionTo(call.channel)! as WatchConnection).room;
+      final sound = one.soundOf(room, isShare: true)!;
+      Future<double> kbps() async {
+        final before = await allBytes(sound);
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return (await allBytes(sound) - before) * 8 / 2000;
+      }
+
+      Future<void> stayOnTheList() async {
+        for (final who in [sharer.viewersOfOwn, one.viewersOfWatched]) {
+          expect(who, everyone);
+        }
+      }
+
+      final whole = await kbps();
+      var alone = 0.0;
+      late Duration back;
+      final gap = await longestGap(sound, 1000, () async {
+        one.watching.closePicture(one.watched);
+        expect(one.watched.isOnlySound, isTrue);
+        await until('the picture is gone', () => !one.watched.hasPicture);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        alone = await kbps();
+        expect(one.watched.isComplete, isTrue);
+        await stayOnTheList();
+        final time = Stopwatch()..start();
+        one.watching.openPicture(one.watched);
+        await until(
+          'there is a picture',
+          () => one.watched.hasPicture,
+          one.describe,
+        );
+        // A track alone shows nothing yet.
+        while (await one.pictures() == 0) {
+          expect(time.elapsed, lessThan(const Duration(seconds: 20)));
+        }
+        back = time.elapsed;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      debugPrint(
+        '$name: ${whole.round()} kbps with the picture, ${alone.round()} '
+        'without, back after ${back.inMilliseconds} ms, longest gap in the '
+        'sound ${gap.inMilliseconds} ms',
+      );
+      // The sound of the share and of the call take less than this.
+      expect(alone, lessThan(400));
+      expect(whole, greaterThan(2 * alone));
+      expect(gap, lessThanOrEqualTo(const Duration(milliseconds: 20)));
+      expect(back, lessThan(const Duration(seconds: 2)));
+      // It is the same sound, and not one that came anew.
+      expect(one.soundOf(room, isShare: true), same(sound));
+      await stayOnTheList();
+      await one.expectPictures();
+    }
+  });
+
   testWidgets('a moderator who mutes someone ends the sound of their share', (
     tester,
   ) async {

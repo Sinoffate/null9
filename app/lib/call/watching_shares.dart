@@ -252,8 +252,11 @@ class WatchingShares implements Watching, WatchHost {
         ..._opened.where((one) => one.id == _preferred),
         ..._opened.where((one) => one.id != _preferred),
       ])
+        // Sound alone is too little to help the voice.
         if (one.watch case final watch?
-            when watch.group != null && !watch.isResting)
+            when watch.group != null &&
+                !watch.isResting &&
+                !watch.isPictureClosed)
           watch,
     ];
     final first = open
@@ -607,6 +610,24 @@ class WatchingShares implements Watching, WatchHost {
     );
   }
 
+  @override
+  void closePicture(WatchedShare share) => _setPictureClosed(share, true);
+
+  @override
+  void openPicture(WatchedShare share) => _setPictureClosed(share, false);
+
+  void _setPictureClosed(WatchedShare share, bool isClosed) {
+    final watch = _find(share)?.watch;
+    if (watch == null || watch.isPictureClosed == isClosed) return;
+    watch.isPictureClosed = isClosed;
+    _connections();
+    _show();
+  }
+
+  @override
+  void stopListening() =>
+      state.value.watched.where((one) => one.isOnlySound).forEach(close);
+
   // It looks for the track each time, because the picture can move to another connection.
   @override
   Stream<StreamDetails?> detailsOf(WatchedShare share) => measureStream(
@@ -818,6 +839,7 @@ class WatchingShares implements Watching, WatchHost {
       volume: _volumes[one.userId] ?? 1,
       volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
+      isPictureClosed: watch?.isPictureClosed ?? false,
       hasTwoSizes:
           watch != null && (_receiverOf(watch)?.hasTwoSizes(watch) ?? false),
       choice: _choices[one.userId] ?? PictureChoice.automatic,
