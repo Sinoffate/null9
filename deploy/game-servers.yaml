@@ -1,5 +1,6 @@
-# The program that asks the group's game servers how many people play. game-servers.sh turns
-# it on and off. It is a project of its own, so that an update of the server never touches it.
+# The programs that ask the group's game servers how many people play, and that restart them.
+# game-servers.sh turns them on and off. They are a project of their own, so that an update of
+# the server never touches them.
 # See docs/decisions/0020.
 name: null9-game-servers
 
@@ -22,6 +23,34 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
     pids_limit: 64
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  # Only with a container in game-servers.conf.
+  restart:
+    profiles: [restart]
+    image: ${NULL9_PROJECT:-null9}-game-servers-restart
+    network_mode: none
+    environment:
+      OWN_PROJECTS: ${NULL9_PROJECT:-null9} ${NULL9_PROJECT:-null9}-game-servers ${NULL9_UPDATER:-null9-updater}
+    volumes:
+      # Whoever has this controls the machine. The other program and the Null9 server don't get it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - {type: bind, source: ./games/containers, target: /containers, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./games/request, target: /request, bind: {create_host_path: false}}
+      - {type: bind, source: ./games/running, target: /running, bind: {create_host_path: false}}
+      # When it restarted what. The Null9 server can't reach this.
+      - {type: bind, source: ./games/times, target: /times, bind: {create_host_path: false}}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # The folders belong to different users.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
     restart: unless-stopped
     logging:
       driver: json-file

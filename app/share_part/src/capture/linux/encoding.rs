@@ -109,6 +109,8 @@ struct Open<C> {
     rebuilder: Rebuilder,
     marks: Marks,
     is_key_due: bool,
+    /// How many pictures went in and did not come out yet.
+    pending: u32,
 }
 
 impl<C: Card + Send + 'static> Open<C> {
@@ -123,6 +125,7 @@ impl<C: Card + Send + 'static> Open<C> {
             marks: Marks::default(),
             // Nobody can use anything of a new encoder before its first key frame.
             is_key_due: true,
+            pending: 0,
         })
     }
 
@@ -150,6 +153,7 @@ impl<C: Card + Send + 'static> Open<C> {
         let has_room =
             self.card.send(time, self.is_key_due, |planes| picture.draw(size, planes))?;
         self.is_key_due &= !has_room;
+        self.pending += u32::from(has_room);
         Ok(has_room)
     }
 
@@ -161,6 +165,7 @@ impl<C: Card + Send + 'static> Open<C> {
         patience: Duration,
     ) -> Result<Option<Picture>, Failed> {
         let Some((data, time)) = self.card.take(patience)? else { return Ok(None) };
+        self.pending = self.pending.saturating_sub(1);
         // It leaves out what would not be encrypted, such as the name of the encoder.
         let frame = self.rebuilder.rebuild(data).map_err(|_| Failed)?.ok_or(Failed)?;
         Ok(Some(Picture::Encoded {
@@ -256,16 +261,19 @@ impl<C: Card + Send + 'static> Encoding<C> {
         mut show: impl FnMut(Picture),
     ) -> Result<(), Failed> {
         let Some(open) = &mut self.open else { return Err(Failed) };
+        // The rest of the time is for capturing the next picture. Some encoders keep a frame until
+        // then, so this can't wait for every one.
+        let ends = Instant::now() + Duration::from_secs(1) / frame_rate.max(1) * 4 / 5;
         let time = self.start.elapsed().as_micros().try_into().unwrap_or(i64::MAX);
         let has_room = open.send(picture, mark, time)?;
         if has_room && let Some(light) = &mut self.light {
             self.has_no_light = light.send(picture, mark, time).is_err();
         }
-        // Most encoders are done long before the next picture. Waiting here saves the time
-        // until then.
-        let mut patience = Duration::from_secs(1) / frame_rate.max(1) / 2;
-        while let Some(frame) = open.take(picture.size, false, patience)? {
-            patience = Duration::ZERO;
+        // Each frame goes on as soon as it is done.
+        while open.pending > 0
+            && let Some(frame) =
+                open.take(picture.size, false, ends.saturating_duration_since(Instant::now()))?
+        {
             // First, because it goes out together with the larger one.
             while let Some(light) = &mut self.light
                 && !self.has_no_light
@@ -454,7 +462,7 @@ pub(super) mod tests {
             Ok(true)
         }
 
-        fn take(&mut self, _: Duration) -> Result<Option<(&[u8], i64)>, Failed> {
+        fn take(&mut self, patience: Duration) -> Result<Option<(&[u8], i64)>, Failed> {
             let frame = match self.shape.format {
                 Format::H264 => STILL,
                 Format::H265 => STILL_H265,
@@ -462,6 +470,9 @@ pub(super) mod tests {
             };
             let waits = plan(|plan| plan.lags) && self.done.len() < 2;
             let done = if waits { None } else { self.done.pop_front() };
+            if done.is_none() {
+                thread::sleep(patience);
+            }
             Ok(done.map(|time| (frame, time)))
         }
 
@@ -552,6 +563,27 @@ pub(super) mod tests {
         with(&[Encoder::Card]);
         let (out, _) = encode(&mut Encoding::new(Encoder::Nvenc, 5), (320, 180), WANTED);
         assert_eq!(out, [(Encoder::Card, true)]);
+    }
+
+    #[test]
+    fn waits_only_for_what_is_still_in_the_encoder() {
+        let encode = |encoding: &mut _| {
+            let start = Instant::now();
+            let (out, _) = encode(encoding, (320, 180), Wanted { frame_rate: 5, ..WANTED });
+            (out.len(), start.elapsed())
+        };
+        with(&[Encoder::Nvenc]);
+        let mut encoding = Encoding::new(Encoder::Automatic, 5);
+        let (count, took) = encode(&mut encoding);
+        assert!(count == 1 && took < Duration::from_millis(100), "{count} in {took:?}");
+        plan(|plan| plan.is_busy = true);
+        let (count, took) = encode(&mut encoding);
+        assert!(count == 0 && took < Duration::from_millis(100), "{count} in {took:?}");
+        // This one keeps each frame until the next picture, so there is time left for that.
+        with(&[Encoder::Nvenc]);
+        lag();
+        let (count, took) = encode(&mut Encoding::new(Encoder::Automatic, 5));
+        assert!(count == 0 && took >= Duration::from_millis(150), "{count} in {took:?}");
     }
 
     #[test]

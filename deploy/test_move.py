@@ -572,10 +572,15 @@ def erased(old, new):
     old.refuses("nothing is erased unless the new server answers", "nothing is erased", "erase", typed=(DOMAIN,))
     old.sees(new)
     old.refuses("or without the server's name", "Nothing was changed", "erase", typed=("yes",))
+    # As with game-servers.sh, whose project is not that of the server.
+    helper = f"{old.project}-game-servers"
+    (old.folder / "game-servers.conf").write_text("[ours]\nname = Ours\nask = minecraft 192.0.2.7:25565\n")
+    run("docker", "create", "--label", f"com.docker.compose.project={helper}", BUILT)
     old.cut("volume ls -q", "erase", typed=(DOMAIN,))
     said = old.move("erase").stdout
     left = [name for name in (*test_spare.LEFT, "settings.env") if (old.folder / name).exists() and name != "spare"]
     docker = run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={old.project}").stdout + \
+        run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={helper}").stdout + \
         run("docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={old.project}").stdout
     check("the old machine is erased, also if that was cut short", not left and not docker and "could not reach" in said, (left, docker, said))
     check("and the new server is not touched", new.is_open())
