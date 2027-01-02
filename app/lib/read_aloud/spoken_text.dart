@@ -25,6 +25,9 @@ String spokenText(String body, String? Function(String userId) nameOf) {
   return _shorten(_calm(_blocks(parseMessage(shown), nameOf)));
 }
 
+/// Text from a stranger, in which no sign means anything.
+String spokenPlain(String text) => _shorten(_calm(text));
+
 /// A name that someone chose, for a voice.
 String spokenName(String name) => _shorten(_calm(name), 40);
 

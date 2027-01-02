@@ -37,6 +37,9 @@ class _Publication extends RemoteTrackPublication<RemoteVideoTrack> {
         ),
       );
 
+  @override
+  bool muted = false;
+
   int asked = 0;
   @override
   RemoteVideoTrack? track;
@@ -222,9 +225,11 @@ void main() {
   });
 
   group('the last seconds of a share', () {
+    _Publication? paused;
+
     /// A share that is shown.
     _Picture show() {
-      final share = arrive();
+      final share = paused = arrive();
       shares.update([watch]);
       final picture = share.track = _Picture();
       encryption.working.add(picture);
@@ -264,6 +269,13 @@ void main() {
         'it has the keys of something else',
         (_) {
           encryption.owner = 'ben:1';
+          shares.show();
+        },
+      ),
+      (
+        'the sharer pauses it',
+        (_) {
+          paused!.muted = true;
           shares.show();
         },
       ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import '../call/call_service.dart';
 import '../soundboard/soundboard.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 
 /// What the person can let something other than their own hands do. Each has a switch.
 enum Permit {
@@ -19,6 +20,12 @@ enum Permit {
   joinOpen(
     'Join with an open microphone',
     warning: 'Others hear you as soon as it joins',
+    startsOn: false,
+  ),
+  cover('Cover what you share with the pause card'),
+  uncover(
+    'Take the pause card away',
+    warning: 'Viewers see your screen again',
     startsOn: false,
   );
 
@@ -43,8 +50,12 @@ enum Command {
   /// With the name `stop`, it stops the sound that plays.
   sound('sound', 'Play a sound', Permit.sounds),
 
-  /// Whether the person is in a call and muted, and nothing else.
-  state('state', 'Whether you are in a call and muted', null);
+  /// Both for a share in a call and for a stream.
+  cover('cover', 'Put up the pause card', Permit.cover),
+  uncover('uncover', 'Take the pause card away', Permit.uncover),
+
+  /// Whether the person is in a call, muted and covered, and nothing else.
+  state('state', 'Whether you are in a call, muted and covered', null);
 
   const Command(this.word, this.title, this.permit);
 
@@ -98,17 +109,22 @@ class CommandRefused extends CommandResult {
 /// Does what a [Command] asks, with the limits that the buttons have too. Whether whoever
 /// asks may do it is checked before.
 class CommandRunner {
-  CommandRunner(this._session, this._board);
+  CommandRunner(this._session, this._board, this._settings);
 
   final Session _session;
 
   /// Null where Null9 can't play sounds into a call.
   final Soundboard? _board;
+  final Settings _settings;
   bool _isJoining = false;
 
   /// A refusal to join always takes as long as this, or longer if the server is slow. A
   /// channel that the server was asked about would stand out otherwise.
   static const refusalTime = Duration(seconds: 1);
+
+  /// How long viewers can take to get the pause card before the answer is that they may
+  /// still see the screen.
+  static const coverTime = Duration(seconds: 2);
 
   static const _noCall = CommandRefused('you are in no call');
 
@@ -135,6 +151,8 @@ class CommandRunner {
         Command.join => _join(name, isMuted: true),
         Command.joinOpen => _join(name, isMuted: false),
         Command.sound => _sound(name),
+        Command.cover => _cover(),
+        Command.uncover => _uncover(),
         Command.state => CommandAnswer(_words),
       };
     } on CallException catch (error) {
@@ -142,10 +160,13 @@ class CommandRunner {
     }
   }
 
-  String get _words => switch (_state.phase) {
-    CallPhase.idle || CallPhase.joining => 'no-call',
-    _ => _state.isMuted || !_maySpeak ? 'in-call muted' : 'in-call',
-  };
+  String get _words => [
+    ...switch (_state.phase) {
+      CallPhase.idle || CallPhase.joining => const ['no-call'],
+      _ => ['in-call', if (_state.isMuted || !_maySpeak) 'muted'],
+    },
+    if (_session.pauseCard.covering.isDone) 'covered',
+  ].join(' ');
 
   bool get _hasCall => _state.phase != CallPhase.idle;
 
@@ -225,6 +246,26 @@ class CommandRunner {
         : CommandRefused(
             _session.callNotice ?? 'joining ${channel.name} did not work',
           );
+  }
+
+  Future<CommandResult> _cover() async {
+    final card = _session.pauseCard;
+    if (!card.canCover) {
+      return const CommandRefused('you share nothing that it can cover');
+    }
+    final isNews = !card.covering.isDone;
+    if (!card.covering.isOn) unawaited(card.cover(_settings));
+    if (!await card.whenDone(coverTime)) {
+      return const CommandRefused('viewers may still see your screen');
+    }
+    return CommandDone('put up your pause card', isNews: isNews);
+  }
+
+  CommandResult _uncover() {
+    final card = _session.pauseCard;
+    final isNews = card.covering.isOn;
+    card.uncover();
+    return CommandDone('took your pause card away', isNews: isNews);
   }
 
   Future<CommandResult> _sound(String name) async {

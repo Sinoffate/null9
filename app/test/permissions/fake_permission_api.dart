@@ -60,8 +60,9 @@ class FakePermissionApi implements PermissionApi {
     (Away?,)? away,
     (String?,)? seerrAddress,
     (String?,)? temporaryRoleId,
+    (String?,)? celebrationsChannelId,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'previews': ?hasLinkPreviews, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'previews': ?hasLinkPreviews, 'max_viewers': ?maxViewers, 'cameras': ?cameraLimits, if (away case (final setting,)?) 'away': setting, if (seerrAddress case (final address,)?) 'seerr': address, if (temporaryRoleId case (final role,)?) 'temporary_role': role, if (celebrationsChannelId case (final channel,)?) 'celebrations': channel})}',
   );
 
   @override
@@ -444,6 +445,16 @@ class FakePermissionApi implements PermissionApi {
     String userId, {
     required bool isOff,
   }) async => joinSoundsOff.add((userId, isOff));
+
+  /// The same for banners.
+  final bannersOff = <(String, bool)>[];
+
+  @override
+  Future<void> setBannerOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) async => bannersOff.add((userId, isOff));
 
   @override
   Future<void> setMutedInCall(

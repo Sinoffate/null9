@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/cover.dart';
 import 'package:null9/call/share_part.dart';
 import 'package:null9/call/share_preview.dart';
 import 'package:null9/call/share_support.dart';
@@ -295,6 +296,90 @@ void main() {
     });
   });
 
+  group('covers the picture', () {
+    const color = CoverColor(1, 2, 3);
+    final pixels = Uint8List.fromList([1, 2, 0x0a, 255, 4, 5, 6, 255]);
+
+    test('with a color or a picture, whose pixels follow the line', () {
+      run((time) {
+        part
+          ..cover(const Cover(color: color))
+          ..cover(
+            Cover(
+              color: color,
+              picture: CoverPicture(2, 1, pixels),
+              keepsSound: true,
+            ),
+          )
+          ..useSlot(1)
+          ..cover(null);
+        time.flushMicrotasks();
+        expect(program.commands, [
+          {
+            'cover': {
+              'color': [1, 2, 3],
+              'keeps_sound': false,
+            },
+          },
+          {
+            'cover': {
+              'color': [1, 2, 3],
+              'picture': {'width': 2, 'height': 1},
+              'keeps_sound': true,
+            },
+          },
+          {
+            'use': {'slot': 1},
+          },
+          {'cover': null},
+        ]);
+        expect(program.pixels, pixels);
+      });
+    });
+
+    test('and only says so about the newest cover', () {
+      run((time) {
+        final reports = <ShareReport>[];
+        part.reports.listen(reports.add);
+        part.cover(const Cover(color: color));
+        time.flushMicrotasks();
+        program.answers = false;
+        // This one crosses with the command.
+        part.cover(const Cover(color: CoverColor(9, 9, 9)));
+        program.say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(reports, isEmpty);
+        program
+          ..say({'is': 'done', 'n': 2})
+          ..say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(reports, [ShareReport.covered]);
+        part.cover(null);
+        program
+          ..say({'is': 'done', 'n': 3})
+          ..say({'is': 'covered'});
+        time.flushMicrotasks();
+        expect(reports, hasLength(1));
+        expect(program.wasKilled, isFalse);
+      });
+    });
+
+    test('with more time for a picture, also for what is said after it', () {
+      run((time) {
+        part.useSlot(1);
+        time.flushMicrotasks();
+        program.answers = false;
+        part
+          ..cover(Cover(color: color, picture: CoverPicture(2, 1, pixels)))
+          ..useSlot(2);
+        time.elapse(const Duration(milliseconds: 3900));
+        expect(program.wasKilled, isFalse);
+        time.elapse(const Duration(milliseconds: 200));
+        expect(program.wasKilled, isTrue);
+      });
+    });
+  });
+
   test('tells the program how to take a stream', () {
     run((time) {
       (int, int)? size;
@@ -445,7 +530,10 @@ void main() {
         ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
         ..say({'is': 'no_sound', 'why': 'is_ours'});
       time.flushMicrotasks();
-      expect(reports, ShareReport.values);
+      expect(reports, [
+        for (final report in ShareReport.values)
+          if (report != ShareReport.covered) report,
+      ]);
       expect(part.whyNoSound, WhyNoSound.isOurs);
     });
   });

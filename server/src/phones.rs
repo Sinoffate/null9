@@ -29,6 +29,7 @@ use crate::{
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    game_news,
     health::{self, Warning},
     home_screen::{self, Questions},
     incidents,
@@ -119,6 +120,12 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The answer of the AI to a question of this person. The text only says that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_ai_answer: bool,
+    /// News of a game. The text only says that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    game_news: Option<sqlx::types::Json<game_news::Post>>,
 }
 
 pub async fn connect(
@@ -304,6 +311,9 @@ impl Phone {
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            // Nobody is told of one.
+            && message.celebration.is_none()
+            && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {
                 Level::All => true,
@@ -349,6 +359,10 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::WelcomeSeen { .. }
+            | Personal::Quoted { .. }
+            | Personal::QuoteQuestion { .. }
+            | Personal::QuotesChanged { .. }
             | Personal::ShelfChanged { .. }
             | Personal::CatchUpChanged
             | Personal::WallNews
@@ -425,7 +439,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  SELECT msg.id FROM messages msg
                  WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
-                     AND msg.author_id <> $1
+                     AND (msg.author_id <> $1 OR msg.kind = 'game_news')
                  ORDER BY msg.seq DESC LIMIT 1) found
              -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
@@ -443,7 +457,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
-                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                     AND msg.deleted_at IS NULL
+                     AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found
              WHERE f.user_id = $1
              UNION ALL
@@ -456,15 +471,21 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
-             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
+             w.channel_name, msg.thread_root_id, msg.seq,
+             coalesce(author.display_name,
+                 CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
              -- Whole when it can hold a spoiler, whose end may come later.
              CASE WHEN msg.body LIKE '%||%' THEN msg.body ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
-             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream
+             w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             msg.kind = 'ai_answer' AS is_ai_answer,
+             (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
+                  'link', g.link)
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news
          FROM newest w JOIN messages msg ON msg.id = w.id
-         JOIN users author ON author.id = msg.author_id
+         LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )

@@ -15,15 +15,22 @@ import 'slow_wait.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
-  PendingMessage(this.body, {this.files = const [], this.comesBack = false})
-    : nonce = randomId(),
-      createdAt = DateTime.now();
+  PendingMessage(
+    this.body, {
+    this.files = const [],
+    this.comesBack = false,
+    this.asksAi = false,
+  }) : nonce = randomId(),
+       createdAt = DateTime.now();
 
   final String body;
   final List<OutgoingFile> files;
 
   /// Whether it goes back to where it was written if slow mode does not let it through.
   final bool comesBack;
+
+  /// Whether the AI of the host should answer it.
+  final bool asksAi;
 
   /// Lets the server recognise a message that is sent again.
   final String nonce;
@@ -118,6 +125,18 @@ class Timeline extends ChangeNotifier {
 
   /// The message that someone asked to see, among those around it.
   Message? target;
+
+  /// A question that the AI could not take, and why. Whoever shows this puts it back into the
+  /// field, where the person can wait with it.
+  ({PendingMessage message, ApiException error})? refused;
+
+  /// The messages that an answer of the AI was given, while someone looks at those.
+  Set<String> get marked => _marked;
+  Set<String> _marked = const {};
+  set marked(Set<String> ids) {
+    _marked = ids;
+    notifyListeners();
+  }
 
   /// Whether there are newer messages than these. Only after [loadAround].
   bool hasNewer = false;
@@ -311,8 +330,11 @@ class Timeline extends ChangeNotifier {
     String body, {
     List<OutgoingFile> files = const [],
     bool comesBack = false,
+    bool asksAi = false,
   }) {
-    _pending.add(PendingMessage(body, files: files, comesBack: comesBack));
+    _pending.add(
+      PendingMessage(body, files: files, comesBack: comesBack, asksAi: asksAi),
+    );
     wait.start();
     notifyListeners();
     return sendWaiting();
@@ -537,6 +559,7 @@ class Timeline extends ChangeNotifier {
           nonce: message.nonce,
           threadRootId: root?.id,
           fileIds: [for (final file in message.files) file.id!],
+          asksAi: message.asksAi,
         );
         _pending.remove(message);
         wait.start(seq: sent.seq);
@@ -567,6 +590,13 @@ class Timeline extends ChangeNotifier {
           }
         } else {
           wait.stop();
+        }
+        if (error.code?.startsWith('ai_') ?? false) {
+          await _forget(message);
+          _pending.remove(message);
+          refused = (message: message, error: error);
+          notifyListeners();
+          continue;
         }
         await _refuse(message, error.message);
       } on _Discarded {

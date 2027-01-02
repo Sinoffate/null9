@@ -232,6 +232,11 @@ first.
 - `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
   `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
   Steam.
+- `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
+  drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
+  a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
+  `SectionWorks` holds the sections that someone writes now, in memory. Open a window for editors with
+  `showShelfWindow`, so that it closes when they may not edit any more.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
@@ -255,6 +260,11 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/pause_card/` has the pause card over one's own share or stream. `CardDesign` draws it and `PauseCard` puts it up. The
+  [share part](share_part/README.md) lays it over the picture and says once viewers see nothing else. What the app
+  captures itself can't carry it, so there the picture stops and viewers see "Paused". Say "covered" only for `Covering.isDone`.
+  Whatever keeps pictures of a share for its viewers has to empty them while `WatchedShare.isPausedBySharer` is true, and needs a
+  sign of its own for the card of the share part, which looks like any picture.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -288,8 +298,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
-  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`,
+  `readFactorioMods`, `readTerrariaMods` and `readValheimMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -346,6 +356,8 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `native/youtube/` and `youtube/page.html` show [YouTube's player](native/youtube/README.md) over a part of
+  the app. Under Linux this needs `libwebkit2gtk-4.1-dev` to build.
 - `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
   color. `native/guard.h` stands in the media library between the camera and everything else, and
   `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
@@ -355,6 +367,15 @@ first.
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
   turns numbers and signs into words before Flite sees them.
+- `lib/terminal/` has [shared terminals](../docs/shared-terminal.md). `terminal_part.dart` talks to the
+  [program](terminal_part/README.md) that runs the shell, and `own_terminal.dart` decides what of it
+  others may see. `terminal_sender.dart` and `watched_terminal.dart` are the two ends of the way
+  through the server, and `terminals.dart` holds them together. `terminal_text.dart` draws the rows.
+  It must draw every color exactly as it comes, because hidden text was found by comparing them.
+  Nothing there may ever send what a viewer types.
+- `lib/type_to_talk/` has the box for lines that such a voice reads out in a call. It sends them
+  with the soundboard's track, and takes turns with it. The text must never get into a log, a
+  file or an error.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
@@ -369,13 +390,15 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
+  may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/picture_words/` reads the words in a picture, with the locked program in
   [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
   [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
-- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, keeps its screen on, and draws a
   frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 
@@ -578,12 +601,21 @@ with `null9-server create-admin ann` first.
 - `own_preview_test.dart` looks at the preview of one's own stream and share on the app's
   screens. It needs the same as `watch_share_test.dart`, and X11 or Windows with a window
   manager. `NULL9_TEST_HOLD=5` keeps each picture there for 5 seconds.
+- `terminal_test.dart` shares a terminal with a real shell and reads it on other devices. It needs the
+  media server of `private_call_test.dart`, but no sound, and the [terminal part](terminal_part/README.md) in
+  `NULL9_TERMINAL_PART`. That refuses to run as root. There, name a script that starts
+  `made_up_shell usual` from its examples. All of it signs up 21 people, so parts of it wait.
+  `NULL9_TEST_FLOOD=600` lets a program print without end for 10 minutes instead of 20 seconds, and
+  `NULL9_TEST_AWAY=300` takes a viewer's connection away for 5 minutes instead of 15 seconds.
+- `terminal_window_test.dart` does the same on the app's own screens, with a real window and keyboard. It
+  needs the same as `terminal_test.dart`, X11 with a window manager and `xdotool`. The app takes the
+  terminal part only from its own folder, so build that first, and don't run this as root.
 - `obs_stream_test.dart` streams from a real OBS. It needs the same as `private_call_test.dart`, the
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
-- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
-  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+- `even_voices_test.dart` has a loud and a quiet person in a call, then night voice, also with places, and
+  then a bad microphone. It needs the same and PulseAudio with `parec`, but no microphone. The people who talk are copies of the program,
   so build it first:
 
   ```sh

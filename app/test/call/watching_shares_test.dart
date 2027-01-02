@@ -11,6 +11,7 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/kept_streams.dart';
 import 'package:null9/call/received_shares.dart';
+import 'package:null9/terminal/terminal_socket.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
@@ -95,6 +96,10 @@ class _Server implements WatchServer {
   List<String> sharesOf(String channelId, String userId) =>
       shares[userId] ?? const [];
   @override
+  List<String> terminalsOf(String channelId, String userId) => const [];
+  @override
+  Future<TerminalSocket?> connectTerminal(String groupId) async => null;
+  @override
   Map<String, String> streamsIn(String channelId) => streams;
   @override
   bool isInCall(String channelId, String userId) => userId == 'ben';
@@ -127,6 +132,9 @@ class _Receiver implements ShareConnection {
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
+  bool isHeldBack = false;
+  @override
+  bool isPaused(Watch watch) => watches.contains(watch) && isHeldBack;
   @override
   bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
   bool isLoud = false;
@@ -288,6 +296,19 @@ void main() {
     server.streams = {'hills': 'g'};
     await open(tester);
     expect(shown().streamId, 'hills');
+  });
+
+  testWatching('says when the sharer paused the picture', (tester) async {
+    await open(tester);
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    expect((shown().isPausedBySharer, shown().isResting), (false, false));
+    there.isHeldBack = true;
+    pictureChanged();
+    expect((shown().isPausedBySharer, shown().isResting), (true, true));
+    there.isHeldBack = false;
+    pictureChanged();
+    expect(shown().isResting, isFalse);
   });
 
   testWatching('says when there is sound, and keeps its volume', (

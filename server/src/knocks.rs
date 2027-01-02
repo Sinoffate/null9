@@ -59,6 +59,14 @@ pub struct Waiting {
     seconds_left: u64,
 }
 
+/// Where the person's own knock stands.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Mine {
+    /// `None` while they wait.
+    let_in_by: Option<Uuid>,
+    seconds_left: u64,
+}
+
 /// Someone who was let in.
 struct Visit {
     by: Uuid,
@@ -217,6 +225,19 @@ impl Knocks {
         left.filter(|waiting| waiting.seconds_left > 0).collect()
     }
 
+    /// What someone who knocked waits for, unless it is over or they have joined.
+    fn mine(&self, channel_id: Uuid, user: Uuid, now: Instant) -> Option<Mine> {
+        let channels = self.lock();
+        let door = channels.get(&channel_id)?;
+        let (by, since) = match (door.visits.get(&user), door.waiting.get(&user)) {
+            (Some(visit), _) if !visit.has_joined => (Some(visit.by), visit.since),
+            (None, Some((_, since))) => (None, *since),
+            _ => return None,
+        };
+        let seconds_left = WAIT.saturating_sub(now.duration_since(since)).as_secs();
+        (seconds_left > 0).then_some(Mine { let_in_by: by, seconds_left })
+    }
+
     /// Whether they were let in for a visit that goes on. In a channel that their roles don't
     /// open, it counts only while that channel allows visitors.
     pub fn is_visitor(&self, channel_id: Uuid, user: Uuid) -> bool {
@@ -333,6 +354,15 @@ pub async fn take_back(app: State, caller: Caller, Path(channel_id): Path<Uuid>)
         tell_ended(&app, channel_id, caller.user_id, None);
     }
     StatusCode::NO_CONTENT
+}
+
+/// For an app that lost its connection while the person waited, because nothing is sent again.
+/// It says only what they would have heard.
+pub async fn mine(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> Result<Json<Mine>> {
+    let mut db = app.db.acquire().await?;
+    access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    let mine = app.knocks.mine(channel_id, caller.user_id, Instant::now());
+    mine.map(Json).ok_or(Error::NotFound)
 }
 
 /// Who waits now, for a device that has just joined the call or connected again.

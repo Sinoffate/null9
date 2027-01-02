@@ -1,4 +1,4 @@
-// What the decoders of both formats need from the graphics card.
+// What the decoders of all formats need from the graphics card.
 #pragma once
 
 #include <d3d11_4.h>

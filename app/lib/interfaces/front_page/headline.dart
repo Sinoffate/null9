@@ -1,3 +1,4 @@
+import '../../ai/models.dart';
 import '../../message_body/plain_words.dart';
 import '../../api/models.dart';
 import '../../files/file_list.dart' show mayBePicture;
@@ -13,6 +14,10 @@ Message? newestIn(List<Message> messages) => messages.reversed
       (message) =>
           !message.isDeleted &&
           !message.isSavedCopy &&
+          // Nobody says what the server writes about people's days.
+          message.kind != MessageKind.celebration &&
+          // A headline has the name of whoever said it.
+          message.kind.isPost &&
           headlineOf(message, _asIs) != '',
     )
     .firstOrNull;
@@ -31,7 +36,10 @@ String headlineOf(
   bool hasSpoilers = false,
 }) {
   final Message(:words, :files) = message;
-  final text = words.trim().isEmpty
+  final text = message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? words
+      : words.trim().isEmpty
       ? [for (final file in files) plainName(file, triesLater: hasSpoilers)]
             .join(', ')
       : _wordsOf(

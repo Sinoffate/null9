@@ -149,28 +149,80 @@ class _Budget {
   int left;
 }
 
+/// A file to read for an entry in a folder of mods, which is often the same.
+typedef ModPlace = ({String entry, String file});
+
 /// Reads the mods right in [folder]. For each entry there, [fileFor] says which file to
-/// read, or null if it is no mod. [modsIn] throws a [ModFileException] or [FormatException]
-/// for one that it can't read. Null if the folder can't be read.
+/// read, or null if it is no mod. For [modsIn], see [readModFiles]. Null if the folder can't
+/// be read.
 ModList? readModFolder(
   String folder, {
   required ModLimits limits,
   required String? Function(FileSystemEntity entry) fileFor,
   required List<Mod> Function(ModFile file) modsIn,
 }) {
-  final found = <({String entry, String file})>[];
   try {
-    for (final entry in Directory(folder).listSync()) {
-      final file = fileFor(entry);
-      // Opening a pipe would wait forever.
-      if (file != null && FileSystemEntity.isFileSync(file)) {
-        found.add((entry: entry.path, file: file));
-      }
-    }
+    return readModFiles(
+      [
+        for (final entry in Directory(folder).listSync())
+          if (fileFor(entry) case final file?) (entry: entry.path, file: file),
+      ],
+      limits: limits,
+      modsIn: modsIn,
+    );
   } on FileSystemException {
     return null;
   }
-  found.sort((a, b) => a.entry.compareTo(b.entry));
+}
+
+/// The files under [folder] that end with [ending], in lower case. Null if [folder] can't be
+/// read. [isAll] is false if there are too many folders, or one of them can't be read. It
+/// follows links, because people and mod managers keep mods in other places with them.
+({List<ModPlace> files, bool isAll})? findModFiles(
+  String folder,
+  String ending,
+) {
+  const mostFolders = 10000;
+  const deepest = 16;
+  final files = <ModPlace>[];
+  // Links can lead back to a folder above them.
+  final seen = <String>{};
+  final waiting = [(folder, 0)];
+  var isAll = true;
+  while (waiting.isNotEmpty) {
+    final (path, depth) = waiting.removeLast();
+    try {
+      if (!seen.add(Directory(path).resolveSymbolicLinksSync())) continue;
+      if (seen.length > mostFolders || depth > deepest) {
+        return (files: files, isAll: false);
+      }
+      for (final entry in Directory(path).listSync()) {
+        if (entry is Directory) {
+          waiting.add((entry.path, depth + 1));
+        } else if (entry.path.toLowerCase().endsWith(ending)) {
+          files.add((entry: entry.path, file: entry.path));
+        }
+      }
+    } on FileSystemException {
+      if (depth == 0) return null;
+      isAll = false;
+    }
+  }
+  return (files: files, isAll: isAll);
+}
+
+/// Reads the mods in [places]. [modsIn] throws a [ModFileException] or [FormatException] for
+/// a file that it can't read.
+ModList readModFiles(
+  Iterable<ModPlace> places, {
+  required ModLimits limits,
+  required List<Mod> Function(ModFile file) modsIn,
+}) {
+  final found = [
+    for (final place in places)
+      // Opening a pipe would wait forever.
+      if (FileSystemEntity.isFileSync(place.file)) place,
+  ]..sort((a, b) => a.entry.compareTo(b.entry));
 
   final budget = _Budget(limits.all);
   final mods = <Mod>[];

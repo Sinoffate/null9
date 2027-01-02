@@ -89,6 +89,41 @@ class MessageLink {
   final bool showsAddress;
 }
 
+/// The links in a text, in order, each with the words that stand for it, and whether any of
+/// them is a spoiler.
+List<({MessageLink link, String text, bool isHidden})> linksIn(
+  List<MessageBlock> blocks,
+) {
+  final found = <MessageLink, StringBuffer>{};
+  final hidden = <MessageLink>{};
+  void read(List<MessageBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case ParagraphBlock(:final runs):
+          for (final TextRun(:link, :text, :spoiler) in runs) {
+            if (link == null) continue;
+            (found[link] ??= StringBuffer()).write(text);
+            if (spoiler != null) hidden.add(link);
+          }
+        case QuoteBlock(:final blocks):
+          read(blocks);
+        case ListBlock(:final items):
+          for (final item in items) {
+            read(item.blocks);
+          }
+        case CodeBlock():
+          break;
+      }
+    }
+  }
+
+  read(blocks);
+  return [
+    for (final MapEntry(key: link, value: text) in found.entries)
+      (link: link, text: '$text', isHidden: hidden.contains(link)),
+  ];
+}
+
 /// The server allows no longer message, so this only guards against a faulty one.
 const _maxLength = 16000;
 

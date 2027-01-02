@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -269,6 +270,19 @@ class Settings extends ChangeNotifier {
     motion == PictureMotion.pointedAt ? null : motion.name,
   );
 
+  static const _looks = 'look.name_effects';
+
+  /// Whether names and pictures have the effects and frames that people chose for
+  /// themselves.
+  bool get showsLooks => choice<bool>(_looks) ?? true;
+  set showsLooks(bool shows) => setChoice(_looks, shows ? null : false);
+
+  static const _banners = 'look.banners';
+
+  /// Whether profiles have the banners that people chose.
+  bool get showsBanners => choice<bool>(_banners) ?? true;
+  set showsBanners(bool shows) => setChoice(_banners, shows ? null : false);
+
   static const _channelLooks = 'look.channel_looks';
 
   /// Whether channels have the emoji and colour that someone chose for them.
@@ -286,6 +300,9 @@ class Settings extends ChangeNotifier {
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
+
+  /// Whether this is a TV, or a box for one. Set at the start.
+  bool isTv = false;
 
   static const _next = 'next.tried';
 
@@ -481,6 +498,33 @@ class Settings extends ChangeNotifier {
     if (_choices.length + _forNow.length != before) _changed();
   }
 
+  static const _card = 'pause.picture';
+
+  /// The id of the picture on the pause card, or null without one.
+  String? get cardPicture => switch (choice<String>(_card)) {
+    final id? when _isId.hasMatch(id) => id,
+    _ => null,
+  };
+
+  /// That picture, or null if it is gone or has changed.
+  Future<Uint8List?> loadCardPicture() async {
+    final id = cardPicture;
+    final bytes = id == null ? null : await _store.loadPicture(id);
+    return bytes != null && '${sha256.convert(bytes)}' == id ? bytes : null;
+  }
+
+  /// Keeps another one. An old one goes at the next start. Answers whether it worked.
+  Future<bool> setCardPicture(Uint8List? png) async {
+    if (png == null) {
+      setChoice(_card, null);
+      return true;
+    }
+    final id = '${sha256.convert(png)}';
+    if (!await _store.savePicture(id, png)) return false;
+    setChoice(_card, id);
+    return true;
+  }
+
   /// Takes what it can read. Anything else stays as in a new app.
   Future<void> load() async {
     final Object? saved;
@@ -513,7 +557,11 @@ class Settings extends ChangeNotifier {
       }
     }
     // Only at the start, or "Undo" could bring back a theme whose picture is gone.
-    await _store.dropPicturesExcept({..._keptPictures, ..._unread.values});
+    await _store.dropPicturesExcept({
+      ..._keptPictures,
+      ..._unread.values,
+      if (saved case {'choices': {_card: final String card}}) card,
+    });
     if (saved['choices'] case final Map<String, Object?> choices) {
       for (final MapEntry(:key, :value) in choices.entries) {
         if (value is bool || value is num || value is String) {

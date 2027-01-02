@@ -72,4 +72,64 @@ void main() {
       expect(() => parse(json), throwsFormatException, reason: '$json');
     }
   });
+
+  group('on a phone with a 64-bit ARM processor', () {
+    Map<String, Object?> android(String kind, {int size = 7}) => {
+      ...file(),
+      'system': 'android$kind',
+      'name': 'null9-android$kind.apk',
+      'size': size,
+    };
+    UpdateFile parse(List<Object?> files) => UpdateFile.parse(
+      jsonEncode(list(files)),
+      version: version,
+      system: UpdateSystem.androidArm64,
+    );
+
+    test('takes the small file, wherever it stands', () {
+      for (final files in [
+        [android('', size: 9), android('-arm64')],
+        [android('-arm64'), android('', size: 9)],
+      ]) {
+        final found = parse(files);
+        expect((found.system, found.size), (UpdateSystem.androidArm64, 7));
+      }
+    });
+
+    test('takes the one for all phones from a list without a small one', () {
+      final found = parse([file(), android('', size: 9)]);
+      expect((found.system, found.size), (UpdateSystem.android, 9));
+    });
+
+    test('takes no other one when the entry of the small one is wrong', () {
+      for (final change in <Map<String, Object?>>[
+        {'name': 'null9-android.apk'},
+        {'size': 0},
+        {'size': null},
+        {'sha256': 'ab'},
+      ]) {
+        final files = [
+          {...android('-arm64'), ...change},
+          android(''),
+        ];
+        expect(() => parse(files), throwsFormatException, reason: '$change');
+      }
+    });
+  });
+
+  test('other phones never take the small file', () {
+    final small = {
+      ...file(),
+      'system': 'android-arm64',
+      'name': 'null9-android-arm64.apk',
+    };
+    expect(
+      () => UpdateFile.parse(
+        jsonEncode(list([small])),
+        version: version,
+        system: UpdateSystem.android,
+      ),
+      throwsFormatException,
+    );
+  });
 }
