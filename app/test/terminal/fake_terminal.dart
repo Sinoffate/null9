@@ -89,12 +89,31 @@ Uint8List pictureBytes(int number, String text, {bool whole = false}) =>
       ...utf8.encode(text),
     ]);
 
-/// Stands in for the library's reader.
+/// Stands in for the library's reader. Text with several lines makes a picture that is that
+/// high, and a `!` in front says that rows are missing in it.
 TerminalPicture? readFake({required List<int> bytes}) {
   if (bytes.length < 6) return null;
   final number = ByteData.sublistView(Uint8List.fromList(bytes))
       .getUint32(1, Endian.little);
-  return picture(number, utf8.decode(bytes.sublist(6)), whole: bytes[5] == 1);
+  final text = utf8.decode(bytes.sublist(6));
+  final rows = text.replaceFirst(RegExp('^!'), '').split('\n');
+  if (rows.length > 1 || text.startsWith('!')) {
+    return TerminalPicture(
+      number: number,
+      isWhole: true,
+      left: text.startsWith('!') ? TerminalLeft.rows : TerminalLeft.nothing,
+      columns: 100,
+      height: rows.length,
+      cursor: TerminalPlace(row: rows.length - 1, column: 0),
+      firstLine: 0,
+      lines: const [],
+      rows: [
+        for (final (place, one) in rows.indexed)
+          TerminalRow(place: place, runs: [run(one)]),
+      ],
+    );
+  }
+  return picture(number, text, whole: bytes[5] == 1);
 }
 
 TerminalRun run(String text) => TerminalRun(

@@ -39,6 +39,9 @@ class TerminalQuestion {
   /// The call that it is about. The answer counts for no other.
   final String channelId;
 
+  /// Whether the screen holds more than one picture can.
+  bool get lacksRows => picture.left == TerminalLeft.rows;
+
   /// Whether the person agreed to another picture, and something was printed meanwhile.
   final bool hasChanged;
 }
@@ -214,9 +217,11 @@ class OwnTerminal extends ChangeNotifier {
   }
 
   /// The person agreed to the [question]. If the screen has changed since, the next one comes.
+  /// Does nothing if rows had to be left out of it, because the call could get those later.
   void show() {
     final asked = _question;
     if (asked == null || _hiding > 0 || _isShowing) return;
+    if (asked.lacksRows) return;
     if (!_isSameCall) return _withdraw();
     _part?.show(asked.picture.number);
     _awaitProof();

@@ -26,8 +26,9 @@ class TerminalFont {
   /// screen holds, which is 30,000, or every picture would measure all of them again.
   static const mostSpaces = 40000;
   @visibleForTesting
-  int get spaceCount => _spaces.length;
+  int get spaceCount => _spaces.length + _marked.length;
   final _spaces = <(int, bool), double>{};
+  final _marked = <(String, bool), double>{};
 
   static TextStyle style(double size, {bool bold = false}) => TextStyle(
     inherit: false,
@@ -70,6 +71,14 @@ class TerminalFont {
         columns * width -
         _measure(String.fromCharCode(rune), style(size, bold: bold));
   }
+
+  /// The same for a character with marks on it.
+  double spaceAfterMarked(String text, int columns, {required bool bold}) {
+    if (_marked[(text, bold)] case final known?) return known;
+    if (_marked.length >= mostSpaces) _marked.clear();
+    return _marked[(text, bold)] =
+        columns * width - _measure(text, style(size, bold: bold));
+  }
 }
 
 /// One row of a terminal, drawn exactly as [runs] says. See `Color::rgb` in
@@ -93,11 +102,10 @@ Iterable<TextSpan> _spansOf(TerminalRun run, TerminalFont font) sync* {
     decorationColor: Color(0xff000000 | run.color),
   );
   if (run.isMarked) {
-    final missing =
-        run.columns * font.width - TerminalFont._measure(run.text, style);
+    final space = font.spaceAfterMarked(run.text, run.columns, bold: run.bold);
     yield TextSpan(
       text: run.text,
-      style: style.copyWith(letterSpacing: missing),
+      style: style.copyWith(letterSpacing: space),
     );
     return;
   }

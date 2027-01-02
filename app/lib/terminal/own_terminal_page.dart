@@ -118,6 +118,10 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
   /// Whether something was printed since.
   bool _stillPrints = false;
 
+  /// Whether the window has room for all of it, large enough to read.
+  bool _isReadable = true;
+  static const _smallest = 8.0;
+
   OwnTerminal get _own => widget.terminal;
   Terminals get _terminals => widget.session.calls.watching.terminals;
 
@@ -289,11 +293,7 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
                   Expanded(
                     child: switch (_asked) {
                       null => _terminal(font),
-                      final asked => TerminalText(
-                        key: ObjectKey(asked),
-                        screen: asked,
-                        font: font,
-                      ),
+                      final asked => _wholePicture(asked, font, palette),
                     },
                   ),
                   if (_askedAbout != null) _questionBar(palette),
@@ -307,6 +307,52 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
   }
 
   static const _padding = EdgeInsets.all(8);
+
+  /// What the call would see, smaller if it has to be. The person must not agree to rows that
+  /// are out of view.
+  Widget _wholePicture(
+    TerminalScreen asked,
+    TerminalFont font,
+    Palette palette,
+  ) => LayoutBuilder(
+    builder: (context, box) {
+      final whole = Size(
+        max(1, asked.columns) * font.width + _padding.horizontal,
+        max(1, asked.rows.length) * font.height + _padding.vertical,
+      );
+      final scale = min(
+        1.0,
+        min(box.maxWidth / whole.width, box.maxHeight / whole.height),
+      );
+      final isReadable = font.size * scale >= _smallest;
+      if (isReadable != _isReadable) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _isReadable = isReadable);
+        });
+      }
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: isReadable ? Alignment.topLeft : Alignment.center,
+        child: isReadable
+            ? SizedBox.fromSize(
+                size: whole,
+                child: TerminalText(
+                  key: ObjectKey(asked),
+                  screen: asked,
+                  font: font,
+                  padding: _padding,
+                ),
+              )
+            : Padding(
+                padding: _padding,
+                child: Text(
+                  'Make the window larger to see all that the others would see.',
+                  style: TextStyle(fontSize: 15, color: palette.text),
+                ),
+              ),
+      );
+    },
+  );
 
   Widget _terminal(TerminalFont font) => Semantics(
     container: true,
@@ -600,6 +646,7 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
     final channel = call?.name ?? 'the call';
     // The session can hear of another call first. Then the name here is of that one already.
     final isSameCall = call?.id == _askedAbout!.channelId;
+    final lacksRows = _askedAbout!.lacksRows;
     final words = TextStyle(fontSize: 15, height: 1.4, color: palette.text);
     return CallbackShortcuts(
       bindings: {
@@ -634,6 +681,12 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
                       '${isFirst ? 'What is on the screen now is sent too.' : 'What went by during the pause is never sent.'}',
                       style: words,
                     ),
+                    if (lacksRows)
+                      Text(
+                        'There is more on the screen than fits into one picture, so rows are missing '
+                        'here. Clear the screen first, or start with an empty one.',
+                        style: words.copyWith(color: palette.warning),
+                      ),
                     if (_askedAbout!.hasChanged || _stillPrints)
                       Semantics(
                         liveRegion: true,
@@ -662,7 +715,9 @@ class _OwnTerminalPageState extends State<OwnTerminalPage> {
                     child: const Text('Start with an empty screen'),
                   ),
                   FilledButton.icon(
-                    onPressed: isSameCall ? _own.show : null,
+                    onPressed: isSameCall && !lacksRows && _isReadable
+                        ? _own.show
+                        : null,
                     icon: const Icon(Icons.visibility_outlined, size: 18),
                     label: const Text('Show this'),
                   ),

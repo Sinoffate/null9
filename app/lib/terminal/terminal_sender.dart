@@ -120,6 +120,8 @@ class TerminalSender {
   void setLive({required bool isLive}) {
     if (_isLive == isLive) return;
     _isLive = isLive;
+    // The first picture after a pause is something new again.
+    if (isLive) _shown = null;
     _drop();
     _isAsked = false;
     _tellEveryone();

@@ -381,6 +381,63 @@ void main() {
     expect(shared(), isNull);
   });
 
+  testPage('the question shows every row, smaller if it has to be', (
+    tester,
+  ) async {
+    await openTerminal(tester);
+    await tester.tap(showIt);
+    final rows = [for (var i = 0; i < 45; i++) 'row $i'].join('\n');
+    program().say(6, pictureBytes(1, rows, whole: true));
+    await app.settle();
+    final top = tester.getRect(find.text('row 0\n', findRichText: true));
+    final end = tester.getRect(find.text('row 44\n', findRichText: true));
+    expect(
+      top.top,
+      greaterThanOrEqualTo(tester.getRect(question).bottom.floor()),
+    );
+    expect(
+      end.bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.textContaining('Everyone in Workshop sees')).top,
+      ),
+    );
+    FilledButton button() => tester.widget(
+      find.ancestor(
+        of: find.text('Show this'),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+    );
+    expect(button().onPressed, isNotNull);
+
+    // Nobody can read this, so nobody can agree to it.
+    tester.view.physicalSize = const Size(1440, 400);
+    await app.settle();
+    expect(find.textContaining('Make the window larger'), findsOneWidget);
+    expect(button().onPressed, isNull);
+    tester.view.physicalSize = const Size(1440, 900);
+    await app.settle();
+    expect(button().onPressed, isNotNull);
+  });
+
+  testPage('rows that are missing in the question are not agreed to', (
+    tester,
+  ) async {
+    await openTerminal(tester);
+    await tester.tap(showIt);
+    program().say(6, pictureBytes(1, '!much', whole: true));
+    await app.settle();
+    expect(find.textContaining('rows are missing here'), findsOneWidget);
+    program().takeHeard();
+    await tester.tap(find.text('Show this'), warnIfMissed: false);
+    own().show();
+    await app.settle();
+    expect(jsonEncode(program().heard), isNot(contains('show')));
+    expect(question, findsOneWidget);
+    await tester.tap(find.text('Start with an empty screen'));
+    await app.settle();
+    expect(program().heard, contains(equals({'show': 'empty'})));
+  });
+
   testPage('no new shell without a window', (tester) async {
     await openTerminal(tester);
     app.terminals

@@ -459,6 +459,22 @@ void main() {
     expect(terminal.wasJustSeen, isFalse);
   });
 
+  testTerminal('what goes out after a pause was seen too', (tester) async {
+    await goLive(tester);
+    call(2, 'a', whole: true);
+    await tester.pump();
+    terminal.pause();
+    hidden(WhyHidden.asked);
+    await tester.pump(const Duration(seconds: 11));
+    await goLive(tester, 'b');
+    await tester.pump(const Duration(seconds: 1));
+    call(3, 'b', whole: true);
+    await tester.pump();
+    expect(sent().last, 'whole b');
+    terminal.pause();
+    expect(terminal.wasJustSeen, isTrue);
+  });
+
   testTerminal('says that the connection is lost, until there is a new one', (
     tester,
   ) async {
