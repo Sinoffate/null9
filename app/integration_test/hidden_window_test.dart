@@ -1,4 +1,5 @@
 // Whether the app learns that nobody can see it, on Windows and on Linux with X11.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +65,14 @@ void main() {
         found['$how: minimized with a stream'] = await isHidden();
         await windows.close(stream);
         found['$how: minimized, stream closed'] = await isHidden();
+
+        // As a screenshot does, which then has to be closed. Not tried on Windows.
+        if (defaultTargetPlatform == TargetPlatform.linux) {
+          final late = await windows.open(title: 'B', isFullScreen: false);
+          found['$how: minimized, then a window'] = await isHidden();
+          await windows.close(late);
+          found['$how: minimized, that window closed'] = await isHidden();
+        }
         await comeBack('$how, after a stream');
       }
     }
