@@ -163,6 +163,20 @@ without the switch "Try what comes after 0.5.0", which
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
   connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
 
+### The game shelf
+
+- **One place for what your group knows about its games.** "Game shelf" above the channels has a page for each game: how
+  to join, mods, rules, maps, with text, pictures and files. Once you have "Games in common" too, both
+  are behind "Games".
+- **Some of it can be for a few roles only.** Whoever can't read a section is not told that there is one.
+- **Addresses and passwords stay covered** until you press "Show". "Copy" works without showing
+  them. In streamer mode they are covered while you write too.
+- Whoever gets the permission "Edit the game shelf" can change it, and reads everything on it. They see how many people
+  can read a section while they write, and Null9 asks before a password goes where everyone can read it.
+- If two people change the same section, no text is lost. Earlier versions, and what was deleted, can come back
+  for 30 days.
+- Whoever runs the server can read all of it, also the passwords.
+
 ## At the table
 
 - **Dice in a call.** "Activities" has "Dice and turns". Type dice such as `2d6+3 climbing`, or press them

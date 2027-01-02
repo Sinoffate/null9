@@ -262,6 +262,13 @@ A group can keep the addresses and passwords of its game servers here, for some 
 - **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
   backups. So it is a place for the password of a game server, not for one that protects more.
 - Someone who could read a password may have kept it. After taking a role away, change it.
+- The app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
+  or streamer mode comes on. What it copies stays out of the clipboard history of Windows and the preview of Android.
+- A text that someone did not save stays in the system's key store on their device, never with an address, a
+  password or a file. Signing out erases it, and so does losing the permission, once the app hears of it. An
+  address that someone types into the text itself is kept with it.
+- Before an address or a password goes into a section that everyone can read, the app asks. It shows how many
+  people can read a section, as the server counts them.
 - Other parts of the server that link to a section ask `shelf::seen` each time, and say
   nothing about one that the person may not see.
 
@@ -904,7 +911,7 @@ for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
-  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+  addresses and passwords on the [game shelf](#game-shelf), and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages and statuses,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.

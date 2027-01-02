@@ -28,7 +28,11 @@ bool _isInSight(WidgetTester tester, String name) {
 }
 
 /// Two voice channels, 40 text channels, and a group below them with one voice channel.
-ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
+ServerDetails _long({
+  String? seerrAddress,
+  bool hasEvents = false,
+  bool hasShelf = false,
+}) {
   Channel channel(String name, ChannelKind kind, {String? group}) => Channel(
     id: name,
     name: name,
@@ -40,6 +44,7 @@ ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
     id: 's1',
     seerrAddress: seerrAddress,
     hasEvents: hasEvents,
+    hasShelf: hasShelf,
     name: 'nullHybrid',
     seq: 100,
     ownerId: 'ann',
@@ -85,6 +90,7 @@ void main() {
             _long(
               seerrAddress: 'https://requests.example.org',
               hasEvents: true,
+              hasShelf: true,
             ),
           ];
       },
@@ -108,6 +114,7 @@ void main() {
       'Streams',
       'Requests on Plex',
       'Threads',
+      'Games',
       'Events',
       'Friends',
       'Direct messages',

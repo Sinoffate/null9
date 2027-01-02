@@ -229,6 +229,7 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'shelf_changed' => LiveShelfChanged(json['server_id'] as String),
     'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
     'dice_rolled' => LiveDiceRolled(
       json['channel_id'] as String,
@@ -582,6 +583,12 @@ class LivePoke extends LiveUpdate {
 /// This person was given a badge on a server, or another device answered one.
 class LiveBadgesChanged extends LiveUpdate {
   const LiveBadgesChanged(this.serverId);
+  final String serverId;
+}
+
+/// What this person can see on the game shelf of a server is no longer as it was.
+class LiveShelfChanged extends LiveUpdate {
+  const LiveShelfChanged(this.serverId);
   final String serverId;
 }
 

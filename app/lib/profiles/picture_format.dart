@@ -17,6 +17,9 @@ const maxPictureBytes = 1000 * 1000;
 /// An emoji is [movingSide] pixels wide and high, still or moving.
 const maxEmojiBytes = 500 * 1000;
 
+/// The picture of a game on the shelf of a server.
+const largestShelfPicture = 500 * 1000;
+
 /// The most pixels on a side of the picture in a theme.
 const backdropSide = 1600;
 
@@ -41,6 +44,10 @@ bool isProfilePicture(Uint8List bytes) =>
 /// The same for an emoji.
 bool isEmojiPicture(Uint8List bytes) =>
     _isSafe(bytes, maxEmojiBytes, movingSide);
+
+/// The same for a game on a shelf, which has the kind of picture that themes have.
+bool isShelfPicture(Uint8List bytes) =>
+    bytes.length <= largestShelfPicture && readBackdrop(bytes) != null;
 
 bool _isSafe(Uint8List bytes, int maxBytes, int stillSide) {
   if (bytes.length > maxBytes) return false;

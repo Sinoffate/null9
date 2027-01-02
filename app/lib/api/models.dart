@@ -218,6 +218,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.limits,
@@ -268,6 +269,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
@@ -381,6 +383,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server has a game shelf.
+  final bool hasShelf;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -493,6 +498,7 @@ class ServerDetails extends ServerSummary {
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,

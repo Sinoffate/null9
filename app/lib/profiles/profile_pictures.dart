@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../api/null9_api.dart';
+import '../game_shelf/shelf_api.dart';
 import '../files/shared_picture.dart' show FirstFrame, NotAPicture;
 import 'picture_format.dart';
 
@@ -15,6 +16,9 @@ class ProfilePictures {
 
   /// The same for the emoji of servers.
   ProfilePictures.emoji(Null9Api api) : this._(api.readEmoji, isEmojiPicture);
+
+  /// The same for the games on shelves, which can be larger but never move.
+  ProfilePictures.shelf(ShelfApi api) : this._(api.picture, isShelfPicture);
 
   ProfilePictures._(this._readFrom, this._isSafe);
 

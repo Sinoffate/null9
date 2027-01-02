@@ -32,6 +32,7 @@ import 'package:null9/updates/server_version.dart';
 
 import 'fake_card_reader.dart';
 import 'badges/fake_badge_api.dart';
+import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
@@ -113,6 +114,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeBadgeApi badges = FakeBadgeApi(this);
+
+  @override
+  late final FakeShelfApi shelf = FakeShelfApi(this);
 
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>

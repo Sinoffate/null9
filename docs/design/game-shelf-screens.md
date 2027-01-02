@@ -6,6 +6,19 @@ yet, but agreed to what each part does: the [game shelf](../plans/more-game-nigh
 [shared save games](../plans/saves-looks-and-extensions.md#shared-save-games). What the
 screens added is listed under [beyond the plan](#beyond-the-plan).
 
+The game shelf is built in the app, behind the switch for what comes after 0.5.0
+([#705](https://github.com/Sinoffate/null9/issues/705)). It differs from the drawings in this:
+
+- **"Servers", the linked server, shared worlds, "Ask for players" and "Post updates"** are not there yet. Each comes with its own
+  feature. "Game shelf" stands alone until a server has games in common too.
+- **"Keep theirs"** keeps the other text on the device of the person who wrote it, and it comes back when they edit
+  the section again. Only what was saved is under "Earlier versions", so that nobody's name stands under words that are
+  not theirs.
+- **One button** adds pictures and files.
+- **"Save" and "Cancel"** stand below the text on a computer.
+- **If the number of readers changes** just before "Save", the app shows the new one and waits for another press.
+- **A section that someone deleted meanwhile** can be saved as a new one.
+
 The rules from [main screens](main-screens.md) and
 [messages and cameras](social-screens.md) hold here too.
 

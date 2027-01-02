@@ -12,6 +12,7 @@ const commandNames = {
   'dnd',
   'events',
   'form',
+  'games',
   'guest',
   'hand',
   'join',

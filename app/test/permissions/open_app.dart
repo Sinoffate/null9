@@ -119,7 +119,9 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasShelf = false,
 }) => ServerDetails(
+  hasShelf: hasShelf,
   hasForms: hasForms,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
@@ -285,6 +287,7 @@ class OpenApp {
   final guestApi = FakeNull9Api();
   final guestLive = FakeLive();
   final guestStore = FakeSecretStore();
+  final sectionDrafts = FakeSecretStore();
   InviteLinks? links;
   bool isSignedIn = true;
 
@@ -345,6 +348,7 @@ class OpenApp {
       connectLive: (_, _) => live.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
+      sectionDrafts: sectionDrafts,
       now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,

@@ -35,6 +35,7 @@ const _serverOnly = {
   'use_join_sound',
   'poke',
   'give_badges',
+  'edit_shelf',
   'make_events',
 };
 const _seeing = 'See channels and read them';

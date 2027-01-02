@@ -232,6 +232,9 @@ first.
 - `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
   `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
   Steam.
+- `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
+  drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
+  a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).

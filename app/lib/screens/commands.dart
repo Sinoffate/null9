@@ -4,6 +4,8 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
+import '../game_shelf/shelf.dart' show ListedGame;
+import '../game_shelf/shelves.dart' show ShelfPlace;
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
 import '../state/command_names.dart';
@@ -195,6 +197,7 @@ class CommandPlaces {
     required this.threads,
     required this.streams,
     required this.events,
+    required this.games,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -239,6 +242,7 @@ class CommandPlaces {
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
+  final void Function() games;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -808,6 +812,29 @@ List<Command> commandsFor(
         session.tournaments.isOnTab = true;
         return go(to.events, '');
       }),
+    if (session.gamesPage != null)
+      Command(
+        'games',
+        'See the games of this server',
+        () {
+          final shelves = session.shelves;
+          if (shelves.isThereOn(session.serverId)) {
+            shelves.open(session.serverId!, null);
+          }
+          return go(to.games, '');
+        },
+        options: (typed) => [
+          for (final game in _called(
+            typed,
+            session.shelves.of(session.serverId)?.games ?? const <ListedGame>[],
+            (one) => one.name,
+          ))
+            Suggestion('/games ${game.name}', 'Open it', () {
+              session.shelves.open(session.serverId!, ShelfPlace(game.id));
+              return go(to.games, '');
+            }),
+        ],
+      ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
       Command(

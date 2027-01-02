@@ -28,6 +28,8 @@ import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../events/event_page.dart';
+import '../game_shelf/games_page.dart';
+import '../game_shelf/shelves.dart' show ShelfPlace;
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
@@ -976,7 +978,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onSettings() {
     _watchScreenshotKey();
     _session.lookForEvents();
-    if (_pane == _Pane.events && !_session.hasEventsPage) {
+    if (_pane == _Pane.events && !_session.hasEventsPage ||
+        _pane == _Pane.games && _session.gamesPage == null) {
       setState(() => _pane = _Pane.channel);
     }
     final chosen = widget.settings.interface;
@@ -1423,7 +1426,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _findGame(Iterable<String> people) => setState(() {
     _pane = _Pane.games;
     _players = [...people];
+    _session.shelves.isOnTab = false;
   });
+
+  /// Shows the page "Games", with [gameId] open on the shelf if there is one.
+  void _showGames([String? gameId, String? sectionId]) {
+    // The line for the page also leads back from a game to the list.
+    if (gameId == null && _isGameOpen) {
+      return unawaited(_session.shelves.back(_session.serverId!));
+    }
+    setState(() {
+      _pane = _Pane.games;
+      _players = [
+        if (_session.callChannel case final channel?)
+          ..._session.callers(channel.id).keys,
+      ];
+    });
+    if (gameId == null) return;
+    _session.shelves.open(
+      _session.serverId!,
+      ShelfPlace(gameId, sectionId: sectionId),
+    );
+  }
+
+  /// Whether a game is open on the page "Games", which then has a way back to the list.
+  bool get _isGameOpen =>
+      _pane == _Pane.games &&
+      _session.serverId != null &&
+      _session.shelves.openOn(_session.serverId) != null &&
+      (_session.shelves.isOnTab || !_session.comparesGames);
 
   /// Whom the page of games in common starts with.
   List<String> _players = const [];
@@ -1957,6 +1988,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showStreams();
     } else if (_shownEventId != null) {
       _showEvents();
+    } else if (_isGameOpen) {
+      unawaited(_session.shelves.back(_session.serverId!));
     } else if (_shownTournament case final _? when _pane == _Pane.events) {
       _session.tournaments.close(_session.serverId!);
     } else if (_pane != _Pane.channel) {
@@ -2481,6 +2514,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onClose: isPhone ? null : _closePane,
       );
     }
+    if (_pane == _Pane.games && _session.server != null) {
+      return GamesPage(
+        key: ValueKey(_session.serverId),
+        session: _session,
+        inCommon: GamesInCommonView(
+          // Other people make it start again.
+          key: ValueKey(_players),
+          session: _session,
+          settings: widget.settings,
+          people: _players,
+        ),
+        hasWideHeader: _hasWideHeader,
+        onBack: isPhone ? _back : null,
+        onClose: isPhone ? null : _closePane,
+      );
+    }
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
@@ -2525,17 +2574,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
       ),
-      _Pane.games => (
-        'Games in common',
-        'in $name',
-        GamesInCommonView(
-          // Other people make it start again.
-          key: ValueKey((_session.serverId, _players)),
-          session: _session,
-          settings: widget.settings,
-          people: _players,
-        ),
-      ),
       _Pane.events when eventId != null => (
         'Event',
         'in $name',
@@ -2576,6 +2614,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           words: _searchWords,
           onJump: widget.settings.triesLater ? _openSwitcher : null,
           jumpKey: _switcherKey,
+          onOpenSection: (section) => _showGames(section.gameId, section.id),
           onOpenChat: (chat, message) => _openChat(chat, target: message.id),
         ),
       ),
@@ -2992,6 +3031,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.events => _showEvents(),
+        InterfacePage.games => _showGames(),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
         InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
@@ -3095,10 +3135,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
-      onGames: () => _findGame(switch (_session.callChannel) {
-        final channel? => _session.callers(channel.id).keys,
-        null => const [],
-      }),
+      onGames: _showGames,
       onFindGame: (channel) => _findGame(_session.callers(channel.id).keys),
       isInGames: _pane == _Pane.games,
       onSettings: () => _openServerSettings(isPhone: isPhone),

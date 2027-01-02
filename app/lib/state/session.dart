@@ -50,6 +50,8 @@ import '../decisions/decisions.dart';
 import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../two_factor/models.dart';
+import '../game_shelf/section_draft.dart';
+import '../game_shelf/shelves.dart';
 import '../tasks/channel_tasks.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_messages/voice_draft.dart';
@@ -173,7 +175,9 @@ class Session extends ChangeNotifier {
     Idleness? idleness,
     this.streamLog,
     this.deviceKey,
+    SecretStore? sectionDrafts,
   }) : signedInId = account.id,
+       sectionDrafts = SectionDrafts(sectionDrafts, '$address ${account.id}'),
        _triesNext = triesNext ?? (() => false),
        _wantsLinkPreviews = wantsLinkPreviews ?? (() => true),
        _triesLater = triesLater ?? (() => false),
@@ -239,6 +243,7 @@ class Session extends ChangeNotifier {
     if (!_isCallElsewhere()) voice.onTalkKey = signs.onTalkKey;
     streamLog?.addListener(notifyListeners);
     tasks.addListener(notifyListeners);
+    shelves.addListener(_onShelves);
   }
 
   final ServerAddress address;
@@ -460,6 +465,7 @@ class Session extends ChangeNotifier {
   late final _connections = ConnectionNews(_live.send);
   late final reports = ReportNews(api.reports.reports);
   late final pictures = ProfilePictures(api);
+  late final shelfPictures = ProfilePictures.shelf(api.shelf);
   late final emojiPictures = ProfilePictures.emoji(api);
   late final _joinSounds = LoadedJoinSounds(api);
 
@@ -549,9 +555,10 @@ class Session extends ChangeNotifier {
       (server?.permissions.contains(makeEvents) ?? false) &&
       channelsForEvents.isNotEmpty;
 
-  /// Asks for the events of the servers whose events are not here yet.
+  /// Asks for the events and the game shelves that are not here yet.
   void lookForEvents() {
     _details.keys.forEach(events.look);
+    _details.keys.forEach(shelves.look);
     // The switch for them may have changed.
     _onEvents();
   }
@@ -1168,6 +1175,7 @@ class Session extends ChangeNotifier {
             if (_channel(details, channel.id) == null) channel.id,
         });
         unawaited(events.look(serverId));
+        unawaited(shelves.look(serverId));
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
@@ -1595,6 +1603,7 @@ class Session extends ChangeNotifier {
         _serverChanges.add(serverId);
         streams.miss(serverId);
         events.miss(serverId);
+        shelves.miss(serverId);
         predictions.reload();
         channelPeople.changed();
         if (serverId == _callServerId) _tableMisses.add(null);
@@ -1676,6 +1685,8 @@ class Session extends ChangeNotifier {
         if (_cursors.containsKey(serverId) && !isBlocked) _pokes.add(update);
       case LiveBadgesChanged(:final serverId):
         if (_cursors.containsKey(serverId)) _badgeChanges.add(serverId);
+      case LiveShelfChanged(:final serverId):
+        if (_cursors.containsKey(serverId)) shelves.miss(serverId);
       case LiveReportsChanged(:final serverId, :final isNew) when triesNext:
         reports.changed(serverId);
         if (isNew) _reportUpdates.add(update);
@@ -2183,6 +2194,7 @@ class Session extends ChangeNotifier {
       if (_wasReady) {
         streams.miss(server.id);
         events.miss(server.id);
+        shelves.miss(server.id);
         _missEmoji(server.id);
       }
       if (_wasReady || !_details.containsKey(server.id)) {
@@ -2264,6 +2276,7 @@ class Session extends ChangeNotifier {
         if (event.kind == 'access_changed') {
           unawaited(_loadMembers(serverId));
           channelPeople.changed();
+          shelves.miss(serverId);
         }
         if (event.kind == 'server_updated') _serverChanges.add(serverId);
         streams.miss(serverId);
@@ -2322,6 +2335,35 @@ class Session extends ChangeNotifier {
     await api.removeDecision(id);
     if (!_isDisposed) decisions.lists.changed(channelId);
   }
+
+  /// The game shelves of the servers.
+  late final Shelves shelves = Shelves(
+    api.shelf,
+    areShownOn: (serverId) =>
+        triesLater && (_details[serverId]?.hasShelf ?? false),
+  );
+
+  /// What the page with the games of the server on screen is called. With one part only, it
+  /// has the name of that. Null if there is none.
+  String? get gamesPage =>
+      switch ((shelves.isThereOn(_serverId), comparesGames)) {
+        (true, true) => 'Games',
+        (true, false) => 'Game shelf',
+        (false, true) => 'Games in common',
+        (false, false) => null,
+      };
+
+  void _onShelves() {
+    for (final serverId in _details.keys) {
+      if (shelves.of(serverId)?.canEdit == false) {
+        unawaited(sectionDrafts.drop(serverId));
+      }
+    }
+    notifyListeners();
+  }
+
+  /// The texts for a shelf that this person began on this device.
+  final SectionDrafts sectionDrafts;
 
   /// The tasks of the channels on screen.
   late final ChannelTasks tasks = ChannelTasks(api.tasks);
@@ -2493,6 +2535,7 @@ class Session extends ChangeNotifier {
     _guests.remove(serverId);
     streams.forget(serverId);
     events.forget(serverId);
+    shelves.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3759,6 +3802,9 @@ class Session extends ChangeNotifier {
     tasks
       ..removeListener(notifyListeners)
       ..dispose();
+    shelves
+      ..removeListener(_onShelves)
+      ..dispose();
     calls.watching.state.removeListener(_followPredictions);
     if (!_isCallElsewhere()) calls.watching.use(null);
     _isDisposed = true;
@@ -3779,6 +3825,7 @@ class Session extends ChangeNotifier {
     pictures.dispose();
     events.dispose();
     emojiPictures.dispose();
+    shelfPictures.dispose();
     typing.dispose();
     streamReactions.dispose();
     predictions.dispose();

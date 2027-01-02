@@ -299,6 +299,8 @@ class _Masthead extends StatelessWidget {
               link('Streams', () => open(InterfacePage.streams)),
               if (host.session.hasEventsPage)
                 link('Events', () => open(InterfacePage.events)),
+              if (host.session.gamesPage case final title?)
+                link(title, () => open(InterfacePage.games)),
               if (host.session.seerrAddress != null)
                 link('Requests on Plex', () => open(InterfacePage.requests)),
               link('People', () => open(InterfacePage.people)),

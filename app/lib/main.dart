@@ -201,6 +201,7 @@ Future<void> main(List<String> arguments) async {
     connectLive: connectLive,
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
+    sectionDrafts: SystemSecret.sectionDrafts(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,

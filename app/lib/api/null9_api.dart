@@ -5,6 +5,7 @@ import '../badges/badge_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
@@ -39,6 +40,7 @@ abstract interface class Null9Api implements FileSource {
   /// Roles and permissions.
   PermissionApi get permissions;
   BadgeApi get badges;
+  ShelfApi get shelf;
   TournamentApi get tournaments;
 
   /// Telling moderators that something is wrong.
