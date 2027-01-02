@@ -52,7 +52,9 @@ class CallTeams extends ChangeNotifier {
         mapEquals(_shown[serverId] ?? const {}, shown);
     _splits[serverId] = splits;
     _shown[serverId] = shown;
-    final asked = _asked(_session.callServerId);
+    // Another server says nothing about this person's call.
+    if (serverId != _session.callServerId) return !isSame;
+    final asked = _asked();
     if (asked?.split.question != _answered) _answered = null;
     if (shown[_session.callChannel?.id] != _closed) _closed = null;
     return !isSame;
@@ -85,7 +87,7 @@ class CallTeams extends ChangeNotifier {
     for (final id in split.teams) ?_session.loadedChannel(id),
   ];
 
-  SplitChannel? _asked(String? serverId) {
+  SplitChannel? _asked() {
     final call = _session.callChannel;
     final around = call == null ? null : this.around(call);
     return around?.split.question == null ? null : around;
@@ -95,7 +97,7 @@ class CallTeams extends ChangeNotifier {
 
   /// What this device's call is asked now. Null once it is answered.
   MoveQuestion? get question {
-    final asked = _asked(_session.callServerId);
+    final asked = _asked();
     final question = asked?.split.question;
     if (asked == null || question == null || question == _answered) return null;
     final to = _session.loadedChannel(question.toChannelId);
@@ -115,7 +117,7 @@ class CallTeams extends ChangeNotifier {
   }
 
   Future<void> answer({required bool go}) async {
-    final asked = _asked(_session.callServerId);
+    final asked = _asked();
     if (asked == null) return;
     _answered = asked.split.question;
     notifyListeners();

@@ -33,6 +33,7 @@ Future<void> showSplitWindow(BuildContext context, Session session) async {
   await showCallWindow(
     context,
     SplitWindow(session: session, channelId: first.id),
+    keepsCall: true,
   );
 }
 

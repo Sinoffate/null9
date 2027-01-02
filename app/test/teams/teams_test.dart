@@ -287,6 +287,14 @@ void main() {
       expect(it.api.log, isEmpty);
     });
 
+    testDesktop('leaves the buttons of the call in reach', (tester) async {
+      await join(tester);
+      await openWindow(tester);
+      for (final name in ['Mute', 'Deafen', 'Leave']) {
+        expect(find.text(name).hitTestable(), findsOneWidget, reason: name);
+      }
+    });
+
     testDesktop('splits the call as it stands there', (tester) async {
       await join(tester);
       await openWindow(tester);
@@ -521,6 +529,9 @@ void main() {
       // The same again, with other news.
       await presence(tester, calls, shown: shown, sharing: {'tess'});
       expect(find.text('Teams from Vee'), findsNothing);
+      // News from another server says nothing about this call.
+      it.session.teams.hear('s2', const {}, const {});
+      expect(it.session.teams.shown, isNull);
       expect(it.api.log, isEmpty);
       await presence(tester, calls, shown: {...shown, 'by': 'mako'});
       expect(find.text('Teams from Mako'), findsOneWidget);
