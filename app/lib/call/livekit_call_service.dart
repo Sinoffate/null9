@@ -2043,6 +2043,7 @@ class LiveKitCallService implements CallService {
     sourceHeight: share.height,
     height: _shareLines(share.size),
     mostKbps: _shareKbps,
+    format: share.sentAs,
   );
 
   PartLimits _partLimits(SeparateShare share) {
