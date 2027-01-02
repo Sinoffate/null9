@@ -330,6 +330,77 @@ void main() {
     expect(loud.$1, lessThan(after.$1 + 3));
   }, timeout: const Timeout(Duration(minutes: 4)));
 
+  /// How loud [speaker] plays on the left and the right for [seconds], in decibels.
+  Future<(double, double)> ears(String speaker, {int seconds = 5}) async {
+    final recorder = await Process.start('parec', [
+      '--device=$speaker.monitor',
+      '--rate=48000',
+      '--channels=2',
+      '--format=s16le',
+      '--latency-msec=50',
+    ]);
+    final bytes = BytesBuilder();
+    final recording = recorder.stdout.listen(bytes.add);
+    await _wait(seconds);
+    recorder.kill();
+    await recording.asFuture<void>();
+    final all = bytes.toBytes();
+    final sound = all.buffer.asInt16List(0, all.length ~/ 4 * 2);
+    final sums = [0.0, 0.0];
+    for (final (i, one) in sound.indexed) {
+      sums[i % 2] += pow(one / 32768, 2);
+    }
+    final [left, right] = [
+      for (final sum in sums) 10 * log(sum / (sound.length / 2)) / ln10,
+    ];
+    debugPrint(
+      '$speaker: ${left.toStringAsFixed(1)} dB on the left, '
+      '${right.toStringAsFixed(1)} dB on the right',
+    );
+    return (left, right);
+  }
+
+  testWidgets('a lifted voice is heard from where the listener put it', (
+    _,
+  ) async {
+    const speaker = 'Null9TestSpeaker';
+    await addSpeaker(speaker);
+    await chooseSpeaker(speaker);
+    app.preparesPlaces = true;
+    await app.join(await me.access(), isMuted: true);
+    final soft = await talker('Null9TestSoft', 0.02, 190, isForMusic: false);
+    await _until(
+      'it is heard',
+      () =>
+          app.state.value.isPrivate &&
+          app.state.value.people.length == 2 &&
+          app.state.value.people.every((person) => person.isEncrypted),
+    );
+    await _wait(15);
+    final before = await ears(speaker);
+    expect(before.$1, closeTo(before.$2, 0.5));
+
+    soft.ask('night');
+    await _wait(6);
+    final lifted = await ears(speaker);
+    expect(lifted.$1, greaterThan(before.$1 + 6));
+    expect(lifted.$1, closeTo(lifted.$2, 0.5));
+
+    await app.setPlaces({soft.id: -85});
+    await _wait(1);
+    final placed = await ears(speaker);
+    expect(app.placingProblem.value, isNull);
+    expect(placed.$1, greaterThan(placed.$2 + 3));
+    expect(placed.$1, greaterThan(before.$1 + 6));
+
+    // The place stays when the lift ends.
+    soft.ask('day');
+    await _wait(2);
+    final after = await ears(speaker);
+    expect(after.$1, greaterThan(after.$2 + 3));
+    expect(after.$1, lessThan(placed.$1 - 6));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   testWidgets('a soft voice opens the microphone, and the lifted room does not '
       'keep it open', (_) async {
     final goQuiet = await addTalker('Null9TestMine', 0.0025, 200, 0.0006);

@@ -15,20 +15,9 @@ import 'package:null9/call/call_cameras.dart';
 import 'package:null9/call/cameras.dart';
 import 'package:null9/call/gated_tracks.dart';
 
+import 'load_numbers.dart';
 import 'test_server.dart';
 import 'watch_person.dart';
-
-/// The two programs tell each other through this folder what they are ready for.
-final _folder = Platform.environment['NULL9_LOAD_FOLDER']!;
-const _measured = Duration(seconds: 15);
-
-File _file(String name) => File('$_folder/$name');
-
-Future<void> _wait(String name) async {
-  while (!_file(name).existsSync()) {
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-  }
-}
 
 Future<GatedCamera> _screenAsCamera(
   CameraCaptureOptions options,
@@ -64,8 +53,8 @@ const _steps = [0, 5, 10];
 
 Future<void> _send() async {
   final call = await TestCall.create();
-  _file('call.part').writeAsStringSync(jsonEncode(call));
-  _file('call.part').renameSync('$_folder/call');
+  file('call.part').writeAsStringSync(jsonEncode(call));
+  file('call.part').renameSync(file('call').path);
   final people = <WatchPerson>[];
   for (var i = 0; i < _steps.last; i++) {
     people.add(await _join(call));
@@ -82,89 +71,16 @@ Future<void> _send() async {
     for (final one in people.take(step)) {
       if (!one.service.cameras.isOn) await _turnOn(one, CameraQuality.low);
     }
-    _file('on$step').createSync();
-    await _wait('seen$step');
+    file('on$step').createSync();
+    await wait('seen$step');
     if (index == _steps.length - 1) exit(0);
   }
 }
 
-/// The processor time that this program has used, in seconds.
-double _used() {
-  final fields = File('/proc/self/stat')
-      .readAsStringSync()
-      .split(') ')
-      .last
-      .split(' ');
-  return (int.parse(fields[11]) + int.parse(fields[12])) / 100;
-}
-
-int _memory() => ProcessInfo.currentRss ~/ (1024 * 1024);
-
-typedef _Counts = ({
-  double used,
-  num decoding,
-  num pictures,
-  num missing,
-  num sound,
-  num waited,
-  num played,
-  num bytes,
-});
-
-Future<_Counts> _count(WatchPerson who) async {
-  num sum(List<Map<dynamic, dynamic>> all, String name) =>
-      all.fold(0, (sum, one) => sum + (one[name] as num? ?? 0));
-  final (sounds, pictures) = (
-    <Map<dynamic, dynamic>>[],
-    <Map<dynamic, dynamic>>[],
-  );
-  for (final person in who.service.room!.remoteParticipants.values) {
-    for (final one in person.trackPublications.values) {
-      final reports = await one.track?.receiver?.getStats() ?? const [];
-      for (final report in reports) {
-        if (report.type != 'inbound-rtp') continue;
-        (one.kind == TrackType.VIDEO ? pictures : sounds).add(report.values);
-      }
-    }
-  }
-  return (
-    used: _used(),
-    decoding: sum(pictures, 'totalDecodeTime'),
-    pictures: sum(pictures, 'framesDecoded'),
-    missing:
-        sum(sounds, 'concealedSamples') - sum(sounds, 'silentConcealedSamples'),
-    sound: sum(sounds, 'totalSamplesReceived'),
-    waited: sum(sounds, 'jitterBufferDelay'),
-    played: sum(sounds, 'jitterBufferEmittedCount'),
-    bytes: sum(pictures, 'bytesReceived'),
-  );
-}
-
-Future<void> _measure(WatchPerson who, String what) async {
-  await Future<void>.delayed(const Duration(seconds: 8));
-  final (before, clock) = (await _count(who), Stopwatch()..start());
-  await Future<void>.delayed(_measured);
-  final after = await _count(who);
-  final seconds = clock.elapsedMilliseconds / 1000;
-  String share(num part) => '${(part / seconds * 100).toStringAsFixed(0)} %';
-  stdout.writeln(
-    [
-      what,
-      'one core ${share(after.used - before.used)}',
-      'decoding ${share(after.decoding - before.decoding)}',
-      '${((after.pictures - before.pictures) / seconds).round()} pictures a second',
-      '${((after.bytes - before.bytes) * 8 / seconds / 1000).round()} kbps',
-      '${_memory()} MB',
-      'sound missing ${((after.missing - before.missing) / (after.sound - before.sound) * 100).toStringAsFixed(2)} %',
-      'sound waits ${((after.waited - before.waited) / (after.played - before.played) * 1000).round()} ms',
-    ].join(', '),
-  );
-}
-
 Future<void> _watch() async {
-  await _wait('call');
+  await wait('call');
   final call = TestCall.from(
-    jsonDecode(_file('call').readAsStringSync()) as Map<String, Object?>,
+    jsonDecode(file('call').readAsStringSync()) as Map<String, Object?>,
   );
   final who = await _join(call);
   final cameras = who.service.cameras;
@@ -185,7 +101,7 @@ Future<void> _watch() async {
     ),
   );
   for (final step in _steps) {
-    await _wait('on$step');
+    await wait('on$step');
     await until(
       'all are shown',
       () =>
@@ -193,12 +109,12 @@ Future<void> _watch() async {
           step,
       () => '${cameras.all.map((one) => one.sign.name)}',
     );
-    await _measure(who, '$step cameras of others');
+    await measure(who, '$step cameras of others');
     if (step == _steps.last) {
       cameras.areHidden = true;
-      await _measure(who, '$step cameras, all hidden');
+      await measure(who, '$step cameras, all hidden');
     }
-    _file('seen$step').createSync();
+    file('seen$step').createSync();
   }
   exit(0);
 }

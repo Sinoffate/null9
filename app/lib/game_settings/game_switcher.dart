@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
@@ -28,6 +29,8 @@ class GameSwitcher extends ChangeNotifier {
     required this.hotkeys,
     required this.switchesKeys,
     this.findPrograms = _findPrograms,
+    this.findGames = _findGames,
+    this.isThere = _isThere,
   });
 
   final Settings settings;
@@ -41,8 +44,15 @@ class GameSwitcher extends ChangeNotifier {
   final bool switchesKeys;
   final Future<Map<int, String>> Function() findPrograms;
 
+  /// What is installed. Only for when the person picks a game.
+  final Future<List<Game>> Function() findGames;
+  final Future<bool> Function(String path) isThere;
+
   static Future<Map<int, String>> _findPrograms() =>
       Isolate.run(findRunningPrograms);
+  static Future<List<Game>> _findGames() => Isolate.run(findInstalledGames);
+  static Future<bool> _isThere(String path) async =>
+      await FileSystemEntity.type(path) != FileSystemEntityType.notFound;
 
   static const _lookEvery = Duration(seconds: 10);
 
@@ -109,6 +119,8 @@ class GameSwitcher extends ChangeNotifier {
   bool _isRunning = false;
   Timer? _next;
 
+  bool isRunning(Game game) => _running.contains(game);
+
   /// Changes whenever it starts or stops, so that an older look can tell.
   int _round = 0;
 
@@ -149,56 +161,69 @@ class GameSwitcher extends ChangeNotifier {
       // Nothing that a person could do about it. The next look may work.
       if (round != _round) return;
     }
-    _update();
+    _update(hasLooked: true);
     _next = Timer(_lookEvery, () => unawaited(_look()));
   }
 
-  void _update() {
+  /// If it did not just look, then something else changed than what runs.
+  void _update({bool hasLooked = false}) {
     final all = {for (final one in games) one.game: one};
     final now = {for (final path in _programs.values) ?gameAt(path, all.keys)};
+    final before = _running;
     _running = [
-      ..._running.where(now.contains),
-      ...now.where((game) => !_running.contains(game)),
+      ...before.where(now.contains),
+      ...now.where((game) => !before.contains(game)),
     ];
-    _use(all[_running.lastOrNull]);
+    final next = all[_running.lastOrNull];
+    if (next != _inUse) {
+      final last = playing;
+      _use(
+        next,
+        why: !hasLooked
+            ? 'the settings for ${(last ?? next!.game).name} changed'
+            : next == null || before.contains(next.game)
+            ? '${last!.name} ended'
+            : '${next.game.name} started',
+      );
+    } else if (listEquals(_running, before)) {
+      return;
+    }
+    notifyListeners();
   }
 
-  void _use(GameChoices? next) {
-    if (next == _inUse) return;
+  void _use(GameChoices? next, {required String why}) {
     _inUse = next;
     settings.choicesForNow = next == null
         ? const {}
         : CallVolumes.forNow(
             people: next.people,
+            everyone: next.everyone,
             soundboards: next.soundboards,
           );
     final own = next?.voice;
-    final taken = switchesKeys ? _usersOf(own?.talkKey) : const <HotkeyUse>[];
+    final taken = switchesKeys ? hotkeyOn(own?.talkKey) : null;
     voice.useForGame(
       own == null
           ? null
           : GameVoice(
               mode: switchesKeys ? own.mode : null,
-              talkKey: switchesKeys && taken.isEmpty ? own.talkKey : null,
+              talkKey: switchesKeys && taken == null ? own.talkKey : null,
               joinSounds: own.joinSounds,
             ),
-      notice: taken.isEmpty
+      why: why,
+      notice: taken == null
           ? null
-          : 'The talk key for this game is the hotkey for "${taken.first.title}" '
+          : 'The talk key for this game is the hotkey for "${taken.title}" '
                 'already, so ${voice.normalKey == null ? 'push to talk has no key' : 'your normal talk key stays'}.',
     );
-    notifyListeners();
   }
 
-  /// The hotkeys that use [key]. One press must not do two things.
-  List<HotkeyUse> _usersOf(HoldTrigger? key) => key == null
-      ? const []
-      : hotkeys?.choices.usersOf(
-              Hotkey(key),
-              talkKey: null,
-              besides: HotkeyAction.talk,
-            ) ??
-            const [];
+  /// The hotkey that uses [key]. One press must not do two things, so the game goes without.
+  HotkeyUse? hotkeyOn(HoldTrigger? key) => key == null
+      ? null
+      : hotkeys?.choices
+            .usersOf(Hotkey(key), talkKey: null, besides: HotkeyAction.talk)
+            .firstOrNull;
 
   @override
   void dispose() {

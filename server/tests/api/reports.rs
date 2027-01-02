@@ -116,6 +116,7 @@ impl Scene {
             two_factor_key: None,
             own_login: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             machine: Machine::real(None, None, None, None),
@@ -752,6 +753,7 @@ async fn files_that_reports_keep_have_a_limit(db: PgPool) {
     let code = report(&message, "harm_to_child").await;
     host::act(&app, &code, Action::Hide).await.unwrap();
     assert_eq!(kept().await, 3);
+    assert_eq!(on_disk(&kept_folder).len(), 3, "at once, for the next backup");
     host::act(&app, &code, Action::ShowAgain).await.unwrap();
     assert_eq!(
         s.bob.get(&format!("/messages/{message}")).await.ok(200)["files"][0]["size"],

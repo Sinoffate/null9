@@ -60,6 +60,9 @@ class Timeline extends ChangeNotifier {
       wait = wait ?? SlowWait(() => 0);
 
   final Null9Api _api;
+
+  /// Hears of each message that this device sent here.
+  void Function(Message sent)? onSent;
   final String channelId;
 
   /// The slow mode of the channel. Whoever made it puts it away.
@@ -87,6 +90,9 @@ class Timeline extends ChangeNotifier {
   /// What someone started to write here, and the files they added.
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
+
+  /// Why the server did not roll the dice in [draft].
+  final rollProblem = ValueNotifier<String?>(null);
 
   /// The poll that someone started to make here.
   PollDraft draftPoll = PollDraft();
@@ -312,6 +318,32 @@ class Timeline extends ChangeNotifier {
     return sendWaiting();
   }
 
+  /// The dice that this person asked for last, until the server has rolled them.
+  ({String dice, String nonce})? _asked;
+
+  /// Has the server roll [dice] in a message. Throws an [ApiException] if it did not. The same
+  /// dice again then ask for the same roll, because only the answer may have been lost.
+  Future<void> roll(String dice) async {
+    final asked = _asked = _asked?.dice == dice
+        ? _asked!
+        : (dice: dice, nonce: randomId());
+    try {
+      final sent = await _api.sendRoll(
+        channelId,
+        dice: dice,
+        nonce: asked.nonce,
+        threadRootId: root?.id,
+      );
+      if (_asked == asked) _asked = null;
+      if (_isDisposed) return;
+      apply(sent);
+      if (root != null) noteReply(sent);
+    } on ApiException catch (error) {
+      if (!error.isPassing && _asked == asked) _asked = null;
+      rethrow;
+    }
+  }
+
   /// Sends [draftPoll] with this [question] and starts a new one. Throws an [ApiException]
   /// if that fails, and then keeps the draft.
   Future<void> sendPoll(String question) async {
@@ -509,6 +541,7 @@ class Timeline extends ChangeNotifier {
         wait.start(seq: sent.seq);
         apply(sent);
         if (root != null) noteReply(sent);
+        if (!_isDisposed) onSent?.call(sent);
       } on ApiException catch (error) {
         if (error.isPassing) {
           message.progress = null;

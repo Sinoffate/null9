@@ -13,8 +13,12 @@ class Readable {
 
   final _counts = <Object, ({num arrived, num decoded, num? asked})>{};
   final _unreadable = <Object>{};
+  final _stalled = <Object, int>{};
 
   bool isReadable(Object track) => !_unreadable.contains(track);
+
+  /// How many times in a row something arrived and nothing of it could be read.
+  int timesStalled(Object track) => _stalled[track] ?? 0;
 
   /// Takes the newest statistics of a track. Call this every few seconds.
   void update(
@@ -37,10 +41,11 @@ class Readable {
       if (before == null || now.arrived < before.arrived) return;
       // The server sends its own silence for a muted person, which is dropped.
       if (isMuted || now.decoded > before.decoded) {
-        _unreadable.remove(track);
+        _forgive(track);
       } else if (now.arrived - before.arrived >= _enough &&
           _isPlaying(before.asked, now.asked)) {
         _unreadable.add(track);
+        _stalled[track] = timesStalled(track) + 1;
       }
       return;
     }
@@ -53,7 +58,12 @@ class Readable {
 
   void remove(Object track) {
     _counts.remove(track);
+    _forgive(track);
+  }
+
+  void _forgive(Object track) {
     _unreadable.remove(track);
+    _stalled.remove(track);
   }
 }
 

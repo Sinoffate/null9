@@ -92,6 +92,16 @@ Then it measures how much of the processor watching takes. Each part runs in a c
 its own. So if a driver crashes or never answers, the test says where, and goes on with the next
 part.
 
+On a person's computer it runs through `tests/graphics-card/`, as an account that has no network.
+Give it the argument `without-network` there. It then says that it can't show whether the walls
+stop the network, and checks everything else as always. The run on GitHub never uses this.
+
+The test prints how alike each picture is. NVENC's lowest are about 29 dB at 4K, most likely the
+key frames: one frame gets no more than the bits of 6, so that it arrives soon
+(`kFramesInBuffer` in [nvenc_settings.h](../hw_share/nvenc_settings.h)). With the same limit and
+pictures, x265 gave 29.5 dB for a key frame, and more than 40 dB from the 8th picture after it,
+which is 0.13 seconds later.
+
 GitHub's machines have no graphics card, so there Windows' decoder on the processor stands in for
 it. Run it on a computer with a real card after a change to `decoder.cc`, `h265_decoder.cc`,
 `on_card.cc` or `stream.cc`. Only such a run tries H.265. Error 0x800700E1 means that Windows'

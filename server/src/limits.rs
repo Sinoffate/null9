@@ -68,16 +68,25 @@ pub struct Limits {
     themes: Bucket<Uuid>,
     settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
+    shelf: Bucket<Uuid>,
+    link_previews: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     tasks: Bucket<Uuid>,
+    incidents: Bucket<Uuid>,
+    incident_changes: Bucket<Uuid>,
     counters: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    board_changes: Bucket<Uuid>,
+    /// Counts points.
+    board_drafts: Bucket<Uuid>,
     stream_reactions: Bucket<Uuid>,
     plans: Bucket<Uuid>,
     plan_answers: Bucket<Uuid>,
     friends: Bucket<Uuid>,
+    games_changes: Bucket<Uuid>,
+    games_compared: Bucket<Uuid>,
     badges: Bucket<Uuid>,
     pokes: Bucket<Uuid>,
     dice: Bucket<Uuid>,
@@ -95,6 +104,9 @@ pub struct Limits {
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
+    teams: Bucket<Uuid>,
+    teams_shown: Bucket<Uuid>,
+    timers: Bucket<Uuid>,
     move_ins: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
@@ -102,6 +114,8 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    video_messages: Bucket<Uuid>,
+    video_changes: Bucket<Uuid>,
     rounds: Bucket<Uuid>,
     round_answers: Bucket<Uuid>,
     round_looks: Bucket<Uuid>,
@@ -125,7 +139,8 @@ pub struct Limits {
     start_over: Bucket<Uuid>,
     quality: Bucket<Uuid>,
     sound_checks: Bucket<Uuid>,
-    /// These two count bytes.
+    /// These three count bytes.
+    terminals: Bucket<Uuid>,
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
 }
@@ -152,16 +167,27 @@ impl Default for Limits {
             settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
+            shelf: Bucket::new(30.0, 0.5),
+            link_previews: Bucket::new(20.0, 0.5),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             tasks: Bucket::new(20.0, 0.5),
+            incidents: Bucket::new(3.0, 1.0 / 600.0),
+            incident_changes: Bucket::new(20.0, 0.5),
             counters: Bucket::new(20.0, 2.0),
             typing: Bucket::new(10.0, 1.0),
+            // Someone who writes by hand makes three or four strokes in a second.
+            board_changes: Bucket::new(100.0, 10.0),
+            // A pen gives about 120 points in a second, and an app sends them in 20 messages.
+            board_drafts: Bucket::new(3_000.0, 500.0),
             stream_reactions: Bucket::new(5.0, 3.0),
             plans: Bucket::new(10.0, 1.0 / 20.0),
             plan_answers: Bucket::new(20.0, 0.5),
             friends: Bucket::new(30.0, 0.2),
+            games_changes: Bucket::new(60.0, 0.5),
+            // Slow, because each time says something about what others have.
+            games_compared: Bucket::new(10.0, 0.1),
             stand_in_questions: Bucket::new(5.0, 5.0 / 86_400.0),
             badges: Bucket::new(30.0, 0.2),
             pokes: Bucket::new(10.0, 0.2),
@@ -179,6 +205,9 @@ impl Default for Limits {
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
+            teams: Bucket::new(10.0, 1.0 / 20.0),
+            teams_shown: Bucket::new(20.0, 0.5),
+            timers: Bucket::new(10.0, 0.1),
             // Each can be many changes, with the server locked meanwhile.
             move_ins: Bucket::new(5.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
@@ -189,6 +218,9 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            // To compare clocks, an app sends a few at once.
+            video_messages: Bucket::new(30.0, 1.0),
+            video_changes: Bucket::new(20.0, 1.0),
             rounds: Bucket::new(5.0, 1.0 / 20.0),
             round_answers: Bucket::new(20.0, 1.0),
             round_looks: Bucket::new(20.0, 1.0),
@@ -212,6 +244,8 @@ impl Default for Limits {
             direct_settings: Bucket::new(20.0, 0.1),
             start_over: Bucket::new(3.0, 3.0 / 86_400.0),
             quality: Bucket::new(5.0, 0.5),
+            // The app sends 30 KB a second on average, and fills up small messages.
+            terminals: Bucket::new(600_000.0, 50_000.0),
             sound_checks: Bucket::new(10.0, 1.0 / 30.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
@@ -324,6 +358,14 @@ impl Limits {
         self.emoji.take(user)
     }
 
+    pub fn shelf(&self, user: Uuid) -> Result<()> {
+        self.shelf.take(user)
+    }
+
+    pub fn link_preview(&self, user: Uuid) -> Result<()> {
+        self.link_previews.take(user)
+    }
+
     pub fn request(&self, user: Uuid) -> Result<()> {
         self.requests.take(user)
     }
@@ -341,13 +383,41 @@ impl Limits {
         self.tasks.take(user)
     }
 
+    /// Opening one makes two channels and calls people from everywhere.
+    pub fn incident(&self, user: Uuid) -> Result<()> {
+        self.incidents.take(user)
+    }
+
+    /// Everything else about them: the timeline, taking over, ending and opening again.
+    pub fn incident_change(&self, user: Uuid) -> Result<()> {
+        self.incident_changes.take(user)
+    }
+
     /// Every app that can see the channel hears of each change.
     pub fn count(&self, user: Uuid) -> Result<()> {
         self.counters.take(user)
     }
 
+    /// For a message of a shared terminal. Small ones count as `LEAST`, because each of them
+    /// goes to everyone who watches.
+    pub fn terminal(&self, session: Uuid, bytes: usize) -> Result<()> {
+        const LEAST: usize = 2000;
+        self.terminals.take_many(session, bytes.max(LEAST) as f64)
+    }
+
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    /// For something that changes a whiteboard for everyone. A large change takes more of these.
+    pub fn board_changes(&self, user: Uuid, count: usize) -> Result<()> {
+        self.board_changes.take_many(user, count as f64)
+    }
+
+    /// For what someone is drawing at this moment. Every message costs something, however
+    /// short it is.
+    pub fn board_draft(&self, session: Uuid, points: usize) -> Result<()> {
+        self.board_drafts.take_many(session, points as f64 + 5.0)
     }
 
     /// For the emoji that float over a stream.
@@ -357,6 +427,14 @@ impl Limits {
 
     pub fn friend_change(&self, user: Uuid) -> Result<()> {
         self.friends.take(user)
+    }
+
+    pub fn games_change(&self, user: Uuid) -> Result<()> {
+        self.games_changes.take(user)
+    }
+
+    pub fn games_compare(&self, user: Uuid) -> Result<()> {
+        self.games_compared.take(user)
     }
 
     pub fn stand_in_question(&self, user: Uuid) -> Result<()> {
@@ -422,6 +500,20 @@ impl Limits {
         self.temporary_channels.take(user)
     }
 
+    /// For splitting a call into teams or bringing everyone back. Every app in the server may
+    /// load its channels again after it.
+    pub fn teams(&self, user: Uuid) -> Result<()> {
+        self.teams.take(user)
+    }
+
+    pub fn teams_shown(&self, user: Uuid) -> Result<()> {
+        self.teams_shown.take(user)
+    }
+
+    pub fn timer(&self, user: Uuid) -> Result<()> {
+        self.timers.take(user)
+    }
+
     /// For a private call, which rings on every device of the others.
     pub fn ring(&self, user: Uuid, conversation: Uuid) -> Result<()> {
         self.rings_in_one.take((user, conversation))?;
@@ -457,6 +549,15 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    pub fn video_message(&self, session: Uuid) -> Result<()> {
+        self.video_messages.take(session)
+    }
+
+    /// For what everyone who watches a video notices.
+    pub fn video_change(&self, user: Uuid) -> Result<()> {
+        self.video_changes.take(user)
     }
 
     /// Everyone in the call hears a sound.

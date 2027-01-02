@@ -396,6 +396,17 @@ normal one, and 3.3 dB quieter with night voice. The normal one was no louder wi
 in the room, the microphone closed after the last word and stayed closed. Nobody has tried it with a real
 microphone, neither in a quiet room nor beside a fan.
 
+Night voice and [placing people](positional-voice.md) work together. In one call on Linux, a soft voice came
+17.5 dB louder with night voice, was 4.4 dB louder on the side where the listener put it, and stayed there
+when night voice ended.
+
+**With speakers, night voice also lifts what echo removal misses at first.** In one run each, with a
+microphone that heard the speaker 12 dB quieter, the others got the echo of their own first words at -12 to
+-18 dB for about a second. Without night voice it was at -40 dB or less then. From the fourth second on, it stayed
+below -60 dB with night voice. The echo that [placing brings back](positional-voice.md#what-the-app-has-to-take-care-of)
+later came only in the run without night voice, at -35 dB, so nobody knows yet how loud night voice would
+make that one. So headphones are better for it.
+
 ## When a check calls a voice too quiet
 
 The check for bad sound asks for one sentence and looks at how loud it gets, in
