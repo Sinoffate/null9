@@ -969,7 +969,7 @@ announcement that each person sees once. Neither shows a notification.
 | `PUT /servers/{server}/welcome/done` | | Membership |
 | `PUT /servers/{server}/welcome/choice` | `pick`?, `drop`?: role ids | Membership |
 | `GET /servers/{server}/welcome/roles` | | `edit_welcome` |
-| `PUT /servers/{server}/welcome/roles` | `role_ids` | `edit_welcome`, and the right to give each role that changes |
+| `PUT /servers/{server}/welcome/roles` | `role_ids`, `expected_role_ids`? | `edit_welcome`, and the right to give each role that changes |
 | `PUT /servers/{server}/daily-message` | `heading`, `text`?, `ends_at`? | `edit_welcome` |
 | `DELETE /servers/{server}/daily-message` | | `edit_welcome` |
 | `PUT /servers/{server}/daily-message/seen` | `id` | Membership |
@@ -986,8 +986,8 @@ announcement that each person sees once. Neither shows a notification.
   sends the first when they skip the page. Everyone can still open the page later.
 - **`questions`** are up to 5, each with `text` (up to 100 characters) and 1 to 10 `answers`.
   An answer has `text` (up to 60 characters) and `role_id`: a
-  [marked role](#roles-that-people-pick-themselves), or `null`. Leaving `questions` out removes
-  them all.
+  [marked role](#roles-that-people-pick-themselves), or `null`. Leaving `questions` out keeps
+  them, and an empty list removes them all.
 - **`message`** has `id`, `heading` (up to 100 characters), `text` (up to 2000 characters and 40
   lines), `author_id`, `author_name`, `created_at`, `ends_at` and `is_new`, or is `null`. It is
   gone after `ends_at`. Without one it stays until someone replaces or deletes it.
@@ -1003,7 +1003,9 @@ announcement that each person sees once. Neither shows a notification.
 #### Roles that people pick themselves
 
 An answer on the welcome page can give a role. Only a role that was marked for this can be
-picked, and `PUT …/welcome/roles` sets which ones are.
+picked, and `PUT …/welcome/roles` sets which ones are. With `expected_role_ids`, the marks that the
+app knew, it answers `409` if someone else changed them meanwhile. A server whose roles have a
+`self_pick` knows all of this, and the questions of the page.
 
 - **A marked role only lets people take part.** It may allow `view_channel`, `send_messages`,
   `add_reactions`, `attach_files`, `connect`, `speak`, `use_camera`, `share_screen` and
@@ -1599,7 +1601,9 @@ empty list means nobody.
 
 - Wherever a change takes having a permission, it also takes being allowed to give it: in a role, in a
   channel, and when giving, taking or deleting a role that has it.
-- With several roles, one that allows the permission without it in `own_only` is enough.
+- With several roles, one that allows the permission without it in `own_only` is enough. A [role that
+  people pick themselves](#roles-that-people-pick-themselves) doesn't count for that. Otherwise, picking
+  one would free someone from what their other roles say.
 - It changes nothing for the owner and administrators, so it can't hold `administrator`.
 - It can only hold what the role allows. What leaves `permissions` leaves this list too.
 

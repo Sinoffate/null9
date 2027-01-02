@@ -35,14 +35,13 @@ pub struct Welcome {
     message: Option<Message>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 pub struct Page {
     is_on: bool,
     text: String,
     /// In an answer, only those that the caller can see.
     channel_ids: Vec<Uuid>,
     /// Without those that have no answers left.
-    #[serde(default)]
     questions: Vec<Question>,
 }
 
@@ -72,6 +71,14 @@ struct Message {
     ends_at: Option<OffsetDateTime>,
     /// Whether the caller has still to see it.
     is_new: bool,
+}
+
+#[derive(Deserialize)]
+pub struct NewPage {
+    is_on: bool,
+    text: String,
+    channel_ids: Vec<Uuid>,
+    questions: Option<Vec<Question>>,
 }
 
 #[derive(Deserialize)]
@@ -125,17 +132,17 @@ pub async fn show(
     Ok(Json(Welcome { page, is_due, message }))
 }
 
-/// Replaces the page.
+/// Replaces the page. Without questions, it keeps those that it has.
 pub async fn set(
     app: State,
     caller: Caller,
     Path(server_id): Path<Uuid>,
-    Json(body): Json<Page>,
+    Json(body): Json<NewPage>,
 ) -> Result<StatusCode> {
     let words = text::lines("The welcome text", &body.text, 1000, 20)?;
     let mut ids = body.channel_ids;
     text::at_most("The number of channels", ids.len(), MOST_CHANNELS)?;
-    let questions = checked(body.questions)?;
+    let questions = body.questions.map(checked).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::EDIT_WELCOME)?;
@@ -145,7 +152,7 @@ pub async fn set(
             .bind(server_id)
             .fetch_all(&mut *tx)
             .await?;
-    let mut given = questions.iter().flat_map(|q| &q.answers).filter_map(|a| a.role_id);
+    let mut given = questions.iter().flatten().flat_map(|q| &q.answers).filter_map(|a| a.role_id);
     if !given.all(|id| marked.contains(&id)) {
         return invalid("An answer can only give a role that people may give themselves.");
     }
@@ -188,14 +195,16 @@ pub async fn set(
     .bind(&ids)
     .execute(&mut *tx)
     .await?;
-    save_questions(&mut tx, server_id, &questions).await?;
+    if let Some(questions) = &questions {
+        save_questions(&mut tx, server_id, questions).await?;
+    }
     // The log says that these changed, and not how.
     let changed = |is: bool| is.then_some(true);
     Entry::new("welcome_updated")
         .change("is_on", old.is_on, body.is_on)
         .detail_if("text", changed(old.text != words))
         .detail_if("channels", changed(old.channel_ids != ids))
-        .detail_if("questions", changed(old.questions != questions))
+        .detail_if("questions", changed(questions.is_some_and(|new| new != old.questions)))
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, server_id, Event::WelcomeChanged).await?;

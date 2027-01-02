@@ -365,7 +365,8 @@ impl Access {
     }
 
     /// What they have from roles that all say not to give it to others. One role that lets them
-    /// is enough. Nothing for the owner and administrators.
+    /// is enough, but not one that they can give themselves: picking it would free them from what
+    /// the others say. Nothing for the owner and administrators.
     fn kept(&self, place: Option<Uuid>) -> Permissions {
         if self.from_roles == Permissions::ALL {
             return Permissions::NONE;
@@ -374,7 +375,9 @@ impl Access {
         let (mut kept, mut free) = (Permissions::NONE, Permissions::NONE);
         for role in self.roles.iter().chain(here.into_iter().flatten()) {
             kept = kept | role.own_only;
-            free = free | (role.permissions & !role.own_only);
+            if !role.self_pick {
+                free = free | (role.permissions & !role.own_only);
+            }
         }
         kept & !free
     }

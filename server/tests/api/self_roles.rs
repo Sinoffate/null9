@@ -369,6 +369,10 @@ async fn the_page_asks_what_was_saved(db: PgPool) {
     let path = s.path("/welcome");
     s.ann.put(&path, page(first.clone())).await.ok(204);
     assert_eq!(s.bob.get(&path).await.ok(200)["page"], page(first.clone()));
+    // An app that knows no questions leaves them alone.
+    let without = json!({ "is_on": true, "text": "Hi", "channel_ids": [] });
+    s.ann.put(&path, without).await.ok(204);
+    assert_eq!(s.bob.get(&path).await.ok(200)["page"], page(first.clone()));
 
     let one = |answers: Value| json!([{ "text": "a", "answers": answers }]);
     let many = |count| (0..count).map(|_| answer("a", None)).collect::<Vec<_>>();
@@ -391,6 +395,49 @@ async fn the_page_asks_what_was_saved(db: PgPool) {
     let rest = json!([{ "text": "What do you play?", "answers": [
         answer("Rust", Some(&s.rust)), answer("Nothing", None)] }]);
     assert_eq!(s.bob.get(&path).await.ok(200)["page"], page(rest));
+    s.ann.put(&path, page(json!([]))).await.ok(204);
+    assert_eq!(s.bob.get(&path).await.ok(200)["page"], page(json!([])));
+}
+
+/// Otherwise anyone could free themselves from it.
+#[sqlx::test]
+async fn a_picked_role_does_not_lift_own_only(db: PgPool) {
+    let s = Scene::start(db).await;
+    // Everyone's role would lift it too.
+    let nothing = json!({ "permissions": [], "knows_parts": true });
+    s.ann.patch(&s.path(&format!("/roles/{}", s.everyone)), nothing).await.ok(200);
+    let staff = json!({
+        "name": "Staff", "permissions": ["view_channel", "change_channel_permissions"],
+        "own_only": ["view_channel"], "knows_parts": true,
+    });
+    let staff = text(&s.ann.post(&s.path("/roles"), staff).await.ok(201)["id"]);
+    s.say(&staff, json!({ "allow": ["view_channel"] })).await.ok(204);
+    s.give(&s.bob, &staff).await;
+    let reader = s.role("Reader", json!(["view_channel"])).await;
+    s.offer(&[&reader]).await;
+    let new = s.server.join(&s.ann, &s.id, "new").await;
+    let path = format!("/channels/{}/overrides/members/{}", s.hidden, new.id);
+    let lets_in = json!({ "allow": ["view_channel"], "knows_parts": true });
+    s.bob.put(&path, lets_in.clone()).await.ok(403);
+    s.choose(&s.bob, &[&reader], &[]).await;
+    s.bob.put(&path, lets_in.clone()).await.ok(403);
+    assert!(!s.opens_for(&new).await);
+    // The same role without the mark lifts it, as any other does.
+    s.mark(&s.ann, &[]).await.ok(200);
+    s.bob.put(&path, lets_in).await.ok(204);
+    assert!(s.opens_for(&new).await);
+}
+
+#[sqlx::test]
+async fn an_old_list_takes_no_mark_away(db: PgPool) {
+    let s = Scene::start(db).await;
+    let other = s.role("Other", json!([])).await;
+    s.mark(&s.ann, &[&s.rust]).await.ok(200);
+    let path = s.path("/welcome/roles");
+    let old = json!({ "role_ids": [other], "expected_role_ids": [] });
+    s.ann.put(&path, old).await.ok(409);
+    let now = json!({ "role_ids": [s.rust, other], "expected_role_ids": [s.rust] });
+    assert_eq!(s.ann.put(&path, now).await.ok(200).as_array().unwrap().len(), 2);
 }
 
 /// Someone who is named to hand a role out may not give it to themselves, so they can't put it

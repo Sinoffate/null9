@@ -153,6 +153,8 @@ pub struct Markable {
 #[derive(Deserialize)]
 pub struct Marked {
     role_ids: Vec<Uuid>,
+    /// The roles that had a mark when the caller loaded them.
+    expected_role_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Deserialize)]
@@ -203,6 +205,11 @@ pub async fn mark(
     let all = roles::all(&mut tx, server_id).await?;
     if !body.role_ids.iter().all(|id| all.iter().any(|r| r.id == *id && r.position > 0)) {
         return invalid("There is no such role.");
+    }
+    if let Some(expected) = &body.expected_role_ids
+        && all.iter().any(|role| role.self_pick != expected.contains(&role.id))
+    {
+        return Err(Error::Conflict("Someone else changed which roles people can pick."));
     }
     let wanted = |role: &Role| body.role_ids.contains(&role.id);
     let mut has_changed = false;
