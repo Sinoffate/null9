@@ -2224,10 +2224,16 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   }) async {
     _check('announce $name');
     final id = 'f${++seq}';
-    announced[id] = SharedFile(id: id, name: name, size: size);
+    announced[id] = SharedFile(
+      id: id,
+      name: name,
+      size: size,
+      spoiler: spoiler,
+    );
     return id;
   }
 

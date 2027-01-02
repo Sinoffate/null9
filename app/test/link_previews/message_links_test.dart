@@ -46,6 +46,7 @@ void main() {
       '`https://a.example`',
       '```\nhttps://a.example\n```',
       '||look: https://a.example ||',
+      '||`x||y` https://a.example ||',
       'https://bank.example@a.example',
       'https://аpple.example',
       'ftp://a.example',

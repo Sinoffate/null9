@@ -141,7 +141,10 @@ macro_rules! select_messages {
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size, 'has_words',
-                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
+                         EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id),
+                         'spoiler', CASE WHEN f.spoiler_width IS NOT NULL
+                             THEN json_build_object('width', f.spoiler_width,
+                                 'height', f.spoiler_height) END)
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  coalesce((SELECT json_agg(json_build_object('file_id', f.id,

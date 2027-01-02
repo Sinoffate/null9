@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/message_body/spoiler_covers.dart';
 
 import 'direct_app.dart';
 
@@ -36,6 +37,27 @@ void main() {
     expect(find.text('Line 59', findRichText: true), findsNothing);
     await tapOn(tester, find.text('To the newest'));
     expect(find.text('Line 59', findRichText: true), findsOneWidget);
+  });
+
+  testDesktop('what the search finds keeps its spoilers', (tester) async {
+    late FakeChat chat;
+    final message = wrote(tess, 'It is ||the ghost||');
+    final it = await openDirect(
+      tester,
+      chats: (direct) => [
+        chat = FakeChat(others: [tess], direct: direct, entries: [message]),
+      ],
+    );
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    it.direct!.found = [(chat: chat, message: message)];
+    await tapOn(tester, find.byTooltip('Search'));
+    await tapOn(tester, find.text('On this device'));
+    await tester.enterText(field('Words to find'), 'ghost');
+    await tapOn(tester, find.text('Search').last);
+    expect(find.textContaining('in Tess'), findsOneWidget);
+    expect(find.byType(SpoilerCover), findsOneWidget);
   });
 
   testDesktop('nothing changes about search with the switch off', (

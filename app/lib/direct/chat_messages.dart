@@ -7,7 +7,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
-import '../times/read_moments.dart';
+import '../message_body/plain_words.dart';
 import 'chat_entries.dart';
 import 'chat_view.dart';
 import 'direct_messages.dart';
@@ -308,7 +308,7 @@ class ChatMessagesState extends State<ChatMessages>
         : _session.nameInChat(_chat, message.authorId);
     final body = message.body.isEmpty
         ? 'a file'
-        : readMoments(message.body, isLocal: _session.triesLater);
+        : plainWords(message.body, null, triesLater: _session.triesLater);
     return Quote(
       '$by: ${body.replaceAll(RegExp(r'\s+'), ' ')}',
       onPressed: () => unawaited(goTo(id)),

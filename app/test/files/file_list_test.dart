@@ -107,8 +107,18 @@ void main() {
         ..clearLiveImages();
     });
 
-    SharedFile file(String name, {int size = 1200, bool hasWords = false}) =>
-        SharedFile(id: name, name: name, size: size, hasWords: hasWords);
+    SharedFile file(
+      String name, {
+      int size = 1200,
+      bool hasWords = false,
+      PictureShape? spoiler,
+    }) => SharedFile(
+      id: name,
+      name: name,
+      size: size,
+      hasWords: hasWords,
+      spoiler: spoiler,
+    );
 
     Future<void> show(
       WidgetTester tester,
@@ -170,6 +180,74 @@ void main() {
       await show(tester, [file('voice-message-1m05s.ogg')], isSmall: true);
       expect(find.text('Voice message, 1 minute 5 seconds'), findsOneWidget);
       expect(find.textContaining('.ogg'), findsNothing);
+    });
+
+    testWidgets('a hidden picture is not loaded before the press', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final hidden = file('ghost.png', spoiler: (width: 1600, height: 900));
+      await show(tester, [hidden], triesLater: true);
+      expect(find.text('Spoiler, 1.2 KB'), findsOneWidget);
+      expect(find.textContaining('ghost'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('ghost')), findsNothing);
+      expect(find.byType(Image), findsNothing);
+      expect(api.log.where((what) => what.contains('ghost')), isEmpty);
+      expect(
+        tester.getSize(
+          find
+              .ancestor(
+                of: find.text('Show the picture'),
+                matching: find.byType(Container),
+              )
+              .first,
+        ),
+        const Size(400, 225),
+      );
+
+      await tester.tap(find.text('Show the picture'));
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+      await tester.tap(find.text('Hide'));
+      await tester.pump();
+      expect(find.byType(Image), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a hidden picture keeps its shape on a phone', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester, [
+        file('a.png', spoiler: (width: 1600, height: 800)),
+      ], triesLater: true);
+      expect(
+        tester.getSize(
+          find
+              .ancestor(
+                of: find.text('Show the picture'),
+                matching: find.byType(Container),
+              )
+              .first,
+        ),
+        const Size(320, 160),
+      );
+    });
+
+    testWidgets('a wrong shape breaks nothing', (tester) async {
+      await show(tester, [
+        file('a.png', spoiler: (width: 1, height: 16384)),
+        file('b.png', spoiler: (width: 16384, height: 1)),
+      ], triesLater: true);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Show the picture'), findsNWidgets(2));
+    });
+
+    testWidgets('without the switch, a hidden picture shows', (tester) async {
+      await show(tester, [file('ghost.png', spoiler: (width: 16, height: 9))]);
+      expect(find.text('Show the picture'), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
     });
 
     testWidgets('names other files and does not load them', (tester) async {

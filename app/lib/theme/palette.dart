@@ -227,6 +227,10 @@ class Palette extends ThemeExtension<Palette> {
   /// A sign in [colour] that can be seen on [back].
   static Color signOn(Color back, Color colour) => _readable(colour, [back]);
 
+  /// What lies over a spoiler, and what stands behind one that is open.
+  Color get spoiler => _shade(main, text, 0.25);
+  Color get openSpoiler => _shade(main, text, 0.15);
+
   Color get leave => leaveColour;
   Color get onLeave => const Color(0xFF2B0B04);
 

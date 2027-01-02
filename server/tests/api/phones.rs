@@ -39,6 +39,22 @@ async fn setup(db: PgPool) -> Setup {
 }
 
 #[sqlx::test]
+async fn a_phone_never_gets_a_spoiler(db: PgPool) {
+    let Setup { server: _server, ann, bob, channel, mention, .. } = setup(db).await;
+    let mut phone = bob.quiet().await;
+    assert_eq!(phone.next().await, json!({ "notices": [] }));
+
+    ann.say(&channel, &format!("{mention} the end: ||he burns the map||!")).await;
+    assert_eq!(notices(&mut phone).await, [format!("{mention} the end: [Spoiler]!")]);
+    // Its end lies past what a phone gets.
+    let long = "he burns it ".repeat(60);
+    ann.say(&channel, &format!("{mention} ||{long}|| and more")).await;
+    assert_eq!(notices(&mut phone).await, [format!("{mention} [Spoiler] and more")]);
+    ann.say(&channel, &format!("{mention} {}", "é".repeat(600))).await;
+    assert_eq!(notices(&mut phone).await[0].chars().count(), 500);
+}
+
+#[sqlx::test]
 async fn a_phone_hears_only_what_to_notify_about(db: PgPool) {
     let Setup { server: _server, ann, bob, id, channel, mention, .. } = setup(db).await;
     let mut phone = bob.quiet().await;

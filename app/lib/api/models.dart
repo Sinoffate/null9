@@ -1033,6 +1033,7 @@ class SharedFile {
     this.hasWords = false,
     this.loadBy,
     this.isGone = false,
+    this.spoiler,
   });
 
   SharedFile.fromJson(Json json)
@@ -1041,7 +1042,13 @@ class SharedFile {
       size = json['size'] as int,
       hasWords = json['has_words'] as bool? ?? false,
       loadBy = null,
-      isGone = false;
+      isGone = false,
+      spoiler = switch (json['spoiler']) {
+        {'width': final int width, 'height': final int height}
+            when width > 0 && height > 0 =>
+          (width: width, height: height),
+        _ => null,
+      };
 
   final String id;
 
@@ -1059,7 +1066,14 @@ class SharedFile {
 
   /// Whether nobody can give it to this device any more.
   final bool isGone;
+
+  /// Set for a picture that stays covered until someone asks to see it. As whoever shared
+  /// it says, so it can be wrong.
+  final PictureShape? spoiler;
 }
+
+/// How large a picture is, in pixels.
+typedef PictureShape = ({int width, int height});
 
 /// A picture of a server's own, for messages and reactions there.
 @immutable

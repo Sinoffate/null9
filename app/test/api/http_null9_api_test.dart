@@ -226,6 +226,17 @@ void main() {
       expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');
       expect(requests.single.$2, '/api/v1/channels/c1/files');
       expect(requests.single.$3, {'name': 'a.txt', 'size': 3});
+      await api.announceFile(
+        'c1',
+        name: 'a.png',
+        size: 3,
+        spoiler: (width: 4, height: 2),
+      );
+      expect(requests.last.$3, {
+        'name': 'a.png',
+        'size': 3,
+        'spoiler': {'width': 4, 'height': 2},
+      });
       answer = (request, _) => reply(request, 204);
       await api.cancelFile('f1');
       expect(

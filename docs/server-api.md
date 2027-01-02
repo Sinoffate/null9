@@ -1926,6 +1926,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   with the same `nonce` does not roll again.
 - **Times** are only text to the server. The app writes "2 January 2027, 17:00 UTC" between U+2068 and
   U+2069, and shows that in the time zone of whoever reads it.
+- **Spoilers** are written `||between bars||`, and the app covers them. Bars in code count for nothing. The
+  server only reads them for the notifications of phones, which get "[Spoiler]" in their place.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -2559,7 +2561,7 @@ whoever runs the machine stay whole until their end date.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes, `spoiler`? | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel`, or seeing its section of the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
@@ -2578,6 +2580,9 @@ To share a file:
 
 - A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
   [words](#words-in-pictures) to ask for.
+- `spoiler` has the `width` and `height` of a picture, up to 16,384. Its message then has it too, and the app
+  covers the picture in that shape until someone asks to see it. Other files don't have the field. The server
+  doesn't check it against the picture, and still sends the file to anyone who may see the message.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -3026,7 +3031,7 @@ kind of message by itself, at the start and whenever it changes:
   `server_name`, `channel_id`, `channel_name`, `opened_by_name` and `line`. The same rules hold as for tasks.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
-- `body` holds the first 500 characters. `names` has the people it mentions. A message
+- `body` holds the first 500 characters, with "[Spoiler]" in place of each spoiler. `names` has the people it mentions. A message
   with only files has an empty `body`.
 - After losing the connection, connect again. The first message has everything, so
   remember what was shown before, and don't alert for it again.

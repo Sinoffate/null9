@@ -111,7 +111,7 @@ class _TimelineViewState extends State<TimelineView>
       widget.writer?.text ??
       MessageController(
         text: widget.timeline.draft,
-        hasMoments: () => _session.triesLater,
+        triesLater: () => _session.triesLater,
       );
   late final _writing = widget.writer?.focus ?? FocusNode();
 
@@ -1308,6 +1308,7 @@ class Composer extends StatelessWidget {
                 files: files,
                 maxFileBytes: maxFileBytes,
                 asText: pastes.asText,
+                canHide: channelId != null,
                 wordsFor: switch (channelId) {
                   final id? =>
                     session.server?.channels
@@ -1372,6 +1373,12 @@ class Composer extends StatelessWidget {
                                   ? () => unawaited(
                                       addMoment(context, controller, focusNode),
                                     )
+                                  : null,
+                              onHide: session.triesLater
+                                  ? () {
+                                      controller.hide();
+                                      focusNode.requestFocus();
+                                    }
                                   : null,
                             ),
                       suffixIcon: Row(
@@ -1445,7 +1452,7 @@ class EditDialog extends StatefulWidget {
 class _EditDialogState extends State<EditDialog> {
   late final _text = MessageController(
     text: widget.text,
-    hasMoments: () => widget.session.triesLater,
+    triesLater: () => widget.session.triesLater,
   );
   bool _isSaving = false;
   String? _problem;

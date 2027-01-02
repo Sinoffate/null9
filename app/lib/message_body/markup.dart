@@ -1,10 +1,11 @@
 import 'dart:math';
 
-import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter/widgets.dart' show StringCharacters, TextRange;
 import 'package:markdown/markdown.dart' as md;
 
 import '../files/line_link.dart';
 import '../times/moment.dart';
+import 'spoilers.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -18,12 +19,17 @@ class ParagraphBlock extends MessageBlock {
 }
 
 class CodeBlock extends MessageBlock {
-  const CodeBlock(this.code, this.info);
+  const CodeBlock(this.code, this.info, {this.spoiler});
   final String code;
 
   /// What was typed after the opening fence, usually a language. May be empty.
   final String info;
+  final Spoiler? spoiler;
 }
+
+/// Something that stays covered until the reader asks to see it. What belongs to one spoiler
+/// shares the same object.
+class Spoiler {}
 
 class QuoteBlock extends MessageBlock {
   const QuoteBlock(this.blocks);
@@ -55,6 +61,7 @@ class TextRun {
     this.emoji = false,
     this.moment,
     this.link,
+    this.spoiler,
   });
 
   /// For a mention, the person's id. For an emoji of the server, its name between colons, as
@@ -71,6 +78,7 @@ class TextRun {
 
   /// Runs of one link share the same object.
   final MessageLink? link;
+  final Spoiler? spoiler;
 }
 
 class MessageLink {
@@ -108,13 +116,16 @@ final _absurdNesting = RegExp(
 ///
 /// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
 /// says whether a [LineLink] can be pressed. Without [hasMoments], a time is only its words
-/// in UTC.
+/// in UTC. Without [hasSpoilers], the bars of a spoiler are only text.
 List<MessageBlock> parseMessage(
   String text, {
   Set<String> emoji = const {},
   bool hasLineLinks = false,
   bool hasMoments = false,
+  bool hasSpoilers = false,
 }) {
+  if (hasSpoilers) text = text.replaceAll(_barMark, '');
+  final spoilers = hasSpoilers ? spoilersIn(text) : const <TextRange>[];
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -142,7 +153,10 @@ List<MessageBlock> parseMessage(
       encodeHtml: false,
     );
     final reader = _Reader();
-    final blocks = reader.blocks(document.parse(text), 0);
+    final blocks = reader.blocks(
+      document.parse(spoilers.isEmpty ? text : _withBars(text, spoilers)),
+      0,
+    );
     if (!reader.tooDeep &&
         reader.blockCount <= _maxBlocks &&
         reader.runCount <= _maxRuns) {
@@ -150,9 +164,27 @@ List<MessageBlock> parseMessage(
     }
   }
   return [
-    ParagraphBlock([TextRun(withoutHiddenControls(text))]),
+    ParagraphBlock([
+      for (final (:words, :isSpoiler) in partsOf(text, spoilers))
+        TextRun(
+          withoutHiddenControls(words),
+          spoiler: isSpoiler ? Spoiler() : null,
+        ),
+    ]),
   ];
 }
+
+/// Stand for the bars around a spoiler while a message is read. Markdown takes them for
+/// punctuation, as it does the bars.
+final _barMark = RegExp('[\u0002\u0003]');
+const _start = '|\u0002|', _end = '|\u0003|';
+
+String _withBars(String text, List<TextRange> spoilers) => [
+  for (final (:words, :isSpoiler) in partsOf(text, spoilers))
+    isSpoiler ? '$_start$words$_end' : words,
+].join();
+
+final _bars = RegExp(r'\|[\x02\x03]\|');
 
 final _hiddenControls = RegExp(
   '[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]',
@@ -171,6 +203,9 @@ class _Reader {
   int blockCount = 0;
   int runCount = 0;
   bool tooDeep = false;
+
+  /// What the text is in at this place. It can go on over several blocks.
+  Spoiler? _spoiler;
 
   List<MessageBlock> blocks(List<md.Node> nodes, int depth) {
     if (depth > _maxDepth) {
@@ -204,9 +239,9 @@ class _Reader {
     return result;
   }
 
-  static CodeBlock _code(md.Element pre) {
+  CodeBlock _code(md.Element pre) {
     final code = pre.children!.single as md.Element;
-    final text = withoutMomentMarks(code.textContent);
+    final text = withoutMomentMarks(_asTyped(code.textContent));
     final language = (code.attributes['class'] ?? '').replaceFirst(
       'language-',
       '',
@@ -216,7 +251,10 @@ class _Reader {
       withVisibleControls(
         text.endsWith('\n') ? text.substring(0, text.length - 1) : text,
       ),
-      withVisibleControls(rest == null ? language : '$language $rest'),
+      withVisibleControls(
+        _asTyped(rest == null ? language : '$language $rest'),
+      ),
+      spoiler: _spoiler,
     );
   }
 
@@ -231,8 +269,7 @@ class _Reader {
   void _addRuns(List<TextRun> runs, List<md.Node> nodes, TextRun style) {
     for (final node in nodes) {
       if (node is! md.Element) {
-        final text = withoutHiddenControls(node.textContent);
-        if (text.isNotEmpty) runs.add(_styled(style, text: text));
+        _addText(runs, node.textContent, style);
         continue;
       }
       final children = node.children ?? const <md.Node>[];
@@ -243,7 +280,7 @@ class _Reader {
           _addRuns(runs, children, _styled(style, italic: true));
         case 'code':
           final code = withVisibleControls(
-            withoutMomentMarks(node.textContent),
+            withoutMomentMarks(_asTyped(node.textContent)),
           );
           runs.add(_styled(style, text: code, code: true));
         case 'mention':
@@ -279,10 +316,32 @@ class _Reader {
     }
   }
 
+  /// Bars that turned out to be part of code. If a spoiler starts there after all, it covers
+  /// that code and what comes after.
+  String _asTyped(String text) => text.replaceAllMapped(_bars, (bars) {
+    if (bars[0] == _start) _spoiler = Spoiler();
+    return '||';
+  });
+
+  void _addText(List<TextRun> runs, String text, TextRun style) {
+    text.splitMapJoin(
+      _bars,
+      onMatch: (bars) {
+        _spoiler = bars[0] == _start ? Spoiler() : null;
+        return '';
+      },
+      onNonMatch: (words) {
+        final shown = withoutHiddenControls(words);
+        if (shown.isNotEmpty) runs.add(_styled(style, text: shown));
+        return '';
+      },
+    );
+  }
+
   static bool _sameAddress(String text, Uri uri) =>
       text == withoutHiddenControls(text) && parseWebLink(text) == uri;
 
-  static TextRun _styled(
+  TextRun _styled(
     TextRun style, {
     String text = '',
     bool bold = false,
@@ -301,6 +360,7 @@ class _Reader {
     emoji: emoji,
     moment: moment,
     link: link ?? style.link,
+    spoiler: _spoiler,
   );
 }
 
@@ -531,7 +591,8 @@ class _BareLinkSyntax extends md.InlineSyntax {
       );
 
   // Addresses may hold pairs of square brackets. A single `]` can end a label.
-  static const _character = r'[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
+  static const _character =
+      r'(?!\|[\x02\x03])[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
 
   static final _wordCharacter = RegExp(r'[A-Za-z0-9]');
 
@@ -608,7 +669,9 @@ class _LabelledLinkSyntax extends md.LinkSyntax {
     String? title, {
     required List<md.Node> Function() getChildren,
   }) {
-    final uri = title == null ? parseWebLink(destination) : null;
+    final uri = title == null && !_barMark.hasMatch(destination)
+        ? parseWebLink(destination)
+        : null;
     if (uri != null) {
       return md.Element('a', getChildren(), {'href': uri.toString()});
     }

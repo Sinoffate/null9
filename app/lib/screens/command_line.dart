@@ -475,6 +475,12 @@ class _CommandLineState extends State<CommandLine> {
                     onAddTime: mayAddTime
                         ? () => unawaited(addMoment(context, _text, _focus))
                         : null,
+                    onHide: mayAddTime
+                        ? () {
+                            _text.hide();
+                            _focus.requestFocus();
+                          }
+                        : null,
                   ),
                 if (maxBytes != null && timeline != null)
                   RecordVoiceButton(

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/direct/direct_messages.dart';
+import 'package:null9/message_body/spoiler_covers.dart';
 import 'package:null9/times/moment.dart';
 
 import '../profiles/drawings.dart';
@@ -89,6 +90,31 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(chat.draft, '${writeMoment(nextAt('18:00', DateTime.now())!)} ');
+  });
+
+  testDesktop('a spoiler is covered, and a quote does not tell it', (
+    tester,
+  ) async {
+    final first = wrote(tess, 'It is ||the ghost||');
+    final (it, chat) = await openChat(
+      tester,
+      entries: [
+        first,
+        wrote(null, 'No way', number: 2, replyTo: first.id),
+      ],
+    );
+    expect(find.byType(SpoilerCover), findsNothing);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    expect(find.byType(SpoilerCover), findsOneWidget);
+    expect(find.text('Tess: It is [Spoiler]'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText).last, 'So ');
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Hide as a spoiler'));
+    expect(chat.draft, 'So ||||');
   });
 
   testDesktop('a group says so too', (tester) async {

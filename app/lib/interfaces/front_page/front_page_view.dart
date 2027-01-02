@@ -901,6 +901,7 @@ String _headline(BuildContext context, InterfaceHost host, Message message) =>
       headlineOf(
         message,
         host.session.nameOf,
+        hasSpoilers: host.session.triesLater,
         timeInWords: host.session.triesLater
             ? (moment) => shortMoment(
                 moment,
@@ -962,7 +963,7 @@ class _Lead extends StatelessWidget {
     if (newest == null || roomForHeadline < 70) return const SizedBox.shrink();
     final headline = _headline(context, host, newest);
     final picture = FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     // Whole, and with at least three messages below it. One of those can be the picture
     // itself, in colour and as large.
@@ -1052,7 +1053,7 @@ class _PhoneLead extends StatelessWidget {
     final messages = timeline.hasNewer ? const <Message>[] : timeline.messages;
     final newest = newestIn(messages);
     final picture = newest != null && FileSettings.loadsPictures(context)
-        ? pictureIn(messages)
+        ? pictureIn(messages, hasSpoilers: host.session.triesLater)
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

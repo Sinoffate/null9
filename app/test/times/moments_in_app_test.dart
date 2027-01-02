@@ -97,7 +97,8 @@ void main() {
   testDesktop('the button beside the box adds a time', (tester) async {
     await open(tester);
     await write(tester, 'Free on ');
-    await tapOn(tester, find.byTooltip('Add a time'));
+    await tapOn(tester, find.byTooltip('Add something'));
+    await tapOn(tester, find.text('Add a time'));
     await tapOn(tester, find.text('Tomorrow'));
     await tester.enterText(field('Time'), 'soon');
     await tester.pumpAndSettle();
@@ -290,7 +291,8 @@ void main() {
       tester,
     ) async {
       await openInCall(tester);
-      await tapOn(tester, find.byTooltip('Add a time'));
+      await tapOn(tester, find.byTooltip('Add something'));
+      await tapOn(tester, find.text('Add a time'));
       await leave(tester);
       await tapOn(tester, find.text('Add it'));
       expect(controller(tester).text, isNotEmpty);
@@ -345,7 +347,7 @@ void main() {
 
   testDesktop('without the switch, /time is a message', (tester) async {
     await open(tester, tries: false);
-    expect(find.byTooltip('Add a time'), findsNothing);
+    expect(find.byTooltip('Add something'), findsNothing);
     await write(tester, '/time 18:00');
     await press(tester, LogicalKeyboardKey.enter);
     expect(find.textContaining('/time 18:00'), findsOneWidget);

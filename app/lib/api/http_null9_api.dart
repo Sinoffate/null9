@@ -1388,11 +1388,17 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/files',
-      body: {'name': name, 'size': size},
+      body: {
+        'name': name,
+        'size': size,
+        if (spoiler case (:final width, :final height))
+          'spoiler': {'width': width, 'height': height},
+      },
     ),
     (json) => json['id'] as String,
   );

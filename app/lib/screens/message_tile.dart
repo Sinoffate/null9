@@ -14,6 +14,7 @@ import '../files/line_link.dart';
 import '../forms/form_view.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
+import '../message_body/spoilers.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../polls/poll_view.dart';
@@ -180,10 +181,12 @@ class _MessageTileState extends State<MessageTile> {
           text: 'The whole message',
           onPressed: () => report(ReportedMessage(message)),
         ),
-        for (final file in message.files)
+        for (final (at, file) in message.files.indexed)
           MenuRow(
             icon: Icons.insert_drive_file_outlined,
-            text: file.name,
+            text: spoilerShape(context, file) == null
+                ? file.name
+                : 'File ${at + 1}, a spoiler',
             onPressed: () => report(ReportedFile(message, file)),
           ),
       ],
@@ -265,8 +268,8 @@ class _MessageTileState extends State<MessageTile> {
               ),
             ),
           ),
-        if (momentsIn(message.body) case [final first, ...final others]
-            when session.triesLater)
+        if (momentsIn(withoutSpoilers(message.body))
+            case [final first, ...final others] when session.triesLater)
           MenuRow(
             icon: Icons.schedule,
             text: others.isEmpty ? 'Copy the time' : 'Copy the times',
@@ -519,6 +522,7 @@ class MessageContent extends StatelessWidget {
             mentionName: session.nameOf,
             emoji: emojiOfMessage(session, message),
             hasMoments: session.triesLater,
+            hasSpoilers: session.triesLater,
           ),
         ),
       if (_files case final files when files.isNotEmpty)
@@ -874,6 +878,7 @@ class PendingTile extends StatelessWidget {
                 mentionName: session.nameOf,
                 emoji: session.emojiOf(session.serverId)?.byName,
                 hasMoments: session.triesLater,
+                hasSpoilers: session.triesLater,
               ),
             ),
           for (final file in message.files)

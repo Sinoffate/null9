@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/plain_words.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../theme/palette.dart';
@@ -31,7 +32,10 @@ class FileNames extends StatelessWidget {
         Expanded(
           child: Text(
             voice == null
-                ? file.name
+                ? plainName(
+                    file,
+                    triesLater: spoilerShape(context, file) != null,
+                  )
                 : 'Voice message, ${lengthInWords(voice)}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -75,7 +79,9 @@ class FileNames extends StatelessWidget {
       spacing: 6,
       children: [
         for (final file in files)
-          loadsPictures && mayBePicture(file)
+          loadsPictures &&
+                  mayBePicture(file) &&
+                  spoilerShape(context, file) == null
               ? _picture(context, file)
               : _name(context, file),
       ],
