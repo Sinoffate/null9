@@ -218,6 +218,15 @@ class Whispers extends ChangeNotifier {
       for (final device in sent.impostors) nameOf(device.userId),
   };
 
+  /// Changes when there is something else to tell or to ask about whispers.
+  String get newsId => [
+    for (final one in toMe) one.name,
+    '?',
+    for (final (device, _) in asking) device.userId,
+    '!',
+    ...impostors,
+  ].join(',');
+
   Future<void> answer(WhisperDevice device, {required bool mayListen}) =>
       _calls.answerWhisper(device, mayListen: mayListen);
 

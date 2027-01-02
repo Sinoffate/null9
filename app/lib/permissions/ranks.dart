@@ -304,7 +304,10 @@ extension Ranks on Session {
       (channel.may('manage_channels') ||
           maySlow(channel) ||
           channel.kind == ChannelKind.voice &&
-              channel.may('change_channel_sound'));
+              (channel.may('change_channel_sound') ||
+                  triesLater &&
+                      channel.allowsVisitors != null &&
+                      channel.may('change_channel_permissions')));
 
   /// Whether someone may set the slow mode of a channel. Managing it is not enough.
   bool maySlow(Channel channel) =>

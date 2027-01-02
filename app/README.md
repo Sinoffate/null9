@@ -293,8 +293,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
-  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`,
+  `readFactorioMods`, `readTerrariaMods` and `readValheimMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -360,6 +360,15 @@ first.
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
   turns numbers and signs into words before Flite sees them.
+- `lib/terminal/` has [shared terminals](../docs/shared-terminal.md). `terminal_part.dart` talks to the
+  [program](terminal_part/README.md) that runs the shell, and `own_terminal.dart` decides what of it
+  others may see. `terminal_sender.dart` and `watched_terminal.dart` are the two ends of the way
+  through the server, and `terminals.dart` holds them together. `terminal_text.dart` draws the rows.
+  It must draw every color exactly as it comes, because hidden text was found by comparing them.
+  Nothing there may ever send what a viewer types.
+- `lib/type_to_talk/` has the box for lines that such a voice reads out in a call. It sends them
+  with the soundboard's track, and takes turns with it. The text must never get into a log, a
+  file or an error.
 - `lib/hotkeys/` has the hotkeys and their settings page.
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
@@ -380,7 +389,7 @@ first.
   [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
   [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
-- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, keeps its screen on, and draws a
   frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 
@@ -583,12 +592,21 @@ with `null9-server create-admin ann` first.
 - `own_preview_test.dart` looks at the preview of one's own stream and share on the app's
   screens. It needs the same as `watch_share_test.dart`, and X11 or Windows with a window
   manager. `NULL9_TEST_HOLD=5` keeps each picture there for 5 seconds.
+- `terminal_test.dart` shares a terminal with a real shell and reads it on other devices. It needs the
+  media server of `private_call_test.dart`, but no sound, and the [terminal part](terminal_part/README.md) in
+  `NULL9_TERMINAL_PART`. That refuses to run as root. There, name a script that starts
+  `made_up_shell usual` from its examples. All of it signs up 21 people, so parts of it wait.
+  `NULL9_TEST_FLOOD=600` lets a program print without end for 10 minutes instead of 20 seconds, and
+  `NULL9_TEST_AWAY=300` takes a viewer's connection away for 5 minutes instead of 15 seconds.
+- `terminal_window_test.dart` does the same on the app's own screens, with a real window and keyboard. It
+  needs the same as `terminal_test.dart`, X11 with a window manager and `xdotool`. The app takes the
+  terminal part only from its own folder, so build that first, and don't run this as root.
 - `obs_stream_test.dart` streams from a real OBS. It needs the same as `private_call_test.dart`, the
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
   the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
-- `even_voices_test.dart` has a loud and a quiet person in a call, and then a bad microphone. It needs
-  the same and PulseAudio, but no microphone. The people who talk are copies of the program,
+- `even_voices_test.dart` has a loud and a quiet person in a call, then night voice, also with places, and
+  then a bad microphone. It needs the same and PulseAudio with `parec`, but no microphone. The people who talk are copies of the program,
   so build it first:
 
   ```sh

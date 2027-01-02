@@ -26,6 +26,11 @@ const backdropSide = 1600;
 /// So that the whole theme fits in a file of 1 MB, where this takes a third more.
 const maxBackdropBytes = 740 * 1000;
 
+/// The size of a banner, and the most that the server takes for one.
+const bannerWidth = 1200;
+const bannerHeight = 400;
+const maxBannerBytes = 1000 * 1000;
+
 const _start = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// 8 bits for each of red, green and blue, not interlaced.
@@ -62,13 +67,20 @@ bool _isSafe(Uint8List bytes, int maxBytes, int stillSide) {
   }
 }
 
+/// The same for a banner, which passes the same check as the picture of a theme.
+bool isBanner(Uint8List bytes) =>
+    readBackdrop(bytes, maxBytes: maxBannerBytes) != null;
+
 /// The pixels of a picture as the app makes them for themes: red, green, blue and opacity
 /// for each, a byte each. Null for anything else.
 ///
 /// It unpacks them itself, so that nothing from a stranger's theme reaches a decoder that
 /// is not written in Dart.
-({int width, int height, Uint8List pixels})? readBackdrop(Uint8List bytes) {
-  if (bytes.length > maxBackdropBytes) return null;
+({int width, int height, Uint8List pixels})? readBackdrop(
+  Uint8List bytes, {
+  int maxBytes = maxBackdropBytes,
+}) {
+  if (bytes.length > maxBytes) return null;
   try {
     return _readBackdrop(bytes);
   } on RangeError {

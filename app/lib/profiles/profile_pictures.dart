@@ -20,6 +20,9 @@ class ProfilePictures {
   /// The same for the games on shelves, which can be larger but never move.
   ProfilePictures.shelf(ShelfApi api) : this._(api.picture, isShelfPicture);
 
+  /// The same for the banners in profiles.
+  ProfilePictures.banners(Null9Api api) : this._(api.readBanner, isBanner);
+
   ProfilePictures._(this._readFrom, this._isSafe);
 
   final Future<Uint8List> Function(String id) _readFrom;

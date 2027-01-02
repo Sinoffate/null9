@@ -40,6 +40,7 @@ import 'microphone_level.dart';
 import 'microphone_trouble.dart';
 import 'microphone_use.dart';
 import 'system_microphone.dart';
+import 'night_voice.dart';
 import 'noise_removal.dart';
 import 'overdue.dart';
 import 'own_share.dart';
@@ -84,6 +85,7 @@ class LiveKitCallService implements CallService {
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
     VoiceCleaner? cleaner,
+    this._lift,
     this._sharePart,
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
@@ -168,6 +170,17 @@ class LiveKitCallService implements CallService {
     watching: watching,
     source: _VoiceForViewers(this),
   );
+
+  @override
+  late final nightVoice = NightVoice(
+    onChanged: () {
+      final before = noiseRemoval.inUse;
+      noiseRemoval.isForSoftVoice = nightVoice.isOn;
+      if (noiseRemoval.inUse != before) unawaited(_changeNoiseRemoval());
+    },
+    lift: _lift,
+  );
+  final VoiceLift? _lift;
 
   @override
   late final CheckMicrophone check = _MicrophoneForCheck(this);
@@ -674,6 +687,7 @@ class LiveKitCallService implements CallService {
     _priorityMoves = null;
     _trouble.stop();
     _room = null;
+    nightVoice.turnOff();
     _applyPlaces();
     _callChannelId = null;
     _forgetConnection();
@@ -948,18 +962,34 @@ class LiveKitCallService implements CallService {
     }
   }
 
+  /// Looks at once, for whoever knows that the answer is another one now.
+  void lookAtMicrophone() {
+    _looksNow = true;
+    unawaited(_lookAtMicrophone());
+  }
+
+  /// Kept while a look is not possible yet, such as while joining.
+  bool _looksNow = false;
+
   /// Notices that the person allowed or blocked the microphone, or plugged one in or out.
   Future<void> _lookAtMicrophone() async {
     final room = _room;
     // Unmuting looks for itself.
     if (room == null || _isLookingAtMicrophone || _openingFor != null) return;
     // On Windows this opens the device for a moment, so do it less when all is well.
-    if (_problem == null && (_microphone == null || ++_ticks % 5 != 0)) return;
+    if (!_looksNow &&
+        _problem == null &&
+        (_microphone == null || ++_ticks % 5 != 0)) {
+      return;
+    }
+    _looksNow = false;
     _isLookingAtMicrophone = true;
     final problem = await _findProblem(microphoneAccess.look);
     _isLookingAtMicrophone = false;
     if (_room != room || _openingFor != null) return;
     await _setProblem(problem);
+    // That answer may be from before.
+    if (_looksNow) await _lookAtMicrophone();
   }
 
   Future<void> _setProblem(MicrophoneProblem? problem) async {
@@ -975,7 +1005,7 @@ class LiveKitCallService implements CallService {
   Future<void> fixMicrophone() async {
     final room = _room;
     switch (_problem) {
-      case null || MicrophoneProblem.missing:
+      case null || MicrophoneProblem.missing || MicrophoneProblem.listens:
         return;
       case MicrophoneProblem.refused:
         final problem = await _findProblem(microphoneAccess.ask);
@@ -1321,8 +1351,12 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+  Future<void> setNoiseSuppression(NoiseSuppression choice) {
     noiseRemoval.choice = choice;
+    return _changeNoiseRemoval();
+  }
+
+  Future<void> _changeNoiseRemoval() async {
     // Someone who is still joining may have started it already.
     if (_room == null && !viewerVoice.isOn) return;
     noiseRemoval.start();
@@ -1417,10 +1451,14 @@ class LiveKitCallService implements CallService {
   bool get canPlaySounds => SoundboardOutput.isSupported;
 
   @override
-  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+  Future<void> playSound(
+    Int16List sound, {
+    double volume = 1,
+    SentSound use = SentSound.board,
+  }) async {
     final sounds = _sounds;
     if (sounds == null) throw const CallException('You are not in a call.');
-    await sounds.play(sound, volume: volume);
+    await sounds.play(sound, volume: volume, use: use);
   }
 
   @override
@@ -1431,6 +1469,9 @@ class LiveKitCallService implements CallService {
 
   @override
   Duration? get soundPosition => _sounds?.position;
+
+  @override
+  SentSound? get sentSound => _sounds?.use;
 
   @override
   Future<void> setSoundboardVolume(double volume) async {
@@ -2435,7 +2476,13 @@ class LiveKitCallService implements CallService {
   }) {
     final speaker = _speakerOf(person, publication);
     final chosen = _volumes[speaker] ?? 1;
-    if (_isSoundboard(publication)) return chosen * others * _soundboardVolume;
+    if (_isSoundboard(publication)) {
+      // A typed line is what they say, so it is as loud as they are. Their app says which it
+      // is, and it could not get louder this way than their voice.
+      return SoundSender.isLine(publication)
+          ? chosen * others
+          : chosen * others * _soundboardVolume;
+    }
     if (_isWhisper(publication)) return chosen * _whisperVolume;
     final voice = _sound.isForMusic ? chosen : chosen * _even.of(speaker);
     return _isPriority(speaker) ? voice : voice * others;
@@ -3021,6 +3068,9 @@ class LiveKitCallService implements CallService {
             owner: _ownerOf(person, publication),
             isAudio: publication.kind == TrackType.AUDIO,
             isSoundboard: _isSoundboard(publication),
+            isLine: person is LocalParticipant
+                ? _sounds?.use == SentSound.line
+                : SoundSender.isLine(publication),
             isOpen: _isOpen(publication),
             // The library measures our own microphone before it is muted.
             isTalking: person is LocalParticipant && _isSoundboard(publication)
@@ -3084,6 +3134,8 @@ String? whyShareEnded(OwnShareEnd end) => switch (end) {
     'Your share ended, because you may not share your screen here.',
   OwnShareEnd.notPrivate =>
     'Your share ended, because the server broke a rule that keeps it private.',
+  // Only a terminal ends for want of an answer.
+  OwnShareEnd.noAnswer ||
   OwnShareEnd.failed => 'Your share ended, because it could not get its keys.',
 };
 

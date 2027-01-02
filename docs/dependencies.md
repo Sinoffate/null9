@@ -99,9 +99,10 @@ would warn us.
 | OpenCV (Python) | 5.1.0.95, `opencv-python-headless` | Apache 2.0. Its package brings in FFmpeg (LGPL 2.1) | None found on PyPI | Reads and changes the test pictures of the blur trial, on a developer's computer and in its checks. Not part of what we ship |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
 | windows | 0.101.0 | MIT or Apache 2.0 | None found | By Microsoft. Lets the app use the voices of Windows, which turn text into sound on the device. Brings in only its own parts, all from the same project. The "Speech" workflow checks it. Also the only part of the [trial of apps that never show](../tests/never_show/README.md) |
-| alacritty_terminal | 0.26.0 | Apache 2.0 | None found | Works out the screen of a [shared terminal](shared-terminal.md), and starts the shell, in a [program of its own](../app/terminal_part/README.md). By the Alacritty project, released in April 2026. Its clipboard is off. Brings in about 40 crates under MIT, Apache 2.0 or Unicode 3.0. Not in the app yet. The "Terminal part" workflow checks it |
+| alacritty_terminal | 0.26.0 | Apache 2.0 | None found | Works out the screen of a [shared terminal](shared-terminal.md), and starts the shell, in a [program of its own](../app/terminal_part/README.md). By the Alacritty project, released in April 2026. Its clipboard is off. Brings in about 40 crates under MIT, Apache 2.0 or Unicode 3.0. The "Terminal part" workflow checks it |
+| cargo-fuzz, libfuzzer-sys | 0.13.2, 0.4.13 | MIT or Apache 2.0, and NCSA for LLVM's libFuzzer in it | None found | Looks for messages that break the reader of shared terminals. By the Rust fuzzing group. Only for that test, so nothing of it is in the app |
 | polling | 3.12 | MIT or Apache 2.0 | None found | Waits for the shell and the app at once. alacritty_terminal already uses it, and takes nothing else |
-| unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one, for a shared terminal. alacritty_terminal already uses it |
+| unicode-width | 0.2 | MIT or Apache 2.0 | None found | Says which characters are marks on another one and which take two columns, for a shared terminal. Also in the app, which checks with it what others send. alacritty_terminal already uses it |
 | Flite, with its voice "slt" | Commit `6c9f20d` | Like BSD, with [a few notices](../app/licenses/flite.txt) | Not in a database we could reach | The voice on Linux, which has none of its own that every system has. The build downloads the source, checks its hash and compiles only what we need, unchanged. The GPL files in it are for a build system that we don't use. eSpeak NG and Piper are under the GPL, so we can't build them in. The [security model](security-model.md#speech) says how we keep odd text away from it |
 | Tesseract | 5.5.6 | Apache 2.0 | None found for this version. Those of 2026 need a damaged file with the data of a language, and we only have our own | Reads the words in pictures, in a [locked program of its own](../app/words_part/README.md) on Windows and Linux. The build checks the hash of its source, and leaves out downloads, archives, its old engine and its windows. [The trial](https://github.com/Sinoffate/null9/issues/846) says why not ocrs: it was several times slower, took more memory and knows no accents |
 | Tesseract's data for 10 languages | `tessdata_fast` at `8816944` | Apache 2.0 | Not applicable | English, Chinese (simplified), French, German, Italian, Japanese, Korean, Portuguese, Russian and Spanish, 25 MB, about 11 MB in the download. Built into that program after a check of each hash |
@@ -122,7 +123,10 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with the [host's own AI](own-ai.md), over a connection that the server made itself to the address it checked, and with Steam for [news of games](security-model.md#news-of-games). By the makers of axum, which already uses all three |
+| tokio-rustls, webpki-roots | 0.26.6, 1.0.12 | MIT or Apache 2.0, CDLA Permissive 2.0 | None found | Encrypt those connections, and the list of companies whose certificates count. Both by the Rustls project. `sqlx` already uses `rustls`, `ring` and the list. Only `tokio-rustls` is new |
 | rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
+| unicode-properties | 0.1.5 | MIT or Apache 2.0, and Unicode 3.0 | None found | Says what kind of character something is, to refuse invisible and control characters in names and messages and to take them out of the AI's answers and the titles of game news. By the unicode-rs project, like `unicode-security` |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
@@ -164,6 +168,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   encrypted AV1 gives no picture. The same steps are in
   [our build of the media library](../app/native/webrtc/README.md). Check whether they are still
   needed when WebRTC or LiveKit can encrypt AV1 themselves.
+  The same patch, and [one of `libwebrtc`](../app/share_part/patches/libwebrtc-0.5.2.patch) above
+  it, take a picture that is encoded already in
+  [two sizes](../app/share_part/README.md#two-sizes). Check whether LiveKit's kit can do that
+  itself.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the

@@ -24,6 +24,7 @@ import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
@@ -156,6 +157,19 @@ abstract interface class Null9Api implements FileSource {
 
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
+
+  /// Replaces both. Null takes one away.
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  });
+
+  /// Takes a picture as `makeBanner` draws it.
+  Future<Account> setBanner(Uint8List banner);
+  Future<Account> removeBanner();
+
+  /// Someone's banner. It is untrusted.
+  Future<Uint8List> readBanner(String bannerId);
 
   /// Takes a sound as `joinSoundToBytes` makes it.
   Future<Account> setJoinSound(Uint8List sound);
@@ -401,6 +415,31 @@ abstract interface class Null9Api implements FileSource {
 
   /// Only for the person who streams.
   Future<void> endStream(String streamId);
+
+  /// The counters of a channel, in the order in which they were added.
+  Future<List<Counter>> counters(String channelId);
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  });
+
+  /// Changes a counter by one, or takes back the last change. What came of it is said live,
+  /// in the order in which the server counted.
+  Future<void> count(String counterId, CounterStep step);
+
+  /// Needs `manage_messages`, like [removeCounter].
+  Future<void> changeCounter(String counterId, {String? name, int? number});
+  Future<void> removeCounter(String counterId);
+
+  /// Puts a counter of the stream's own voice channel on it, in place of any other. Only
+  /// for the person who streams.
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  );
+  Future<Message> hideCounter(String streamId);
   Future<Message> send(
     String channelId, {
     required String body,
@@ -468,6 +507,19 @@ abstract interface class Null9Api implements FileSource {
 
   /// What is pinned in a channel, the newest pin first.
   Future<List<Pin>> pins(String channelId);
+
+  /// The files and links of a channel, the newest first. [name] is a part of the name of a
+  /// file or of the text around a link, and [before] the `next` of the page before.
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  });
+
+  /// Everyone whose files and links are in a channel, by name.
+  Future<List<SharedBy>> sharedBy(String channelId);
 
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
@@ -541,6 +593,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> cancelFile(String fileId);
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// Moves people of the call in a channel into teams, each in a channel of its own. Answers
+  /// what came of each of them.
+  Future<Map<String, MoveResult>> splitCall(String channelId, List<Team> teams);
+
+  /// Brings back everyone from the teams of a channel.
+  Future<Map<String, MoveResult>> endTeams(String channelId);
+
+  /// Says whether this person moves too, after being asked.
+  Future<void> answerTeams(String channelId, {required bool go});
+
+  /// Shows [teams] to everyone in the call, and moves nobody.
+  Future<void> showTeams(String channelId, List<Team> teams);
+  Future<void> hideTeams(String channelId);
 
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
@@ -631,6 +697,21 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// Asks the people in a call to let this person in. They read [message].
+  Future<void> knock(String channelId, {String message = ''});
+
+  Future<void> takeKnockBack(String channelId);
+
+  /// Where this person's knock stands. Null once it is over, or they have joined.
+  Future<OwnKnockNews?> ownKnock(String channelId);
+
+  /// Who knocks on the call that this device is in, the first one first.
+  Future<List<Knock>> knocks(String channelId);
+
+  /// Lets someone who knocks into the call for one visit. Only the first one who does it
+  /// counts, and it is a [ApiProblem.conflict] for the others.
+  Future<void> letIn(String channelId, String userId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.

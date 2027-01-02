@@ -24,6 +24,7 @@ import '../../theme/palette.dart';
 import '../../times/moment.dart';
 import '../../theme/people_look.dart';
 import '../../theme/reading.dart';
+import '../../type_to_talk/reading_sign.dart';
 import '../interface_host.dart';
 import '../party.dart';
 import '../scene_pages.dart';
@@ -505,7 +506,11 @@ class _OnAirState extends State<_OnAir> {
       ...facts.signs(context),
       if (facts.isPriority) Icon(Icons.star_border, size: 18, color: paper.ink),
       if (person.isPlayingSound && person.volume > 0)
-        Icon(Icons.music_note, size: 18, color: paper.ink),
+        Icon(
+          person.isReadingOut ? readsOutIcon : Icons.music_note,
+          size: 18,
+          color: paper.ink,
+        ),
     ];
     final face = Semantics(
       container: true,
@@ -516,6 +521,7 @@ class _OnAirState extends State<_OnAir> {
         if (facts.isBlocked) soundBlocked,
         if (facts.about.isNotEmpty) facts.about,
         if (facts.isPriority) 'Priority speaker',
+        if (person.isReadingOut && person.volume > 0) 'Reads out',
       ].join('. '),
       excludeSemantics: true,
       child: SizedBox(

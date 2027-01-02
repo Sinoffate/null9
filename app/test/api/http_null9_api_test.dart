@@ -18,6 +18,7 @@ import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
 
 import '../health/health_samples.dart';
@@ -74,6 +75,7 @@ void main() {
       final Object? body;
       if (request.uri.path.endsWith('/me/picture') ||
           request.uri.path.endsWith('/me/join-sound') ||
+          request.uri.path.endsWith('/me/banner') ||
           request.uri.path.endsWith('/themes') ||
           request.uri.path.endsWith('/sound-packs')) {
         body = await request.expand((part) => part).toList();
@@ -119,6 +121,99 @@ void main() {
     addTearDown(uploader.close);
     return uploader;
   }
+
+  test('works with the counters of a channel', () async {
+    const deaths = {
+      'id': 'd',
+      'name': 'Deaths',
+      'number': 5,
+      'changed_by': 'u1',
+      'changed_by_name': 'Ann',
+      'can_undo': true,
+    };
+    const expected = Counter(
+      id: 'd',
+      name: 'Deaths',
+      number: 5,
+      changedBy: 'u1',
+      changedByName: 'Ann',
+      canUndo: true,
+    );
+    answer = (request, _) => reply(request, 200, {
+      'counters': [deaths],
+    });
+    expect(await api.counters('c1'), [expected]);
+    expect(requests.last.$2, endsWith('/channels/c1/counters'));
+
+    answer = (request, _) => reply(request, 201, deaths);
+    expect(await api.addCounter('c1', name: 'Deaths', number: 5), expected);
+    expect(requests.last.$1, 'POST');
+    expect(requests.last.$2, endsWith('/channels/c1/counters'));
+    expect(requests.last.$3, {'name': 'Deaths', 'number': 5});
+
+    answer = (request, _) => reply(request, 200, deaths);
+    await api.count('d', CounterStep.more);
+    expect(requests.last.$2, endsWith('/counters/d/count'));
+    expect(requests.last.$3, {'step': 'more'});
+
+    await api.changeCounter('d', number: 9);
+    expect(requests.last.$1, 'PATCH');
+    expect(requests.last.$2, endsWith('/counters/d'));
+    expect(requests.last.$3, {'number': 9});
+
+    answer = (request, _) => reply(request, 204);
+    await api.removeCounter('d');
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, endsWith('/counters/d'));
+  });
+
+  test('keeps in mind that a server has counters', () {
+    const server = ServerDetails(id: 's', name: 'S', hasCounters: true);
+    expect(server.withChannels(const []).hasCounters, isTrue);
+    expect(server.inParts.hasCounters, isTrue);
+  });
+
+  test('undoing a counter that was just added leaves none', () async {
+    answer = (request, _) async {
+      request.response.write('null');
+      await request.response.close();
+    };
+    await api.count('d', CounterStep.undo);
+    expect(requests.last.$3, {'step': 'undo'});
+  });
+
+  test('puts a counter on a stream, and takes it off', () async {
+    final stream = {..._message, 'is_stream': true};
+    answer = (request, _) => reply(request, 200, {
+      ...stream,
+      'stream_counter': {'counter_id': 'd', 'corner': 'bottom_left'},
+    });
+    final shown = await api.showCounter('m1', 'd', CounterCorner.bottomLeft);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, endsWith('/streams/m1/counter'));
+    expect(requests.last.$3, {'counter_id': 'd', 'corner': 'bottom_left'});
+    const expected = StreamCounter('d', CounterCorner.bottomLeft);
+    expect(shown.streamCounter, expected);
+    final reply1 = Message.fromJson({
+      ...stream,
+      'id': 'm2',
+      'thread_root_id': 'm1',
+      'created_at': '2027-01-01T00:00:00Z',
+    });
+    expect(shown.withReply(reply1).streamCounter, expected);
+
+    answer = (request, _) => reply(request, 200, stream);
+    expect((await api.hideCounter('m1')).streamCounter, isNull);
+    expect(requests.last.$1, 'DELETE');
+  });
+
+  test('puts a counter in a corner it does not know at the top left', () {
+    final message = Message.fromJson({
+      ..._message,
+      'stream_counter': {'counter_id': 'd', 'corner': 'middle'},
+    });
+    expect(message.streamCounter!.corner, CounterCorner.topLeft);
+  });
 
   test('moves in to a new server or to one that is there', () async {
     api.token = 'secret';
@@ -821,6 +916,50 @@ void main() {
       (requests.last.$1, requests.last.$2),
       ('DELETE', '/api/v1/forms/f1'),
     );
+  });
+
+  test('lists the files and links of a channel, and who shared them', () async {
+    answer = (request, _) => reply(request, 200, {
+      'entries': [
+        {
+          'message': _message,
+          'file_ids': ['f1'],
+          'links': true,
+        },
+      ],
+      'next': 'm1',
+    });
+    final page = await api.sharedIn(
+      'c1',
+      kind: SharedKind.voiceMessages,
+      authorId: 'u2',
+      name: 'route',
+      before: 'm9',
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/shared'),
+    );
+    expect(requests.last.$3, {
+      'kind': 'voice_messages',
+      'author_id': 'u2',
+      'name': 'route',
+      'before': 'm9',
+    });
+    final entry = page.entries.single;
+    expect((entry.message.id, entry.hasLinks, page.next), ('m1', true, 'm1'));
+    expect(entry.fileIds, {'f1'});
+    await api.sharedIn('c1');
+    expect(requests.last.$3, isEmpty);
+
+    answer = (request, _) => reply(request, 200, {
+      'people': [
+        {'user_id': 'u2', 'username': 'ben', 'name': 'Ben'},
+      ],
+    });
+    final [ben] = await api.sharedBy('c1');
+    expect(requests.last.$2, '/api/v1/channels/c1/shared/people');
+    expect((ben.id, ben.name), ('u2', 'Ben'));
   });
 
   group('the emoji of a server', () {
@@ -2261,6 +2400,55 @@ void main() {
     );
   });
 
+  test('splits a call into teams, and brings everyone back', () async {
+    answer = (request, _) => switch (request.uri.pathSegments.last) {
+      'teams' => reply(request, 200, {
+        'teams': ['t1', 't2'],
+        'people': [
+          {'user_id': 'u1', 'result': 'moved'},
+          {'user_id': 'u2', 'result': 'asked'},
+          {'user_id': 'u3', 'result': 'from_a_newer_server'},
+        ],
+      }),
+      'end' => reply(request, 200, [
+        {'user_id': 'u1', 'result': 'elsewhere'},
+      ]),
+      _ => reply(request, 204),
+    };
+    const teams = [
+      Team('Team 1', ['u1', 'u3']),
+      Team('Blue', ['u2'], channelId: 't2'),
+    ];
+    expect(await api.splitCall('c1', teams), {
+      'u1': MoveResult.moved,
+      'u2': MoveResult.asked,
+    });
+    expect(await api.endTeams('c1'), {'u1': MoveResult.elsewhere});
+    await api.answerTeams('c1', go: true);
+    await api.showTeams('c1', teams);
+    await api.hideTeams('c1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        (
+          'POST',
+          '/api/v1/channels/c1/teams',
+          '{teams: [{name: Team 1, people: [u1, u3]}, '
+              '{channel_id: t2, people: [u2]}]}',
+        ),
+        ('POST', '/api/v1/channels/c1/teams/end', 'null'),
+        ('POST', '/api/v1/channels/c1/teams/answer', '{go: true}'),
+        (
+          'PUT',
+          '/api/v1/channels/c1/teams/shown',
+          '{teams: [{name: Team 1, people: [u1, u3]}, '
+              '{name: Blue, people: [u2]}]}',
+        ),
+        ('DELETE', '/api/v1/channels/c1/teams/shown', 'null'),
+      ],
+    );
+  });
+
   test('makes, renames and limits a temporary channel', () async {
     answer = (request, _) => request.method == 'POST'
         ? reply(request, 201, {'id': 'c9', 'name': 'Match 3'})
@@ -2420,6 +2608,42 @@ void main() {
       expect(requests.last.$2, '/api/v1/pictures/p1');
     });
 
+    test('knocks, takes it back, and lets people in', () async {
+      answer = (request, _) => reply(request, 204);
+      await api.knock('c1', message: 'Hi');
+      await api.takeKnockBack('c1');
+      await api.letIn('c1', 'u2');
+      expect(
+        [for (final (method, path, _, _) in requests) '$method $path'],
+        [
+          'PUT /api/v1/channels/c1/call/knock',
+          'DELETE /api/v1/channels/c1/call/knock',
+          'POST /api/v1/channels/c1/call/knocks/u2/let-in',
+        ],
+      );
+      answer = (request, _) =>
+          reply(request, 200, {'let_in_by': 'u2', 'seconds_left': 40});
+      expect(await api.ownKnock('c1'), (letInBy: 'u2', secondsLeft: 40));
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.ownKnock('c1'), null);
+      answer = (request, _) => reply(request, 200, [
+        {
+          'user_id': 'u2',
+          'user_name': 'Dax',
+          'username': 'dax',
+          'message': '',
+          'seconds_left': 100,
+        },
+      ]);
+      final knock = (await api.knocks('c1')).single;
+      expect(
+        (knock.name, knock.username, knock.secondsLeft),
+        ('Dax', 'dax', 100),
+      );
+    });
+
     test('raises and lowers hands, and starts and ends breaks', () async {
       answer = (request, _) => reply(request, 204);
       await api.setHand('c1', isUp: true);
@@ -2459,6 +2683,56 @@ void main() {
       await expectLater(api.readJoinSound('j1'), throwsA(isA<ApiException>()));
     });
 
+    test(
+      'sends an effect and a frame together, and a banner as it is',
+      () async {
+        answer = (request, _) => reply(request, 200, {
+          ...me,
+          'name_effect': 'ocean',
+          'frame': null,
+          'banner': 'b1',
+        });
+        final account = await api.setLook(nameEffect: 'ocean', frame: null);
+        expect(
+          (account.nameEffect, account.frame, account.banner, account.hasLooks),
+          ('ocean', null, 'b1', true),
+        );
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('PUT', '/api/v1/me/look'),
+        );
+        expect(requests.last.$3, {'name_effect': 'ocean', 'frame': null});
+
+        await api.setBanner(Uint8List.fromList([1, 2]));
+        expect(requests.last.$1, 'PUT');
+        expect(requests.last.$3, [1, 2]);
+        await api.removeBanner();
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('DELETE', '/api/v1/me/banner'),
+        );
+
+        var size = 1000000;
+        answer = (request, _) async {
+          request.response.add(Uint8List(size));
+          await request.response.close();
+        };
+        expect(await api.readBanner('b1'), hasLength(size));
+        expect(requests.last.$2, '/api/v1/banners/b1');
+        size++;
+        await expectLater(api.readBanner('b1'), throwsA(isA<ApiException>()));
+
+        answer = (request, _) => reply(request, 204);
+        await api.permissions.setBannerOff('s1', 'u2', isOff: true);
+        expect(
+          (requests.last.$1, requests.last.$2),
+          ('PUT', '/api/v1/servers/s1/members/u2/banner/off'),
+        );
+        await api.permissions.setBannerOff('s1', 'u2', isOff: false);
+        expect(requests.last.$1, 'DELETE');
+      },
+    );
+
     test('is empty of what an older server does not know', () async {
       answer = (request, _) => reply(request, 200, {
         'id': 'u1',
@@ -2468,6 +2742,7 @@ void main() {
       });
       final account = await api.me();
       expect((account.about, account.picture), (null, null));
+      expect((account.hasLooks, account.banner), (false, null));
     });
   });
 

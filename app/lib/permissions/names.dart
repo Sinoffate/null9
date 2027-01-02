@@ -297,6 +297,13 @@ const _groups = [
       detail: 'Those that other people shared',
       alsoFor: 'delete',
     ),
+    PermissionInfo._(
+      'turn_off_banners',
+      _Reach.serverOnly,
+      "Turn off someone's banner",
+      detail: 'The wide picture in their profile',
+      alsoFor: 'delete picture',
+    ),
   ]),
   PermissionGroup._(_messages, 'Save copies of channels', [
     PermissionInfo._(

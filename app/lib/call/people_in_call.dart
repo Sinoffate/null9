@@ -6,6 +6,7 @@ typedef SentTrack = ({
   String owner,
   bool isAudio,
   bool isSoundboard,
+  bool isLine,
   bool isOpen,
   bool isTalking,
   bool isSilent,
@@ -107,6 +108,7 @@ CallPerson _describe(
         track.isOpen &&
         track.isTalking,
   );
+  final isPlayingSound = isHeard(onSoundboard: true);
   final given = senders.firstOrNull?.name ?? '';
   return CallPerson(
     id: id,
@@ -116,7 +118,12 @@ CallPerson _describe(
     isEncrypted: checked.isNotEmpty && checked.every((track) => track.isOpen),
     isConnected: senders.isNotEmpty,
     isTalking: isHeard(onSoundboard: false),
-    isPlayingSound: isHeard(onSoundboard: true),
+    isPlayingSound: isPlayingSound,
+    isReadingOut:
+        isPlayingSound &&
+        tracks.any(
+          (track) => track.isSoundboard && track.isLine && track.isTalking,
+        ),
     isSilent:
         checked.any((track) => track.isAudio) &&
         // Others only send while they talk. That says nothing once they were checked.
