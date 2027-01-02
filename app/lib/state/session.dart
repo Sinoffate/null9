@@ -334,7 +334,9 @@ class Session extends ChangeNotifier {
   /// Whether people can guess who wins in a channel, and this person sees what comes after the
   /// next release.
   bool hasPredictions(String channelId) =>
-      triesLater && (_details[_serverOf(channelId)]?.hasPredictions ?? false);
+      triesLater &&
+      !isGuest &&
+      (_details[_serverOf(channelId)]?.hasPredictions ?? false);
 
   /// Looks where this device can take part now. The server says nothing about predictions that
   /// started before that.

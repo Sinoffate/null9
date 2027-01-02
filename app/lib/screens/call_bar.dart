@@ -38,6 +38,7 @@ import '../terminal/terminal_places.dart';
 import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../predictions/prediction_places.dart';
 import '../tabletop/table_parts.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
@@ -542,12 +543,17 @@ List<Widget> _shares(
   required VoidCallback? stopSharing,
   required VoidCallback onWatch,
   required bool isStreamOpen,
+  bool isCallPageOpen = false,
 }) {
   final calls = session.calls;
   final next = _nextShare(session, channel);
   final table = CallPlaces.of(context).table;
+  final prediction = (channelId: channel.id, streamId: null);
   return [
     if (table.isOn && table.isMyTurn) MyTurnPanel(table: table),
+    // The page of the call has the card itself.
+    if (!isCallPageOpen && PredictionPanel.isNeeded(session, prediction))
+      PredictionPanel(session: session, place: prediction),
     if (next != null)
       FilledButton.icon(
         onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -604,6 +610,7 @@ class CallShares extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        session.predictions,
         CallPlaces.of(context).table,
       ]),
       builder: (context, _) {
@@ -656,6 +663,7 @@ class CallBar extends StatelessWidget {
     this.isTyping = false,
     this.isLow = false,
     this.isCallOpen = true,
+    this.isCallPageOpen = false,
     this.isStreamOpen = false,
     this.hasButtons = true,
     this.above,
@@ -706,6 +714,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
+
+  /// Whether the page of the call is on screen, which shows what goes on in it.
+  final bool isCallPageOpen;
 
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
@@ -852,6 +863,7 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        session.predictions,
         CallPlaces.of(context).table,
         sleepTimer,
         starter,
@@ -1108,6 +1120,7 @@ class CallBar extends StatelessWidget {
                 stopSharing: actions.stopSharing,
                 onWatch: onWatch,
                 isStreamOpen: isStreamOpen,
+                isCallPageOpen: isCallPageOpen,
               )
             : const <Widget>[];
         final trouble = TroubleNote.of(calls);

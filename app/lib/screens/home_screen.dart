@@ -2086,6 +2086,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isTyping = false,
     bool isLow = false,
     bool isCallOpen = true,
+    bool isCallPageOpen = false,
     bool isStreamOpen = false,
     bool hasButtons = true,
     bool hasActivities = true,
@@ -2109,6 +2110,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isTyping: isTyping,
       isLow: isLow,
       isCallOpen: isCallOpen,
+      isCallPageOpen: isCallPageOpen,
       isStreamOpen: isStreamOpen,
       hasButtons: hasButtons,
       hasActivities: hasActivities,
@@ -3171,17 +3173,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
+    final isCallOpen =
+        !isList &&
+        _pane == _Pane.channel &&
+        !hasSide &&
+        _session.channel?.id == _session.callChannel?.id;
     final callBar = _callBar(
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
       hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
-      isCallOpen:
-          !isList &&
-          _pane == _Pane.channel &&
-          !hasSide &&
-          _session.channel?.id == _session.callChannel?.id,
+      isCallOpen: isCallOpen,
+      isCallPageOpen: isCallOpen,
     );
     return ListenableBuilder(
       listenable: _sheet,
@@ -3656,7 +3660,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
             // The page of the call has a button for them.
-            _callBar(hasActivities: false),
+            _callBar(
+              hasActivities: false,
+              isCallPageOpen:
+                  pane == null &&
+                  (!hasSide || isSideBeside) &&
+                  _session.channel?.id == _session.callChannel?.id,
+            ),
           ],
         ),
       ),
