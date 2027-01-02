@@ -23,6 +23,7 @@ import '../control/program_news.dart';
 import '../recording/record_dialog.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
+import '../run_timer/own_run.dart';
 import '../share_check/share_picks.dart';
 import '../soundboard/board_sound.dart';
 import '../soundboard/soundboard.dart';
@@ -34,13 +35,17 @@ import '../sleep_timer/sleep_parts.dart';
 import '../sleep_timer/sleep_window.dart';
 import '../start/start_parts.dart';
 import '../start/starter.dart';
+import '../terminal/terminal_places.dart';
+import '../terminal/watched_terminal_view.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
+import '../predictions/prediction_places.dart';
 import '../tabletop/table_parts.dart';
 import '../stream_log/summary_parts.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/in_reach.dart';
+import '../timer/timer_sign.dart';
 import '../ui/share_dialog.dart';
 import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -139,9 +144,11 @@ Future<void> pickShare(
   );
   final plan = ownPlanAbout(session, session.callChannel?.id);
   final plannedFor = plan == null ? null : timeOf(context, plan.startsAt);
+  final terminal = terminalOf(context, session);
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
+      onTerminal: terminal,
       calls: session.calls,
       plannedFor: plannedFor,
       // Often meant for the people there, as with [tellsFollowers].
@@ -236,7 +243,8 @@ class CallActions {
   /// While the phone rings or is in use, nothing opens the microphone or the sound.
   bool get isPhoneBusy => _state.phone.isBusy;
 
-  Future<void> Function()? get mute => _hasSound && maySpeak && !isPhoneBusy
+  Future<void> Function()? get mute =>
+      _hasSound && maySpeak && !isPhoneBusy && !_state.isOnlyListening
       ? () => attemptCall(_context, _toggleMute)
       : null;
 
@@ -260,6 +268,24 @@ class CallActions {
   Future<void> Function()? get stopSharing =>
       isSharing ? () => attemptCall(_context, _calls.stopShare) : null;
 
+  /// Puts the pause card over what they share or stream, or takes it away.
+  Future<void> Function()? get toggleCover => cover ?? uncover;
+
+  /// Null if it is up already, or nothing can have it.
+  Future<void> Function()? get cover {
+    final card = _session.pauseCard;
+    return _canCover && !card.covering.isOn
+        ? () => card.cover(_settings)
+        : null;
+  }
+
+  Future<void> Function()? get uncover {
+    final card = _session.pauseCard;
+    return _canCover && card.covering.isOn ? () async => card.uncover() : null;
+  }
+
+  bool get _canCover => _settings.triesLater && _session.pauseCard.canCover;
+
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
       !_session.isGuest &&
@@ -270,6 +296,9 @@ class CallActions {
           !_session.isVisiting
       ? () => pickShare(_context, _session, _settings)
       : null;
+
+  /// Opens a terminal that nobody else sees yet.
+  Future<void> Function()? get terminal => terminalOf(_context, _session);
 
   Future<void> Function()? get stopCamera => _session.isCameraOn
       ? () => attemptCall(_context, _calls.cameras.turnOff)
@@ -383,7 +412,7 @@ List<CallControl> callControls(
   // The server takes neither from a guest.
   final sends = !session.isGuest;
   return [
-    if (!session.isHereToListen)
+    if (!session.isHereToListen && !state.isOnlyListening)
       (
         icon: state.isMuted || !maySpeak
             ? Icons.mic_off_outlined
@@ -515,12 +544,17 @@ List<Widget> _shares(
   required VoidCallback? stopSharing,
   required VoidCallback onWatch,
   required bool isStreamOpen,
+  bool isCallPageOpen = false,
 }) {
   final calls = session.calls;
   final next = _nextShare(session, channel);
   final table = CallPlaces.of(context).table;
+  final prediction = (channelId: channel.id, streamId: null);
   return [
     if (table.isOn && table.isMyTurn) MyTurnPanel(table: table),
+    // The page of the call has the card itself.
+    if (!isCallPageOpen && PredictionPanel.isNeeded(session, prediction))
+      PredictionPanel(session: session, place: prediction),
     if (next != null)
       FilledButton.icon(
         onPressed: () => CallPlaces.of(context).watch(channel.id, next),
@@ -539,6 +573,11 @@ List<Widget> _shares(
       OwnSharePanel(session: session, onStop: stopSharing)
     else if (session.streamLog case final log? when log.news != null)
       StreamEndedLine(log: log),
+    for (final opened in calls.watching.terminals.watched)
+      if (!opened.isEnded)
+        WatchedTerminalPanel(session: session, opened: opened),
+    if (calls.watching.terminals.own case final own? when own.isShared)
+      OwnTerminalPanel(terminals: calls.watching.terminals),
   ];
 }
 
@@ -572,6 +611,7 @@ class CallShares extends StatelessWidget {
         calls.watching.state,
         calls.streaming.state,
         calls.viewerVoice.state,
+        session.predictions,
         CallPlaces.of(context).table,
       ]),
       builder: (context, _) {
@@ -624,6 +664,7 @@ class CallBar extends StatelessWidget {
     this.isTyping = false,
     this.isLow = false,
     this.isCallOpen = true,
+    this.isCallPageOpen = false,
     this.isStreamOpen = false,
     this.hasButtons = true,
     this.above,
@@ -675,6 +716,9 @@ class CallBar extends StatelessWidget {
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
 
+  /// Whether the page of the call is on screen, which shows what goes on in it.
+  final bool isCallPageOpen;
+
   /// Whether a stream is on screen, whose page has all that the panels here have.
   final bool isStreamOpen;
 
@@ -720,6 +764,10 @@ class CallBar extends StatelessWidget {
       if (hasCamera)
         if (actions.camera case final open?)
           MoreEntry(icon: Icons.videocam_outlined, text: 'Camera', onTap: open),
+      // Otherwise the window for sharing offers it.
+      if (actions.share == null)
+        if (actions.terminal case final open?)
+          MoreEntry(icon: Icons.terminal, text: 'Open a terminal', onTap: open),
       // Whatever is set can be changed, also without the switch for new things.
       // A guest would use up their pass with it.
       if (isIn &&
@@ -772,7 +820,7 @@ class CallBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
-    final sleepTimer = CallPlaces.of(context).sleepTimer;
+    final CallPlaces(:sleepTimer, :openRun) = CallPlaces.of(context);
     // The last minute before it leaves, or that it did.
     final sleepNews = SleepNews(timer: sleepTimer, session: session);
     if (channel == null) {
@@ -796,6 +844,11 @@ class CallBar extends StatelessWidget {
                 child: StreamEndedLine(log: log),
               ),
             if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
+            // It goes on without the call.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: RunSign(color: context.palette.listText),
+            ),
           ],
         ),
       );
@@ -806,6 +859,7 @@ class CallBar extends StatelessWidget {
       listenable: Listenable.merge([
         calls.state,
         calls.watching.state,
+        calls.watching.terminals,
         calls.streaming.state,
         calls.viewerVoice.state,
         calls.cameras,
@@ -815,10 +869,13 @@ class CallBar extends StatelessWidget {
         priority,
         recordings,
         whispers,
+        session.predictions,
         CallPlaces.of(context).table,
         sleepTimer,
+        openRun,
         starter,
         settings,
+        session.timer,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -944,6 +1001,14 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
+        final run = openRun?.timer != null && !openRun!.isOnPage
+            ? RunSign(color: palette.listText)
+            : null;
+        // A phone has less room, and the page of the call has the timer itself.
+        final timer =
+            isIn && session.timer.timer != null && !(isPhone && isCallOpen)
+            ? opens(TimerLine(timers: session.timer))
+            : null;
         final started = isIn && (starter?.hasJustJoined ?? false)
             ? const StartSign()
             : null;
@@ -1032,11 +1097,12 @@ class CallBar extends StatelessWidget {
             ProgramNews(session: session),
             if (!isTitleAbove) ?started,
             ?seen,
+            if (!isTitleAbove) ?timer,
             ?reading,
             ?music,
             if (isIn) opens(HeardByViewers(session: session)),
             // A phone has it above, where it has the whole width.
-            if (!isTitleAbove) ?sleeps,
+            if (!isTitleAbove) ...[?sleeps, ?run],
             ?whisperReady,
             if (!isTitleAbove) ?ownSigns,
             ArrivalNews(checks: session.codeChecks),
@@ -1064,6 +1130,7 @@ class CallBar extends StatelessWidget {
                 stopSharing: actions.stopSharing,
                 onWatch: onWatch,
                 isStreamOpen: isStreamOpen,
+                isCallPageOpen: isCallPageOpen,
               )
             : const <Widget>[];
         final trouble = TroubleNote.of(calls);
@@ -1171,6 +1238,8 @@ class CallBar extends StatelessWidget {
                       ?night,
                       ?ownSigns,
                       ?sleeps,
+                      ?run,
+                      ?timer,
                       ?started,
                       ?trouble,
                       ?music,
@@ -1247,6 +1316,7 @@ class CallBar extends StatelessWidget {
           final isSignAbove = isRoomy && !isLong;
           final signs = [
             if (isRoomy && !isTyping) ?sleeps,
+            if (!isTyping) ?run,
             if (!isTyping && !isLong)
               Row(
                 spacing: 8,
@@ -1273,7 +1343,13 @@ class CallBar extends StatelessWidget {
             if (!isTyping)
               Wrap(
                 spacing: 16,
-                children: [?started, ?music, ?whisperReady, ?prioritySign],
+                children: [
+                  ?started,
+                  ?music,
+                  ?whisperReady,
+                  ?prioritySign,
+                  ?timer,
+                ],
               ),
           ];
           // Above the keyboard, the rest shares a small part of the screen.
@@ -1385,12 +1461,14 @@ class CallBar extends StatelessWidget {
                     ?seenLine,
                     ?above,
                     ?sleeps,
+                    ?run,
                     ?started,
                     ?phone,
                     ?ownSigns,
                     ?trouble,
                     Column(
                       children: [
+                        ?timer,
                         Row(
                           spacing: 8,
                           children: [
@@ -1640,7 +1718,11 @@ class MicrophoneSign extends StatelessWidget {
       spacing: 6,
       children: [
         Icon(
-          isOpen ? Icons.mic : Icons.mic_off_outlined,
+          isOpen
+              ? Icons.mic
+              : state.isOnlyListening
+              ? Icons.headset_outlined
+              : Icons.mic_off_outlined,
           size: 16,
           color: colour,
         ),

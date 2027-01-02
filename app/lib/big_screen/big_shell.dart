@@ -258,8 +258,7 @@ class BottomLine extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([screen, FocusManager.instance]),
       builder: (context, _) {
-        final now = FocusManager.instance.primaryFocus?.context;
-        final pick = now == null ? null : Pick.at(now);
+        final pick = PickState.selected;
         final select = pick == null ? 'Select' : pick.hint;
         final isAsking = screen.hasWindow || (screen.view?.isAsking ?? false);
         final back = isAsking

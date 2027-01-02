@@ -234,6 +234,10 @@ pub async fn set(
     }
     let mut tx = app.db.begin().await?;
     let (message, access) = messages::lock_message(&mut tx, message_id, caller.user_id).await?;
+    // Everyone in the channel sees the wall, and the talk is closed for some of them.
+    if body.up && message.talk.is_some() {
+        return Err(Error::Conflict("Pictures in the talks of a game club can't be on the wall."));
+    }
     let pictures = candidates(&mut tx, message_id, body.file_ids.as_deref()).await?;
     let is_poster = message.author_id == caller.user_id;
     let mut taken = Vec::new();

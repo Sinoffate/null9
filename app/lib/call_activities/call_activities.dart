@@ -3,10 +3,18 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../run_timer/own_run.dart';
+import '../run_timer/run_clock.dart' show runIcon;
+import '../permissions/parts.dart' show attempt;
+import '../predictions/prediction_card.dart' show predictionIcon;
+import '../predictions/prediction_places.dart';
 import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../tabletop/table_parts.dart' show diceIcon;
+import '../teams/split_window.dart';
 import '../theme/palette.dart';
+import '../timer/start_timer.dart';
+import '../watch_together/start_video.dart';
 
 /// Something that the people in a call can do together.
 typedef CallActivity = ({
@@ -21,8 +29,9 @@ typedef CallActivity = ({
 /// Some of them under one heading.
 typedef ActivityGroup = ({String title, List<CallActivity> activities});
 
-/// Whether this person's call has activities at all.
+/// Whether this person's call has activities at all. A guest only talks and listens.
 bool _hasActivities(Session session) =>
+    !session.isGuest &&
     session.triesLater &&
     session.callChannel != null &&
     session.calls.state.value.phase == CallPhase.inCall;
@@ -38,26 +47,168 @@ CallActivity? _tableOf(Session session) =>
         start: (context) => CallPlaces.of(context).openTable(),
       );
 
+/// Opens the run timer, or sets one up.
+final CallActivity _runTimer = (
+  icon: runIcon,
+  text: 'Run timer',
+  whyNot: null,
+  start: (context) => unawaited(showRunTimer(context)),
+);
+
+/// Asks who wins, or what else will happen.
+CallActivity? _predictionIn(
+  Session session,
+  String channelId, {
+  required bool isInCall,
+}) => !session.hasPredictions(channelId)
+    ? null
+    : (
+        icon: predictionIcon,
+        text: 'Prediction',
+        whyNot: whyNotAsk(session, channelId),
+        start: (context) =>
+            unawaited(askIn(context, session, channelId, isInCall: isInCall)),
+      );
+
+/// What changes the list of activities.
+Listenable _changesOf(Session session) => Listenable.merge([
+  session,
+  session.calls.state,
+  session.calls.watching.state,
+  session.predictions,
+  session.timer,
+]);
+
+/// What someone can do with those who watch their stream, while they are in no call. In a
+/// call, [activitiesOf] has it all.
+List<ActivityGroup> _besideStream(Session session) {
+  final own = session.calls.watching.state.value.own;
+  if (session.callChannel != null || own?.streamId == null) return const [];
+  final activities = [?_predictionIn(session, own!.channelId, isInCall: false)];
+  return [
+    if (activities.isNotEmpty)
+      (title: 'For everyone who watches', activities: activities),
+  ];
+}
+
+/// Null if the server of the call has no timers.
+CallActivity? _timingOf(Session session) {
+  final timers = session.timer;
+  if (!timers.isOffered) return null;
+  return (
+    icon: Icons.timer_outlined,
+    text: 'Start a timer',
+    whyNot: timers.whyNotStart,
+    start: (context) => unawaited(showStartTimer(context)),
+  );
+}
+
+/// Opens the window for teams. Null if the server of the call has none.
+CallActivity? splittingOf(Session session) {
+  final teams = session.teams;
+  if (!_hasActivities(session) || !teams.isKnown) return null;
+  final channel = session.callChannel!;
+  final around = teams.around(channel);
+  final calls = session.peopleInCalls(session.callServerId!);
+  final people = {
+    ...?calls[(around?.channel ?? channel).id],
+    if (around != null)
+      for (final team in around.split.teams) ...?calls[team],
+  };
+  return (
+    icon: Icons.people_outline,
+    text: 'Split into teams',
+    whyNot: people.length < 2
+        ? 'You are the only one here'
+        : people.where(teams.canBeIn).length < 2
+        ? 'Guests can be in no team'
+        : null,
+    start: (context) => unawaited(showSplitWindow(context, session)),
+  );
+}
+
+/// Null if there is nobody to bring back, or this person may not.
+CallActivity? _endingOf(Session session) {
+  final around = session.teams.around(session.callChannel!);
+  if (around == null ||
+      around.split.isEnding ||
+      !around.channel.may('move_members')) {
+    return null;
+  }
+  return (
+    icon: Icons.home_outlined,
+    text: 'Bring everyone back',
+    whyNot: null,
+    start: (context) => unawaited(
+      attempt(context, session, () => session.teams.bringBack(around.channel)),
+    ),
+  );
+}
+
+/// Starts a video that everyone watches at the same moment. Null if the server of the call is
+/// too old for that.
+CallActivity? _videoOf(Session session) {
+  final channel = session.callChannel;
+  if (channel == null || !session.hasVideos(channel.id)) return null;
+  return (
+    icon: Icons.ondemand_video,
+    text: 'Watch together',
+    whyNot: mayStartVideoIn(channel)
+        ? null
+        : 'You may not stream with sound here.',
+    start: (context) async {
+      final places = CallPlaces.of(context);
+      final video = await showStartVideo(context, session, channels: [channel]);
+      if (video != null) places.openStream(video.id);
+    },
+  );
+}
+
 /// What can be done together in this person's call. A new activity joins one of the groups
 /// here, and then stands in every interface. Empty groups are left out.
 List<ActivityGroup> activitiesOf(Session session) => !_hasActivities(session)
     ? const []
     : [
         for (final ActivityGroup group in [
-          (title: 'Play', activities: [?_tableOf(session)]),
+          (
+            title: 'Play',
+            activities: [
+              ?_tableOf(session),
+              ?_predictionIn(session, session.callChannel!.id, isInCall: true),
+            ],
+          ),
+          (
+            title: 'For the evening',
+            activities: [
+              ?splittingOf(session),
+              ?_endingOf(session),
+              ?_timingOf(session),
+              _runTimer,
+            ],
+          ),
+          (title: 'Together', activities: [?_videoOf(session)]),
         ])
           if (group.activities.isNotEmpty) group,
       ];
 
-/// Opens the menu of activities, at the bottom of a call's page.
+/// Opens the menu of activities, at the bottom of a call's page or beside the own stream.
 class ActivitiesButton extends StatelessWidget {
-  const ActivitiesButton({super.key, required this.session});
+  const ActivitiesButton({super.key, required this.session})
+    : _groupsOf = activitiesOf;
+
+  /// For someone who streams without a call. It is empty for everyone else.
+  const ActivitiesButton.besideStream({super.key, required this.session})
+    : _groupsOf = _besideStream;
 
   final Session session;
+  final List<ActivityGroup> Function(Session session) _groupsOf;
 
   @override
-  Widget build(BuildContext context) {
-    final groups = activitiesOf(session);
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _changesOf(session), builder: _build);
+
+  Widget _build(BuildContext context, Widget? _) {
+    final groups = _groupsOf(session);
     if (groups.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
       menuChildren: [
@@ -134,7 +285,7 @@ class _ActivitiesWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, session.calls.state]),
+    listenable: _changesOf(session),
     builder: (context, _) {
       final groups = activitiesOf(session);
       if (groups.isEmpty) {
@@ -176,7 +327,7 @@ class _ActivitiesSheet extends StatelessWidget {
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
     child: ListenableBuilder(
-      listenable: Listenable.merge([session, session.calls.state]),
+      listenable: _changesOf(session),
       builder: (_, _) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

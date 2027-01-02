@@ -19,7 +19,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    content::{self, Content, DeviceKey, File},
+    content::{self, Content, CopiedFile, DeviceKey, File},
     conversation::{Conversation, State},
     error::{Error, Result},
     history::Kept,
@@ -52,6 +52,14 @@ pub struct Copy {
     pub sent_at: i64,
     pub from: Identity,
     pub file: File,
+}
+
+/// Files of older messages that wait for this device.
+pub struct CopiedFiles {
+    /// Their entry in the own conversation.
+    pub number: u64,
+    pub from: Identity,
+    pub files: Vec<CopiedFile>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -286,7 +294,8 @@ impl Change<'_> {
         let mut found = self.db.prepare_cached(
             "SELECT number, sent_at, user, session, key, doubtful, content FROM message
              WHERE conversation = ?1 AND number BETWEEN ?2 AND ?3 AND content IS NOT NULL
-                AND user IS NOT NULL AND kind NOT IN ('other', 'history', 'backup')
+                AND user IS NOT NULL AND kind NOT IN ('other', 'history', 'history_files',
+                    'backup')
              ORDER BY number",
         )?;
         let mut rows = found.query(params![id, first, last])?;
@@ -312,17 +321,48 @@ impl Change<'_> {
         self.write(own, &content, now).map(drop)
     }
 
+    pub fn send_copied_files(
+        &self,
+        own: Uuid,
+        other: Identity,
+        files: &[CopiedFile],
+        now: i64,
+    ) -> Result<()> {
+        self.check_target(own, other)?;
+        let content = Content::HistoryFiles { session_id: other.session, files: files.to_vec() };
+        self.write(own, &content, now).map(drop)
+    }
+
     pub fn copies(&self, own: Uuid) -> Result<Vec<Copy>> {
+        let all = self.for_this_device(own, "history")?.into_iter();
+        let copy = |(number, sent_at, from, content)| match content {
+            Content::History { file, .. } => Some(Copy { number, sent_at, from, file }),
+            _ => None,
+        };
+        Ok(all.filter_map(copy).collect())
+    }
+
+    pub fn copied_files(&self, own: Uuid) -> Result<Vec<CopiedFiles>> {
+        let all = self.for_this_device(own, "history_files")?.into_iter();
+        let copied = |(number, _, from, content)| match content {
+            Content::HistoryFiles { files, .. } => Some(CopiedFiles { number, from, files }),
+            _ => None,
+        };
+        Ok(all.filter_map(copied).collect())
+    }
+
+    /// What the person's other devices left in the own conversation for this one.
+    fn for_this_device(&self, own: Uuid, kind: &str) -> Result<Vec<(u64, i64, Identity, Content)>> {
         match self.check_copies(own) {
             Err(Error::NotApproved | Error::NotInConversation) => return Ok(vec![]),
             checked => checked?,
         }
         let mut found = self.db.prepare_cached(
             "SELECT number, sent_at, user, session, key, content FROM message
-             WHERE conversation = ?1 AND kind = 'history' AND content IS NOT NULL
+             WHERE conversation = ?1 AND kind = ?2 AND content IS NOT NULL
              ORDER BY number",
         )?;
-        let rows = found.query_map([own], |row| {
+        let rows = found.query_map(params![own, kind], |row| {
             let from = Identity { user: row.get(2)?, session: row.get(3)? };
             let device_key: Vec<u8> = row.get(4)?;
             let content: Vec<u8> = row.get(5)?;
@@ -331,13 +371,13 @@ impl Change<'_> {
         let mut all = Vec::new();
         for row in rows {
             let (number, sent_at, from, content) = row?;
+            let Some(content) = content::open(&content).content else { continue };
             // The person may have revoked it since.
-            if let Some(Content::History { session_id, file }) = content::open(&content).content
-                && session_id == self.me.identity.session
+            if content.is_for() == Some(self.me.identity.session)
                 && from.identity.user == self.me.identity.user
                 && self.is_own(&from.device_key)?
             {
-                all.push(Copy { number, sent_at, from: from.identity, file });
+                all.push((number, sent_at, from.identity, content));
             }
         }
         Ok(all)
@@ -346,7 +386,8 @@ impl Change<'_> {
     pub fn drop_copy(&self, own: Uuid, number: u64) -> Result<()> {
         self.db.execute(
             "UPDATE message SET content = NULL
-             WHERE conversation = ?1 AND number = ?2 AND kind = 'history'",
+             WHERE conversation = ?1 AND number = ?2
+                AND kind IN ('history', 'history_files')",
             params![own, number],
         )?;
         Ok(())

@@ -60,6 +60,10 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
+class WelcomePlace extends ServerPlace {
+  const WelcomePlace();
+}
+
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
@@ -77,6 +81,11 @@ class ReportsPlace extends ServerPlace {
   const ReportsPlace();
 }
 
+/// The games whose news the server posts.
+class GameNewsPlace extends ServerPlace {
+  const GameNewsPlace();
+}
+
 /// How the machine of the server does, for the people who run it.
 class HealthPlace extends ServerPlace {
   const HealthPlace({this.showsWeek = false});
@@ -88,6 +97,11 @@ class HealthPlace extends ServerPlace {
 /// Who signs in at the login service of the server, for the people who run it.
 class AccountsPlace extends ServerPlace {
   const AccountsPlace();
+}
+
+/// Which game servers of the host's list the server shows.
+class GameServersPlace extends ServerPlace {
+  const GameServersPlace();
 }
 
 /// Which version the server runs, for the people who run it.
@@ -102,6 +116,7 @@ class ServerNavigation extends InheritedWidget {
     required this.open,
     this.openMessage,
     this.openShortCommands,
+    this.openOwnDays,
     required super.child,
   });
 
@@ -112,6 +127,9 @@ class ServerNavigation extends InheritedWidget {
 
   /// Shows the page of the person's short commands.
   final void Function()? openShortCommands;
+
+  /// Shows the page with the days that the person wants celebrated.
+  final void Function()? openOwnDays;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
       maybeOf(context)!;
@@ -127,6 +145,9 @@ class ServerNavigation extends InheritedWidget {
   static void Function()? openShortCommandsOf(BuildContext context) => context
       .getInheritedWidgetOfExactType<ServerNavigation>()
       ?.openShortCommands;
+
+  static void Function()? openOwnDaysOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ServerNavigation>()?.openOwnDays;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;
@@ -186,14 +207,20 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
+    WelcomePlace() =>
+      _mayAny(const {'edit_welcome'}) && welcomes.of(serverId) != null,
     InvitesPlace() =>
       _mayAny(const {'create_invites'}) || channelsForGuests.isNotEmpty,
     BadgesPlace() => mayGiveBadges,
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
+    // Nothing to choose from while the host has it off, unless there are games from before.
+    GameNewsPlace() =>
+      _mayAny(const {'manage_server'}) && gameNews.isUsedOn(serverId),
     // No role gives this: it is about the installation and every server on it.
     UpdatesPlace() => account.isAdmin,
     HealthPlace() || AccountsPlace() => account.isAdmin && triesLater,
+    GameServersPlace() => triesLater && _mayAny(const {'manage_server'}),
     ChannelsPlace() => manageablePlaces.isNotEmpty,
     WhyPlace() => explainablePlaces.isNotEmpty,
   };
@@ -206,12 +233,15 @@ extension Openable on Session {
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
     EmojiPlace() => 'Emoji and GIFs',
+    WelcomePlace() => 'Welcome',
     InvitesPlace() => 'Invites',
     BadgesPlace() => 'Badges',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
+    GameNewsPlace() => 'Game news',
     HealthPlace(:final showsWeek) => showsWeek ? 'The last 7 days' : 'Health',
     AccountsPlace() => 'Accounts',
+    GameServersPlace() => 'Game servers',
     UpdatesPlace() => 'Updates',
   };
 
@@ -229,14 +259,21 @@ extension Openable on Session {
       'Pictures for messages and reactions, and GIFs for everyone here to send. '
           'The limits are about space on the disk of the server, and whoever '
           'runs it can change them.',
+    WelcomePlace() => 'What people read when they open the server.',
     InvitesPlace() => 'Ways to join that still work.',
     BadgesPlace() =>
       'Badges that your group makes up. Give one from the menu of a person. '
           'Null9 never gives any by itself.',
     ReportsPlace() => "You don't see who sent a report.",
+    GameNewsPlace() =>
+      'When a game gets an update, a post in a channel says so.',
     HealthPlace() ||
     AccountsPlace() ||
     UpdatesPlace() => 'Only people who run this Null9 server see this.',
+    GameServersPlace() =>
+      'The ones in the list on the machine that runs Null9. The list can only be '
+          'changed there, so nobody who gets into an account can point Null9 at '
+          'something else.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '
           "days. Entries about channels you can't see are not listed.",

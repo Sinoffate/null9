@@ -2,7 +2,7 @@
 
 Six more features that the project owner picked from the feature list on 1 January 2027.
 The owner agreed to this
-plan and its places the same day. **Nothing of it is built.** The
+plan and its places the same day. **[Seasons](#seasons) are built** and come after 0.5.0. The
 [rules for more game nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
@@ -140,7 +140,11 @@ points above.
   people who want less motion or more contrast.
 - **Fireworks never flash.** They grow and fade slowly, far below [three flashes a
   second](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html).
-- **It has to be cheap.** The pull request measures the processor with and without it.
+- **It has to be cheap.** The pull request measures the processor with and without it. A computer without a working
+  graphics card draws the whole window with its processor, so there it stands still by itself: it does so when
+  drawing one picture takes more than 20 milliseconds, and tries again after 10 minutes.
+- **Null9 looks for no games because of it.** It knows of one only if the person turned on showing games or settings for
+  each game. Any other game in front of Null9 makes it rest too, because Null9 is then not in front.
 - **Only in the normal view at first.** Other interfaces draw their own worlds.
 - **Left out:** sounds, pictures of one's own, and seasons that come by themselves.
 

@@ -20,10 +20,12 @@ class HotkeySettings extends StatefulWidget {
     this.sounds = const [],
     this.whispers = const [],
     this.only,
+    this.names = const {},
     this.aboutScreenshots,
     this.showsLater = false,
     this.hasCameras = false,
     this.hasSigns = false,
+    this.hasTerminal = false,
   });
 
   final Hotkeys hotkeys;
@@ -35,8 +37,11 @@ class HotkeySettings extends StatefulWidget {
   /// The person's whispers, which can too.
   final List<WhisperHotkey> whispers;
 
-  /// Shows just the key for this, for a place that is about nothing else.
-  final HotkeyUse? only;
+  /// Shows just the keys for these, for a place that is about nothing else.
+  final List<HotkeyUse>? only;
+
+  /// What such a place calls them, if its heading says some of the title already.
+  final Map<HotkeyUse, String> names;
 
   /// What else there is to choose about screenshots.
   final Widget? aboutScreenshots;
@@ -51,9 +56,13 @@ class HotkeySettings extends StatefulWidget {
   /// Whether they see anything about raised hands and breaks.
   final bool hasSigns;
 
+  /// The same for a terminal of their own.
+  final bool hasTerminal;
+
   bool _shows(HotkeyAction action) => switch (action) {
     HotkeyAction.camera => hasCameras,
     HotkeyAction.hand || HotkeyAction.rest => hasSigns,
+    HotkeyAction.terminal => hasTerminal,
     _ => true,
   };
 
@@ -331,7 +340,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         behavior: HitTestBehavior.translucent,
         onPointerDown: _onPointer,
         child: widget.only != null
-            ? _row(widget.only!)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final use in widget.only!) _row(use)],
+              )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 8,
@@ -352,7 +364,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     style: text.bodySmall,
                   ),
                   for (final action in HotkeyAction.values)
-                    if (action.reach == HotkeyReach.call &&
+                    if ((action.reach == HotkeyReach.call ||
+                            action.reach == HotkeyReach.streaming) &&
                         (widget.showsLater || !action.isLater) &&
                         widget._shows(action))
                       _row(action),
@@ -444,7 +457,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Row(
             spacing: 8,
             children: [
-              Expanded(child: Text(_titleOf(action))),
+              Expanded(child: Text(widget.names[action] ?? _titleOf(action))),
               Text(shown, style: key == null ? muted : null),
               _button(
                 key == null

@@ -7,7 +7,8 @@ import 'package:flutter/foundation.dart';
 import '../state/settings.dart';
 import 'game_activity.dart';
 import 'game_door.dart';
-import 'installed_games.dart';
+import 'installed_games.dart' as installed;
+import 'installed_games.dart' show Game, SteamGame, findInstalledGames;
 import 'running_programs.dart';
 
 /// Knows which game this person plays, if they want others to see it. While they don't, it
@@ -16,6 +17,7 @@ class GameSharing extends ChangeNotifier {
   GameSharing(
     this.settings, {
     this.findGames = _findGames,
+    this.findSteamGames = _findSteamGames,
     this.findPrograms = _findPrograms,
     this.door,
     this.clock = DateTime.now,
@@ -25,11 +27,17 @@ class GameSharing extends ChangeNotifier {
   final Future<List<Game>> Function() findGames;
   final Future<Map<int, String>> Function() findPrograms;
 
+  /// For someone who chooses a game from a list, whether they share what they play or not.
+  /// Nobody else learns what it finds.
+  final Future<List<SteamGame>> Function() findSteamGames;
+
   /// Null where games can't tell anything.
   final GameDoor? door;
   final DateTime Function() clock;
 
   static Future<List<Game>> _findGames() => Isolate.run(findInstalledGames);
+  static Future<List<SteamGame>> _findSteamGames() =>
+      Isolate.run(installed.findSteamGames);
   static Future<Map<int, String>> _findPrograms() =>
       Isolate.run(findRunningPrograms);
 
@@ -137,6 +145,9 @@ class GameSharing extends ChangeNotifier {
   /// The games that run, and when each was first seen.
   Map<Game, DateTime> _running = const {};
 
+  /// Whether any game runs, also one that nobody else sees.
+  bool get seesGame => _running.isNotEmpty;
+
   /// What each process says about its game.
   final _details = <int, GameDetails>{};
 
@@ -234,6 +245,7 @@ class GameSharing extends ChangeNotifier {
 
   /// Works out what others may see from everything known now.
   void _update() {
+    final sawGame = seesGame;
     final games = _all;
     final now = clock();
     final running = <Game, DateTime>{};
@@ -263,7 +275,7 @@ class GameSharing extends ChangeNotifier {
                 ].firstOrNull ??
                 const GameDetails(),
           );
-    if (next == _current) return;
+    if (next == _current && seesGame == sawGame) return;
     _current = next;
     notifyListeners();
   }

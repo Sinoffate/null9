@@ -14,6 +14,7 @@ import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/invites/invite_links.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/permissions/server_settings.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/plex/plex_account.dart';
 import 'package:null9/requests/seerr_accounts.dart';
@@ -23,6 +24,7 @@ import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/screenshots/screen_camera.dart';
 import 'package:null9/soundboard/sound_files.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -111,6 +113,7 @@ ServerDetails serverWith({
   bool hasEvents = false,
   bool hasStreamPlans = false,
   bool hasFreeTimes = false,
+  bool hasGameNews = false,
   Map<String, int>? limits,
   CameraLimits? cameraLimits,
   String? seerrAddress,
@@ -121,8 +124,14 @@ ServerDetails serverWith({
   int? slowMode,
   int slowWait = 0,
   bool hasForms = false,
+  bool hasCelebrations = false,
+  bool hasShelf = false,
+  bool hasPredictions = false,
 }) => ServerDetails(
+  hasShelf: hasShelf,
+  hasPredictions: hasPredictions,
   hasForms: hasForms,
+  hasCelebrations: hasCelebrations,
   cameraLimits: cameraLimits,
   seerrAddress: seerrAddress,
   knowsSeerr: knowsSeerr,
@@ -132,6 +141,7 @@ ServerDetails serverWith({
   hasFreeTimes: hasFreeTimes,
   knowsPlaceRoles: knowsPlaceRoles,
   temporaryRoleId: temporaryRoleId,
+  hasGameNews: hasGameNews,
   hasPermissionParts: hasParts,
   limits: limits,
   hasDice: true,
@@ -227,6 +237,7 @@ class OpenApp {
   MakingWay? makingWay;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+  void Function(Tone tone)? playTimerSound;
   void Function({required bool worked})? counted;
 
   /// The clock of the sleep timer. Null for the real one.
@@ -299,6 +310,7 @@ class OpenApp {
   final guestApi = FakeNull9Api();
   final guestLive = FakeLive();
   final guestStore = FakeSecretStore();
+  final sectionDrafts = FakeSecretStore();
   InviteLinks? links;
   bool isSignedIn = true;
 
@@ -350,6 +362,7 @@ class OpenApp {
       askStillThere: askStillThere,
       counted: counted,
       sayHandUp: () => handSounds++,
+      playTimerSound: playTimerSound,
       sayKnock: () => knockSounds++,
       games: games,
       screenCamera: screenCamera,
@@ -365,6 +378,7 @@ class OpenApp {
       connectLive: (_, _) => live.connect(),
       connectGuest: (_, _) => guestLive.connect(),
       guestStore: guestStore,
+      sectionDrafts: sectionDrafts,
       now: now ?? tester.binding.clock.now,
       settings: settings,
       recordingFiles: recordingFiles,
@@ -413,7 +427,21 @@ class OpenApp {
   }) async {
     await open(tester, size: size);
     await tapOn(tester, find.text('Server settings'));
-    await tapOn(tester, settingsPage(part));
+    final entry = settingsPage(part);
+    if (entry.evaluate().isEmpty) {
+      // Below the edge of a phone's screen.
+      await tester.scrollUntilVisible(
+        entry,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(ServerSettingsList),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+    }
+    await tapOn(tester, entry);
     api.log.clear();
   }
 }

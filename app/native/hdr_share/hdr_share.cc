@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -78,6 +79,8 @@ class Session {
 
     pool_ = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(winrt_device_, kFormat, 2,
                                                                     size_);
+    // Windows calls this on a thread of its own, and maybe once more after the session is gone.
+    pool_.FrameArrived([arrived = arrived_](const auto&, const auto&) { SetEvent(arrived->get()); });
     session_ = pool_.CreateCaptureSession(item);
     if (ApiInformation::IsPropertyPresent(winrt::name_of<capture::GraphicsCaptureSession>(),
                                           L"IsCursorCaptureEnabled")) {
@@ -141,6 +144,13 @@ class Session {
     return width > 0 && height > 0 ? Answer::kNew : Answer::kWait;
   }
 
+  // It can be true for a picture that Next() gave already.
+  bool WaitForNew(std::chrono::microseconds patience) const {
+    const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(patience).count();
+    return WaitForSingleObject(arrived_->get(), static_cast<DWORD>(std::max<int64_t>(time, 0))) ==
+           WAIT_OBJECT_0;
+  }
+
   bool has_picture() const { return has_picture_; }
   ToSdr& to_sdr() { return *to_sdr_; }
 
@@ -173,6 +183,12 @@ class Session {
   ComPtr<ID3D11Device> device_;
   std::optional<ToSdr> to_sdr_;
   directx::Direct3D11::IDirect3DDevice winrt_device_{nullptr};
+  // Set when Windows has a new picture, and cleared by whoever waited for it.
+  const std::shared_ptr<winrt::handle> arrived_ = [] {
+    auto event = std::make_shared<winrt::handle>(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    winrt::check_bool(static_cast<bool>(*event));
+    return event;
+  }();
   capture::Direct3D11CaptureFramePool pool_{nullptr};
   capture::GraphicsCaptureSession session_{nullptr};
 };
@@ -201,6 +217,10 @@ class HdrShareImpl : public HdrShare {
       // Next() finds out why, and starts again.
       return false;
     }
+  }
+
+  bool WaitForNew(std::chrono::microseconds patience) override {
+    return session_ && session_->WaitForNew(patience);
   }
 
   int32_t failure() const override { return failure_; }

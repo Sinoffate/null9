@@ -12,10 +12,14 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/check_room.dart';
+import 'package:null9/files/shared_filter.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/celebrations/celebration.dart';
 import 'package:null9/games_in_common/models.dart';
 import 'package:null9/events/planned_event.dart';
+import 'package:null9/game_servers/game_server.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/health/machine_health.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/direct/direct_api.dart';
@@ -26,15 +30,26 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
+import 'package:null9/teams/team_models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
+import 'package:null9/watch_together/shared_video.dart';
+import 'package:null9/welcome/models.dart';
 
+import 'package:null9/ai/models.dart';
+
+import 'ai/fake_ai_api.dart';
 import 'fake_card_reader.dart';
 import 'badges/fake_badge_api.dart';
+import 'celebrations/fake_celebration_api.dart';
+import 'game_shelf/fake_shelf_api.dart';
 import 'guests/fake_guest_api.dart';
+
 import 'permissions/fake_permission_api.dart';
 import 'reports/fake_report_api.dart';
+import 'game_news/fake_game_news_api.dart';
 import 'tournaments/fake_tournament_api.dart';
 import 'tasks/fake_task_api.dart';
 
@@ -114,6 +129,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   late final FakeBadgeApi badges = FakeBadgeApi(this);
 
+  @override
+  late final FakeCelebrationApi celebrations = FakeCelebrationApi(this);
+
+  @override
+  late final FakeShelfApi shelf = FakeShelfApi(this);
+
   /// A server that is older than private messages, unless a test says otherwise.
   Ask askDirect = (method, path, {body, query}) async =>
       throw const ApiException(ApiProblem.notFound, 'There is nothing here.');
@@ -134,6 +155,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final FakeTaskApi tasks = FakeTaskApi(this);
+
+  @override
+  late final FakeAiApi ai = FakeAiApi(this);
+
+  @override
+  late final FakeGameNewsApi gameNews = FakeGameNewsApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -168,6 +195,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       hasDice: true,
       hasStreamReactions: true,
       hasPredictions: true,
+      hasVideos: true,
       channels: [
         Channel(
           id: 'workshop',
@@ -259,6 +287,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     List<LinkPreview> previews = const [],
     List<AskedDay>? freeTimes,
     FilledForm? form,
+    Celebration? celebration,
+    AiState? aiState,
+    GamePost? news,
   }) {
     if (freeTimes != null) {
       _asked['m${seq + 1}'] = (title: body, days: freeTimes);
@@ -275,8 +306,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       id: 'm${++seq}',
       channelId: channelId,
       seq: seq,
-      authorId: by,
-      authorName: memberList.firstWhere((m) => m.id == by).displayName,
+      authorId: news == null && celebration == null ? by : deletedAccountId,
+      authorName: news != null
+          ? 'Game news'
+          : celebration != null
+          ? 'nullHybrid'
+          : memberList.firstWhere((m) => m.id == by).displayName,
       body: body,
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
@@ -287,6 +322,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       poll: _pollOf('m$seq'),
       freeTimes: freeTimesOf('m$seq'),
       form: form,
+      celebration: celebration,
+      aiState: aiState,
+      news: news,
+      kind: news != null
+          ? MessageKind.gameNews
+          : celebration != null
+          ? MessageKind.celebration
+          : MessageKind.person,
       emoji: {
         for (final MapEntry(key: name, value: id) in names.entries)
           if (body.toLowerCase().contains(':$name:')) name: id,
@@ -1078,6 +1121,46 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
   }
 
+  /// Null for a server that is too old for this.
+  Welcome? welcomeNow = const Welcome();
+
+  @override
+  Future<Welcome?> welcome(String serverId) async {
+    _check('welcome of $serverId');
+    return welcomeNow;
+  }
+
+  @override
+  Future<void> setDailyMessage(
+    String serverId, {
+    required String heading,
+    required String text,
+    DateTime? endsAt,
+  }) async {
+    _check('write $heading, $text, $endsAt');
+    welcomeNow = Welcome(
+      message: DailyMessage(
+        id: 'd${log.length}',
+        heading: heading,
+        text: text,
+        authorName: account.displayName,
+        createdAt: DateTime.now(),
+        endsAt: endsAt,
+      ),
+    );
+  }
+
+  @override
+  Future<void> removeDailyMessage(String serverId) async {
+    _check('take the message down');
+    welcomeNow = const Welcome();
+  }
+
+  @override
+  Future<void> dailyMessageSeen(String serverId, String messageId) async {
+    _check('seen $messageId');
+  }
+
   /// Null for a server that is too old to keep any.
   List<ServerTheme>? themeList = [];
   final Map<String, Uint8List> themeFiles = {};
@@ -1465,6 +1548,78 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> endStream(String streamId) async => _check('end $streamId');
 
+  @override
+  Future<Message> startVideo(
+    String channelId, {
+    required String title,
+    required String nonce,
+    required String youtubeId,
+    required Duration position,
+    required bool viewersControl,
+  }) async {
+    _check(
+      'video $title $youtubeId at ${position.inSeconds} s in $channelId'
+      '${viewersControl ? '' : ', only for the starter'}',
+    );
+    final message = Message(
+      id: 'video-$youtubeId',
+      channelId: channelId,
+      seq: ++seq,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: title,
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isStream: true,
+      videoFrom: 'youtube',
+    );
+    posted.add(message);
+    return message;
+  }
+
+  /// The running videos by their id.
+  final videoList = <String, SharedVideo>{};
+
+  @override
+  Future<SharedVideo> video(String videoId) async {
+    _check('video $videoId');
+    return videoList[videoId]!;
+  }
+
+  @override
+  Future<SharedVideo> setPlayback(
+    String videoId, {
+    required int revision,
+    required bool isPlaying,
+    required Duration position,
+  }) async {
+    _check(
+      '${isPlaying ? 'play' : 'pause'} $videoId at ${position.inSeconds} s',
+    );
+    final video = videoList[videoId]!;
+    if (video.revision != revision) {
+      throw const ApiException(ApiProblem.stale, 'Someone else was faster.');
+    }
+    return videoList[videoId] = SharedVideo(
+      id: videoId,
+      youtubeId: video.youtubeId,
+      startedBy: video.startedBy,
+      changedBy: account.id,
+      viewersControl: video.viewersControl,
+      isPlaying: isPlaying,
+      position: position,
+      movedAt: video.movedAt.add(const Duration(seconds: 1)),
+      revision: revision + 1,
+      viewers: video.viewers,
+    );
+  }
+
+  @override
+  Future<void> letViewersControl(
+    String videoId, {
+    required bool mayThey,
+  }) async => _check('viewers control $videoId: $mayThey');
+
   /// By channel.
   final counterLists = <String, List<Counter>>{};
 
@@ -1675,10 +1830,14 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) async {
-    _check('send $body');
+    _check(asksAi ? 'ask $body' : 'send $body');
     for (final message in posted) {
       if (message.nonce == nonce) return message;
+    }
+    if (asksAi) {
+      if (ai.refusal case final refusal?) throw refusal;
     }
     final filled = form == null ? null : _checkForm(channelId, form);
     fileIds = [...fileIds, ...?filled?.fileIds.cast<String>()];
@@ -1688,6 +1847,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       by: account.id,
       nonce: nonce,
       root: threadRootId,
+      aiState: asksAi ? AiState.waiting : null,
       files: [for (final id in fileIds) announced.remove(id)!],
       poll: poll,
       freeTimes: freeTimes,
@@ -2158,6 +2318,55 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return now;
   }
 
+  /// How many messages a page of shared files and links holds.
+  int sharedPageSize = 50;
+
+  @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) async {
+    _check(
+      [
+        'shared $channelId',
+        ?kind?.id,
+        ?authorId,
+        if (name != '') name,
+      ].join(' '),
+    );
+    final filter = SharedFilter(kind: kind, authorId: authorId, name: name);
+    final all = [
+      for (final message in posted.reversed)
+        if (message.channelId == channelId) ?filter.entryOf(message),
+    ];
+    final from = before == null
+        ? 0
+        : all.indexWhere((entry) => entry.message.id == before) + 1;
+    final page = all.skip(from).take(sharedPageSize).toList();
+    final isEnd = from + page.length >= all.length;
+    return SharedPage(page, next: isEnd ? null : page.last.message.id);
+  }
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) async {
+    _check('shared by $channelId');
+    return [
+      for (final id in {
+        for (final message in posted)
+          if (message.channelId == channelId &&
+              const SharedFilter().entryOf(message) != null)
+            message.authorId,
+      })
+        SharedBy(
+          id: id,
+          name: posted.lastWhere((m) => m.authorId == id).authorName,
+        ),
+    ];
+  }
+
   /// What was decided, the newest first.
   final List<FakeDecision> decided = [];
 
@@ -2407,6 +2616,12 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   }) => downloadFile(partId, target, size: size, onProgress: onProgress);
 
   @override
+  Future<bool> hasFile(String fileId) async {
+    _check('ask for $fileId');
+    return contents.containsKey(fileId);
+  }
+
+  @override
   Future<void> cancelFile(String fileId) async {
     _check('cancel $fileId');
     announced.remove(fileId);
@@ -2478,6 +2693,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     await holdCall?.future;
     return grant;
   }
+
+  /// What comes of moving people into teams or back. Whoever is not in it was moved.
+  Map<String, MoveResult> moveResults = {};
+
+  @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) async {
+    _check('split $channelId ${teams.join('; ')}');
+    return {
+      for (final team in teams)
+        for (final id in team.people) id: moveResults[id] ?? MoveResult.moved,
+    };
+  }
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) async {
+    _check('end teams $channelId');
+    return moveResults;
+  }
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) async =>
+      _check('answer teams $channelId $go');
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) async =>
+      _check('show teams $channelId ${teams.join('; ')}');
+
+  @override
+  Future<void> hideTeams(String channelId) async =>
+      _check('hide teams $channelId');
 
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
@@ -2572,6 +2820,39 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// What answers about the line on a voice channel are instead of success.
+  ApiException? lineFailure;
+
+  void _checkLine(String what) {
+    _check(what);
+    if (lineFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> setCallLine(String channelId, String text) async =>
+      _checkLine('line $channelId $text');
+
+  @override
+  Future<void> removeCallLine(String channelId) async =>
+      _checkLine('remove line $channelId');
+
+  /// By the server's clock.
+  int Function() clock = () => 1767000000000;
+
+  @override
+  Future<int> serverTime() async {
+    if (failure case final failure?) throw failure;
+    return clock();
+  }
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) async =>
+      _check('timer $channelId ${plan.toJson()}');
+
+  @override
+  Future<void> stopTimer(String channelId) async =>
+      _check('stop timer $channelId');
 
   /// What the next answer about knocking is instead of success.
   ApiException? knockFailure;
@@ -2679,6 +2960,50 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       plan.setsPost ? ', told in ${plan.postIn}' : '';
 
   PlannedEvent _event(String id) => planned.firstWhere((one) => one.id == id);
+
+  /// Null as on an older server.
+  GameServerPanel? gameServerPanel;
+
+  /// Null where the host has not turned it on.
+  List<GameServerChoice>? choices;
+
+  /// How often someone asked for [gameServerPanel]. It happens all the time, so it is not in
+  /// the log.
+  int gameServerLooks = 0;
+
+  @override
+  Future<GameServerPanel> gameServers(String serverId) async {
+    gameServerLooks++;
+    if (failure case final failure?) throw failure;
+    return gameServerPanel ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  @override
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId) async {
+    _check('game server choices $serverId');
+    return choices;
+  }
+
+  @override
+  Future<void> chooseGameServers(String serverId, List<String> ids) async {
+    _check('show game servers $ids on $serverId');
+    choices = [
+      for (final one in choices!)
+        GameServerChoice(
+          id: one.id,
+          name: one.name,
+          game: one.game,
+          isAsked: one.isAsked,
+          canRestart: one.canRestart,
+          isChosen: ids.contains(one.id),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> restartGameServer(String serverId, String id) async =>
+      _check('restart $id on $serverId');
 
   @override
   Future<List<PlannedEvent>> plannedEvents(String serverId) async {

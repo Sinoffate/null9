@@ -18,6 +18,7 @@ enum InterfacePage {
   threads,
   streams,
   events,
+  games,
   requests,
   settings,
   serverSettings,
@@ -55,6 +56,7 @@ class InterfaceHost {
     required this.openCall,
     required this.openPage,
     required this.showDecisions,
+    required this.signOut,
     required this.closePage,
     required this.toggleSoundboard,
     required this.closeBoard,
@@ -105,6 +107,9 @@ class InterfaceHost {
 
   /// Shows what was decided in a channel. Null where nothing of it is shown.
   final void Function(Channel channel)? showDecisions;
+
+  /// Ends the sign-in on this device, after a question.
+  final VoidCallback signOut;
   final VoidCallback closePage;
 
   /// Null where there is no soundboard.

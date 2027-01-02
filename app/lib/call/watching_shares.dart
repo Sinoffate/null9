@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
     show RemoteTrack, VideoTrack;
 
+import '../terminal/terminal_socket.dart';
+import '../terminal/terminals.dart';
 import 'call_access.dart';
 import 'call_key_library.dart';
 import 'call_key_link.dart';
@@ -68,6 +70,9 @@ class WatchingShares implements Watching, WatchHost {
   @override
   final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
 
+  @override
+  late final Terminals terminals = Terminals(_TerminalHost(this));
+
   WatchServer? _server;
   WatchAgreement? _agreement;
   CallDevice? _device;
@@ -83,6 +88,17 @@ class WatchingShares implements Watching, WatchHost {
   static const _restsAfter = Duration(seconds: 5);
 
   CurrentCall? _call;
+
+  /// Whether the app itself can't be seen, as on a phone whose screen is off. No picture
+  /// needs to come in then, wherever it would stand.
+  bool _isOffScreen = false;
+  set isOffScreen(bool isOffScreen) {
+    if (isOffScreen == _isOffScreen) return;
+    _isOffScreen = isOffScreen;
+    _opened.forEach(_lookAtPlaces);
+    _connections();
+    _show();
+  }
 
   /// By channel, for those whose call we are not in.
   final _alone = <String, ShareConnection>{};
@@ -127,8 +143,10 @@ class WatchingShares implements Watching, WatchHost {
       unawaited(one.cancel());
     }
     _server?.trustChanges.removeListener(_onTrust);
+    ShareFormat.h265Played.removeListener(_onFormats);
     _agreement?.close();
     _agreement = null;
+    terminals.reset();
     for (final one in _opened) {
       one.stopTimers();
     }
@@ -145,18 +163,27 @@ class WatchingShares implements Watching, WatchHost {
     _listening = server == null
         ? const []
         : [
-            server.messages.listen((one) => _agreement?.receive(one)),
-            server.reconnections.listen((_) => _agreement?.reconnected()),
+            server.messages.listen((one) {
+              _agreement?.receive(one);
+              terminals.receive(one);
+            }),
+            server.reconnections.listen((_) {
+              _agreement?.reconnected();
+              terminals.reconnected();
+            }),
             server.presences.listen((_) {
               _agreement?.sharesChanged();
+              terminals.sharesChanged();
               _show();
             }),
           ];
     server?.trustChanges.addListener(_onTrust);
+    if (server != null) ShareFormat.h265Played.addListener(_onFormats);
     _show();
   }
 
   void _onTrust() => _agreement?.callChanged();
+  void _onFormats() => _agreement?.formatsChanged();
 
   /// We came into a call, or left it. The pictures go on over the other connection.
   void useCall(CurrentCall? call) {
@@ -170,6 +197,7 @@ class WatchingShares implements Watching, WatchHost {
   /// else.
   void callChanged() {
     _agreement?.callChanged();
+    terminals.callChanged();
     _connections();
     _show();
   }
@@ -313,7 +341,7 @@ class WatchingShares implements Watching, WatchHost {
     );
     // Without a picture there is nothing to put on the screen yet. One that is kept has to
     // go on coming in.
-    if (one.places.isNotEmpty ||
+    if (one.places.isNotEmpty && !_isOffScreen ||
         watch.isKept ||
         _receiverOf(watch)?.trackOf(watch) == null) {
       one.resting?.cancel();
@@ -383,10 +411,11 @@ class WatchingShares implements Watching, WatchHost {
 
   /// One that failed stays out until the app starts again.
   @override
-  Set<ShareFormat> playableFormats = ShareFormat.playedHere;
+  Set<ShareFormat> get playableFormats =>
+      ShareFormat.playedHere.difference(_failedFormats);
+  final _failedFormats = <ShareFormat>{};
   @override
-  void cannotPlay(ShareFormat format) =>
-      playableFormats = playableFormats.difference({format});
+  void cannotPlay(ShareFormat format) => _failedFormats.add(format);
   @override
   void send(Map<String, Object?> message) => _server?.send(message);
   @override
@@ -755,6 +784,8 @@ class WatchingShares implements Watching, WatchHost {
       volume: _volumes[one.userId] ?? 1,
       volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
+      isPausedBySharer:
+          watch != null && (_receiverOf(watch)?.isPaused(watch) ?? false),
     );
   }
 
@@ -776,6 +807,43 @@ class WatchingShares implements Watching, WatchHost {
           : server.isInCall(channelId, device.userId),
     );
   }
+}
+
+/// The same call and device, for terminals.
+class _TerminalHost implements TerminalHost {
+  _TerminalHost(this._shares);
+
+  final WatchingShares _shares;
+
+  @override
+  String? get callChannelId => _shares._call?.channelId;
+  @override
+  Future<void> prepare() => _shares.prepare();
+  @override
+  Future<TerminalSocket?> connect(String groupId) async =>
+      _shares._server?.connectTerminal(groupId);
+  @override
+  ShareDevice describe(String channelId, WatchDevice device) =>
+      _shares._describe(_shares._server!, channelId, device);
+  @override
+  Iterable<String> sharesOf(String channelId, String userId) =>
+      _shares._server?.terminalsOf(channelId, userId) ?? const [];
+  @override
+  List<int>? get serverKey => _shares.serverKey;
+  @override
+  String? keyInCall(String identity) => _shares.keyInCall(identity);
+  @override
+  CallDevice newDevice() => _shares.newDevice();
+  // A terminal has no picture.
+  @override
+  Set<ShareFormat> get playableFormats => const {};
+  @override
+  void cannotPlay(ShareFormat format) {}
+  @override
+  void send(Map<String, Object?> message) => _shares.send(message);
+  @override
+  WatchTrust trustOf(String userId, String deviceKey) =>
+      _shares.trustOf(userId, deviceKey);
 }
 
 /// A share that the person opened, until they close it.

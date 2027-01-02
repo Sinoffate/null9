@@ -7,6 +7,7 @@ import 'call_access.dart';
 import 'call_details.dart';
 import 'check_microphone.dart';
 import 'cameras.dart';
+import 'cover.dart';
 import 'microphone_trouble.dart';
 import 'night_voice.dart';
 import 'noise_removal.dart';
@@ -20,6 +21,7 @@ import 'voice_sound.dart';
 import 'watching.dart';
 import 'whispers.dart';
 
+export 'cover.dart' show Covering;
 export 'microphone_trouble.dart' show MicrophoneTrouble;
 
 /// Everything the app needs from a call.
@@ -133,6 +135,10 @@ abstract interface class CallService {
   /// for this call and later ones. What [setVolume] set counts on top. Whispers, sounds and
   /// channels for music are left alone.
   void setEvenVoices(bool isOn);
+
+  /// Whether something besides the screen has to know at once who is talking. Otherwise a
+  /// phone asks less often while its screen is off.
+  void setFollowsVoices(bool isOn);
 
   /// Whether to look for [CallState.microphoneTrouble], for this call and later ones. A
   /// closed microphone is never listened to for that, and nothing leaves this device.
@@ -253,6 +259,15 @@ abstract interface class CallService {
 
   Future<void> stopShare();
 
+  /// Shows viewers [cover] in place of what this person shares, or the screen again with
+  /// null. No new picture of the screen goes out from now on, but what is on its way still
+  /// arrives: [CallState.covering] says when viewers see nothing of it any more. The sound
+  /// of the computer stops too unless [Cover.keepsSound]. The microphone stays as it is.
+  ///
+  /// Every new share starts without a cover. Does nothing without a share, and for a
+  /// stream from OBS.
+  void cover(Cover? cover);
+
   /// Sets the server's limits, for this share and later ones.
   Future<void> limitShare(ShareLimits limits);
 
@@ -362,7 +377,10 @@ enum MicrophoneProblem {
     'Null9 may not use your microphone. Allow it in the system settings.',
   ),
 
-  missing('No microphone', 'No microphone is connected.');
+  missing('No microphone', 'No microphone is connected.'),
+
+  /// The big screen on a TV never opens one.
+  listens('You only listen', 'Null9 uses no microphone on a TV.');
 
   const MicrophoneProblem(this.short, this.message);
 
@@ -404,6 +422,7 @@ class CallState {
     this.isStreaming = false,
     this.shareEncoder,
     this.shareFormat,
+    this.covering = Covering.off,
     this.heardByViewers = const {},
     this.phone = const PhoneBreak(),
   });
@@ -418,6 +437,9 @@ class CallState {
 
   /// They can listen meanwhile, and are muted. They stay muted when it is over.
   final MicrophoneProblem? microphoneProblem;
+
+  /// Whether nobody offers this person to talk.
+  bool get isOnlyListening => microphoneProblem == MicrophoneProblem.listens;
 
   /// Why others may hear this person badly. Comes once in a call, and stays until
   /// [CallService.closeMicrophoneTrouble].
@@ -496,6 +518,9 @@ class CallState {
 
   /// What it goes out as. Null unless this person chose a newer format.
   final FormatInUse? shareFormat;
+
+  /// How far the cover is that [CallService.cover] asked for.
+  final Covering covering;
 
   /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
   /// their share. The media server says so.

@@ -4,6 +4,7 @@ import 'dart:io';
 import '../api/null9_api.dart';
 import '../call/keys/messages.dart';
 import 'direct_messages.dart';
+import 'history_files.dart';
 import 'line_sync.dart';
 import 'synced_direct.dart';
 
@@ -14,6 +15,14 @@ class HistoryCopies {
   HistoryCopies(this._direct);
 
   final SyncedDirect _direct;
+
+  /// What follows the messages.
+  late final files = HistoryFiles(
+    _direct,
+    onSent: (sessionId, files) =>
+        _show(_out, _copy(sessionId, DirectCopyState.sent, files: files)),
+    onTaken: _tookFiles,
+  );
 
   /// The devices that the person hasn't said yes or no about, also after a restart.
   Set<String> _offers = {};
@@ -33,9 +42,13 @@ class HistoryCopies {
     };
     return [
       ..._in.values,
-      ..._out.values,
+      for (final one in _out.values)
+        if (files.progress(one.sessionId) == null) one,
+      for (final id in files.sending) _sendingFiles(id),
       for (final id in _offers)
-        if (approved.contains(id) && !_out.containsKey(id))
+        if (approved.contains(id) &&
+            !_out.containsKey(id) &&
+            files.progress(id) == null)
           _copy(id, DirectCopyState.offered),
     ];
   }
@@ -45,6 +58,9 @@ class HistoryCopies {
     DirectCopyState state, {
     double? part,
     int messages = 0,
+    int files = 0,
+    int filesDone = 0,
+    bool isWaiting = false,
     String problem = '',
   }) => DirectCopy(
     sessionId: sessionId,
@@ -52,8 +68,40 @@ class HistoryCopies {
     state: state,
     part: part,
     messages: messages,
+    files: files,
+    filesDone: filesDone,
+    isWaiting: isWaiting,
     problem: problem,
   );
+
+  DirectCopy _sendingFiles(String sessionId) {
+    final progress = files.progress(sessionId)!;
+    return _copy(
+      sessionId,
+      DirectCopyState.sendingFiles,
+      part: progress.part,
+      files: progress.files,
+      filesDone: progress.done,
+      isWaiting: progress.isWaiting,
+    );
+  }
+
+  void _tookFiles(String sessionId, int files, {String? problem}) {
+    final before = _in[sessionId];
+    final all = files + (before?.files ?? 0);
+    _show(
+      _in,
+      _copy(
+        sessionId,
+        problem == null
+            ? DirectCopyState.received
+            : DirectCopyState.filesFailed,
+        messages: before?.messages ?? 0,
+        files: all,
+        problem: problem ?? '',
+      ),
+    );
+  }
 
   void _show(Map<String, DirectCopy> where, DirectCopy copy) {
     where[copy.sessionId] = copy;
@@ -80,6 +128,7 @@ class HistoryCopies {
   Future<void> open() async {
     final note = await _direct.store.note(name: _offersNote);
     _offers = {...?(note == null ? null : jsonDecode(note) as List)?.cast()};
+    await files.open();
   }
 
   Future<void> _keepOffers() => _direct.store.setNote(
@@ -99,7 +148,12 @@ class HistoryCopies {
     switch (copy.state) {
       case DirectCopyState.sending || DirectCopyState.receiving:
         return;
-      case DirectCopyState.received || DirectCopyState.failed:
+      case DirectCopyState.sendingFiles:
+        await files.stop(copy.sessionId);
+        _out.remove(copy.sessionId);
+      case DirectCopyState.received ||
+          DirectCopyState.failed ||
+          DirectCopyState.filesFailed:
         _in.remove(copy.sessionId);
       case DirectCopyState.offered || DirectCopyState.sent:
         _out.remove(copy.sessionId);
@@ -109,7 +163,7 @@ class HistoryCopies {
     _direct.chatChanged();
   }
 
-  Future<void> send(OwnDevice device) async {
+  Future<void> send(OwnDevice device, {required bool withFiles}) async {
     final id = device.sessionId;
     final own = _direct.ownLine?.id;
     if (own == null) throw ApiException.offline;
@@ -157,6 +211,7 @@ class HistoryCopies {
     _show(_out, _copy(id, DirectCopyState.sent));
     _direct.run(_direct.ownLine!.sync);
     if (_offers.remove(id)) await _keepOffers();
+    if (withFiles) await files.start(id);
   }
 
   /// Takes in what waits for this device. Every line should have been read before.

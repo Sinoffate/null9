@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../message_body/message_copying.dart';
 import '../screens/timeline_view.dart';
+import '../seasons/season_art.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
@@ -410,7 +411,9 @@ class ChatMessagesState extends State<ChatMessages>
     return Stack(
       children: [
         Positioned.fill(
-          child: SelectionArea(child: CopiedMessages(child: _list())),
+          child: SeasonBehind(
+            child: SelectionArea(child: CopiedMessages(child: _list())),
+          ),
         ),
         if (isAway)
           Positioned(

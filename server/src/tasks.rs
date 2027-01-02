@@ -13,6 +13,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    clubs,
     error::{Error, Result, invalid},
     events::{self, Event, Personal},
     extract::{Json, Path, Query, present},
@@ -255,6 +256,10 @@ pub async fn create(
                     "That message is not in this channel any more, or no person wrote it.",
                 ));
             };
+            // Everyone sees a task, and the talk is closed for some of them.
+            if clubs::is_in_talk(&mut tx, message_id).await? {
+                return Err(Error::Conflict("Tasks can't be made from the talks of a game club."));
+            }
             words.iter().any(|words| shares_text(&title, words))
         }
         None => false,

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/models.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/ranks.dart';
@@ -73,6 +74,8 @@ class _ThreadsViewState extends State<ThreadsView> {
         nameColour: palette.roleOnMain(
           _session.colourRoleOf(root.authorId)?.color,
         ),
+        isServer: root.kind == MessageKind.celebration && _session.triesLater,
+        news: _session.showsGameNews && !root.isDeleted ? root.news : null,
         time: root.createdAt,
         detail: 'in ${channel?.name ?? 'a channel that is gone'}',
         trailing: IconButton(

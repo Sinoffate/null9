@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../direct/direct_messages.dart';
 import '../screens/channel_list.dart' show CountBadge;
+import '../screens/menu_parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../welcome/server_menu.dart';
 import 'app_interface.dart';
 
 /// Stands above every interface, so that the way back never depends on one.
@@ -42,6 +44,8 @@ class InterfaceBar extends StatelessWidget {
         if (server.id != session.serverId) server,
     ];
     final name = session.server?.name ?? '';
+    // The other servers, and what this one says.
+    final actions = welcomeActions(context, session);
     final hasNews = others.any((server) => session.hasUnread(server.id));
     return Material(
       color: palette.bar,
@@ -57,7 +61,7 @@ class InterfaceBar extends StatelessWidget {
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: others.isEmpty
+                child: others.isEmpty && actions.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
@@ -81,6 +85,7 @@ class InterfaceBar extends StatelessWidget {
                                     : server.name,
                               ),
                             ),
+                          for (final action in actions) MenuRow.of(action),
                         ],
                         builder: (context, menu, _) => TextButton.icon(
                           style: style,

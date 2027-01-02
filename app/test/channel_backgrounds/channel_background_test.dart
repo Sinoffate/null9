@@ -11,6 +11,8 @@ import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/theme/backdrop.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/seasons/season.dart';
+import 'package:null9/seasons/season_art.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/theme_picture.dart';
 
@@ -112,6 +114,35 @@ void main() {
       ),
     );
     expect(shown(tester), isNull);
+  });
+
+  testDesktop('a season falls in front of it', (tester) async {
+    await open(tester, city);
+    // It only falls for people who want motion, and nothing settles then.
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    app.settings
+      ..setFirstDayOf(Season.snow, YearDay.read('01-01')!)
+      ..setLastDayOf(Season.snow, YearDay.read('12-31')!)
+      ..setSeason(Season.snow, isOn: true);
+    await tester.pump();
+    await tester.pump();
+    final snow = tester.widget<CustomPaint>(
+      find.descendant(
+        of: find.byType(ChannelBackgroundView),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is CustomPaint && widget.painter is SeasonPainter,
+        ),
+      ),
+    );
+    expect(shown(tester)!.scene, Scene.city);
+    expect(
+      (snow.painter! as SeasonPainter).colours,
+      Palette.of(app.settings.look)
+          .behind(scene: Scene.city)
+          .seasons[Season.snow],
+    );
+    app.settings.setSeason(Season.snow, isOn: false);
+    await tester.pumpAndSettle();
   });
 
   testDesktop('a picture is checked, and then shows', (tester) async {
@@ -322,7 +353,7 @@ void main() {
 
   test('text stays readable on any of them, in every theme', () {
     for (final look in Look.readyMade) {
-      final own = Palette.of(look);
+      final own = Palette.of(look, hasSeasons: true);
       for (final changed in [
         for (final scene in Scene.values)
           if (scene != Scene.none) own.behind(scene: scene),
@@ -330,8 +361,20 @@ void main() {
       ]) {
         expect(changed.main, own.main);
         expect(changed.list, own.list);
-        for (final back in [changed.art, changed.artAccent]) {
-          for (final front in [changed.text, changed.muted, changed.danger]) {
+        final fronts = [
+          changed.text,
+          changed.muted,
+          changed.warning,
+          changed.danger,
+          for (final role in const [0xFF2255CC, 0xFF22AA66, 0xFFCC3377])
+            changed.roleOnMain(Color(role))!,
+        ];
+        for (final back in [
+          changed.art,
+          changed.artAccent,
+          for (final colours in changed.seasons.values) ...colours,
+        ]) {
+          for (final front in fronts) {
             expect(contrast(front, back), greaterThanOrEqualTo(4.5));
           }
         }

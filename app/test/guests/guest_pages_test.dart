@@ -126,6 +126,34 @@ void main() {
     expect(it.guestApi.log, isEmpty);
   });
 
+  testDesktop('a guest can watch a terminal of the call', (tester) async {
+    await it.open(tester);
+    await toCall(tester);
+    final watching = it.calls.watching;
+    watching.terminalHost
+      ..callChannelId = 'workshop'
+      ..terminals['ann'] = ['g'];
+    people({
+      'ann': {
+        ...ann,
+        'terminals': ['g'],
+      },
+    });
+    watching.terminals.sharesChanged();
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel("Watch Ann's terminal"));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Terminal of Ann'), findsOne);
+    expect(watching.terminals.watched.single.userId, 'ann');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    expect(find.text('Terminal of Ann'), findsNothing);
+    watching.terminals.reset();
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   testDesktop('without the switch for later features, it does nothing', (
     tester,
   ) async {
@@ -280,6 +308,14 @@ void main() {
     }
     await tapOn(tester, find.text('Unmute'));
     expect(it.calls.state.value.isMuted, isFalse);
+  });
+
+  testDesktop('a guest has no activities', (tester) async {
+    it.isSignedIn = false;
+    await it.open(tester);
+    await toCall(tester);
+    expect(find.text('Leave'), findsOne);
+    expect(find.text('Activities'), findsNothing);
   });
 
   testDesktop('a guest whose host is muted is not told why', (tester) async {

@@ -705,6 +705,29 @@ void main() {
       expect(camera.size, const VideoDimensions(640, 360));
     });
 
+    testCameras('rest while the app is off the screen', (tester) async {
+      final (ann, ben) = (_Theirs(), _Theirs());
+      room
+        ..add('ann', ann)
+        ..add('ben', ben);
+      await show(tester, ['ann']);
+      cameras.refresh();
+      expect((ann.isResting, ben.subscribed), (false, false));
+      cameras.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(ann.isResting, isFalse);
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(ann.isResting, isTrue);
+      expect(cameras.mayOpen(ann), isFalse);
+      // Coming back wakes only what is in sight.
+      cameras
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect((ann.isResting, ben.subscribed), (false, false));
+      expect(cameras.mayOpen(ann), isTrue);
+    });
+
     testCameras('show nothing before their encryption works', (tester) async {
       final camera = _Theirs();
       room.add('ann', camera);

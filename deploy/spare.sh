@@ -320,7 +320,7 @@ renew() {
 # already.
 finish_new_key() {
     if [ ! -s secrets/new-two-factor-key ] && [ ! -s secrets/new-spare-key ]; then return 0; fi
-    dc stop server > /dev/null 2>&1
+    stop server || fail "the server did not stop"
     for key in two-factor-key:reseal-two-factor spare-key:sign-record-again; do
         new=secrets/new-${key%:*}
         [ -s "$new" ] || continue

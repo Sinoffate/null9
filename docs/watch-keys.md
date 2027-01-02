@@ -254,6 +254,8 @@ Someone who is not in the call connects to the channel's room as
   back: on another page, or scrolled out of sight. Its sound goes on, and the viewer stays in
   the group and on the list. Coming back takes one key frame from the sharer.
   A share whose last seconds are kept for clips goes on coming in.
+- On a phone, the same goes for every picture while the app can't be seen: with the screen off, or behind
+  another app. A small picture over other apps is still seen.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
@@ -293,8 +295,13 @@ then neither watch nor join until they are let back in, or the call is over.
 
 Every app plays H.264 and VP8. Newer formats need more, so an app that asks to watch says which
 of them it can play. The apps for Windows and Linux play AV1
-([#536](https://github.com/Sinoffate/null9/issues/536)), and Android does not. No app says or
-sends H.265 yet ([#508](https://github.com/Sinoffate/null9/issues/508)).
+([#536](https://github.com/Sinoffate/null9/issues/536)), and Android does not. Only an app for
+Windows plays H.265 ([#508](https://github.com/Sinoffate/null9/issues/508)), and only if its
+graphics card does. It starts the program that decodes once to see, and says so only while
+"Decode streams on the graphics card" and "Try what comes after 0.5.0" are on. The second one is
+needed until the program is signed ([#570](https://github.com/Sinoffate/null9/issues/570)), because
+virus protection may block it. When either goes off, every share that it watches asks again without
+H.265 at once.
 
 - The person who shares chooses the format. The picture goes out as H.264 while anyone who
   watches, or was just let in, did not name that format. That change comes at once.

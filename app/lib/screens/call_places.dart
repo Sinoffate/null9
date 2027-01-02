@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../hotkeys/hotkeys.dart';
 import '../big_screen/pick.dart';
 import '../guests/other_call.dart';
 import '../places/people_places.dart';
 import '../recording/recordings.dart';
+import '../run_timer/open_run.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -28,12 +30,15 @@ class CallPlaces extends InheritedWidget {
     required this.settings,
     this.people,
     required this.sleepTimer,
+    required this.openRun,
+    required this.hotkeys,
     required this.openCall,
     required this.openVerified,
     required this.openSound,
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.watchTerminal,
     required this.table,
     required this.openTable,
     required this.openEvent,
@@ -48,6 +53,12 @@ class CallPlaces extends InheritedWidget {
   final Recordings recordings;
   final Settings settings;
   final SleepTimer sleepTimer;
+
+  /// The run timer of this person. Null for a guest, who has none.
+  final OpenRun? openRun;
+
+  /// Null where the system has none, as on a phone.
+  final Hotkeys? hotkeys;
 
   /// Where this person hears the others from. Null where they can't choose it, such as for
   /// a guest.
@@ -73,6 +84,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows a stream with its chat.
   final void Function(String streamId) openStream;
+
+  /// Shows the terminal that someone shows in the call, and starts to watch it if needed.
+  final void Function(String channelId, String userId) watchTerminal;
 
   /// Shows an event on the server on screen.
   final void Function(String eventId) openEvent;
@@ -112,6 +126,8 @@ class CallPlaces extends InheritedWidget {
     settings: settings,
     people: people,
     sleepTimer: sleepTimer,
+    openRun: openRun,
+    hotkeys: hotkeys,
     table: table,
     guestCall: guestCall,
     openCall: () => leave(openCall),
@@ -121,10 +137,16 @@ class CallPlaces extends InheritedWidget {
     watch: (channelId, userId) => leave(() => watch(channelId, userId)),
     openWatched: () => leave(openWatched),
     openStream: (id) => leave(() => openStream(id)),
+    watchTerminal: (channelId, userId) =>
+        leave(() => watchTerminal(channelId, userId)),
     openEvent: (id) => leave(() => openEvent(id)),
     openSummary: (summary) => leave(() => openSummary(summary)),
     child: child,
   );
+
+  /// The same places for [child], which stands in another window.
+  CallPlaces around(Widget child) =>
+      above(sheet: sheet, leave: (open) => open(), child: child);
 
   @override
   bool updateShouldNotify(CallPlaces old) => session != old.session;

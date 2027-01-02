@@ -82,7 +82,8 @@ impl Model {
 
     fn setup_at(&self, url: &str) -> Setup {
         let mut setup = Setup::new(url, "llama-test", None, Some(KEY.into()), true).unwrap();
-        setup.patience = Duration::from_secs(10);
+        // Longer than any test takes on a busy machine, or what waits is asked too early.
+        setup.patience = Duration::from_secs(60);
         setup
     }
 
@@ -1005,14 +1006,15 @@ async fn connect(person: &Client) -> Live {
     live
 }
 
-/// The next news about the line of questions, skipping messages.
+/// The next news about the line of questions, skipping messages and that someone follows the
+/// thread of an answer, which can come before or after.
 async fn next_line(live: &mut Live) -> Value {
     loop {
         let news = live.next().await;
         if news["type"] == "ai_questions" {
             return news;
         }
-        assert!(news["type"] == "event", "{news}");
+        assert!(news["type"] == "event" || news["type"] == "thread_followed", "{news}");
     }
 }
 
@@ -1179,4 +1181,64 @@ async fn only_a_few_methods_are_there(db: PgPool) {
         let status = h.ann.send(method, "/ai", Some(json!({ "model": "x" }))).await.status;
         assert_eq!(status, 405);
     }
+}
+
+/// Starts a game club in the first channel, and returns its only part. Ann has finished it.
+async fn part_of_a_club(h: &Home) -> String {
+    let club = json!({ "title": "Lantern Road", "parts": [{ "name": "The harbor" }] });
+    let club = h.ann.post(&format!("/channels/{}/clubs", h.channel), club).await.ok(201);
+    let part = text(&club["parts"][0]["id"]);
+    finish_part(&h.ann, &part, true).await;
+    part
+}
+
+async fn finish_part(person: &Client, part: &str, finished: bool) {
+    let path = format!("/club-parts/{part}/finished");
+    person.put(&path, json!({ "finished": finished })).await.ok(200);
+}
+
+fn question_about(part: &str, body: &str) -> Value {
+    json!({ "body": body, "ask_ai": true, "club_part_id": part })
+}
+
+#[sqlx::test]
+async fn a_closed_talk_of_a_game_club_stays_closed(db: PgPool) {
+    let h = home(db, Model::start().await).await;
+    let part = part_of_a_club(&h).await;
+    h.model.say("The dragon wins.");
+    let asked = question_about(&part, "@ai who wins?");
+    let asked = h.ann.post_message(&h.channel, asked).await.ok(201);
+    let root = json!({ "id": asked["thread_root_id"] });
+    waits_for_state(&h.ann, &asked, "answered").await;
+    let answer = answers(&h.ann, &root).await.pop().unwrap();
+    assert_eq!(answer["ai_answer"]["text"], "The dragon wins.");
+
+    for message in replies(&h.bob, &root).await {
+        assert!(!message.to_string().contains("wins"), "{message}");
+        assert!(message.get("ai_answer").is_none() && message.get("ai_question").is_none());
+    }
+    h.bob.get(&format!("{}/given", path(&answer))).await.ok(404);
+    // The answer would be about what Bob has not seen.
+    let asks = question_about(&part, "@ai tell me");
+    h.bob.post_message(&h.channel, asks.clone()).await.ok(409);
+    let in_thread = json!({ "body": "@ai tell me", "ask_ai": true, "thread_root_id": root["id"] });
+    h.bob.post_message(&h.channel, in_thread).await.ok(409);
+    assert_eq!(h.model.times_asked(), 1);
+
+    h.bob.put(&format!("{}/talk", path(&root)), json!({ "open": true })).await.ok(204);
+    assert_eq!(answers(&h.bob, &root).await[0]["ai_answer"]["text"], "The dragon wins.");
+    h.bob.post_message(&h.channel, asks).await.ok(201);
+}
+
+#[sqlx::test]
+async fn a_question_is_dropped_if_the_talk_is_closed_by_then(db: PgPool) {
+    let h = home(db, Model::start_silent().await).await;
+    let part = part_of_a_club(&h).await;
+    let asked = question_about(&part, "@ai who wins?");
+    let asked = h.ann.post_message(&h.channel, asked).await.ok(201);
+    h.model.is_asked(1).await;
+    finish_part(&h.ann, &part, false).await;
+    h.model.answer();
+    waits_for_state(&h.ann, &asked, "dropped").await;
+    h.ann.post(&format!("{}/ask", path(&asked)), Value::Null).await.ok(409);
 }

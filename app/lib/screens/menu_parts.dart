@@ -10,6 +10,7 @@ class MenuAction {
     this.onPressed, {
     String? spoken,
     this.typed,
+    this.sign,
   }) : spoken = spoken ?? text;
 
   final IconData icon;
@@ -19,6 +20,9 @@ class MenuAction {
 
   /// The same where no menu says what it is about, as screen readers offer it.
   final String spoken;
+
+  /// A word at the end of the line, such as "New".
+  final String? sign;
   final VoidCallback onPressed;
 
   /// What someone can type to do the same.
@@ -33,6 +37,7 @@ class MenuRow extends StatelessWidget {
     required this.text,
     required this.onPressed,
     this.typed,
+    this.sign,
     this.isHarmful = false,
     this.overflowAxis = Axis.horizontal,
   });
@@ -46,10 +51,14 @@ class MenuRow extends StatelessWidget {
   }) : typed = action.typed,
        icon = action.icon,
        text = action.text,
+       sign = action.sign,
        onPressed = onPressed ?? action.onPressed;
 
   final IconData icon;
   final String text;
+
+  /// As in [MenuAction].
+  final String? sign;
   final VoidCallback? onPressed;
 
   /// What someone can type to do the same.
@@ -74,12 +83,20 @@ class MenuRow extends StatelessWidget {
           : null,
       overflowAxis: overflowAxis,
       leadingIcon: Icon(icon),
-      trailingIcon: switch (typed) {
-        final typed? => Text(
+      trailingIcon: switch ((sign, typed)) {
+        (final sign?, _) => Text(
+          sign,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: context.palette.warning,
+          ),
+        ),
+        (_, final typed?) => Text(
           typed,
           style: TextStyle(fontSize: 13, color: context.palette.muted),
         ),
-        null => null,
+        _ => null,
       },
       onPressed: onPressed,
       child: Text(text),

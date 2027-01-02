@@ -1,6 +1,6 @@
-"""Tests for version.py, sign.py, test_builds.py, make_test_keys.py and fdroid_list.py, with throwaway keys and a stand-in for GitHub.
+"""Tests for version.py, sign.py, test_builds.py, make_test_keys.py, small_android.py and fdroid_list.py, with throwaway keys and a stand-in for GitHub.
 
-Run with the folder that holds the four built files: python3 -I release/test_release.py built
+Run with the folder that holds the five built files: python3 -I release/test_release.py built
 """
 
 import base64
@@ -34,7 +34,7 @@ MIDDLE = "b" * 40
 PASSWORD = "only for this test"
 FILES = (
     "null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk",
-    "null9-server-linux-x64.tar.gz",
+    "null9-android-arm64.apk", "null9-server-linux-x64.tar.gz",
 )
 
 FAKE_GH = '''#!/usr/bin/env python3
@@ -246,11 +246,12 @@ class SignTest(unittest.TestCase):
             content = (self.draft / file["name"]).read_bytes()
             self.assertEqual(file["size"], len(content))
             self.assertEqual(file["sha256"], hashlib.sha256(content).hexdigest())
-        shown = subprocess.run(
-            ["apksigner", "verify", "--print-certs", self.draft / "null9-android.apk"],
-            check=True, capture_output=True, text=True,
-        ).stdout
-        self.assertIn((self.keys / "android.sha256").read_text().strip(), shown)
+        for name in ("null9-android.apk", "null9-android-arm64.apk"):
+            shown = subprocess.run(
+                ["apksigner", "verify", "--print-certs", self.draft / name],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            self.assertIn((self.keys / "android.sha256").read_text().strip(), shown)
         self.assertEqual(
             json.loads((self.keys / "last-signed.json").read_text()),
             {"version": TAG, "commit": COMMIT},
@@ -554,16 +555,27 @@ sys.exit(done)
         subprocess.run(
             ["minisign", "-V", "-p", self.home / "repo/app/release-keys/test.pub", "-m",
              out / "null9-update.json"], check=True, capture_output=True)
-        shown = subprocess.run(
-            ["apksigner", "verify", "--print-certs", out / "null9-android.apk"],
-            check=True, capture_output=True, text=True).stdout
-        self.assertIn("CN=Null9 test", shown)
+        self.assertEqual([file["name"] for file in listed["files"]], list(FILES))
+        for name in ("null9-android.apk", "null9-android-arm64.apk"):
+            shown = subprocess.run(
+                ["apksigner", "verify", "--print-certs", out / name],
+                check=True, capture_output=True, text=True).stdout
+            self.assertIn("CN=Null9 test", shown)
         (create,) = self.calls("release", "create")
         self.assertIn("--prerelease", create)
         self.assertEqual(create[2], "0.3.0-test.10")
         # Only the oldest test version goes, and nothing with another name or mark.
         self.assertEqual([call[2] for call in self.calls("release", "delete")], ["0.3.0-test.5"])
         self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+
+    def test_publishes_nothing_while_a_file_is_missing(self):
+        secret = self.make_keys()
+        for name in FILES:
+            file = self.built / name
+            away = file.rename(self.home / name)
+            self.assertNotEqual(self.publish(1, [], **secret).returncode, 0, name)
+            away.rename(file)
+        self.assertEqual(self.calls("release"), [])
 
     def test_never_publishes_an_older_one(self):
         secret = self.make_keys()
@@ -669,6 +681,59 @@ sys.exit(done)
         self.assertIsNone(test_builds.TEST.fullmatch("0.3.0"))
 
 
+class SmallAndroidTest(unittest.TestCase):
+    """The file for most phones is the large one without what other processors need."""
+
+    large, small = "null9-android.apk", "null9-android-arm64.apk"
+
+    def contents(self, name):
+        with zipfile.ZipFile(BUILT / name) as file:
+            return {entry.filename: entry.CRC for entry in file.infolist()
+                    if not entry.filename.startswith("META-INF/")}
+
+    def test_holds_the_same_app_for_one_processor(self):
+        large, small = self.contents(self.large), self.contents(self.small)
+        self.assertEqual(
+            {name.split("/")[1] for name in small if name.startswith("lib/")}, {"arm64-v8a"})
+        self.assertEqual(small, {
+            name: content for name, content in large.items()
+            if not name.startswith("lib/") or name.startswith("lib/arm64-v8a/")})
+        self.assertLess((BUILT / self.small).stat().st_size, (BUILT / self.large).stat().st_size / 2)
+
+    def test_can_be_installed(self):
+        """Android refuses a file whose list of contents is packed or starts at an odd place."""
+        with zipfile.ZipFile(BUILT / self.small) as file, open(BUILT / self.small, "rb") as raw:
+            self.assertEqual(file.getinfo("resources.arsc").compress_type, zipfile.ZIP_STORED)
+            for entry in file.infolist():
+                if entry.compress_type == zipfile.ZIP_STORED and not entry.is_dir():
+                    raw.seek(entry.header_offset + 26)
+                    start = entry.header_offset + 30 + sum(
+                        int.from_bytes(raw.read(2), "little") for _ in range(2))
+                    self.assertEqual(start % 4, 0, entry.filename)
+
+    def test_has_the_same_version(self):
+        """Otherwise Android would refuse to go from one to the other."""
+        def about(name):
+            shown = subprocess.run(
+                ["aapt", "dump", "badging", BUILT / name],
+                check=True, capture_output=True, text=True).stdout
+            return shown.splitlines()[0]
+        self.assertIn("versionCode='", about(self.small))
+        self.assertEqual(about(self.small), about(self.large))
+
+    def test_refuses_a_file_without_that_processor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "app.apk"
+            with zipfile.ZipFile(file, "w") as other:
+                other.writestr("lib/x86_64/libapp.so", "x")
+            done = subprocess.run(
+                [sys.executable, "-I", HERE / "small_android.py", file, Path(folder) / "small.apk"],
+                capture_output=True, text=True)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("arm64-v8a", done.stderr)
+            self.assertFalse((Path(folder) / "small.apk").exists())
+
+
 class FdroidTest(WithTestKeys):
     """Makes the key as the owner does, publishes a version, and makes the list from it."""
 
@@ -749,7 +814,12 @@ test_builds.sign_files(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
         index = json.loads(index)
         self.assertEqual(index["repo"]["name"]["en-US"], "Null9 test versions")
         self.assertIn("less protected", index["repo"]["description"]["en-US"])
-        ((digest, version),) = index["packages"]["io.github.sinoffate.null9"]["versions"].items()
+        listed = index["packages"]["io.github.sinoffate.null9"]
+        shown = subprocess.run(
+            ["aapt", "dump", "badging", self.released / "null9-android.apk"],
+            check=True, capture_output=True, text=True).stdout
+        self.assertIn(f"application-label:'{listed['metadata']['name']['en-US']}'\n", shown)
+        ((digest, version),) = listed["versions"].items()
         app = (self.released / "null9-android.apk").read_bytes()
         self.assertEqual(digest, hashlib.sha256(app).hexdigest())
         self.assertEqual((repo / version["file"]["name"].lstrip("/")).read_bytes(), app)
@@ -808,7 +878,7 @@ class FdroidGuideTest(unittest.TestCase):
         fingerprint = (HERE / "fdroid-test.sha256").read_text().strip().upper()
         guide = (HERE.parent / "docs/installing.md").read_text()
         self.assertIn(f"{fdroid_list.ADDRESS}?fingerprint={fingerprint}", guide)
-        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("Comparethefingerprint")[1])
+        self.assertIn(fingerprint, re.sub(r"\s", "", guide).split("fingerprintis")[1])
 
 
 class VersionTest(unittest.TestCase):
@@ -845,6 +915,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         BUILT = Path(folder)
         for file in FILES:
-            source = "app-release.apk" if file.endswith(".apk") else file
+            source = "app-release.apk" if file == sign.ANDROID else file
             shutil.copy(given / source, BUILT / file)
         unittest.main(verbosity=2)

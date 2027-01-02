@@ -13,8 +13,11 @@ import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'big_screen/big_start.dart';
 import 'big_screen/pads.dart';
+import 'call/microphone_access.dart';
+import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
+import 'call/placed_tracks.dart';
 import 'call/share_part.dart';
 import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
@@ -29,6 +32,7 @@ import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
+import 'debug_log/card_pictures.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
@@ -49,6 +53,7 @@ import 'read_aloud/read_aloud.dart';
 import 'requests/seerr_accounts.dart';
 import 'screens/null9.dart';
 import 'screens/title_bar.dart';
+import 'seasons/power_saving.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/join_sounds.dart';
@@ -97,6 +102,13 @@ Future<void> main(List<String> arguments) async {
       ], await rootBundle.loadString('fonts/$file.txt'));
     }
   });
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks([
+        'WebView2',
+      ], await rootBundle.loadString('youtube/WebView2-LICENSE.txt'));
+    });
+  }
   SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
@@ -114,11 +126,14 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  settings.isTv = await isTv();
   final asksForBigScreen = startBigScreen(
     settings,
     isGamingMode: isSteamGamingMode(),
   );
   CardDecoding.here?.follow(settings);
+  await PlacedTracks.follow(settings);
+  CardPictures.here?.follow(debugLog);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
   await frame?.follow(
@@ -153,13 +168,30 @@ Future<void> main(List<String> arguments) async {
       final use => use?.title ?? id,
     },
   );
-  final calls = LiveKitCallService(sharePart: SharePart.installed());
+  bool onlyListens() => chosenInterface(settings)?.isBigScreen ?? false;
+  // Everything that opens a microphone asks this one.
+  final tvMicrophone = settings.isTv
+      ? TvMicrophoneAccess(onlyListens: onlyListens)
+      : null;
+  final calls = LiveKitCallService(
+    sharePart: SharePart.installed(),
+    microphoneAccess: tvMicrophone,
+  );
+  if (settings.isTv) {
+    var didOnlyListen = onlyListens();
+    settings.addListener(() {
+      if (onlyListens() == didOnlyListen) return;
+      didOnlyListen = !didOnlyListen;
+      // Someone may talk in a call now.
+      calls.lookAtMicrophone();
+    });
+  }
   CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
     watcher: keys?.talk,
-    test: LoopbackMicrophoneTest(),
-    recorder: MicrophoneRecorder(calls),
+    test: LoopbackMicrophoneTest(access: tvMicrophone),
+    recorder: MicrophoneRecorder(calls, access: tvMicrophone),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
@@ -175,6 +207,7 @@ Future<void> main(List<String> arguments) async {
     player: tones,
     headsetPlayer:
         tones ?? TonePlayer(SoundPlayer.forJoinSounds(), const OwnSounds()),
+    playOnPhone: phone == null ? null : playOnPhone,
     joinSounds: JoinSounds(
       player: SoundPlayer.forJoinSounds(),
       soundOf: (userId) => app.session?.joinSoundOf(userId),
@@ -219,6 +252,7 @@ Future<void> main(List<String> arguments) async {
     connectLive: connectLive,
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
+    sectionDrafts: SystemSecret.sectionDrafts(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
@@ -259,6 +293,7 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    playTimerSound: sounds.timer,
     sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
@@ -273,6 +308,9 @@ Future<void> main(List<String> arguments) async {
             hotkeys: hotkeys,
             switchesKeys: KeySystem.current != KeySystem.wayland,
           ),
+    powerSaving: defaultTargetPlatform == TargetPlatform.android
+        ? phonePowerSaving()
+        : null,
     programs: defaultTargetPlatform == TargetPlatform.android
         ? null
         : Programs(settings, door: ProgramDoor.forThisSystem()),
@@ -297,7 +335,6 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
-  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -317,7 +354,6 @@ Future<void> main(List<String> arguments) async {
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       pads: pads,
       asksForBigScreen: asksForBigScreen,
-      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {

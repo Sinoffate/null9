@@ -16,6 +16,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/times/moment.dart';
+import 'package:null9/game_news/game_news.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -83,8 +84,19 @@ void main() {
     'message': messageJson(message, createdAt: DateTime.now()),
   });
 
-  Future<Message> arrive(String body, {String? root, NewPoll? poll}) async {
-    final message = api.post('releases', body, root: root, poll: poll);
+  Future<Message> arrive(
+    String body, {
+    String? root,
+    NewPoll? poll,
+    GamePost? news,
+  }) async {
+    final message = api.post(
+      'releases',
+      body,
+      root: root,
+      poll: poll,
+      news: news,
+    );
     push(message);
     await pumpEventQueue();
     return message;
@@ -340,6 +352,23 @@ void main() {
       poll: (answers: ['Now', 'Later'], several: false, minutes: 60),
     );
     expect(system.visible.values.single.body, 'When, @Ann?');
+  });
+
+  test('news of a game comes to those who want every message', () async {
+    await connect();
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: 'For <@ann> **now**',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    await arrive('News about a game: x', news: news);
+    expect(system.visible, isEmpty);
+    await notifications.store.setChannel('releases', NotifyLevel.all);
+    await arrive('News about a game: x', news: news);
+    final notice = system.visible.values.single;
+    expect(notice.title, 'Game news · #releases · nullHybrid');
+    expect(notice.body, 'Rust: For <@ann> **now**');
   });
 
   test('a mention is shown with names, and cleared once it is read', () async {

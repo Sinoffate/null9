@@ -16,6 +16,7 @@
 #include "win32_window.h"
 #include "window_frame.h"
 #include "window_memory.h"
+#include "youtube_window.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -47,6 +48,9 @@ class FlutterWindow : public Win32Window {
 
   // Must be gone before the engine is, too.
   std::unique_ptr<HeadsetButtons> headset_buttons_;
+
+  // Where people watch videos together.
+  std::unique_ptr<YoutubeWindow> youtube_;
 
   WindowMemory memory_;
   EdgeWindow edge_{memory_};

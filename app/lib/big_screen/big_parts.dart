@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
+import 'big_screen.dart';
 import 'big_shell.dart';
 import 'pick.dart';
 
@@ -107,16 +108,21 @@ class BigCard extends StatelessWidget {
     required this.title,
     required this.children,
     this.about,
+    this.isAtTop = false,
   });
 
   final String title;
   final String? about;
   final List<Widget> children;
 
+  /// For typing, because the keyboard of a TV covers the lower half.
+  final bool isAtTop;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Center(
+    return Align(
+      alignment: isAtTop ? Alignment.topCenter : Alignment.center,
       child: Container(
         margin: const EdgeInsets.only(
           left: BigShell.edge,
@@ -162,9 +168,10 @@ Future<bool> askForNormalView(BuildContext context) async =>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('This needs the normal view'),
-        content: const Text(
+        content: Text(
           'It is made for a mouse and a keyboard. Your call goes on, and '
-          '"back" on the gamepad leads here again.',
+          '${BigScreen.maybeOf(context)?.hasRemote ?? false ? '"Back"' : '"back" on the gamepad'} '
+          'leads here again.',
         ),
         actions: [
           OutlinedButton(

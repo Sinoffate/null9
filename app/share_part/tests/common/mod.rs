@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions};
 use livekit::e2ee::{E2eeOptions, EncryptionType};
 use livekit::prelude::*;
+use livekit::track::VideoQuality;
 use livekit::webrtc::audio_stream::native::NativeAudioStream;
 use livekit::webrtc::prelude::*;
 use livekit::webrtc::stats::RtcStats;
@@ -160,6 +161,11 @@ pub fn limits(height: u32) -> Value {
     json!({ "frame_rate": 30, "height": height, "kbps": 2000 })
 }
 
+/// The picture as it is, and one of half that size.
+pub fn two_sizes() -> Value {
+    json!({ "frame_rate": 30, "height": 360, "kbps": 2000, "light": { "height": 180, "kbps": 500 } })
+}
+
 /// A small picture of what is shared.
 pub struct Preview {
     pub width: u32,
@@ -279,7 +285,12 @@ impl App {
     }
 
     pub fn join_with_card(&mut self, room: &str) {
-        self.say_what();
+        self.join_with_limits(room, limits(180));
+    }
+
+    /// The same with other limits.
+    pub fn join_with_limits(&mut self, room: &str, limits: Value) {
+        self.say(json!({ "start": { "name": NAME, "cursor": true, "limits": limits } }));
         self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
         self.join(room);
@@ -336,6 +347,21 @@ impl App {
         self.has_answered = true;
         self.reports.retain(|report| *report != done);
         true
+    }
+
+    /// Covers the share with a picture of one color, on another one. Waits until it is covered.
+    pub fn cover_with_picture(&mut self, [on, color]: [[u8; 3]; 2], (width, height): (u32, u32)) {
+        self.write(json!({ "cover":
+            { "color": on, "picture": { "width": width, "height": height } } }));
+        self.write_pixels(color, (width, height));
+        self.expect(json!({ "is": "covered" }));
+    }
+
+    /// Writes the picture that belongs to the last command, and waits until that is done.
+    pub fn write_pixels(&mut self, [red, green, blue]: [u8; 3], (width, height): (u32, u32)) {
+        let pixels = [red, green, blue, 0].repeat((width * height) as usize);
+        self.to_part.as_mut().unwrap().write_all(&pixels).unwrap();
+        self.expect(json!({ "is": "done", "n": self.n }));
     }
 
     pub fn write(&mut self, command: Value) {
@@ -545,6 +571,29 @@ impl Viewer {
                 self.subscribe_again().await;
                 self.wrong.store(noise, Relaxed);
             }
+        }
+    }
+
+    /// Asks for one of two sizes.
+    pub fn ask_for(&self, quality: VideoQuality) {
+        let people = self.room.remote_participants();
+        for publication in people.values().flat_map(|person| person.track_publications()) {
+            publication.1.set_video_quality(quality);
+        }
+    }
+
+    /// The same, and waits until pictures with this many lines arrive.
+    pub async fn wants(&self, quality: VideoQuality, height: u32) {
+        self.ask_for(quality);
+        self.gets(height).await;
+    }
+
+    /// Waits until pictures with this many lines arrive.
+    pub async fn gets(&self, height: u32) {
+        let start = Instant::now();
+        while self.size.load(Relaxed) != height {
+            assert!(start.elapsed() < Duration::from_secs(8), "no pictures of {height} lines");
+            sleep(Duration::from_millis(20)).await;
         }
     }
 

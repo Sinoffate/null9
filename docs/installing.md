@@ -15,6 +15,10 @@ only [test versions](#test-versions), marked as pre-releases. The newest is at t
 Windows may warn about an unknown publisher, because we have no paid certificate. Check
 the download first, as described below, then choose **More info** and **Run anyway**.
 
+On Android, `null9-android-arm64.apk` is the same app in a third of the size. It fits nearly every
+phone, and the app takes it by itself when it updates. If Android says that it can't be installed,
+use `null9-android.apk`, which fits all of them.
+
 ## Test versions
 
 Test versions have the newest changes, and their faults. To get them, turn on **Get test
@@ -43,15 +47,16 @@ list, which is not part of F-Droid's.
    https://sinoffate.github.io/null9/fdroid/repo?fingerprint=B6ADBF8BBD9E48E52591DF96C23A5E975FCE4246051233B0831766013A2C88DF
    ```
 
-3. Compare the fingerprint that F-Droid shows with this one, before you add the list:
+3. Press **Add repository**. F-Droid checks the list against the fingerprint in the address. If you typed
+   the address without it, compare what F-Droid shows for the list later. The right fingerprint is:
 
    ```text
    B6AD BF8B BD9E 48E5 2591 DF96 C23A 5E97
    5FCE 4246 0512 33B0 8317 6601 3A2C 88DF
    ```
 
-4. Look for Null9 in F-Droid and install it. If you have a test version already, F-Droid updates it, and you
-   stay signed in.
+4. Look for Null9 in F-Droid and install it. If you have a test version already, press **Update** there
+   once, and you stay signed in.
 
 F-Droid then also updates Null9, and Null9's own Updates page leaves it to F-Droid. F-Droid looks
 for new versions every few hours. To go back to updates in the app, install the file from the releases page by
@@ -90,8 +95,10 @@ lists them for each brand.
 
 ## On an Android TV
 
-The Android file also works on a TV, or a box for one, with Android 7 or newer. For now it shows
-the normal view, moved through with the remote. A view made for the couch comes later.
+The Android file also works on a TV, or a box for one, with Android 7 or newer. It shows
+the normal view, moved through with the remote. Test versions also have a view made for the couch. Turn on
+"Try what comes after 0.5.0" under **Settings > Updates**, and start Null9 again. There you only listen, and Null9 never
+asks for a microphone.
 
 1. Install **Downloader** by AFTVnews from the TV's Play Store, and open it.
 2. Go to `github.com/Sinoffate/null9/releases`, and choose `null9-android.apk` under the newest

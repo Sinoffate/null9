@@ -141,6 +141,22 @@ void main() {
     expect(app.app.openRun.timer!.phase, RunPhase.finished);
   });
 
+  testDesktop('the run timer hears them without a call too', (tester) async {
+    await open(tester);
+    await app.app.hotkeys!.change(
+      app.app.hotkeys!.choices.having(
+        RunHotkey.split,
+        const Hotkey(HoldKey.f10),
+      ),
+    );
+    app.app.openRun.open(Run(id: 'a', name: 'Lantern Road'));
+    await tester.pumpAndSettle();
+    expect(watcher.watching, contains(RunHotkey.split.id));
+    watcher.press(RunHotkey.split.id);
+    await tester.pumpAndSettle();
+    expect(app.app.openRun.timer!.phase, RunPhase.running);
+  });
+
   testDesktop('raise a hand and start a break with a game in front', (
     tester,
   ) async {
