@@ -1889,14 +1889,14 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/copy?since=&until=&largest=` | | `save_copies` |
 | `POST /channels/{channel}/copy` | `nonce` | `save_copies` |
 | `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | See [Photo wall](#photo-wall) |
-| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `POST /messages/{message}/previews` | `url`, `title`, `description`?, `picture`? in base64 | Being the author, and `send_messages` |
 | `DELETE /messages/{message}/previews/{preview}` | | Being the author, or `manage_messages` |
 | `GET /link-previews/{preview}` | | `view_channel`. Answers with the picture |
 | `GET /messages/{message}/free-times` | | `view_channel` |
-| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../incidents/incident.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -218,6 +219,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasIncidents = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.limits,
@@ -268,6 +270,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasIncidents = json['has_incidents'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
@@ -381,6 +384,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server can open channels for something that broke.
+  final bool hasIncidents;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -493,6 +499,7 @@ class ServerDetails extends ServerSummary {
     hasPermissionParts: hasPermissionParts,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasIncidents: hasIncidents,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
@@ -700,6 +707,7 @@ class Channel implements ListRow {
     this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
+    this.incident,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -736,6 +744,10 @@ class Channel implements ListRow {
       slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
+      incident = switch (json['incident']) {
+        final Json incident => Incident.fromJson(incident),
+        _ => null,
+      },
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -791,6 +803,9 @@ class Channel implements ListRow {
 
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
+
+  /// What broke, if this is the text channel for it. It stays once that is over.
+  final Incident? incident;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -800,11 +815,14 @@ class Channel implements ListRow {
 
   Channel withUnreadEvents(int count) => _with(unreadEvents: count);
 
+  Channel withIncident(Incident incident) => _with(incident: incident);
+
   Channel _with({
     int? readSeq,
     int? unread,
     int? unreadEvents,
     int? mentions,
+    Incident? incident,
     Set<String>? permissions,
   }) => Channel(
     id: id,
@@ -829,6 +847,7 @@ class Channel implements ListRow {
     slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
+    incident: incident ?? this.incident,
     permissions: permissions ?? this.permissions,
   );
 }
@@ -1239,6 +1258,8 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.isInTimeline = false,
+    this.writeUp,
   });
 
   Message.fromJson(Json json)
@@ -1296,6 +1317,11 @@ class Message {
       },
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
+        _ => null,
+      },
+      isInTimeline = json['in_timeline'] as bool? ?? false,
+      writeUp = switch (json['write_up']) {
+        final Json writeUp => WriteUp.fromJson(writeUp),
         _ => null,
       };
 
@@ -1363,6 +1389,12 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// Whether it stands in the timeline of what broke.
+  final bool isInTimeline;
+
+  /// Set if [body] tells how something broke and works again.
+  final WriteUp? writeUp;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1397,6 +1429,8 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      isInTimeline: isInTimeline,
+      writeUp: writeUp,
     );
   }
 }

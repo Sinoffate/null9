@@ -190,6 +190,7 @@ class _ChatViewState extends State<ChatView> {
           onSendGif: _sendGif,
           onFindTime: null,
           onAddTask: null,
+          onSomethingBroke: null,
           onSend: _send,
           // Nobody sees who is typing in a private conversation.
           onTyped: (_) {},

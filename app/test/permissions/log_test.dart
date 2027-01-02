@@ -105,6 +105,22 @@ void main() {
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
           'took off a decision that Tess marked in netcode',
+      entry(
+        'incident_opened',
+        user: 'tess',
+        channel: 'netcode',
+        role: 'builder',
+      ): 'opened channels for something that broke, in netcode, told '
+          'Builder and put Tess in charge',
+      entry('incident_taken_over', user: 'tess', channel: 'netcode'):
+          'took over from Tess in netcode',
+      entry('incident_taken_over', channel: 'netcode'): 'took over in netcode',
+      entry('incident_ended', channel: 'netcode'):
+          'said that it works again in netcode',
+      entry('incident_reopened', channel: 'netcode'):
+          'opened it again in netcode, because it is still broken',
+      entry('timeline_entry_removed', user: 'tess', channel: 'netcode'):
+          'took an entry by Tess out of the timeline in netcode',
       entry('task_deleted', user: 'tess', channel: 'netcode'):
           'deleted a task that Tess made in netcode',
       entry(

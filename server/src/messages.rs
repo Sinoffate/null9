@@ -641,10 +641,7 @@ pub async fn delete(
         .bind(message_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = $1")
-        .bind(message_id)
-        .execute(&mut *tx)
-        .await?;
+    incidents::forget_write_ups(&mut tx, &[message_id]).await?;
     let deleted = erase(&mut tx, access.server_id, &message).await?;
     if deleted && message.author_id != caller.user_id {
         deletion_entry(&message).add(&mut tx, &access).await?;

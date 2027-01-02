@@ -123,6 +123,16 @@ without the switch "Try what comes after 0.5.0", which
   can be looked up.
 - When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and
   the server's log says so.
+- **Something broke.** When the game server is down, choose "Something broke…" at the end of the plus beside the
+  message box. Say in one line what is wrong, who should know and who is in charge. It makes a text
+  channel and a voice channel that stand first under "Broken now", and tells that role once.
+- The timeline beside the channel says who did what and when. Add any message to it from the message's menu, or
+  type an entry. Whoever has the permission can take over.
+- "It works again…" opens a write-up with the times already in it. You say what happened, and nothing is written for
+  you. What is left to do becomes tasks. Post it in a channel, or save it as a file. Before
+  you post, it says how many people will read it who couldn't see the channel.
+- Afterwards the channel stays to read, and can be opened again. The owner gives the right to do this to roles,
+  as "Open channels when something breaks". Whoever runs the server has to update it first.
 - **Forms.** A text channel can have up to 3 forms, so that a bug report always says what is needed. "Fill in the
   form" stands above the message box, and what you wrote shows as a list that people answer in its thread.
 - Close a form halfway and go on later: it stays on your device until you send it or sign out. Added files stay

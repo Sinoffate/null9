@@ -273,6 +273,10 @@ first.
   [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/incidents/` has all about something that broke: the window that opens it, "Broken now", the timeline and the
+  write-up. `write_up_draft.dart` posts in steps: the message, then the tasks, then the end. Each has
+  an id of its own, so trying again makes nothing twice. The line, the entries and the write-up are typed by
+  people, so show them as plain text or through `lib/message_body/`.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
   person did at once, and ends up with the order that the server gives. No screen opens it yet:
   the server has no boards so far.

@@ -6,6 +6,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../direct/direct_api.dart';
+import '../incidents/incident_api.dart';
 import '../permissions/permission_api.dart';
 import '../reports/report_api.dart';
 import '../tasks/task_api.dart';
@@ -23,6 +24,8 @@ mixin _Closed {
 class _NoPermissions with _Closed implements PermissionApi {}
 
 class _NoTasks with _Closed implements TaskApi {}
+
+class _NoIncidents with _Closed implements IncidentApi {}
 
 class _NoReports with _Closed implements ReportApi {}
 
@@ -79,6 +82,8 @@ class GuestServer with _Closed implements Null9Api {
   final PermissionApi permissions = _NoPermissions();
   @override
   final TaskApi tasks = _NoTasks();
+  @override
+  final IncidentApi incidents = _NoIncidents();
   @override
   final ReportApi reports = _NoReports();
   @override

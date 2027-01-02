@@ -42,6 +42,7 @@ import 'caller_menu.dart';
 import 'caller_sign.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
+import '../incidents/broken_now.dart';
 import 'closed_sign.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
@@ -62,12 +63,23 @@ typedef ChannelSection = ({
 });
 
 /// The channels of [server] under their headings, in the order of the list.
-List<ChannelSection> channelSections(ServerDetails server) {
+List<ChannelSection> channelSections(Session session, ServerDetails server) {
+  final broken = brokenChannels(session, server);
   List<Channel> of(ChannelKind kind, String? groupId) => [
     for (final channel in server.channels)
-      if (channel.kind == kind && channel.groupId == groupId) channel,
+      if (channel.kind == kind &&
+          channel.groupId == groupId &&
+          !broken.contains(channel))
+        channel,
   ];
   return [
+    if (broken.isNotEmpty)
+      (
+        title: brokenHeading,
+        kind: ChannelKind.text,
+        group: null,
+        channels: broken,
+      ),
     for (final (title, kind) in [
       ('Voice', ChannelKind.voice),
       ('Text', ChannelKind.text),
@@ -85,6 +97,12 @@ List<ChannelSection> channelSections(ServerDetails server) {
       ),
   ];
 }
+
+/// The channels for what is broken now on [server]. They stand above all others.
+List<Channel> brokenChannels(Session session, ServerDetails server) => [
+  if (session.showsIncidentsOn(server.id))
+    for (final (:text, :voice) in brokenOn(server)) ...[text, ?voice],
+];
 
 /// The channels and spacers of the server on screen, voice first. Groups come last, each
 /// under its own name, with the groups in it.
@@ -777,8 +795,10 @@ class _ChannelListState extends State<ChannelList> {
     // What the tour points at: the first channel to talk in, and on a phone to write in.
     final isOnTour = TourScope.maybeOf(context)?.notifier?.isOn ?? false;
     final inOrder = [
-      for (final section in channelSections(server)) ...section.channels,
+      for (final section in channelSections(session, server))
+        ...section.channels,
     ];
+    final broken = brokenChannels(session, server);
     final firstToTalk = inOrder.where(session.mayTalkIn).firstOrNull;
     final firstToWrite = widget.showSelection
         ? null
@@ -797,16 +817,8 @@ class _ChannelListState extends State<ChannelList> {
       Channel channel,
       Group? group, {
       required bool isLast,
-    }) => item(
-      Place.channel(channel.id),
-      groupId: channel.groupId,
-      group: group,
-      name: channel.name,
-      place: channel.may('arrange_channels') && channel.temporary == null
-          ? Place.channel(channel.id)
-          : null,
-      isLast: isLast,
-      child: Column(
+    }) {
+      final row = Column(
         key: _callKey(channel.id),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -867,8 +879,23 @@ class _ChannelListState extends State<ChannelList> {
                   _callerRow(context, channel, id, name, caller),
             ),
         ],
-      ),
-    );
+      );
+      // It stands apart from where it belongs, so nothing is dragged to or from there.
+      if (broken.contains(channel)) {
+        return KeyedSubtree(key: ValueKey('broken ${channel.id}'), child: row);
+      }
+      return item(
+        Place.channel(channel.id),
+        groupId: channel.groupId,
+        group: group,
+        name: channel.name,
+        place: channel.may('arrange_channels') && channel.temporary == null
+            ? Place.channel(channel.id)
+            : null,
+        isLast: isLast,
+        child: row,
+      );
+    }
 
     final oldRows = _rows;
     _rows = {};
@@ -891,6 +918,7 @@ class _ChannelListState extends State<ChannelList> {
         server.permissions,
         server.groups,
         isLast: isLast,
+        isBroken: broken.contains(channel),
         isSelected: isSelected(channel),
         hasVoiceDraft: session.hasVoiceDraft(channel.id),
         mute: muteOf(channel),
@@ -973,11 +1001,15 @@ class _ChannelListState extends State<ChannelList> {
       );
     }
 
+    // Without what stands under "Broken now".
+    List<ListRow> apart(List<ListRow> rows) =>
+        broken.isEmpty ? rows : [...rows.where((row) => !broken.contains(row))];
+
     List<Widget> section(String title, ChannelKind kind, Group? group) {
       final inner = [if (group != null) ...server.groupsIn(group.id)];
-      final all = group == null
-          ? server.rowsOf(kind, null)
-          : rowsIn(server, group.id);
+      final all = apart(
+        group == null ? server.rowsOf(kind, null) : rowsIn(server, group.id),
+      );
       final rows = mayArrange(group) ? all : withoutDoubles(all);
       final closedName = _closedName(server.id, kind, group);
       final isEmpty = rows.isEmpty && inner.isEmpty;
@@ -991,7 +1023,7 @@ class _ChannelListState extends State<ChannelList> {
               _renamed == Place.channel(row.id));
       final shown = isClosed ? rows.where(stays).toList() : rows;
       final innerRows = [
-        for (final group in inner) (group, rowsIn(server, group.id)),
+        for (final group in inner) (group, apart(rowsIn(server, group.id))),
       ];
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
@@ -1210,6 +1242,17 @@ class _ChannelListState extends State<ChannelList> {
             open: widget.openTool,
             onOpen: widget.onTool,
           ),
+        if (broken.isNotEmpty) ...[
+          const SectionHeading(brokenHeading, isClosed: false, onTap: null),
+          for (final channel in broken)
+            channelRow(
+              channel,
+              server.groups
+                  .where((group) => group.id == channel.groupId)
+                  .firstOrNull,
+              isLast: channel == broken.last,
+            ),
+        ],
         ...section('Voice', ChannelKind.voice, null),
         ...section('Text', ChannelKind.text, null),
         for (final group in server.groupsIn(null))

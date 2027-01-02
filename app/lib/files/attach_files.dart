@@ -39,6 +39,7 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onFindTime,
     this.onAddTask,
+    this.onSomethingBroke,
     this.takesScreenshots = true,
     this.onAddTime,
     this.picker = const SystemFilePicker(),
@@ -57,6 +58,9 @@ class AttachButton extends StatefulWidget {
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
+
+  /// Null for people who can't open channels for that.
+  final VoidCallback? onSomethingBroke;
 
   /// False in a private conversation. The window of a screenshot sends to channels only.
   final bool takesScreenshots;
@@ -124,6 +128,10 @@ class _AttachButtonState extends State<AttachButton> {
         if (widget.onAddTask case final add?)
           MenuAction(Icons.check_box_outlined, 'Add a task', add),
       ],
+      [
+        if (widget.onSomethingBroke case final tell?)
+          MenuAction(Icons.warning_amber_rounded, 'Something broke…', tell),
+      ],
     ];
     final actions = [for (final group in groups) ...group];
     if (actions.isEmpty) return const SizedBox();
@@ -143,6 +151,7 @@ class _AttachButtonState extends State<AttachButton> {
       builder: (context, menu, _) => IconButton(
         tooltip:
             widget.onAddTask != null ||
+                widget.onSomethingBroke != null ||
                 widget.onFindTime != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null

@@ -36,6 +36,7 @@ const _serverOnly = {
   'poke',
   'give_badges',
   'make_events',
+  'open_incidents',
 };
 const _seeing = 'See channels and read them';
 const _writing = 'Write messages';

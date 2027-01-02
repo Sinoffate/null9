@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
+import '../incidents/incident_parts.dart' show timelineIcon;
+import '../incidents/incidents_scope.dart';
+import '../incidents/write_up_card.dart';
 import '../files/file_list.dart';
 import '../link_previews/preview_cards.dart';
 import '../free_times/free_view.dart';
@@ -58,6 +61,7 @@ class MessageTile extends StatefulWidget {
     this.onTakeFreeBack,
     this.onPin,
     this.onDecide,
+    this.onAddToTimeline,
     this.onMakeTask,
     this.onShowTask,
     this.onSaveCommand,
@@ -93,6 +97,9 @@ class MessageTile extends StatefulWidget {
 
   /// Marks the message as what was decided.
   final VoidCallback? onDecide;
+
+  /// Puts the message into the timeline of what broke.
+  final VoidCallback? onAddToTimeline;
 
   /// Makes a task from the message.
   final VoidCallback? onMakeTask;
@@ -200,6 +207,17 @@ class _MessageTileState extends State<MessageTile> {
     return () => show(channel, id: decision.id);
   }
 
+  /// Opens the timeline that the message is in. Null if it is in none.
+  VoidCallback? _showTimeline() {
+    final message = widget.message;
+    final show = IncidentsScope.of(context);
+    final channel = widget.session.channelHere(message.channelId);
+    if (!message.isInTimeline || show == null || channel == null) return null;
+    return widget.session.incidentOf(channel) == null
+        ? null
+        : () => show(channel);
+  }
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
@@ -225,6 +243,12 @@ class _MessageTileState extends State<MessageTile> {
           icon: Icons.check_box_outlined,
           text: 'Make a task',
           onPressed: make,
+        ),
+      if (widget.onAddToTimeline case final add? when !message.isDeleted)
+        MenuRow(
+          icon: timelineIcon,
+          text: 'Add to the timeline',
+          onPressed: add,
         ),
       if (widget.onSaveCommand case final save? when !message.isDeleted)
         MenuRow(
@@ -423,6 +447,9 @@ class _MessageTileState extends State<MessageTile> {
             else if (message.freeTimes case final times?
                 when session.showsFreeTimes)
               FreeView(session: session, message: message, times: times)
+            else if (message.writeUp case final writeUp?
+                when session.triesLater)
+              WriteUpCard(session: session, message: message, writeUp: writeUp)
             else
               MessageContent(session: session, message: message),
             if (!message.isDeleted &&
@@ -433,8 +460,17 @@ class _MessageTileState extends State<MessageTile> {
                 mayRemove: widget.onDelete != null,
               ),
             if (_showDecision() case final show?)
-              _DecisionSign(
-                isReplaced: message.decision!.replacedBy != null,
+              _KeptSign(
+                icon: decisionIcon,
+                text: message.decision!.replacedBy != null
+                    ? 'Decided, replaced later'
+                    : 'Decided',
+                onPressed: show,
+              ),
+            if (_showTimeline() case final show?)
+              _KeptSign(
+                icon: timelineIcon,
+                text: 'In the timeline',
                 onPressed: show,
               ),
             if (message.reactions.isNotEmpty)
@@ -758,12 +794,16 @@ class MessageFrame extends StatelessWidget {
   }
 }
 
-/// Says below a message that it is what was decided.
-class _DecisionSign extends StatelessWidget {
-  const _DecisionSign({required this.isReplaced, required this.onPressed});
+/// Says below a message where else it is kept, and leads there.
+class _KeptSign extends StatelessWidget {
+  const _KeptSign({
+    required this.icon,
+    required this.text,
+    required this.onPressed,
+  });
 
-  /// Whether something else was decided later.
-  final bool isReplaced;
+  final IconData icon;
+  final String text;
   final VoidCallback onPressed;
 
   @override
@@ -779,9 +819,9 @@ class _DecisionSign extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         onPressed: onPressed,
-        icon: const Icon(decisionIcon, size: 16),
+        icon: Icon(icon, size: 16),
         label: Text(
-          isReplaced ? 'Decided, replaced later' : 'Decided',
+          text,
           style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.normal,

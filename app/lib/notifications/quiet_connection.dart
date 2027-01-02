@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
+import '../incidents/incident.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
 import '../tasks/task_news.dart';
@@ -19,6 +20,7 @@ typedef Notices = ({
   List<ArrivedMessage> messages,
   List<DirectNotice> direct,
   List<GivenTask> tasks,
+  List<ToldIncident> incidents,
 });
 
 /// The connection that a phone keeps while the app is in the background. The server
@@ -197,6 +199,7 @@ Notices? readNotices(Json json) => switch (json['notices']) {
       for (final task in (json['tasks'] as List<Object?>? ?? []).cast<Json>())
         GivenTask.fromJson(task),
     ],
+    incidents: listOf(json['incidents'] ?? const [], ToldIncident.fromJson),
   ),
   _ => null,
 };

@@ -731,6 +731,16 @@ async fn attach(db: &mut PgConnection, access: &Access, id: Uuid, message_id: Uu
     Ok(())
 }
 
+/// For messages that are deleted for good. One that a report hid may come back, and is a write-up
+/// again then.
+pub async fn forget_write_ups(db: &mut PgConnection, messages: &[Uuid]) -> Result<()> {
+    sqlx::query("DELETE FROM incident_write_ups WHERE message_id = ANY($1)")
+        .bind(messages)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Leads each write-up to the timeline, for a viewer who can see that. All of them are in
 /// servers that the viewer is in.
 pub async fn fill_write_ups(

@@ -29,6 +29,7 @@ String reasonText(
     'owner' => '$name owns this server',
     'administrator' => 'Administrator, through $theRoles',
     'cannot_view' => '$name cannot see this channel',
+    'closed' => 'What broke is over, so nobody can write here',
     'timeout' => '$name is timed out',
     'mute' => 'A moderator muted $name here',
     'camera_stop' => "A moderator stopped $name's camera here",

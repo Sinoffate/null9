@@ -6,6 +6,7 @@ import '../health/health_text.dart';
 import '../health/machine_health.dart';
 import '../state/session.dart';
 import 'direct_notice.dart';
+import '../incidents/incident.dart';
 import '../tasks/task_news.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
@@ -38,6 +39,7 @@ class Notifier {
     this._openHealth,
     this._openCopy,
     this._openTask = _ignore,
+    this._openIncident = _ignoreIncident,
     this._isHeldBack = _never,
     this._isLiveHeldBack = _never,
     this._namesNobody = _never,
@@ -87,6 +89,9 @@ class Notifier {
   final void Function(GivenTask task) _openTask;
   static void _ignore(GivenTask _) {}
 
+  final void Function(ToldIncident incident) _openIncident;
+  static void _ignoreIncident(ToldIncident _) {}
+
   bool _holds(ArrivedMessage arrival) =>
       arrival.isStream ? _isLiveHeldBack() : _isHeldBack();
 
@@ -97,6 +102,9 @@ class Notifier {
 
   /// The notifications about tasks, by the id of the task.
   final _tasks = <String, ({int id, GivenTask task})>{};
+
+  /// The notifications about what broke, by its id.
+  final _incidents = <String, ({int id, ToldIncident incident})>{};
 
   /// The newest message in each conversation that was shown.
   final _alerted = <String, int>{};
@@ -241,8 +249,60 @@ class Notifier {
     _clearWhere(
       (arrival) => _holds(arrival) || (arrival.isStream && _namesNobody()),
     ),
-    if (_isHeldBack()) ...[clearDirect(), replaceTasks(const [])],
+    if (_isHeldBack()) ...[
+      clearDirect(),
+      replaceTasks(const []),
+      replaceIncidents(const []),
+    ] else if (_namesNobody())
+      for (final shown in [..._incidents.values])
+        broke(shown.incident, alerts: false),
   ]);
+
+  /// Says that something broke. On a locked phone, and where others may see the screen, it
+  /// names only the server.
+  Future<void> broke(ToldIncident incident, {bool alerts = true}) {
+    final id = _ids.putIfAbsent(
+      'incident ${incident.id}',
+      () => _ids.length + 1,
+    );
+    _incidents[incident.id] = (id: id, incident: incident);
+    final inShort = noticeText(brokeOn(incident));
+    const noText = 'Open Null9 to see it.';
+    final isShort = _namesNobody() || _settings.value.hideText;
+    final notice = Notice(
+      id: id,
+      title: isShort
+          ? inShort
+          : '${noticeText(incident.line)} · ${noticeText(incident.serverName)}',
+      body: isShort ? noText : noticeText(askedBy(incident)),
+      alerts: alerts,
+      lockedTitle: inShort,
+      lockedBody: noText,
+    );
+    return _inOrder(() => _system.show(notice));
+  }
+
+  Future<void> clearIncident(String id) => switch (_incidents.remove(id)) {
+    final shown? => _inOrder(() => _system.clear(shown.id)),
+    null => Future.value(),
+  };
+
+  /// Shows the notifications about [wanted], and about nothing else that broke. [isNews] says
+  /// whether the person has not heard of one yet.
+  Future<void> replaceIncidents(
+    List<ToldIncident> wanted, {
+    bool Function(ToldIncident incident)? isNews,
+  }) {
+    if (_isHeldBack()) wanted = const [];
+    final ids = {for (final one in wanted) one.id};
+    return Future.wait([
+      for (final id in [..._incidents.keys])
+        if (!ids.contains(id)) clearIncident(id),
+      for (final one in wanted.reversed)
+        if (!_incidents.containsKey(one.id) && (isNews?.call(one) ?? true))
+          broke(one),
+    ]);
+  }
 
   /// Says that someone gave this person a task.
   Future<void> taskGiven(GivenTask task, {bool alerts = true}) {
@@ -344,6 +404,9 @@ class Notifier {
     _clearWhere((arrival) => arrival.channel.id == channelId),
     for (final shown in [..._tasks.values])
       if (shown.task.channelId == channelId) clearTask(shown.task.id),
+    for (final shown in [..._incidents.values])
+      if (shown.incident.channelId == channelId)
+        clearIncident(shown.incident.id),
   ]);
 
   Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
@@ -615,6 +678,7 @@ class Notifier {
     _others.clear();
     _shownDirect.clear();
     _tasks.clear();
+    _incidents.clear();
     _ids.clear();
     _read.clear();
     _alerted.clear();
@@ -657,6 +721,9 @@ class Notifier {
     }
     for (final shown in _tasks.values) {
       if (shown.id == id) return _openTask(shown.task);
+    }
+    for (final shown in _incidents.values) {
+      if (shown.id == id) return _openIncident(shown.incident);
     }
     for (final shown in _shown.values) {
       if (shown.id == id) return _open(shown.arrival);
