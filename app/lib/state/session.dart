@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 
+import '../catch_up/catch_up.dart';
 import '../friends/friends.dart';
 import '../activity/activity_news.dart';
 import '../activity/game_activity.dart';
@@ -330,6 +332,21 @@ class Session extends ChangeNotifier {
 
   /// Null as long as the person does not see what is coming. They load with the first look.
   Friends? get friends => triesNext ? (_friends..want()) : null;
+
+  late final CatchUp _catchUp = CatchUp(api)..addListener(_onCatchUp);
+  int _caughtCount = 0;
+
+  /// What was meant for the person since they last looked. Null as long as they do not see
+  /// what comes after the next release. It loads with the first look.
+  CatchUp? get catchUp => triesLater ? (_catchUp..want()) : null;
+
+  /// The number shows in many places. The page listens by itself.
+  void _onCatchUp() {
+    final count = _catchUp.isKnown ? _catchUp.count : -1;
+    if (count == _caughtCount) return;
+    _caughtCount = count;
+    notifyListeners();
+  }
 
   final _chatRequests = StreamController<DirectChat>.broadcast();
 
@@ -773,6 +790,25 @@ class Session extends ChangeNotifier {
 
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
+
+  /// Where a channel is, on any server here. Null once it is out of this person's sight.
+  ({ServerDetails server, Channel channel})? placeOf(String channelId) {
+    for (final server in _details.values) {
+      if (_channel(server, channelId) case final channel?) {
+        return (server: server, channel: channel);
+      }
+    }
+    return null;
+  }
+
+  /// The colour of someone's name on a server: that of their highest role with one.
+  ui.Color? nameColourOn(ServerDetails server, String userId) {
+    final held = _members[server.id]?[userId]?.roleIds ?? const {};
+    return server.roles
+        .where((role) => role.color != null && held.contains(role.id))
+        .firstOrNull
+        ?.color;
+  }
 
   /// The name that any server here gives them now, or null.
   String? currentNameOf(String userId) => [
@@ -1406,12 +1442,16 @@ class Session extends ChangeNotifier {
         _directNews.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
+        // What is muted has only its mentions there.
+        _catchUp.changed();
       case LiveSettingsChanged():
         _settingsChanges.add(null);
       case LiveWhispersChanged():
         unawaited(loadWhisperChoices());
       case LiveFriendsChanged():
         _friends.changed();
+      case LiveCatchUpChanged():
+        _catchUp.changed();
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -1421,6 +1461,7 @@ class Session extends ChangeNotifier {
         streams.miss(serverId);
         events.miss(serverId);
         predictions.reload();
+        _catchUp.changed();
         channelPeople.changed();
         tasks.missed();
         _messageChanges.add(null);
@@ -1518,13 +1559,17 @@ class Session extends ChangeNotifier {
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
         unawaited(_join(serverId, seq));
+        _catchUp.changed();
       case LiveRemoved(:final serverId):
         _forget(serverId);
+        _catchUp.changed();
       case LiveThreadRead(:final rootId, :final seq):
         _reads.add(ReadMark(rootId, seq));
+        _catchUp.onRead(rootId);
         final serverId = _serverOfThread(rootId);
         if (serverId != null) _loadSoon(serverId);
       case LiveThreadFollowed(:final rootId, :final isFollowing):
+        _catchUp.onFollowed(rootId, isFollowing: isFollowing);
         final serverId = _serverOfThread(rootId);
         if (isFollowing && serverId == null) {
           // Which server it is in was not said.
@@ -1534,6 +1579,7 @@ class Session extends ChangeNotifier {
         }
       case LiveChannelRead(:final channelId, :final seq):
         _reads.add(ReadMark(channelId, seq));
+        _catchUp.onRead(channelId);
         for (final server in _details.values) {
           final read = _channel(server, channelId);
           if (read != null && read.readSeq != seq) unawaited(_load(server.id));
@@ -1981,6 +2027,7 @@ class Session extends ChangeNotifier {
       predictions.reconnected();
       unawaited(_loadAccount());
       _friends.changed();
+      _catchUp.changed();
       _members.keys.forEach(_loadMembers);
     }
     // Reads on other devices are not repeated after a lost connection.
@@ -2023,6 +2070,11 @@ class Session extends ChangeNotifier {
         if (message.isDeleted) _deletions.add(message.id);
         _messageChanges.add(message);
         decisions.onMessage(message);
+        _catchUp.onMessage(
+          message,
+          isNew: event.kind == 'message_created' && isNew,
+          me: account.id,
+        );
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
           _sinceLoad[serverId]?.add(message);
@@ -2071,6 +2123,7 @@ class Session extends ChangeNotifier {
           channelPeople.changed();
         }
         streams.miss(serverId);
+        _catchUp.changed();
         // Other channels may be there now.
         tournaments.changed(serverId);
         decisions.lists.allChanged();
@@ -2135,6 +2188,10 @@ class Session extends ChangeNotifier {
       triesLater &&
       channel.kind == ChannelKind.text &&
       (_details[_serverOf(channel.id)]?.hasTasks ?? false);
+
+  /// Whether any server of the person has tasks.
+  bool get hasTasksAnywhere =>
+      triesLater && _details.values.any((server) => server.hasTasks);
 
   /// Whether the person sees polls as polls. Apps show a text about them otherwise.
   bool get showsPolls => triesNext;
@@ -3539,6 +3596,7 @@ class Session extends ChangeNotifier {
     streamReactions.dispose();
     predictions.dispose();
     _friends.dispose();
+    _catchUp.dispose();
     _startAgain?.cancel();
     _askAgain?.cancel();
     _healthIsOver?.cancel();

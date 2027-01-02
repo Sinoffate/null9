@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:null9/files/file_source.dart';
+import 'package:null9/catch_up/models.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/friends/friends.dart';
 import 'package:null9/api/host_info.dart';
@@ -2377,6 +2378,72 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     String userId, {
     required bool blocked,
   }) async => _check('whispers blocked $userId $blocked');
+
+  /// Null as on a server that is too old for the page "Catch up". The newest first.
+  List<CatchUpEntry>? missed;
+  int missedPage = 100;
+  Map<String, CatchUpMark> missedMarks = const {'s1': (seq: 100, seenSeq: 0)};
+  final List<CatchUpEntry> _ticked = [];
+
+  @override
+  Future<CatchUpPage> catchUp({String? before}) async {
+    _check('catch up${before == null ? '' : ' before $before'}');
+    final all = missed;
+    if (all == null) {
+      throw const ApiException(ApiProblem.notFound, 'Not found.');
+    }
+    final rest = before == null
+        ? all
+        : all.skip(all.indexWhere((one) => one.message.id == before) + 1);
+    return CatchUpPage(
+      rest.take(missedPage).toList(),
+      hasMore: rest.length > missedPage,
+      servers: missedMarks,
+    );
+  }
+
+  void _see(bool Function(CatchUpEntry) test, {required bool seen}) {
+    final from = seen ? missed! : _ticked;
+    final to = seen ? _ticked : missed!;
+    final some = from.where(test).toList();
+    from.removeWhere(test);
+    to
+      ..addAll(some)
+      ..sort((a, b) => b.message.seq - a.message.seq);
+  }
+
+  @override
+  Future<void> seeMention(String messageId, {required bool seen}) async {
+    _check('see mention $messageId $seen');
+    _see((one) => one.message.id == messageId, seen: seen);
+  }
+
+  @override
+  Future<void> seePoll(String messageId, {required bool seen}) async {
+    _check('see poll $messageId $seen');
+    _see((one) => one.message.id == messageId, seen: seen);
+  }
+
+  @override
+  Future<void> seeThread(String rootId, SeenTo to) async {
+    _check('see thread $rootId ${to.seq} ${to.insteadOf}');
+    _see(
+      (one) =>
+          one.key == 'thread $rootId' &&
+          one.message.seq <= (to.insteadOf ?? to.seq),
+      seen: to.insteadOf == null,
+    );
+  }
+
+  @override
+  Future<void> seeServers(Map<String, SeenTo> servers) async {
+    _check('see servers $servers');
+    final to = servers['s1']!;
+    _see(
+      (one) => one.message.seq <= (to.insteadOf ?? to.seq),
+      seen: to.insteadOf == null,
+    );
+  }
 
   /// Null as on a server that is too old for friends.
   FriendLists? friendLists;

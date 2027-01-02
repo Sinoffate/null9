@@ -188,6 +188,7 @@ class CommandPlaces {
     required this.leave,
     required this.openCall,
     required this.search,
+    required this.catchUp,
     required this.threads,
     required this.streams,
     required this.events,
@@ -226,6 +227,9 @@ class CommandPlaces {
   final Future<void> Function() leave;
   final void Function() openCall;
   final void Function() search;
+
+  /// What was meant for the person, on all servers.
+  final void Function() catchUp;
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
@@ -724,6 +728,8 @@ List<Command> commandsFor(
       ),
     ],
     Command('search', 'Search for a message', () => go(to.search, '')),
+    if (session.catchUp?.isKnown ?? false)
+      Command('catchup', 'See what you missed', () => go(to.catchUp, '')),
     Command('threads', 'See the threads you follow', () => go(to.threads, '')),
     Command('streams', 'See who is streaming', () => go(to.streams, '')),
     if (session.hasEventsPage)

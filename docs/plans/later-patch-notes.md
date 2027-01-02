@@ -76,6 +76,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Chat
 
+- **Catch up.** The tray at the top shows what was meant for you on all your servers since you last
+  looked: mentions, replies in your threads and in those you follow, and polls that you have not
+  answered. A press on one opens the message.
+- Tick off what you have seen, one by one or with "All seen". You can undo it, your channels stay
+  unread, and your other devices follow. The page goes back 30 days.
 - A voice can read new messages to you while you play. Turn on "Read messages to me" under
   Notifications in the settings, and pick the channels. Only you hear it, the voice is made on your
   device, and it waits while someone in your call talks. Keys to skip a message and to turn it off
@@ -96,6 +101,7 @@ without the switch "Try what comes after 0.5.0", which
   take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
+- **Your tasks** from all your servers are in a tab of "Catch up", by channel. Tick them off right there.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
   can be looked up.
 - When the message behind a task is deleted, its words go from the task too. Moderators can delete a task, and

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../../catch_up/catch_up_button.dart';
 import '../../theme/reading.dart';
 import '../scene_theme.dart';
 import '../title_trims.dart';
@@ -940,6 +941,8 @@ class _Pages extends StatelessWidget {
   Widget build(BuildContext context) => MenuAnchor(
     menuChildren: [
       for (final (page, icon, text) in [
+        if (catchUpText(host.session) case final text?)
+          (InterfacePage.catchUp, Icons.inbox_outlined, text),
         (InterfacePage.search, Icons.search, 'Search'),
         (InterfacePage.threads, Icons.forum_outlined, 'Threads'),
         if (host.session.server case final server?

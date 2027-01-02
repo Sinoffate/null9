@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../catch_up/catch_up_button.dart';
 import '../../api/models.dart';
 import '../../files/file_settings.dart';
 import '../../files/shared_picture.dart';
@@ -287,6 +288,8 @@ class _Masthead extends StatelessWidget {
           Wrap(
             alignment: WrapAlignment.center,
             children: [
+              if (catchUpText(host.session) case final text?)
+                link(text, () => open(InterfacePage.catchUp)),
               link('Search', () => open(InterfacePage.search)),
               link(
                 threads > 0 ? 'Threads, $threads unread' : 'Threads',

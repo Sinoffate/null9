@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/catch_up/models.dart';
 import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -1385,6 +1386,48 @@ void main() {
       'nonce': 'n1',
       'thread_root_id': 'm0',
     });
+  });
+
+  test('lists what someone missed, and ticks it off', () async {
+    answer = (request, _) => reply(
+      request,
+      request.method == 'PUT' ? 204 : 200,
+      request.method == 'PUT'
+          ? null
+          : {
+              'entries': [
+                for (final kind in ['mention', 'from_a_newer_server'])
+                  {'kind': kind, 'message': _message, 'more': 2, 'seen_seq': 3},
+              ],
+              'has_more': true,
+              'servers': {
+                's1': {'seq': 9, 'seen_seq': 4},
+              },
+            },
+    );
+    final page = await api.catchUp(before: 'm9');
+    final entry = page.entries.single;
+    expect(
+      (entry.kind, entry.more, entry.seenSeq),
+      (CatchUpKind.mention, 2, 3),
+    );
+    expect(page.hasMore, isTrue);
+    expect(page.servers, {'s1': (seq: 9, seenSeq: 4)});
+    await api.seeMention('m1', seen: true);
+    await api.seePoll('m2', seen: false);
+    await api.seeThread('m3', (seq: 7, insteadOf: null));
+    await api.seeServers({'s1': (seq: 4, insteadOf: 9)});
+    const path = '/api/v1/me/catch-up';
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '$path?limit=100&before=m9', 'null'),
+        ('PUT', '$path/mentions/m1', '{seen: true}'),
+        ('PUT', '$path/polls/m2', '{seen: false}'),
+        ('PUT', '$path/threads/m3', '{seq: 7}'),
+        ('PUT', '$path/servers', '{servers: {s1: {seq: 4, instead_of: 9}}}'),
+      ],
+    );
   });
 
   test('searches, lists threads and makes channels', () async {

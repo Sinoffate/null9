@@ -400,3 +400,57 @@ String dayInWords(DateTime day, {bool withYear = false}) {
 
 /// Whether text is so large that things side by side on a phone need lines of their own.
 bool hasLargeText(BuildContext context) => ReadingScope.room(context, 14) > 16;
+
+/// Stands above what comes from one channel, on a page about all servers.
+class PlaceHeading extends StatelessWidget {
+  const PlaceHeading({super.key, required this.channel, required this.server});
+
+  /// Null while it has not loaded.
+  final Channel? channel;
+  final ServerDetails? server;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: EdgeInsets.only(top: palette.headingTop, bottom: 8),
+      child: Semantics(
+        header: true,
+        child: Row(
+          spacing: 8,
+          children: [
+            Icon(
+              channel?.kind == ChannelKind.voice
+                  ? Icons.volume_up_outlined
+                  : Icons.tag,
+              size: 18,
+              color: palette.muted,
+            ),
+            Flexible(
+              child: Text.rich(
+                TextSpan(
+                  text: channel?.name ?? 'A channel',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  children: [
+                    if (server case final server?)
+                      TextSpan(
+                        text: '  ${server.name}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: palette.muted,
+                          fontWeight: FontWeight.normal,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

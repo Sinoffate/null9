@@ -14,6 +14,7 @@ import '../whispers/whispers.dart';
 
 /// A page that looks the same in every interface.
 enum InterfacePage {
+  catchUp,
   search,
   threads,
   streams,

@@ -50,6 +50,13 @@ class ChannelTasks extends ChangeNotifier {
   /// The channel whose open tasks someone looks at, so that nothing has to tell them.
   String? listed;
 
+  List<Task>? _mine;
+  bool _showsMine = false;
+  bool _hasMineFailed = false;
+  bool _isLoadingMine = false;
+  bool _isMineStale = false;
+  Timer? _mineLater;
+
   /// How many places show the tasks of a channel.
   final Map<String, int> _shown = {};
   final Set<String> _failed = {};
@@ -63,6 +70,54 @@ class ChannelTasks extends ChangeNotifier {
 
   /// Null until the server said so.
   TaskList? of(String? channelId) => _known[channelId];
+
+  /// The person's own open tasks on all servers, the oldest first. Null until the server
+  /// said so.
+  List<Task>? get mine => _mine;
+
+  /// Whether the last try to load [mine] did not work out. The next one comes by itself.
+  bool get hasMineFailed => _hasMineFailed;
+
+  /// Whether the person looks at a list that has a new task of theirs in [channelId].
+  bool isListed(String channelId) => _showsMine || listed == channelId;
+
+  /// Loads [mine] and keeps it up to date until [hideMine].
+  void showMine() {
+    _showsMine = true;
+    unawaited(loadMine());
+  }
+
+  void hideMine() {
+    _showsMine = false;
+    _mineLater?.cancel();
+  }
+
+  Future<void> loadMine() async {
+    _mineLater?.cancel();
+    _isMineStale = true;
+    if (_isLoadingMine) return;
+    _isLoadingMine = true;
+    while (_isMineStale && _showsMine) {
+      _isMineStale = false;
+      try {
+        final mine = await _api.mine();
+        if (_isDisposed) return;
+        _mine = mine;
+        _hasMineFailed = false;
+      } on ApiException catch (error) {
+        if (_isDisposed) return;
+        if (!error.isPassing) _mine = null;
+        _hasMineFailed = true;
+      }
+      notifyListeners();
+    }
+    _isLoadingMine = false;
+    if (_hasMineFailed && _showsMine) _mineLater = Timer(_pause, loadMine);
+  }
+
+  void _missMine() {
+    if (_showsMine) unawaited(loadMine());
+  }
 
   /// Whether the last try did not work out. The next one comes by itself.
   bool hasFailed(String channelId) => _failed.contains(channelId);
@@ -92,6 +147,7 @@ class ChannelTasks extends ChangeNotifier {
   void changed(String channelId, String taskId) {
     _changes.add((channelId: channelId, taskId: taskId));
     _miss(channelId);
+    _missMine();
   }
 
   /// To call when any task may have changed.
@@ -99,6 +155,7 @@ class ChannelTasks extends ChangeNotifier {
     _changes.add(null);
     final all = {..._known.keys, ..._loading, ..._shown.keys};
     all.forEach(_miss);
+    _missMine();
   }
 
   void _miss(String channelId) {
@@ -241,6 +298,7 @@ class ChannelTasks extends ChangeNotifier {
 
   /// To call when the person saw a task on any of their devices. No task changes with that.
   void wasSeen(String taskId) {
+    _missMine();
     for (final MapEntry(key: channelId, value: tasks)
         in _known.entries.toList()) {
       if (tasks.open.any((task) => task.id == taskId && task.isNew)) {
@@ -264,6 +322,7 @@ class ChannelTasks extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _mineLater?.cancel();
     for (final timer in _later.values) {
       timer.cancel();
     }

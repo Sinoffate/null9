@@ -200,6 +200,23 @@ void main() {
     }
   });
 
+  testDesktop('What someone missed opens by command, once it can be seen', (
+    tester,
+  ) async {
+    it.api.missed = [];
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true;
+    await it.open(tester);
+    await run(tester, '/catchup');
+    expect(find.text('You are all caught up'), findsNothing);
+    it.settings.triesLater = true;
+    await tester.pumpAndSettle();
+    await type(tester, '');
+    await run(tester, '/catchup');
+    expect(find.text('You are all caught up'), findsOne);
+  });
+
   testDesktop('Mute, deafen and leave stay on screen everywhere', (
     tester,
   ) async {
