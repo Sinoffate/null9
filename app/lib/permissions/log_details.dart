@@ -15,6 +15,8 @@ import 'timeouts.dart';
 /// Words for what an entry can hold, in the order to show them.
 const _labels = {
   'name': 'Name',
+  'game': 'Game',
+  'title': 'Section',
   'reason': 'Reason',
   'old_reason': 'Reason before',
   'minutes': 'Minutes',
@@ -80,6 +82,15 @@ const _labels = {
   'message_deleted': 'The message was deleted',
   'message_shown': 'The message was shown again',
   'starts_at': 'Start, before',
+};
+
+/// The same for the game shelf, where some of them say something else.
+const _shelfLabels = {
+  'roles': 'Who can see it',
+  'fields': 'Addresses or passwords changed',
+  'files': 'Files changed',
+  'text': 'Text changed',
+  'picture': 'Picture changed',
 };
 
 const _times = {
@@ -148,7 +159,7 @@ List<(String, String)> logDetails(
       ),
     for (final name in {..._labels.keys, ...details.keys})
       if (details.containsKey(name))
-        ..._detail(context, session, name, details[name]),
+        ..._detail(context, session, entry, name, details[name]),
     ('Entry', entry.id),
   ];
 }
@@ -164,10 +175,22 @@ String _then(String? name, String? now) => switch ((name, now)) {
 List<(String, String)> _detail(
   BuildContext context,
   Session session,
+  LogEntry entry,
   String name,
   Object? value,
 ) {
-  final label = _labels[name] ?? _plain(name);
+  final isOfShelf = entry.action.startsWith('shelf_');
+  final label =
+      (isOfShelf ? _shelfLabels[name] : null) ?? _labels[name] ?? _plain(name);
+  if (isOfShelf && name == 'roles') {
+    return switch (value) {
+      {'from': final from, 'to': final to} => [
+        ('$label, before', _readers(from)),
+        ('$label, now', _readers(to)),
+      ],
+      _ => [(label, _readers(value))],
+    };
+  }
   if (value case {'from': final from, 'to': final to}) {
     if (_permissionLists.contains(name) && from is List && to is List) {
       return [
@@ -188,6 +211,14 @@ List<(String, String)> _detail(
   }
   return [(label, _value(context, session, name, value))];
 }
+
+/// Who can see something on the game shelf.
+String _readers(Object? roles) => switch (roles) {
+  null => 'Everyone',
+  [] => 'Only people who may edit the shelf',
+  final List<Object?> names => names.join(', '),
+  _ => '$roles',
+};
 
 String _value(
   BuildContext context,

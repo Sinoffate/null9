@@ -6,6 +6,7 @@ import '../ai/ai_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
@@ -30,6 +31,7 @@ import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -42,6 +44,7 @@ abstract interface class Null9Api implements FileSource {
   /// Roles and permissions.
   PermissionApi get permissions;
   BadgeApi get badges;
+  ShelfApi get shelf;
   TournamentApi get tournaments;
   GameNewsApi get gameNews;
 
@@ -702,6 +705,13 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// The time by the server's clock, in milliseconds since 1970.
+  Future<int> serverTime();
+
+  /// Starts a timer for everyone in a call that this device is in.
+  Future<void> startTimer(String channelId, TimerPlan plan);
+  Future<void> stopTimer(String channelId);
 
   /// Asks the people in a call to let this person in. They read [message].
   Future<void> knock(String channelId, {String message = ''});

@@ -36,6 +36,7 @@ import '../ui/device_picker.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
 import 'call_places.dart';
+import 'sign_row.dart';
 import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
@@ -88,6 +89,7 @@ class VoiceView extends StatelessWidget {
       session.knocks,
       recordings,
       table,
+      SignRow.changesOf(session),
     ]),
     builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
@@ -611,6 +613,8 @@ class _InCallState extends State<_InCall> {
                           '${channel.may('share_screen') && canShare(calls, CallPlaces.of(context).settings) ? ', and share your screen without its sound' : ''}.'
                           '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
                     ),
+                  if (!isJoining && SignRow.hasAny(session))
+                    SignRow(session: session),
                   if (!isJoining && session.knocks.hasNews)
                     KnocksInCall(session: session, channel: channel),
                   if (!isJoining && session.signs.hands.isNotEmpty)

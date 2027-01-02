@@ -169,6 +169,11 @@ without the switch "Try what comes after 0.5.0", which
   and "Bring everyone back" ends it. This needs the permission to move people.
 - Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
 - Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
+- **Timer.** Start a countdown that everyone in your voice channel sees, from 1 minute to 4 hours.
+  It can repeat with breaks. Someone who joins later sees the right time, and a wrong clock on
+  a computer changes nothing. Each person hears a short sound at the end from their own app, never
+  through the call, and can turn it off. The person who started the timer can stop it, and so can
+  anyone who may move people. In the command line interface, type `/timer 15`.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
@@ -197,6 +202,20 @@ without the switch "Try what comes after 0.5.0", which
 - Take a channel with you: "Save a copy" in the settings of a text channel makes pages with its
   messages, threads, pictures and files. Any browser opens them, without Null9 and without a
   connection. It takes a new permission, and the channel is told who saved it. For Windows and Linux.
+
+### The game shelf
+
+- **One place for what your group knows about its games.** "Game shelf" above the channels has a page for each game: how
+  to join, mods, rules, maps, with text, pictures and files. Once you have "Games in common" too, both
+  are behind "Games".
+- **Some of it can be for a few roles only.** Whoever can't read a section is not told that there is one.
+- **Addresses and passwords stay covered** until you press "Show". "Copy" works without showing
+  them. In streamer mode they are covered while you write too.
+- Whoever gets the permission "Edit the game shelf" can change it, and reads everything on it. They see how many people
+  can read a section while they write, and Null9 asks before a password goes where everyone can read it.
+- If two people change the same section, no text is lost. Earlier versions, and what was deleted, can come back
+  for 30 days.
+- Whoever runs the server can read all of it, also the passwords.
 
 ## At the table
 

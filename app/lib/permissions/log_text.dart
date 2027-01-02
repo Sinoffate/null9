@@ -59,6 +59,15 @@ const logActions = {
   'badge_created': 'Badges made',
   'badge_updated': 'Badges changed',
   'badge_deleted': 'Badges deleted',
+  'shelf_game_added': 'Games put on the shelf',
+  'shelf_game_updated': 'Games on the shelf changed',
+  'shelf_game_deleted': 'Games taken off the shelf',
+  'shelf_game_restored': 'Games brought back to the shelf',
+  'shelf_section_added': 'Sections of games added',
+  'shelf_section_updated': 'Sections of games changed',
+  'shelf_section_deleted': 'Sections of games deleted',
+  'shelf_section_restored': 'Sections of games brought back',
+  'shelf_section_reverted': 'Sections of games back to an older text',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
@@ -112,6 +121,8 @@ String logText(Session session, LogEntry entry) {
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
   final badge = [?text('emoji'), ?text('name')].join(' ');
+  final game = text('game') ?? 'a game';
+  final section = text('title') ?? 'a section';
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -192,6 +203,33 @@ String logText(Session session, LogEntry entry) {
     'badge_updated' => switch (_change(details, 'name')) {
       (final from, final to) => 'renamed the badge $from to $to',
       null => 'changed the emoji of a badge',
+    },
+    'shelf_game_added' => 'put ${text('name') ?? 'a game'} on the game shelf',
+    'shelf_game_deleted' =>
+      'took ${text('name') ?? 'a game'} off the game shelf',
+    'shelf_game_restored' =>
+      'brought ${text('name') ?? 'a game'} back to the game shelf',
+    'shelf_game_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed $from on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can see $game on the game shelf',
+      null => 'changed the picture of $game on the game shelf',
+    },
+    'shelf_section_added' => 'added $section to $game on the game shelf',
+    'shelf_section_deleted' => 'deleted $section from $game on the game shelf',
+    'shelf_section_restored' =>
+      'brought $section back to $game on the game shelf',
+    'shelf_section_reverted' =>
+      'left $section on the game shelf with an older text, because whoever '
+          'wrote the newest one deleted their account',
+    'shelf_section_updated' => switch (_change(details, 'title')) {
+      (final from, final to) =>
+        'renamed $from of $game on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can read $section of $game on the game shelf',
+      null when details.containsKey('reordered') =>
+        'moved $section of $game on the game shelf',
+      null => 'changed $section of $game on the game shelf',
     },
     'board_cleared' => 'cleared the whiteboard of $whom in $place',
     'board_deleted' => 'deleted the whiteboard of $whom in $place',

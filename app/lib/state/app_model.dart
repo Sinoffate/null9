@@ -16,6 +16,7 @@ import '../soundboard/sound_files.dart';
 import '../screenshots/screen_camera.dart';
 import '../sounds/sound_player.dart';
 import '../stream_log/stream_log.dart';
+import '../sounds/tones.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
@@ -81,6 +82,7 @@ class AppModel extends ChangeNotifier {
     this.counted,
     this.now = DateTime.now,
     this.sayHandUp,
+    this.playTimerSound,
     this.sayKnock,
     this.games,
     this.screenCamera,
@@ -98,6 +100,7 @@ class AppModel extends ChangeNotifier {
     KnownDevices? knownDevices,
     this.connectGuest = _noGuests,
     this.guestStore,
+    this.sectionDrafts,
     DebugLog? log,
   }) : copyPlaces = copyPlaces ?? CopyPlaces.forThisSystem(),
        _log = log ?? debugLog,
@@ -177,6 +180,9 @@ class AppModel extends ChangeNotifier {
   /// Plays the sound for someone else who raised a hand in the call.
   final void Function()? sayHandUp;
 
+  /// Plays a sound of a timer to this person alone.
+  final void Function(Tone tone)? playTimerSound;
+
   /// Plays the sound for someone who knocks on the call.
   final void Function()? sayKnock;
 
@@ -221,6 +227,9 @@ class AppModel extends ChangeNotifier {
 
   /// Keeps the pass that this person is a guest with. Null keeps it in memory only.
   final SecretStore? guestStore;
+
+  /// Keeps what someone began to write for a game shelf. Null keeps it in memory only.
+  final SecretStore? sectionDrafts;
 
   /// What this device keeps, some of it about people.
   final Settings settings;
@@ -573,6 +582,7 @@ class AppModel extends ChangeNotifier {
         server: '$address',
         accountId: account.id,
       ),
+      sectionDrafts: sectionDrafts,
       makeDirect: makeDirect,
       streamLog: streamLog,
       idleness: switch (idleTime) {
@@ -628,6 +638,7 @@ class AppModel extends ChangeNotifier {
           ..forgetCounters(session.account.id)
           ..setStartPlace(session.signedInId, null);
         _forgetForms(session);
+        unawaited(session.sectionDrafts.erase());
       }
     }
     loginToOffer = switch (end) {
@@ -712,6 +723,9 @@ class AppModel extends ChangeNotifier {
       SteamLink.forget(settings, closing.account.id);
     }
     final directEnd = _closeDirect(closing, erases: isByPerson);
+    final draftsEnd = isByPerson
+        ? closing.sectionDrafts.erase()
+        : Future.value(true);
     try {
       counters?.dispose();
       closing.steam?.cancel();
@@ -725,7 +739,7 @@ class AppModel extends ChangeNotifier {
       gameSwitcher?.close();
     } finally {
       // Whatever went wrong there, nothing of the person may stay behind.
-      await _forget(reason, directEnd, isByPerson: isByPerson);
+      await _forget(reason, directEnd, draftsEnd, isByPerson: isByPerson);
     }
     return !_isSaved;
   }
@@ -738,7 +752,8 @@ class AppModel extends ChangeNotifier {
   /// Deletes what a session leaves on this device, and says what could not go.
   Future<void> _forget(
     String? reason,
-    Future<bool> directEnd, {
+    Future<bool> directEnd,
+    Future<bool> draftsEnd, {
     required bool isByPerson,
   }) async {
     // It says when this device was in a call.
@@ -749,6 +764,9 @@ class AppModel extends ChangeNotifier {
     final left = [
       if (!isDirectGone)
         'Your private messages could not be deleted from this device.',
+      if (!await draftsEnd)
+        "A text for the game shelf that you didn't save could not be erased from "
+            "the system's key store.",
       if (isByPerson && !await _erase(steamKey))
         "Your Steam key could not be erased from the system's key store. Cancel it "
             "on Steam's page for keys.",

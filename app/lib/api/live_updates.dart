@@ -18,6 +18,7 @@ import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -190,6 +191,11 @@ sealed class LiveUpdate {
               id: Guest.fromJson(guest as Json),
           },
       },
+      timers: {
+        for (final MapEntry(key: channelId, value: timer)
+            in (json['timers'] as Json? ?? const {}).entries)
+          channelId: CallTimer.fromJson(timer as Json),
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -246,6 +252,7 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'shelf_changed' => LiveShelfChanged(json['server_id'] as String),
     'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
     'dice_rolled' => LiveDiceRolled(
       json['channel_id'] as String,
@@ -350,6 +357,7 @@ class LivePresence extends LiveUpdate {
     this.splits = const {},
     this.shownTeams = const {},
     this.guests = const {},
+    this.timers = const {},
   });
 
   final String serverId;
@@ -373,6 +381,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
   final Map<String, Map<String, Guest>> guests;
+
+  /// The timer of the call that this person is in, by its channel.
+  final Map<String, CallTimer> timers;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -635,6 +646,12 @@ class LivePoke extends LiveUpdate {
 /// This person was given a badge on a server, or another device answered one.
 class LiveBadgesChanged extends LiveUpdate {
   const LiveBadgesChanged(this.serverId);
+  final String serverId;
+}
+
+/// What this person can see on the game shelf of a server is no longer as it was.
+class LiveShelfChanged extends LiveUpdate {
+  const LiveShelfChanged(this.serverId);
   final String serverId;
 }
 

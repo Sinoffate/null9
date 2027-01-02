@@ -346,6 +346,7 @@ extension Ranks on Session {
             'use_camera' => showsCameras,
             'invite_guests' => triesLater,
             makeEvents => triesLater,
+            editShelf => triesLater && (server?.hasShelf ?? false),
             'save_copies' => triesLater && (server?.hasCopies ?? false),
             // Without the screens for it, it would do nothing.
             handleReports => triesNext,

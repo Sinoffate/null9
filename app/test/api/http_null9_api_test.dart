@@ -17,6 +17,7 @@ import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
 import 'package:null9/tournaments/models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/teams/team_models.dart';
 import 'package:null9/two_factor/models.dart';
@@ -2572,6 +2573,37 @@ void main() {
       [for (final (method, path, _, _) in requests) (method, path)],
       [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
     );
+  });
+
+  test('asks for the time, and starts and stops a timer', () async {
+    answer = (request, _) => request.uri.path.endsWith('/clock')
+        ? reply(request, 200, {'now': 1767000000123})
+        : reply(request, 204);
+    expect(await api.serverTime(), 1767000000123);
+    await api.startTimer(
+      'c1',
+      const TimerPlan(
+        round: Duration(minutes: 25),
+        pause: Duration(minutes: 5),
+        rounds: 4,
+        name: 'Chess',
+      ),
+    );
+    await api.stopTimer('c1');
+    expect(
+      [for (final (method, path, _, _) in requests) '$method $path'],
+      [
+        'GET /api/v1/clock',
+        'PUT /api/v1/channels/c1/timer',
+        'DELETE /api/v1/channels/c1/timer',
+      ],
+    );
+    expect(requests[1].$3, {
+      'round_seconds': 1500,
+      'break_seconds': 300,
+      'rounds': 4,
+      'name': 'Chess',
+    });
   });
 
   test('says who was in the way of a change', () async {

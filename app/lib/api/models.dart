@@ -244,6 +244,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.hasGameNews = false,
@@ -298,6 +299,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       hasGameNews = json['has_game_news'] as bool? ?? false,
@@ -423,6 +425,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server has a game shelf.
+  final bool hasShelf;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -544,6 +549,7 @@ class ServerDetails extends ServerSummary {
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,
@@ -2161,6 +2167,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTimer = false,
     this.hasTeams = false,
   });
 
@@ -2169,6 +2176,7 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
@@ -2177,6 +2185,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can run a timer in a call.
+  final bool hasTimer;
 
   /// Whether the server can split a call into teams. Older ones can't.
   final bool hasTeams;

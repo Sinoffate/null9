@@ -12,6 +12,7 @@ import '../guests/http_guest_api.dart';
 import '../guests/models.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
@@ -41,6 +42,7 @@ import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
 import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -86,6 +88,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   late final BadgeApi badges = HttpBadgeApi(_ask);
+
+  @override
+  late final ShelfApi shelf = HttpShelfApi(_ask, _send, _readAll);
 
   @override
   late final GuestApi guests = HttpGuestApi(
@@ -1839,6 +1844,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) =>
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
+
+  @override
+  Future<int> serverTime() =>
+      readAnswer(_ask('GET', '/clock'), (json) => json['now'] as int);
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) =>
+      _ask('PUT', '/channels/$channelId/timer', body: plan.toJson());
+
+  @override
+  Future<void> stopTimer(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/timer');
 
   @override
   Future<void> knock(String channelId, {String message = ''}) => _ask(

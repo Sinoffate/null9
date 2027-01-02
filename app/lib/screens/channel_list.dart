@@ -16,6 +16,7 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -1175,10 +1176,10 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
+        if (session.gamesPage case final title?)
           ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
+            icon: gamesIcon,
+            text: title,
             isBold: widget.isInGames,
             isSelected: widget.isInGames,
             colour: widget.isInGames ? palette.listText : palette.listMuted,
