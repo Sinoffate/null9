@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../channel_backgrounds/background.dart';
 import '../state/session.dart';
 import 'limits.dart';
 import 'models.dart';
@@ -489,6 +490,12 @@ String _channelChange(Json details, String place) {
       to == null
           ? 'took the color of $place away'
           : 'gave $place the color $to',
+    if (_change(details, 'background') case (_, final to))
+      switch (to) {
+        null => 'took the background of $place away',
+        'picture' => 'gave $place a background picture',
+        _ => 'gave $place the background ${backgroundName(to)}',
+      },
     if (_change(details, 'moved') != null) 'moved $place to another group',
     if (_change(details, 'reordered') != null)
       'moved $place in the channel list',

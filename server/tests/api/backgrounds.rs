@@ -278,3 +278,17 @@ async fn nobody_sends_pictures_without_end(db: PgPool) {
     }
     set_picture(&ann, &channel, picture()).await.ok(429);
 }
+
+#[sqlx::test]
+async fn nobody_changes_drawings_without_end(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let path = format!("/channels/{channel}/background");
+    for _ in 0..15 {
+        ann.put(&path, json!({ "scene": "city" })).await.ok(204);
+        ann.delete(&path).await.ok(204);
+    }
+    ann.put(&path, json!({ "scene": "city" })).await.ok(429);
+    ann.delete(&path).await.ok(429);
+}

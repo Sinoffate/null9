@@ -75,6 +75,7 @@ void main() {
       if (request.uri.path.endsWith('/me/picture') ||
           request.uri.path.endsWith('/me/join-sound') ||
           request.uri.path.endsWith('/me/banner') ||
+          request.uri.path.endsWith('/background/picture') ||
           request.uri.path.endsWith('/themes') ||
           request.uri.path.endsWith('/sound-packs')) {
         body = await request.expand((part) => part).toList();
@@ -2567,6 +2568,27 @@ void main() {
           'DELETE /api/v1/channels/c1/call/break',
         ],
       );
+    });
+
+    test('sets and takes away the background of a channel', () async {
+      answer = (request, _) => reply(request, 204, null);
+      await api.setBackgroundScene('c1', 'city');
+      await api.setBackgroundPicture('c1', Uint8List.fromList([1, 2, 3]));
+      await api.removeBackground('c1');
+      const path = '/api/v1/channels/c1/background';
+      expect(
+        [for (final (method, path, _, _) in requests) (method, path)],
+        [('PUT', path), ('PUT', '$path/picture'), ('DELETE', path)],
+      );
+      expect(requests.first.$3, {'scene': 'city'});
+      expect(requests[1].$3, [1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readBackground('p1'), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/channel-backgrounds/p1');
     });
 
     test('takes a join sound as it is, and gives it back', () async {

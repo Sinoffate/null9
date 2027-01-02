@@ -67,6 +67,7 @@ pub struct Limits {
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
     backgrounds: Bucket<Uuid>,
+    background_changes: Bucket<Uuid>,
     settings: Bucket<Uuid>,
     emoji: Bucket<Uuid>,
     shelf: Bucket<Uuid>,
@@ -167,6 +168,7 @@ impl Default for Limits {
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
             backgrounds: Bucket::new(10.0, 1.0 / 60.0),
+            background_changes: Bucket::new(30.0, 0.5),
             settings: Bucket::new(30.0, 0.5),
             // A new server may get many at once.
             emoji: Bucket::new(50.0, 0.1),
@@ -355,6 +357,11 @@ impl Limits {
 
     pub fn background(&self, user: Uuid) -> Result<()> {
         self.backgrounds.take(user)
+    }
+
+    /// For one that sends no picture. Everyone's apps load the channels again.
+    pub fn background_change(&self, user: Uuid) -> Result<()> {
+        self.background_changes.take(user)
     }
 
     /// All of the person's devices load their settings again.

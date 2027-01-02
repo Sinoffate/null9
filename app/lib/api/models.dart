@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../channel_backgrounds/background.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -731,6 +732,8 @@ class Channel implements ListRow {
     this.isFormOnly = false,
     this.allowsVisitors,
     this.permissions = const {},
+    this.background,
+    this.hasBackgrounds = false,
   }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
@@ -767,7 +770,9 @@ class Channel implements ListRow {
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       allowsVisitors = json['allows_visitors'] as bool?,
-      permissions = permissionsIn(json['permissions']);
+      permissions = permissionsIn(json['permissions']),
+      background = ChannelBackground.read(json['background']),
+      hasBackgrounds = json.containsKey('background');
 
   @override
   final String id;
@@ -828,6 +833,13 @@ class Channel implements ListRow {
   final bool? allowsVisitors;
   final Set<String> permissions;
 
+  /// What stands behind the messages for everyone. Null for nothing, or for something that
+  /// this version of the app doesn't know.
+  final ChannelBackground? background;
+
+  /// Whether the server knows backgrounds at all.
+  final bool hasBackgrounds;
+
   bool may(String permission) => permissions.contains(permission);
 
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
@@ -866,6 +878,8 @@ class Channel implements ListRow {
     isFormOnly: isFormOnly,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
+    background: background,
+    hasBackgrounds: hasBackgrounds,
   );
 }
 

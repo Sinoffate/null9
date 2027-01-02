@@ -8,6 +8,7 @@ import 'look.dart';
 import 'people_look.dart';
 import 'person_looks.dart';
 import 'raised_border.dart';
+import 'theme_picture.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
 ///
@@ -139,6 +140,25 @@ class Palette extends ThemeExtension<Palette> {
       usual: usual,
     );
   }
+
+  /// The same with a [scene] or a [picture] of a channel in place of the backdrop of the
+  /// theme. All that stands on it is worked out again, so that it can be read.
+  Palette behind({Scene scene = Scene.none, ThemePicture? picture}) =>
+      Palette.of(
+        look.copyWith(
+          scene: scene,
+          picture: picture,
+          // A theme without a scene never chose a colour for one.
+          sceneColour: look.scene == Scene.none ? _vivid(list) : null,
+        ),
+        showsRoleColours: showsRoleColours,
+        showsChannelLooks: showsChannelLooks,
+        hasLines: hasLines,
+        lettering: lettering,
+        bar: bar,
+        listAccent: listAccent,
+        listDanger: listDanger,
+      ).withFont(_font);
 
   static final _withFont = Expando<Palette>();
 
@@ -477,6 +497,10 @@ const _enough = 4.5;
 
 Color _mix(Color from, Color to, double amount) =>
     Color(Color.lerp(from, to, amount)!.toARGB32());
+
+/// A colour of the same kind as [colour], neither dark nor light.
+Color _vivid(Color colour) =>
+    HSLColor.fromColor(colour).withLightness(0.5).toColor();
 
 Color _ink(Color back) {
   const dark = Color(0xFF10191B);

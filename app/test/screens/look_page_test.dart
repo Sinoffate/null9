@@ -468,6 +468,47 @@ void main() {
     expect(settings.look.hasBackdrop, isFalse);
   });
 
+  testWidgets('can turn off the backgrounds of channels', (tester) async {
+    await open(tester);
+    final choice = find.widgetWithText(
+      SwitchListTile,
+      'Backgrounds of channels',
+    );
+    expect(choice, findsNothing);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..hideBackgroundOf('c1', isHidden: true)
+      ..hideBackgroundOf('c2', isHidden: true);
+    await tester.pumpAndSettle();
+    await findOnLook(tester, choice);
+    expect(find.text('You hid those of 2 channels.'), findsOne);
+    await tapOn(tester, find.text('Show them again'));
+    expect(settings.hiddenBackgrounds, 0);
+    expect(find.text('Show them again'), findsNothing);
+    await tapOn(tester, choice);
+    expect(settings.showsBackgrounds, isFalse);
+  });
+
+  testWidgets('says why no channel has a background with more contrast', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await open(tester);
+    final choice = find.widgetWithText(
+      SwitchListTile,
+      'Backgrounds of channels',
+    );
+    await findOnLook(tester, choice);
+    expect(tester.widget<SwitchListTile>(choice).onChanged, isNull);
+    expect(find.textContaining('so none show'), findsOne);
+  });
+
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
     await findOnLook(tester, find.textContaining('easy to read'));

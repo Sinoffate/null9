@@ -1,18 +1,17 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../big_screen/big_start.dart';
 import '../api/models.dart';
+import '../channel_backgrounds/background.dart';
 import '../files/file_picker.dart';
-import '../files/image_check.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/interface_picker.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_theme.dart';
+import '../permissions/parts.dart' show Muted;
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
@@ -22,6 +21,7 @@ import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../theme/sign_shapes.dart';
+import '../theme/pick_theme_picture.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/server_themes.dart';
 import '../theme_sharing/share_theme_dialog.dart';
@@ -332,20 +332,6 @@ class _LookPageState extends State<LookPage> {
     );
   }
 
-  static const _scenes = {
-    Scene.none: 'None',
-    Scene.aurora: 'Aurora',
-    Scene.petals: 'Blossom',
-    Scene.rain: 'Code rain',
-    Scene.contours: 'Map lines',
-    Scene.peaks: 'Mountains',
-    Scene.grid: 'Neon grid',
-    Scene.city: 'Night city',
-    Scene.waves: 'Sea',
-    Scene.embers: 'Sparks',
-    Scene.stars: 'Stars',
-  };
-
   Future<void> _pickPicture() async {
     setState(() {
       _pictureProblem = null;
@@ -353,21 +339,13 @@ class _LookPageState extends State<LookPage> {
     });
     String? problem;
     try {
-      final file = (await widget.picker.pick()).firstOrNull;
-      if (file != null) {
-        if (file.size > maxImageBytes) throw const FileSystemException();
-        final bytes = BytesBuilder(copy: false);
-        await file.read(maxImageBytes).forEach(bytes.add);
-        final picture = await makeThemePicture(
-          bytes.takeBytes(),
-          behind: _look.background,
-        );
-        if (mounted) _change(_look.copyWith(picture: picture));
-      }
+      final picture = await pickThemePicture(
+        widget.picker,
+        behind: _look.background,
+      );
+      if (picture != null && mounted) _change(_look.copyWith(picture: picture));
     } on ThemePictureProblem catch (error) {
       problem = error.message;
-    } on FileSystemException {
-      problem = 'That file could not be read, or it is too large.';
     }
     if (!mounted) return;
     setState(() {
@@ -389,7 +367,7 @@ class _LookPageState extends State<LookPage> {
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Behind the messages'),
         items: [
-          for (final MapEntry(key: scene, value: name) in _scenes.entries)
+          for (final MapEntry(key: scene, value: name) in sceneNames.entries)
             DropdownMenuItem(value: scene, child: Text(name)),
           if (_look.picture != null)
             const DropdownMenuItem(child: Text('A picture')),
@@ -529,9 +507,10 @@ class _LookPageState extends State<LookPage> {
     );
   }
 
-  /// None of these is part of a theme either.
+  /// None of these is part of a theme either, and nobody is told.
   Widget _fromOthers() {
     final wantsContrast = MediaQuery.highContrastOf(context);
+    final hidden = _settings.hiddenBackgrounds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -556,6 +535,35 @@ class _LookPageState extends State<LookPage> {
           value: _settings.showsBanners,
           onChanged: (isOn) => _settings.showsBanners = isOn,
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Backgrounds of channels'),
+          subtitle: Text(
+            wantsContrast
+                ? 'Your system asks for more contrast, so none show.'
+                : 'Whoever manages a channel can choose one for everyone.',
+          ),
+          value: _settings.showsBackgrounds && !wantsContrast,
+          onChanged: wantsContrast
+              ? null
+              : (isOn) => _settings.showsBackgrounds = isOn,
+        ),
+        if (hidden > 0 && _settings.showsBackgrounds && !wantsContrast)
+          Wrap(
+            spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Muted(
+                hidden == 1
+                    ? 'You hid the one of 1 channel.'
+                    : 'You hid those of $hidden channels.',
+              ),
+              TextButton(
+                onPressed: _settings.showHiddenBackgrounds,
+                child: const Text('Show them again'),
+              ),
+            ],
+          ),
       ],
     );
   }

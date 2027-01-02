@@ -284,6 +284,8 @@ first.
   content of a text file only through `shown_text.dart`, which marks signs that hide or turn text.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/channel_backgrounds/` shows what stands behind the messages of a channel, and has the
+  window to choose it. Load a picture only with `loadBackground`, which checks it first.
 - `lib/sound_packs/` reads and writes sets of the app's own sounds, and has their
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen

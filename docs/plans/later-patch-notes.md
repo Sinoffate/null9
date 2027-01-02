@@ -247,6 +247,10 @@ without the switch "Try what comes after 0.5.0", which
   microphone, you are muted first and Null9 says why. On Linux with Wayland, only volumes switch.
 - One theme for the day, one for the night. Null9 changes with your system, or at two times that you
   set, and never while you type or have a menu open. You find it under Look, in the settings.
+- Give a text channel a background for everyone: one of ten drawings, which take the colors of each
+  person's theme, or a picture of your own. It is in the settings of the channel.
+- Don't like one? Right-click or hold the channel to hide it, or turn them all off on the page "Look".
+  Nobody is told.
 
 ## For hosts
 

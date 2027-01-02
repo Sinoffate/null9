@@ -1546,6 +1546,22 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _readAll('/pictures/$pictureId', maxPictureBytes);
 
   @override
+  Future<void> setBackgroundScene(String channelId, String scene) =>
+      _ask('PUT', '/channels/$channelId/background', body: {'scene': scene});
+
+  @override
+  Future<void> setBackgroundPicture(String channelId, Uint8List picture) =>
+      _send('PUT', '/channels/$channelId/background/picture', picture);
+
+  @override
+  Future<void> removeBackground(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/background');
+
+  @override
+  Future<Uint8List> readBackground(String pictureId) =>
+      _readAll('/channel-backgrounds/$pictureId', maxBackdropBytes);
+
+  @override
   Future<Account> setStatus(PersonStatus status) => readAnswer(
     _ask('PUT', '/me/status', body: status.toJson()),
     Account.fromJson,

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import 'channel_list.dart' show ActionMenu;
+import 'menu_parts.dart';
 
 /// The title of what takes the place of the messages, with what can be done there.
 class PageHeader extends StatelessWidget {
@@ -10,6 +12,7 @@ class PageHeader extends StatelessWidget {
     required this.title,
     required this.detail,
     this.leading,
+    this.menu = const [],
     this.beside,
     this.sign,
     this.inset,
@@ -21,6 +24,9 @@ class PageHeader extends StatelessWidget {
 
   final String title;
   final String detail;
+
+  /// Behind a right click or a long press on the [title].
+  final List<MenuAction> menu;
 
   /// In front of the title, such as a picture.
   final Widget? leading;
@@ -100,9 +106,13 @@ class PageHeader extends StatelessWidget {
           children: [
             Semantics(
               header: true,
-              child: Text(
-                title,
-                style: context.palette.heading(context.palette.titleSize),
+              child: ActionMenu(
+                title: title,
+                actions: [menu],
+                builder: (context) => Text(
+                  title,
+                  style: context.palette.heading(context.palette.titleSize),
+                ),
               ),
             ),
             ?beside,

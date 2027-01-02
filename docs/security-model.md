@@ -303,11 +303,15 @@ sees that.
 - **A drawing is a word from a fixed list,** and the app has the drawings.
 - **A picture is from someone else,** so it follows the rules for the picture in a
   [shared theme](#shared-themes): one narrow kind of still PNG, whose outline the server checks
-  without decoding it. The app has to check it again before decoding it.
+  without decoding it. The app checks it again, apart from everything else, before it decodes it, and
+  shows the person's own backdrop in place of one that fails.
+- **The app never asks for it** while the person has backgrounds turned off or hidden, or wants more
+  contrast. With "Load pictures by themselves" off, it waits until they ask for it.
 - Only people who can see the channel can load it, and a browser would save it and not open it.
 - Each change is in the server's log, with who made it.
-- A picture can show anything, also something that looks like a sign of the app. So the app has to
-  keep signs and warnings above it, on solid ground of their own, and text readable.
+- A picture can show anything, also something that looks like a sign of the app. So the app draws it
+  weakly, behind the messages of that channel only, and works out the colors of text anew for it. Signs and
+  warnings stay above it, on solid ground of their own.
 - A picture is erased with the account of whoever chose it. The server never learns who turned
   backgrounds off.
 

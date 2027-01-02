@@ -99,6 +99,7 @@ import '../tabletop/call_table.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/table_panel.dart';
 import '../tabletop/table_parts.dart';
+import '../channel_backgrounds/background_view.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
@@ -2496,89 +2497,96 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         open: _openServer,
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PageHeader(
-          title: channel.name,
-          detail: hasTopic ? channel.topic : '',
-          sign: slowModeSign(session, channel, onPressed: openSettings),
-          onBack: isPhone ? _back : null,
-          onClose: onClose,
-          closeTooltip: 'Close ${channel.name}',
-          actions: [
-            ...actions,
-            if (isPhone)
-              IconButton(
-                tooltip: 'People',
-                onPressed: () => _showPeople(of: channel),
-                icon: const Icon(Icons.people_outline),
-              ),
-            if (_keeps(channel)) _pinsButton(channel),
-            if (channel.id == session.callChannel?.id &&
-                session.callCameraLimits != null)
-              _CamerasButton(
-                session: session,
-                settings: widget.settings,
-                onShow: _cameraChoices.show,
-                isPhone: isPhone,
-              ),
-            if (channel.kind == ChannelKind.text)
-              ChannelLevelPicker(
-                store: widget.notifications.store,
-                serverId: server.id,
-                channelId: channel.id,
-                channelName: channel.name,
-              ),
-            if (channel.temporary != null)
-              TemporaryChannelMenu(session: session, channel: channel)
-            else
-              // The one of the whole screen knows nothing of what is around this.
-              Builder(
-                builder: (context) =>
-                    session.mayEdit(channel) ||
-                        copiesFor(context, session, channel) != null
-                    ? IconButton(
-                        tooltip: 'Channel settings',
-                        onPressed: openSettings,
-                        icon: const Icon(Icons.settings_outlined),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-          ],
-        ),
-        Expanded(
-          child: channel.kind == ChannelKind.voice
-              ? _withDice(
-                  channel,
-                  VoiceView(
+    return ChannelBackgroundView(
+      session: session,
+      settings: widget.settings,
+      channel: channel,
+      builder: (context, offer) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: channel.name,
+            menu: [?hideBackgroundAction(context, widget.settings, channel)],
+            detail: hasTopic ? channel.topic : '',
+            sign: slowModeSign(session, channel, onPressed: openSettings),
+            onBack: isPhone ? _back : null,
+            onClose: onClose,
+            closeTooltip: 'Close ${channel.name}',
+            actions: [
+              ...actions,
+              if (isPhone)
+                IconButton(
+                  tooltip: 'People',
+                  onPressed: () => _showPeople(of: channel),
+                  icon: const Icon(Icons.people_outline),
+                ),
+              if (_keeps(channel)) _pinsButton(channel),
+              if (channel.id == session.callChannel?.id &&
+                  session.callCameraLimits != null)
+                _CamerasButton(
+                  session: session,
+                  settings: widget.settings,
+                  onShow: _cameraChoices.show,
+                  isPhone: isPhone,
+                ),
+              if (channel.kind == ChannelKind.text)
+                ChannelLevelPicker(
+                  store: widget.notifications.store,
+                  serverId: server.id,
+                  channelId: channel.id,
+                  channelName: channel.name,
+                ),
+              if (channel.temporary != null)
+                TemporaryChannelMenu(session: session, channel: channel)
+              else
+                // The one of the whole screen knows nothing of what is around this.
+                Builder(
+                  builder: (context) =>
+                      session.mayEdit(channel) ||
+                          copiesFor(context, session, channel) != null
+                      ? IconButton(
+                          tooltip: 'Channel settings',
+                          onPressed: openSettings,
+                          icon: const Icon(Icons.settings_outlined),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+          offer,
+          Expanded(
+            child: channel.kind == ChannelKind.voice
+                ? _withDice(
+                    channel,
+                    VoiceView(
+                      key: ValueKey(channel.id),
+                      session: session,
+                      channel: channel,
+                      volumes: _volumes,
+                      priority: _priority,
+                      recordings: _recordings,
+                      onShowCameras: _cameraChoices.show,
+                      table: _table,
+                      onTable: _openTable,
+                      isPhone: isPhone,
+                    ),
+                  )
+                : TimelineView(
                     key: ValueKey(channel.id),
                     session: session,
+                    timeline: session.timelineOf(channel),
                     channel: channel,
-                    volumes: _volumes,
-                    priority: _priority,
-                    recordings: _recordings,
-                    onShowCameras: _cameraChoices.show,
-                    table: _table,
-                    onTable: _openTable,
-                    isPhone: isPhone,
+                    writer: writer,
+                    onJoin: _choose,
+                    whenEmpty:
+                        session.memberCount == 1 &&
+                            server.permissions.contains('create_invites')
+                        ? _NewServer(session: session)
+                        : null,
                   ),
-                )
-              : TimelineView(
-                  key: ValueKey(channel.id),
-                  session: session,
-                  timeline: session.timelineOf(channel),
-                  channel: channel,
-                  writer: writer,
-                  onJoin: _choose,
-                  whenEmpty:
-                      session.memberCount == 1 &&
-                          server.permissions.contains('create_invites')
-                      ? _NewServer(session: session)
-                      : null,
-                ),
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -3381,6 +3389,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     listenable: Listenable.merge([
       widget.notifications.store.settings,
       widget.notifications.store.isLoaded,
+      // The menu of a channel shows or hides its background.
+      widget.settings,
     ]),
     builder: (context, _) => ChannelList(
       session: _session,

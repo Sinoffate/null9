@@ -2,9 +2,9 @@
 
 Seven more features that the project owner picked on 30 December 2026. The owner agreed to this plan
 the same day. Of the
-[run timer](#shared-run-timer), the app has the part that measures, without screens. Of
-[backgrounds](../server-api.md#backgrounds), the server's part is built, and nothing of it shows in
-the app yet. **Nothing else is built.** The [rules for more game
+[run timer](#shared-run-timer), the app has the part that measures, without screens.
+[Backgrounds](../server-api.md#backgrounds) are built, but nobody can report one yet, and the app shows
+them only to people who try what comes after 0.5.0. **Nothing else is built.** The [rules for more game
 nights](more-game-nights.md#rules-for-all-of-them) hold here too.
 
 | Feature | Size | Goes with | Needs first |
