@@ -6,6 +6,7 @@ import 'package:null9/celebrations/add_day.dart';
 import 'package:null9/celebrations/celebration.dart';
 import 'package:null9/celebrations/own_days.dart';
 import 'package:null9/profiles/profile_page.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../permissions/open_app.dart';
 
@@ -289,6 +290,26 @@ void main() {
     await tester.pumpAndSettle();
     await tapOn(tester, button('Add a day'));
     expect(find.textContaining('Everyone who can see netcode'), findsOne);
+  });
+
+  testDesktop('hides an invite in the words during a stream', (tester) async {
+    has(
+      const OwnCelebrations(
+        days: [
+          OwnDay(
+            id: 'd1',
+            month: 12,
+            day: 30,
+            words: 'Join https://voice.example.org/#c0de',
+          ),
+        ],
+      ),
+    );
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await openPage(tester);
+    expect(find.text('Join (invite hidden)'), findsOne);
+    expect(find.byTooltip('Options for Join (invite hidden)'), findsOne);
+    expect(find.textContaining('c0de'), findsNothing);
   });
 
   testWidgets('has a page of its own on a phone', (tester) async {

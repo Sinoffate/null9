@@ -7,6 +7,7 @@ import '../screens/call_places.dart' show CallWindow, showCallWindow;
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'add_day.dart';
 import 'celebration_words.dart';
@@ -219,6 +220,7 @@ class _DayRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:server, :day) = one;
+    final words = StreamerScope.safeText(context, day.words);
     final date = Text(
       dayOfYear(day.month, day.day),
       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -226,7 +228,7 @@ class _DayRow extends StatelessWidget {
     final about = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(day.words, style: const TextStyle(fontSize: 16)),
+        Text(words, style: const TextStyle(fontSize: 16)),
         Muted(
           book.of(server.id).isOn
               ? 'In ${server.name}'
@@ -262,7 +264,7 @@ class _DayRow extends StatelessWidget {
               ),
             ],
             builder: (_, menu, _) => IconButton(
-              tooltip: 'Options for ${day.words}',
+              tooltip: 'Options for $words',
               onPressed: () => menu.isOpen ? menu.close() : menu.open(),
               icon: const Icon(Icons.more_horiz),
             ),

@@ -7,6 +7,7 @@ import 'package:null9/interfaces/front_page/headline.dart';
 import 'package:null9/profiles/profile_page.dart';
 import 'package:null9/screens/message_tile.dart';
 import 'package:null9/state/session.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../permissions/open_app.dart';
 
@@ -63,6 +64,29 @@ void main() {
     expect(find.text('The *day* https://example.org'), findsOne);
     expect(find.text('3 years in nullHybrid'), findsOne);
     expect(find.textContaining('Celebrating today:'), findsNothing);
+  });
+
+  testDesktop('hides an invite in the words during a stream', (tester) async {
+    await open(
+      tester,
+      about: const Celebration(
+        month: 12,
+        day: 30,
+        people: [
+          CelebratedPerson(
+            userId: 'vee',
+            name: 'Vee',
+            words: 'Join https://voice.example.org/#c0de',
+          ),
+        ],
+      ),
+    );
+    expect(find.textContaining('c0de'), findsOne);
+
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    await tester.pumpAndSettle();
+    expect(find.text('Join (invite hidden)'), findsOne);
+    expect(find.textContaining('c0de'), findsNothing);
   });
 
   testDesktop('is plain text for who does not try it', (tester) async {

@@ -5,6 +5,7 @@ import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import 'celebration.dart';
@@ -142,7 +143,7 @@ class _Person extends StatelessWidget {
               ),
             ),
             Text(
-              why,
+              StreamerScope.safeText(context, why),
               style: const TextStyle(fontSize: 16)
                   .merge(ReadingScope.messageStyle(context)),
             ),
