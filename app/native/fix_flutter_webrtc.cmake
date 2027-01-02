@@ -1,16 +1,24 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
 # keeps the full range of voices and the volume of other programs on Windows, makes shares
 # of HDR screens look right there, and adds a track for the sound of a share. It also adds
-# what the soundboard, recording, placing people and a second sound device need.
+# what the soundboard, recording, placing people and a second sound device need, and shows video
+# with less work on Windows.
 #
-# This compiles changed copies of four files, or five on Windows, and leaves the package as
+# This compiles changed copies of four files, or seven on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
 # flutter_webrtc has fixed this itself. If it has, remove this file and the lines that include it.
 
 get_target_property(webrtc_folder flutter_webrtc_plugin SOURCE_DIR)
 
+# Both take the folder as a last argument if it is not the usual one.
+set(usual_folder "../common/cpp/src/")
+
 function(read_original name expected_hash)
-  file(READ "${webrtc_folder}/../common/cpp/src/${name}" code)
+  set(folder "${usual_folder}")
+  if(ARGC GREATER 2)
+    set(folder "${ARGV2}")
+  endif()
+  file(READ "${webrtc_folder}/${folder}${name}" code)
   string(REPLACE "\r\n" "\n" code "${code}")
   string(SHA256 hash "${code}")
   if(NOT hash STREQUAL expected_hash)
@@ -29,7 +37,10 @@ function(replace_code old new)
 endfunction()
 
 function(compile_instead name)
-  set(original "../common/cpp/src/${name}")
+  set(original "${usual_folder}${name}")
+  if(ARGC GREATER 1)
+    set(original "${ARGV1}${name}")
+  endif()
   set(fixed "${CMAKE_CURRENT_BINARY_DIR}/fixed_${name}")
   file(CONFIGURE OUTPUT "${fixed}" CONTENT "${code}" @ONLY)
   get_target_property(sources flutter_webrtc_plugin SOURCES)
@@ -977,4 +988,112 @@ if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decode
     target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
     target_compile_definitions(hw_watch_program PRIVATE NULL9_DECODE_TEST)
   endif()
+endif()
+
+# Showing video. hw_show/README.md says how. flutter_webrtc turns every picture into RGB on the
+# processor, which the graphics card does here instead. Where it can't, all stays as it was.
+if(WIN32)
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hw_show" hw_show)
+  target_link_libraries(flutter_webrtc_plugin PRIVATE hw_show)
+
+  # Only for integration_test/video_colors_test.dart. Never set it for a build that people use.
+  set(SHOW_ON_PROCESSOR false)
+  if(DEFINED ENV{NULL9_TEST_SHOW_ON_PROCESSOR})
+    set(SHOW_ON_PROCESSOR true)
+  endif()
+
+  read_original(flutter_video_renderer.cc
+    c4edbd4ec7c692ceb4f5a0b02f2dc2fe253d8a3a3a91fa79a3d8184026712ab6)
+  replace_code([[
+#include "flutter_video_renderer.h"
+
+namespace flutter_webrtc_plugin {
+]] [[
+#include "flutter_video_renderer.h"
+
+#include "card_video_renderer.h"
+#include "card_failure.h"
+
+namespace flutter_webrtc_plugin {
+
+namespace {
+
+Microsoft::WRL::ComPtr<IDXGIAdapter> adapter_to_open;
+
+// Null if this computer can't show video this way.
+std::shared_ptr<hw_show::Card>& OpenCard() {
+  static auto& card = *new std::shared_ptr<hw_show::Card>(
+      hw_show::Card::Open(adapter_to_open.Get(), @SHOW_ON_PROCESSOR@));
+  return card;
+}
+
+}  // namespace
+
+void ShowOnCard(IDXGIAdapter* adapter) {
+  adapter_to_open = adapter;
+}
+
+// For the test.
+extern "C" __declspec(dllexport) int null9_shows_on_card() {
+  return OpenCard() != nullptr;
+}
+
+// For the app's log: how many pictures the card refused, and what the last one was.
+extern "C" __declspec(dllexport) int32_t null9_show_failures(int32_t* step, int32_t* code) {
+  const auto reported = hw_show::Reported();
+  *step = static_cast<int32_t>(reported.last.step);
+  *code = static_cast<int32_t>(reported.last.code);
+  return reported.count;
+}
+]])
+  replace_code([[
+    std::unique_ptr<MethodResultProxy> result) {
+  auto texture = new RefCountedObject<FlutterVideoRenderer>();
+  auto textureVariant =
+      std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
+          [texture](size_t width,
+                    size_t height) -> const FlutterDesktopPixelBuffer* {
+            return texture->CopyPixelBuffer(width, height);
+          }));
+]] [[
+    std::unique_ptr<MethodResultProxy> result) {
+  FlutterVideoRenderer* texture = nullptr;
+  std::unique_ptr<flutter::TextureVariant> textureVariant;
+  if (const auto card = OpenCard()) {
+    auto* on_card = new RefCountedObject<CardVideoRenderer>(card);
+    texture = on_card;
+    textureVariant =
+        std::make_unique<flutter::TextureVariant>(flutter::GpuSurfaceTexture(
+            kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
+            [on_card](size_t, size_t) { return on_card->Obtain(); }));
+  } else {
+    texture = new RefCountedObject<FlutterVideoRenderer>();
+    textureVariant =
+        std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
+            [texture](size_t width,
+                      size_t height) -> const FlutterDesktopPixelBuffer* {
+              return texture->CopyPixelBuffer(width, height);
+            }));
+  }
+]])
+  compile_instead(flutter_video_renderer.cc)
+
+  # Only here does flutter_webrtc know which card Flutter draws with.
+  read_original(flutter_webrtc_plugin.cc
+    842362b6e85df09d99d3743ed7dbcb0527eb01ca7c449aed39ae9a6ae782bf14 "")
+  replace_code([[
+#include "task_runner_windows.h"
+]] [[
+#include "card_video_renderer.h"
+#include "task_runner_windows.h"
+]])
+  replace_code([[
+  flutter_webrtc_plugin::FlutterWebRTCPluginImpl::RegisterWithRegistrar(
+]] [[
+  Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+  if (FlutterDesktopPluginRegistrarGetGraphicsAdapter(registrar, &adapter))
+    flutter_webrtc_plugin::ShowOnCard(adapter.Get());
+  flutter_webrtc_plugin::FlutterWebRTCPluginImpl::RegisterWithRegistrar(
+]])
+  compile_instead(flutter_webrtc_plugin.cc "")
 endif()
