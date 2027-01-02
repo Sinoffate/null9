@@ -421,7 +421,8 @@ The checks in the app do not cover this connection, so the share part does its o
   connection, which has a new encryptor and new streams. The media server can't stop or start it.
 - One connection never carries two formats. When the format changes, the share part goes to the
   slot without a key, and the connection ends. The next one begins with every check.
-- H.264 stays the usual one. The app can ask for AV1. It can't ask for H.265 yet, and
+- H.264 stays the usual one. The app can ask for AV1, and then asks for a fifth less data, and for
+  24 Mbps at most instead of 40. It can't ask for H.265 yet, and
   `deploy/livekit.yaml` leaves that out. If the media server does not take one of them, the share
   part goes on with H.264.
 - Whatever the server says about encryption, codecs or tracks changes none of this.

@@ -90,8 +90,11 @@ void main() {
     pages['/$version/$_file'] = file ?? content;
   }
 
-  UpdateDownload download({Uri? from}) => UpdateDownload(
-    system: UpdateSystem.linux,
+  UpdateDownload download({
+    Uri? from,
+    UpdateSystem system = UpdateSystem.linux,
+  }) => UpdateDownload(
+    system: system,
     folder: () async => home,
     downloads: from ?? Uri.parse('http://127.0.0.1:${server.port}/'),
     stall: const Duration(milliseconds: 400),
@@ -119,6 +122,72 @@ void main() {
     );
     expect(home.listSync(), isEmpty, reason: 'nothing may be left');
   }
+
+  group('on a phone with a 64-bit ARM processor', () {
+    const small = 'null9-android-arm64.apk', large = 'null9-android.apk';
+    final other = content.sublist(1000);
+
+    /// A release with the large file, and with the small one if it has [content].
+    void publishPhone({bool hasSmall = true}) {
+      final files = {'android': (large, other)};
+      if (hasSmall) files['android-arm64'] = (small, content);
+      final list = utf8.encode(
+        jsonEncode({
+          'format': 1,
+          'version': '0.3.0',
+          'files': [
+            for (final MapEntry(:key, value: (name, bytes)) in files.entries)
+              {
+                'system': key,
+                'name': name,
+                'size': bytes.length,
+                'sha256': '${sha256.convert(bytes)}',
+              },
+          ],
+        }),
+      );
+      pages['/0.3.0/null9-update.json'] = list;
+      pages['/0.3.0/null9-update.json.minisig'] = utf8.encode(
+        'main ${sha256.convert(list)}',
+      );
+      for (final (name, bytes) in files.values) {
+        pages['/0.3.0/$name'] = bytes;
+      }
+    }
+
+    Future<CheckedUpdate> fetch() =>
+        download(system: UpdateSystem.androidArm64)
+            .fetch([_v('0.3.0')], installed: _installed);
+
+    test('fetches only the small file', () async {
+      publishPhone();
+      final update = await fetch();
+      expect(update.file.path, endsWith('/$small'));
+      expect([await for (final part in update.read()) ...part], content);
+      expect(asked, isNot(contains('/0.3.0/$large')));
+      await update.delete();
+    });
+
+    test('fetches the large file of a release without a small one', () async {
+      publishPhone(hasSmall: false);
+      final update = await fetch();
+      expect(update.file.path, endsWith('/$large'));
+      expect([await for (final part in update.read()) ...part], other);
+      await update.delete();
+    });
+
+    test(
+      'never goes on to the large file when the small one is wrong',
+      () async {
+        publishPhone();
+        pages['/0.3.0/$small'] = [...content]..[5] ^= 1;
+        await expectRefused(fetch(), 'not the one that was signed');
+        pages.remove('/0.3.0/$small');
+        await expectRefused(fetch(), '');
+        expect(asked, isNot(contains('/0.3.0/$large')));
+      },
+    );
+  }, skip: Platform.isWindows);
 
   test('fetches the newest release and hands over the same file', () async {
     publish('0.3.0');

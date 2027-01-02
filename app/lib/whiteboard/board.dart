@@ -12,9 +12,15 @@ const boardSize = Size(16000, 9000);
 
 /// What a board holds at most, so that it stays fast for everyone.
 const maxShapes = 3000;
+
+/// The sides of the squares that a board can show. They are the same for everyone, so that
+/// people can say how far something is.
+const gridStep = 500.0;
+
 const maxBoardPoints = 100000;
 const maxStrokePoints = 1000;
 const maxTextCharacters = 200;
+const maxBoardName = 60;
 
 /// The nearest place on the board.
 Offset onBoard(Offset place) => Offset(
@@ -83,6 +89,9 @@ sealed class BoardShape {
 
   void paint(Canvas canvas);
 
+  /// Nothing that it paints is outside of this.
+  Rect get bounds;
+
   /// Whether a round eraser touches it.
   bool isTouchedBy(Offset place, double radius);
 }
@@ -101,6 +110,9 @@ sealed class BoardOutline extends BoardShape {
   late final Rect _bounds = _boundsOf(_corners);
 
   Path _makePath();
+
+  @override
+  late final Rect bounds = _path.getBounds().inflate(width.line / 2 + _edge);
 
   /// The ends of the straight lines that it is made of, or nearly.
   List<Offset> _makeCorners();
@@ -304,6 +316,10 @@ class BoardText extends BoardShape {
     textDirection: TextDirection.ltr,
   );
 
+  /// Some letters reach out of their line.
+  @override
+  late final Rect bounds = (place & _spot.$2.size).inflate(width.text / 2);
+
   @override
   void paint(Canvas canvas) {
     _edges.paint(canvas, place);
@@ -368,6 +384,9 @@ class Board {
   bool get isFull =>
       _shapes.length >= maxShapes || _points + maxStrokePoints > maxBoardPoints;
 
+  /// Whether it holds more than any board may.
+  bool get isTooLarge => _shapes.length > maxShapes || _points > maxBoardPoints;
+
   void apply(BoardChange change) {
     switch (change) {
       case AddShapes(:final shapes) || RestoreShapes(:final shapes):
@@ -411,6 +430,7 @@ void paintBoard(
   Canvas canvas,
   Iterable<BoardShape> shapes, {
   ui.Image? background,
+  bool hasGrid = false,
 }) {
   final all = Offset.zero & boardSize;
   canvas
@@ -425,6 +445,17 @@ void paintBoard(
       filterQuality: FilterQuality.medium,
     );
   }
+  if (hasGrid) {
+    final line = Paint()
+      ..color = const Color(0x40A9B7B9)
+      ..strokeWidth = 8;
+    for (var x = gridStep; x < boardSize.width; x += gridStep) {
+      canvas.drawLine(Offset(x, 0), Offset(x, boardSize.height), line);
+    }
+    for (var y = gridStep; y < boardSize.height; y += gridStep) {
+      canvas.drawLine(Offset(0, y), Offset(boardSize.width, y), line);
+    }
+  }
   for (final shape in shapes) {
     shape.paint(canvas);
   }
@@ -434,11 +465,17 @@ void paintBoard(
 Future<Uint8List> pictureOfBoard(
   Iterable<BoardShape> shapes, {
   ui.Image? background,
+  bool hasGrid = false,
   int width = 1920,
 }) async {
   final scale = width / boardSize.width;
   final recorder = ui.PictureRecorder();
-  paintBoard(Canvas(recorder)..scale(scale), shapes, background: background);
+  paintBoard(
+    Canvas(recorder)..scale(scale),
+    shapes,
+    background: background,
+    hasGrid: hasGrid,
+  );
   final picture = recorder.endRecording();
   try {
     final image = await picture.toImage(

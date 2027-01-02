@@ -327,6 +327,15 @@ class Problem extends StatelessWidget {
   );
 }
 
+/// Keeps a text field to [longest] characters. The server counts them in another way than
+/// people do.
+List<TextInputFormatter> upTo(int longest) => [
+  LengthLimitingTextInputFormatter(longest),
+  TextInputFormatter.withFunction(
+    (old, now) => now.text.runes.length > longest ? old : now,
+  ),
+];
+
 /// The title of a part of a page.
 class PageHeading extends StatefulWidget {
   const PageHeading(

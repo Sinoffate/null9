@@ -116,6 +116,8 @@ pub struct Space {
     has_settled: bool,
     /// The most that the connection had for the larger size.
     most_kbps: u32,
+    /// How many pictures were not encoded, because nothing had changed.
+    same: u32,
 }
 
 impl Space {
@@ -129,15 +131,20 @@ impl Space {
         }
         let [sharp, small] = [(sent.sharp, before.sharp), (sent.light, before.light)]
             .map(|(now, before)| f64::from(now.saturating_sub(before)));
-        let wanted = watched.as_secs_f64() * f64::from(limits.frame_rate);
+        let wanted = watched.as_secs_f64() * f64::from(limits.frame_rate) - f64::from(self.same);
         // The card leaves pictures out when it can't keep up, and WebRTC stops the larger size when
         // the connection is too slow for it.
         let goes_on = sharp >= wanted * 0.75 && small >= sharp * 0.5;
         // Only if the smaller size takes a good part of what there is.
         let has_enough = self.most_kbps >= (limits.kbps / 2).min(light.kbps.saturating_mul(4));
         let is_enough = !self.has_settled || goes_on && has_enough;
-        *self = Self { since: Some((now, sent)), has_settled: true, most_kbps: 0 };
+        *self = Self { since: Some((now, sent)), has_settled: true, ..Self::default() };
         is_enough
+    }
+
+    /// Nothing changed, so that one picture less was encoded.
+    pub fn same_as_before(&mut self) {
+        self.same += 1;
     }
 
     /// No pictures go out now, so that what was sent means nothing.
@@ -238,6 +245,25 @@ mod tests {
         assert_eq!(watch(60, 60, 3000, LIMITS), Some(20));
         // Far below the limit, but the smaller size is a small part of it.
         assert_eq!(watch(60, 60, 10_000, Limits { kbps: 50_000, ..LIMITS }), None);
+    }
+
+    #[test]
+    fn expects_fewer_pictures_while_nothing_changes() {
+        // The screen is still, and 10 of 60 pictures in a second are encoded.
+        let watch = |sharp: u32, same: u32| {
+            let (start, mut space) = (Instant::now(), Space::default());
+            (0..60u32).all(|second| {
+                let sent = Sent { sharp: sharp * second, light: sharp * second, kbps: 8000 };
+                let now = start + Duration::from_secs(u64::from(second));
+                let is_enough = space.is_enough(sent, LIMITS, LIGHT, now);
+                (0..same).for_each(|_| space.same_as_before());
+                is_enough
+            })
+        };
+        assert!(watch(10, 50));
+        assert!(!watch(10, 0));
+        // The card loses half of those that it gets.
+        assert!(!watch(20, 20));
     }
 
     #[test]

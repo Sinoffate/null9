@@ -36,7 +36,7 @@ class BoardController extends ChangeNotifier {
     required this.send,
     Iterable<BoardShape> shapes = const [],
     this._mayDraw = true,
-    this.mayClear = false,
+    this._mayClear = false,
     DateTime Function()? now,
   }) : _board = Board(shapes),
        _now = now ?? DateTime.now;
@@ -47,7 +47,13 @@ class BoardController extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// Whether this person may take away what others drew.
-  final bool mayClear;
+  bool get mayClear => _mayClear;
+  bool _mayClear;
+  set mayClear(bool may) {
+    if (may == _mayClear) return;
+    _mayClear = may;
+    notifyListeners();
+  }
 
   bool _mayDraw;
   bool get mayDraw => _mayDraw;
@@ -71,6 +77,13 @@ class BoardController extends ChangeNotifier {
 
   /// Whether the tools work right now.
   bool get canDraw => mayDraw && isConnected;
+
+  /// Moderators may take things away without being allowed to draw.
+  bool get mayErase => mayDraw || mayClear;
+
+  /// The same for one tool.
+  bool canUse(BoardTool tool) =>
+      isConnected && (tool == BoardTool.eraser ? mayErase : mayDraw);
 
   Board _board;
 
@@ -107,6 +120,9 @@ class BoardController extends ChangeNotifier {
   }
 
   bool get isFull => _all.isFull;
+
+  /// Whether the server let more onto it than any board may hold.
+  bool get isTooLarge => _board.isTooLarge;
 
   /// Tells about [drafts] and [trails], which change many times a second.
   Listenable get live => _live;
@@ -157,8 +173,8 @@ class BoardController extends ChangeNotifier {
   final _undone = <_Step>[];
   static const _mostSteps = 200;
 
-  bool get canUndo => canDraw && _done.isNotEmpty;
-  bool get canRedo => canDraw && _undone.isNotEmpty;
+  bool get canUndo => canUse(BoardTool.eraser) && _done.isNotEmpty;
+  bool get canRedo => canUse(BoardTool.eraser) && _undone.isNotEmpty;
 
   void undo() {
     cancel();
@@ -203,7 +219,9 @@ class BoardController extends ChangeNotifier {
   /// Puts the tool down on the board.
   void begin(Offset place) {
     cancel();
-    if (!canDraw || tool == BoardTool.text || tool == BoardTool.move) return;
+    if (!canUse(tool) || tool == BoardTool.text || tool == BoardTool.move) {
+      return;
+    }
     if (isFull && tool != BoardTool.eraser && tool != BoardTool.pointer) return;
     _isDown = true;
     final start = _start = _last = onBoard(place);

@@ -3,13 +3,13 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../call_activities/call_activities.dart';
 import '../call_check/check_window.dart';
 import '../api/models.dart';
 import '../counters/counters_scope.dart';
 import '../forms/channel_form.dart';
 import '../forms/form_window.dart';
 import '../screens/call_places.dart';
-import '../call_activities/call_activities.dart';
 import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
@@ -130,6 +130,8 @@ class _CommandLineViewState extends State<CommandLineView> {
           null => null,
         },
         stopSharing: call.stopSharing,
+        cover: call.cover,
+        uncover: call.uncover,
         check: () => unawaited(showSoundCheck(context, _host.session)),
         terminal: call.terminal,
         leave: call.leave,
@@ -152,6 +154,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
+        games: opens(InterfacePage.games),
         people: opens(InterfacePage.people),
         decisions: switch ((_host.showDecisions, _host.textChannel)) {
           (final show?, final channel?) => () => show(channel),
@@ -166,6 +169,13 @@ class _CommandLineViewState extends State<CommandLineView> {
           _ => null,
         },
         soundboard: _host.toggleSoundboard,
+        whiteboard: switch (whiteboardOf(_host.session)) {
+          final board? => (
+            whyNot: board.whyNot,
+            open: () => board.start(context),
+          ),
+          null => null,
+        },
         sleepTimer: _host.settings.triesLater
             ? CallPlaces.of(context).sleepTimer
             : null,

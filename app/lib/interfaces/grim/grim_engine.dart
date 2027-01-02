@@ -9,6 +9,7 @@ import '../scene_theme.dart';
 import '../title_trims.dart';
 import '../../call/call_service.dart';
 import '../../theme/look.dart';
+import '../../game_shelf/shelf_words.dart' show gamesIcon;
 import '../../events/event_words.dart';
 import '../../screens/menu_parts.dart';
 import '../../theme/palette.dart';
@@ -947,6 +948,8 @@ class _Pages extends StatelessWidget {
           (InterfacePage.streams, Icons.podcasts, 'Streams'),
         if (host.session.hasEventsPage)
           (InterfacePage.events, eventsIcon, 'Events'),
+        if (host.session.gamesPage case final title?)
+          (InterfacePage.games, gamesIcon, title),
         if (host.session.seerrAddress != null)
           (InterfacePage.requests, Icons.movie_outlined, 'Requests on Plex'),
         (InterfacePage.people, Icons.people_outline, 'People'),

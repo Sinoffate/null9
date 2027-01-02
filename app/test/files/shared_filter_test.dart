@@ -55,7 +55,7 @@ void main() {
       ),
     );
     expect(
-      [for (final (:link, :text) in links) (text, '${link.uri}')],
+      [for (final one in links) (one.text, '${one.link.uri}')],
       [
         ('https://a.example', 'https://a.example'),
         ('the plan', 'https://b.example/x'),
@@ -66,5 +66,16 @@ void main() {
       [for (final one in links) one.link.showsAddress],
       [true, false, true],
     );
+  });
+
+  test('says which links a spoiler hides', () {
+    const text =
+        '||https://a.example|| [b||c||](https://b.example) https://d.example';
+    List<bool> hidden({required bool hasSpoilers}) => [
+      for (final one in linksIn(parseMessage(text, hasSpoilers: hasSpoilers)))
+        one.isHidden,
+    ];
+    expect(hidden(hasSpoilers: true), [true, true, false]);
+    expect(hidden(hasSpoilers: false), everyElement(isFalse));
   });
 }

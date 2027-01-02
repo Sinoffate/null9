@@ -55,7 +55,7 @@ void main() {
             settings: settings,
             child: Column(
               children: [
-                AttachedFiles(files: files),
+                AttachedFiles(files: files, canHide: true),
                 AttachButton(
                   files: files,
                   maxFileBytes: 100000,
@@ -121,6 +121,29 @@ void main() {
     expect(find.byTooltip('Remove a.jpg'), findsOneWidget);
   });
 
+  testWidgets('offers no cover for a picture where it can not be said', (
+    tester,
+  ) async {
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await add(tester, [_file('a.jpg', photo)]);
+    expect(find.text('Hide as a spoiler'), findsOneWidget);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Palette.of(Look.standard).theme,
+        home: Scaffold(
+          body: FileSettings(
+            settings: settings,
+            child: AttachedFiles(files: files),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('a.jpg, '), findsOneWidget);
+    expect(find.text('Hide as a spoiler'), findsNothing);
+  });
+
   group('marking up', () {
     setUp(() {
       settings
@@ -134,6 +157,8 @@ void main() {
         _file('b.txt', [1]),
       ]);
       expect(find.text('Mark up'), findsOneWidget);
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
       await tester.tap(find.text('Mark up'));
       await settle(tester);
       final page = tester.widget<MarkUp>(find.byType(MarkUp));
@@ -157,6 +182,12 @@ void main() {
       });
       expect(pixels!.isBlack, isTrue);
       expect(pixels.width, size.width);
+      // It stays hidden, in the shape it has now.
+      expect(files.value.first.isSpoiler, isTrue);
+      expect(files.value.first.shape, (
+        width: size.width.round(),
+        height: size.height.round(),
+      ));
     });
 
     testWidgets('changes nothing if nothing was drawn', (tester) async {

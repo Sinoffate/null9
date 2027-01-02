@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/spoilers.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/mentions.dart';
@@ -70,10 +71,11 @@ String nameOrYou(String? id, String? name, String ownId) =>
 /// The first line of a message, short enough for a task.
 String titleFrom(Message message, String? Function(String id) nameOf) {
   // Everyone reads the title, wherever they are.
-  final line = withoutMomentMarks(readMentions(message.body, nameOf))
-      .split('\n')
-      .map((line) => line.trim())
-      .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+  final line =
+      withoutMomentMarks(readMentions(withoutSpoilers(message.body), nameOf))
+          .split('\n')
+          .map((line) => line.trim())
+          .firstWhere((line) => line.isNotEmpty, orElse: () => '');
   return line.runes.length <= longestTask
       ? line
       : String.fromCharCodes(line.runes.take(longestTask)).trimRight();

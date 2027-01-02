@@ -109,6 +109,24 @@ void main() {
     await pumpEventQueue();
   }
 
+  test(
+    'hides what an older server leaves in, also if its end is cut',
+    () async {
+      await start();
+      await go(AppLifecycleState.paused);
+      for (final (at, (body, shown)) in [
+        ('It is ||the ghost||!', 'It is [Spoiler]!'),
+        ('It is ||${'gho'.padRight(492, 'o')}', 'It is [Spoiler]'),
+        ('It is ||${'ghost'.padRight(491, 't')}|', 'It is [Spoiler]'),
+        ('a || b', 'a || b'),
+        ('||a|| b', '[Spoiler] b'),
+      ].indexed) {
+        await show([_notice(at + 1, body: body)]);
+        expect(system.visible.values.single.body, shown);
+      }
+    },
+  );
+
   test('moves to the quiet connection and back', () async {
     await start();
     expect(phone.isHeld, isTrue);
@@ -228,6 +246,18 @@ void main() {
       'for @Ann',
     ]);
     expect(system.visible.values.last.title, 'Ben · #releases · Home');
+    await show([
+      {
+        ..._notice(1003, body: 'News about a game: x'),
+        'game_news': {
+          'app_id': 1,
+          'name': 'Rust',
+          'title': 'For <@ann>',
+          'link': 'x',
+        },
+      },
+    ]);
+    expect(system.visible.values.single.body, 'Rust: For <@ann>');
     await show([_notice(1002, body: '')]);
     expect(system.visible.values.single.body, 'Sent a file');
     await show([]);
@@ -314,6 +344,15 @@ void main() {
     calls.state.value = const CallState();
     await pumpEventQueue();
     expect(quiet.sockets, hasLength(1));
+  });
+
+  test('tells of an answer of the AI without calling it a person', () async {
+    await start(onScreen: false);
+    await show([
+      {..._notice(5, thread: 't'), 'author_name': 'AI', 'is_ai_answer': true},
+    ]);
+    expect(system.visible.values.single.title, startsWith('The AI answered'));
+    expect(system.visible.values.single.body, 'Open Null9 to read it.');
   });
 
   test('starts with the phone, and does not let go before it looked', () async {

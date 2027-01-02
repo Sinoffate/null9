@@ -21,7 +21,7 @@ import 'pick.dart';
 /// or to answer.
 bool isPlaying(WatchedShare share) =>
     share.hasPicture &&
-    !share.isPaused &&
+    !share.isResting &&
     (share.phase == WatchPhase.watching ||
         share.phase == WatchPhase.reconnecting);
 

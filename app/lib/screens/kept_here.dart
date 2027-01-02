@@ -3,17 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../counters/counters_view.dart';
 import '../decisions/decisions_view.dart';
+import '../incidents/timeline_tab.dart';
 import '../state/session.dart';
 import '../tasks/tasks_view.dart';
+import '../whiteboard/kept_board_list.dart';
+import '../whiteboard/kept_boards.dart';
 import 'pins_view.dart';
 import 'shared_view.dart';
 
 /// What a channel collects, each in a tab of its own.
 enum KeptTab {
+  timeline('Timeline'),
   pins('Pins'),
   decisions('Decisions'),
   tasks('Tasks'),
   files('Files'),
+
+  /// Only in voice channels.
+  boards('Boards'),
   counters('Counters');
 
   const KeptTab(this.label);
@@ -33,6 +40,8 @@ class KeptHere extends StatefulWidget {
     this.decision,
     this.taskId,
     required this.onTask,
+    required this.boards,
+    required this.onBoard,
   });
 
   final Session session;
@@ -52,6 +61,12 @@ class KeptHere extends StatefulWidget {
   /// The task that is open, or null for the list.
   final String? taskId;
   final ValueChanged<String?> onTask;
+
+  /// The whiteboards that were kept here.
+  final KeptBoardList boards;
+
+  /// Shows the one that is open again.
+  final VoidCallback onBoard;
 
   @override
   State<KeptHere> createState() => _KeptHereState();
@@ -112,6 +127,12 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
         ),
       Expanded(
         child: switch (widget.open) {
+          KeptTab.timeline => TimelineTab(
+            session: widget.session,
+            channel: widget.channel,
+            incident: widget.session.incidentOf(widget.channel)!,
+            onOpenMessage: widget.onOpen,
+          ),
           KeptTab.pins => PinsView(
             session: widget.session,
             channel: widget.channel,
@@ -129,6 +150,13 @@ class _KeptHereState extends State<KeptHere> with TickerProviderStateMixin {
             taskId: widget.taskId,
             onTask: widget.onTask,
             onOpenMessage: widget.onOpen,
+          ),
+          KeptTab.boards => KeptBoards(
+            session: widget.session,
+            channel: widget.channel,
+            boards: widget.boards.of(widget.channel.id),
+            onDeleted: widget.boards.load,
+            onOpened: (_) => widget.onBoard(),
           ),
           KeptTab.files => SharedView(
             session: widget.session,

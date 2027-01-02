@@ -9,6 +9,7 @@ import '../../quick_switcher/call_spots.dart';
 import '../../screens/caller_menu.dart';
 import '../../screens/call_bar.dart' show callControls;
 import '../../permissions/ranks.dart';
+import '../../incidents/broken_now.dart' show brokenHeading;
 import '../../screens/channel_list.dart' show channelSections;
 import '../../soundboard/board_sound.dart';
 import '../../soundboard/soundboard.dart';
@@ -767,10 +768,11 @@ class _GameViewState extends State<GameView> {
     Widget Function(Channel channel) option,
   ) => [
     if (_host.session.server case final server?)
-      for (final section in channelSections(server))
+      for (final section in channelSections(_host.session, server))
         (
           switch (section.group) {
             final group? => _host.session.pathOf(group),
+            null when section.title == brokenHeading => brokenHeading,
             null => null,
           },
           [
@@ -840,6 +842,8 @@ class _GameViewState extends State<GameView> {
         ),
         ('Streams', '', InterfacePage.streams),
         if (_host.session.hasEventsPage) ('Events', '', InterfacePage.events),
+        if (_host.session.gamesPage case final title?)
+          (title, '', InterfacePage.games),
         if (_host.session.seerrAddress != null)
           ('Requests on Plex', '', InterfacePage.requests),
         ('Server settings', '', InterfacePage.serverSettings),

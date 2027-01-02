@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../channel_copy/save_copy_dialog.dart';
@@ -16,6 +17,7 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -35,6 +37,7 @@ import '../state/closed.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_details/person_connection.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -46,6 +49,7 @@ import 'caller_menu.dart';
 import 'caller_sign.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
+import '../incidents/broken_now.dart';
 import 'closed_sign.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
@@ -56,6 +60,8 @@ import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
+import '../game_servers/game_server_watch.dart';
+import '../game_servers/game_server_words.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -66,12 +72,23 @@ typedef ChannelSection = ({
 });
 
 /// The channels of [server] under their headings, in the order of the list.
-List<ChannelSection> channelSections(ServerDetails server) {
+List<ChannelSection> channelSections(Session session, ServerDetails server) {
+  final broken = brokenChannels(session, server);
   List<Channel> of(ChannelKind kind, String? groupId) => [
     for (final channel in server.channels)
-      if (channel.kind == kind && channel.groupId == groupId) channel,
+      if (channel.kind == kind &&
+          channel.groupId == groupId &&
+          !broken.contains(channel))
+        channel,
   ];
   return [
+    if (broken.isNotEmpty)
+      (
+        title: brokenHeading,
+        kind: ChannelKind.text,
+        group: null,
+        channels: broken,
+      ),
     for (final (title, kind) in [
       ('Voice', ChannelKind.voice),
       ('Text', ChannelKind.text),
@@ -89,6 +106,12 @@ List<ChannelSection> channelSections(ServerDetails server) {
       ),
   ];
 }
+
+/// The channels for what is broken now on [server]. They stand above all others.
+List<Channel> brokenChannels(Session session, ServerDetails server) => [
+  if (session.showsIncidentsOn(server.id))
+    for (final (:text, :voice) in brokenOn(server)) ...[text, ?voice],
+];
 
 /// The channels and spacers of the server on screen, voice first. Groups come last, each
 /// under its own name, with the groups in it.
@@ -148,7 +171,7 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
-  /// Opens the games in common with the people of this person's call.
+  /// Opens the page "Games".
   final VoidCallback onGames;
 
   /// The same with the people in the call of a channel.
@@ -798,8 +821,10 @@ class _ChannelListState extends State<ChannelList> {
     // What the tour points at: the first channel to talk in, and on a phone to write in.
     final isOnTour = TourScope.maybeOf(context)?.notifier?.isOn ?? false;
     final inOrder = [
-      for (final section in channelSections(server)) ...section.channels,
+      for (final section in channelSections(session, server))
+        ...section.channels,
     ];
+    final broken = brokenChannels(session, server);
     final firstToTalk = inOrder.where(session.mayTalkIn).firstOrNull;
     final firstToWrite = widget.showSelection
         ? null
@@ -823,16 +848,8 @@ class _ChannelListState extends State<ChannelList> {
       Channel channel,
       Group? group, {
       required bool isLast,
-    }) => item(
-      Place.channel(channel.id),
-      groupId: channel.groupId,
-      group: group,
-      name: channel.name,
-      place: channel.may('arrange_channels') && channel.temporary == null
-          ? Place.channel(channel.id)
-          : null,
-      isLast: isLast,
-      child: Padding(
+    }) {
+      final row = Padding(
         padding: EdgeInsets.only(left: splitNameOf(channel) == null ? 0 : 18),
         child: Column(
           key: _callKey(channel.id),
@@ -860,6 +877,8 @@ class _ChannelListState extends State<ChannelList> {
                   // Whoever is there sees the message itself.
                   hasVoiceDraft:
                       !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                  line: session.lineOf(channel),
+                  nameOf: session.nameOf,
                   isMuted: switch (muteOf(channel)) {
                     Mute.channel || Mute.server => true,
                     Mute.none || null => false,
@@ -897,8 +916,23 @@ class _ChannelListState extends State<ChannelList> {
               ),
           ],
         ),
-      ),
-    );
+      );
+      // It stands apart from where it belongs, so nothing is dragged to or from there.
+      if (broken.contains(channel)) {
+        return KeyedSubtree(key: ValueKey('broken ${channel.id}'), child: row);
+      }
+      return item(
+        Place.channel(channel.id),
+        groupId: channel.groupId,
+        group: group,
+        name: channel.name,
+        place: channel.may('arrange_channels') && channel.temporary == null
+            ? Place.channel(channel.id)
+            : null,
+        isLast: isLast,
+        child: row,
+      );
+    }
 
     final oldRows = _rows;
     _rows = {};
@@ -921,6 +955,7 @@ class _ChannelListState extends State<ChannelList> {
         server.permissions,
         server.groups,
         isLast: isLast,
+        isBroken: broken.contains(channel),
         isSelected: isSelected(channel),
         hasVoiceDraft: session.hasVoiceDraft(channel.id),
         mute: muteOf(channel),
@@ -1003,11 +1038,15 @@ class _ChannelListState extends State<ChannelList> {
       );
     }
 
+    // Without what stands under "Broken now".
+    List<ListRow> apart(List<ListRow> rows) =>
+        broken.isEmpty ? rows : [...rows.where((row) => !broken.contains(row))];
+
     List<Widget> section(String title, ChannelKind kind, Group? group) {
       final inner = [if (group != null) ...server.groupsIn(group.id)];
-      final all = group == null
-          ? server.rowsOf(kind, null)
-          : rowsIn(server, group.id);
+      final all = apart(
+        group == null ? server.rowsOf(kind, null) : rowsIn(server, group.id),
+      );
       final rows = mayArrange(group) ? all : withoutDoubles(all);
       final closedName = _closedName(server.id, kind, group);
       final isEmpty = rows.isEmpty && inner.isEmpty;
@@ -1021,7 +1060,7 @@ class _ChannelListState extends State<ChannelList> {
               _renamed == Place.channel(row.id));
       final shown = isClosed ? rows.where(stays).toList() : rows;
       final innerRows = [
-        for (final group in inner) (group, rowsIn(server, group.id)),
+        for (final group in inner) (group, apart(rowsIn(server, group.id))),
       ];
       // Where something would go that comes first here.
       final first = rows.firstOrNull?.kind ?? kind;
@@ -1175,15 +1214,6 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
-          ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
-            isBold: widget.isInGames,
-            isSelected: widget.isInGames,
-            colour: widget.isInGames ? palette.listText : palette.listMuted,
-            onTap: widget.onGames,
-          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1214,6 +1244,45 @@ class _ChannelListState extends State<ChannelList> {
               );
             },
           ),
+        if (session.triesLater || session.gamesPage != null)
+          GameServerWatch(
+            all: session.gameServers,
+            serverId: server.id,
+            every: const Duration(minutes: 2),
+            builder: (context) {
+              final title = session.gamesPage;
+              if (title == null) return const SizedBox.shrink();
+              final all = session.gameServers;
+              final playing = switch (all.of(server.id)) {
+                final panel?
+                    when session.hasGameServers &&
+                        !isOldNews(panel, all.clockOf(server.id)) =>
+                  playingText(panel.gameServers),
+                _ => null,
+              };
+              return ListButton(
+                icon: gamesIcon,
+                text: title,
+                label: [
+                  title,
+                  if (playing != null) '$playing on the game servers',
+                ].join(', '),
+                isBold: widget.isInGames,
+                isSelected: widget.isInGames,
+                colour: widget.isInGames ? palette.listText : palette.listMuted,
+                trailing: playing == null
+                    ? null
+                    : Text(
+                        playing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onGames,
+              );
+            },
+          ),
         if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
@@ -1240,6 +1309,17 @@ class _ChannelListState extends State<ChannelList> {
             open: widget.openTool,
             onOpen: widget.onTool,
           ),
+        if (broken.isNotEmpty) ...[
+          const SectionHeading(brokenHeading, isClosed: false, onTap: null),
+          for (final channel in broken)
+            channelRow(
+              channel,
+              server.groups
+                  .where((group) => group.id == channel.groupId)
+                  .firstOrNull,
+              isLast: channel == broken.last,
+            ),
+        ],
         ...section('Voice', ChannelKind.voice, null),
         ...section('Text', ChannelKind.text, null),
         for (final group in server.groupsIn(null))
@@ -1417,6 +1497,8 @@ class _ChannelRow extends StatelessWidget {
     required this.isInCall,
     required this.isRecorded,
     required this.hasVoiceDraft,
+    required this.line,
+    required this.nameOf,
     required this.isMuted,
     required this.isJoining,
     required this.joins,
@@ -1445,6 +1527,10 @@ class _ChannelRow extends StatelessWidget {
   /// Whether a voice message waits here to be sent.
   final bool hasVoiceDraft;
 
+  /// What is going on in its call, and the name of who wrote that.
+  final CallLine? line;
+  final String Function(String userId) nameOf;
+
   /// Whether it notifies about nothing, by itself or with all others.
   final bool isMuted;
 
@@ -1468,6 +1554,10 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final words = switch (line) {
+      null => null,
+      final line => StreamerScope.safeText(context, line.text),
+    };
     final isTeam = splitName != null;
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
@@ -1478,6 +1568,11 @@ class _ChannelRow extends StatelessWidget {
         colour: channel.color,
       ),
       text: channel.name,
+      detail: words,
+      fullDetail: switch (line) {
+        null => null,
+        final line => '$words (${nameOf(line.userId)})',
+      },
       mayCut: true,
       sign: temporary != null && !isTeam
           ? TemporarySign(temporary, people: people)
@@ -1493,6 +1588,7 @@ class _ChannelRow extends StatelessWidget {
           '${channel.name}, temporary $kind channel',
           ?temporary.placesText(people),
         ],
+        ?words,
         if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (hasVoiceDraft) 'a voice message waits to be sent',
@@ -2035,7 +2131,9 @@ class ActionMenu extends StatelessWidget {
 
   /// A route of its own, because menus of the list and of its rows would lie inside each
   /// other, and stay open together.
-  Future<void> _openAt(BuildContext context, Offset? position) async {
+  ///
+  /// Without a [position], it opens below [context].
+  Future<void> openAt(BuildContext context, [Offset? position]) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final box = context.findRenderObject()! as RenderBox;
@@ -2071,7 +2169,7 @@ class ActionMenu extends StatelessWidget {
       return builder(context);
     }
     final child = MenuGestures(
-      onOpen: (position) => _openAt(context, position),
+      onOpen: (position) => openAt(context, position),
       child: builder(context),
     );
     if (!hasKeys) return child;
@@ -2081,7 +2179,7 @@ class ActionMenu extends StatelessWidget {
           SingleActivator(LogicalKeyboardKey.contextMenu),
           SingleActivator(LogicalKeyboardKey.f10, shift: true),
         ])
-          key: () => _openAt(context, null),
+          key: () => openAt(context),
       },
       child: child,
     );
@@ -2157,6 +2255,8 @@ class ListButton extends StatelessWidget {
     required this.colour,
     required this.onTap,
     this.label,
+    this.detail,
+    this.fullDetail,
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
@@ -2180,6 +2280,11 @@ class ListButton extends StatelessWidget {
 
   /// At the end of the row, or below [text] where there is no room.
   final Widget? sign;
+
+  /// Small, on a line of its own below the rest. It is cut off where it is too long, and the
+  /// tooltip has [fullDetail].
+  final String? detail;
+  final String? fullDetail;
   final String? label;
   final Color colour;
   final bool isBold;
@@ -2220,6 +2325,35 @@ class ListButton extends StatelessWidget {
         fontWeight: isBold ? FontWeight.bold : null,
       ),
     );
+    Widget words = sign == null
+        ? name
+        : Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [name, ?sign],
+          );
+    if (detail case final detail?) {
+      words = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          words,
+          Text(
+            detail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: palette.listMuted),
+          ),
+        ],
+      );
+    }
+    if (sign != null || detail != null) {
+      words = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: words,
+      );
+    }
     final row = Semantics(
       label: label ?? text,
       hint: tip,
@@ -2248,19 +2382,7 @@ class ListButton extends StatelessWidget {
                 spacing: 8,
                 children: [
                   leading ?? Icon(icon, size: 18, color: palette.listMuted),
-                  Expanded(
-                    child: sign == null
-                        ? name
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              children: [name, ?sign],
-                            ),
-                          ),
-                  ),
+                  Expanded(child: words),
                   if (trailing case final trailing?)
                     // The name keeps some room beside very large text.
                     ConstrainedBox(
@@ -2278,7 +2400,7 @@ class ListButton extends StatelessWidget {
     return tip == null
         ? row
         : Tooltip(
-            message: tip,
+            message: [tip, ?fullDetail].join('\n'),
             triggerMode: TooltipTriggerMode.manual,
             waitDuration: const Duration(milliseconds: 500),
             excludeFromSemantics: true,

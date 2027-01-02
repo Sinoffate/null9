@@ -4,28 +4,31 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/palette.dart';
 import '../times/moment.dart';
 import '../times/moment_sign.dart';
 import '../times/moment_window.dart';
+import 'spoilers.dart';
 
 /// The text of a message that someone is writing. Its times show as they will in the message,
-/// and are one piece each: the cursor goes past them, and one Backspace takes one out.
+/// and are one piece each: the cursor goes past them, and one Backspace takes one out. Its
+/// spoilers stay readable, on a color of their own.
 class MessageController extends TextEditingController {
-  MessageController({super.text, required this.hasMoments});
+  MessageController({super.text, required this.triesLater});
 
-  /// Whether times show as more than their words. Asked for each time.
-  final bool Function() hasMoments;
+  /// Whether times and spoilers show as more than their words. Asked for each time.
+  final bool Function() triesLater;
 
   /// For the text field, so that no part of a time stays behind.
   late final List<TextInputFormatter> formatters = [
     TextInputFormatter.withFunction(
-      (old, next) => hasMoments() ? _withoutHalfMoments(old, next) : next,
+      (old, next) => triesLater() ? _withoutHalfMoments(old, next) : next,
     ),
   ];
 
   @override
   set value(TextEditingValue next) =>
-      super.value = hasMoments() ? _besideMoments(selection, next) : next;
+      super.value = triesLater() ? _besideMoments(selection, next) : next;
 
   /// Puts [words] at the cursor, in place of what is selected.
   void write(String words) {
@@ -34,6 +37,24 @@ class MessageController extends TextEditingController {
         ? (selection.start, selection.end)
         : (text.length, text.length);
     _replace(from, to, '$words ');
+  }
+
+  /// Puts the bars of a spoiler around what is selected, or around the cursor.
+  void hide() {
+    final (from, to) = selection.isValid
+        ? (selection.start, selection.end)
+        : (text.length, text.length);
+    final hidden = text.substring(from, to);
+    // A block of code needs lines of its own.
+    final before = _fence.hasMatch(hidden.split('\n').first) ? '||\n' : '||';
+    final after =
+        hidden.contains('\n') && _fence.hasMatch(hidden.split('\n').last)
+        ? '\n||'
+        : '||';
+    _replace(from, to, '$before$hidden$after');
+    if (hidden.isEmpty) {
+      selection = TextSelection.collapsed(offset: from + 2);
+    }
   }
 
   void _replace(int from, int to, String words) {
@@ -57,8 +78,9 @@ class MessageController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final moments = hasMoments() ? _momentsOf(text) : const <RegExpMatch>[];
-    if (moments.isEmpty) {
+    final moments = triesLater() ? _momentsOf(text) : const <RegExpMatch>[];
+    final spoilers = triesLater() ? spoilersIn(text) : const <TextRange>[];
+    if (moments.isEmpty && spoilers.isEmpty) {
       return super.buildTextSpan(
         context: context,
         style: style,
@@ -72,18 +94,23 @@ class MessageController extends TextEditingController {
     void addText(int from, int to) {
       final places = {
         from,
-        for (final at in [composing.start, composing.end])
-          if (at > from && at < to) at,
+        for (final TextRange(:start, :end) in [composing, ...spoilers])
+          for (final at in [start, end])
+            if (at > from && at < to) at,
         to,
-      }.toList();
+      }.toList()..sort();
       for (final (index, start) in places.indexed.take(places.length - 1)) {
         final isComposing = start >= composing.start && start < composing.end;
         spans.add(
           TextSpan(
             text: text.substring(start, places[index + 1]),
-            style: isComposing
-                ? const TextStyle(decoration: TextDecoration.underline)
-                : null,
+            style: TextStyle(
+              decoration: isComposing ? TextDecoration.underline : null,
+              backgroundColor:
+                  spoilers.any((one) => start >= one.start && start < one.end)
+                  ? context.palette.openSpoiler
+                  : null,
+            ),
           ),
         );
       }
@@ -185,12 +212,13 @@ TextEditingValue _withoutHalfMoments(
   );
 }
 
+final _fence = RegExp(r'^[ \t>]*(?:`{3,}[^`]*|~{3,}.*)$');
 final _command = RegExp(r'^/time(?:\s+(.*))?$', caseSensitive: false);
 
 /// Whether [controller] holds `/time` and nothing else but a time of day. Then it writes that
 /// time, or lets the person choose one, instead of being a message.
 bool takeTimeCommand(BuildContext context, MessageController controller) {
-  if (!controller.hasMoments()) return false;
+  if (!controller.triesLater()) return false;
   final match = _command.firstMatch(controller.text.trim());
   if (match == null) return false;
   unawaited(

@@ -668,11 +668,11 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_spoilers`, for those that take `spoiler` for a [file](#files), `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), and `has_shared_list`, for those with the
-[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
-there for servers that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
+[list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), `has_boards` for
+those with [whiteboards](#whiteboards), and `has_dice` for those that [roll dice](#dice-and-turns), in calls and in messages. [`quotes`](#quotes) is missing on servers without a quote book. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
 `ai` is [the host's own AI](#the-hosts-own-ai), or `null`.
@@ -1095,6 +1095,7 @@ or name of a person.
 | `invite_deleted` | `invite_id`, `uses`, `max_uses`, `expires_at`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers`, `camera_limits`, `recording_allowed`, `link_previews`, `seerr_address`, `temporary_role_id` |
 | `game_servers_chosen` | `game_servers`, the ids that the server shows |
+| `game_server_restarted` | `game_server`, its id. Someone asked for a restart. Whether it worked is not in the log |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
 | `celebrations_channel_set`, `celebrations_channel_unset` | None. Choosing another channel adds both, one for each channel |
@@ -1279,26 +1280,35 @@ It starts as `null`, and older servers leave it out. Every member can read it.
 The host can list the group's game servers [on the machine](self-hosting.md#show-your-game-servers).
 Where that is off, `on` is false, `asked_at` is `null` and the lists are empty.
 
-- `GET /servers/{server}/game-servers` gives members `on`, `asked_at` and `game_servers`, in the
-  host's order. The answers are up to 30 seconds old, and there is no live update about them. So ask again every 30
+- `GET /servers/{server}/game-servers` gives members `on`, `asked_at`, `now` (this server's clock) and
+  `game_servers`, in the host's order. The answers can be 45 seconds old if a game server is silent, and there is no live update about them. So ask again every 30
   seconds, and only while they are on the screen.
 - `GET /servers/{server}/game-servers/choices` gives `on` and everything in the host's list as `id`,
-  `name` and `chosen`.
+  `name`, `game` and `chosen`. `is_asked` says whether anything asks it how many people play, and `can_restart`
+  whether the host lets the app restart it.
 - `PUT /servers/{server}/game-servers/choices` with `{ "ids": ["friends-world"] }` replaces what the
   server shows. `409` where this is off. Both take `manage_server` and an account that can create servers.
+- `POST /servers/{server}/game-servers/{id}/restart` asks for a restart, with `restart_game_servers`. It
+  answers `204` at once, and the restart begins within seconds. `409` if it does not run, was restarted less than 10
+  minutes ago, or the host does not allow it. If nothing came of it, ask again after a minute. Say how many people play before you send this.
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Up to 32 small letters, digits and hyphens. The host chose it |
 | `name` | Up to 60 characters |
 | `game` | Which game it is in the host's words, up to 60 characters, or `null` |
-| `protocol` | `minecraft` (Java) or `valve`. More can come |
+| `protocol` | `minecraft` (Java), `valve`, or `null` if nothing asks it. More can come |
 | `join` | A name or numeric address with a port, or `null` |
-| `state` | `up`, `down` if it gave no answer, or `unknown` when nobody has asked for 2 minutes. More can come |
+| `state` | `up`, `down` if it gave no answer, or `unknown` when nobody has asked for 2 minutes. Without a `protocol` it says whether the container runs. More can come |
 | `last_answer_at` | When it last answered, or `null` if not since the program that asks started |
 | `players`, `most_players` | Numbers, or `null` if it is not up, the game does not say, or the host hides them |
 | `map` | Up to 60 characters, or `null` |
 | `player_names` | `null` unless the host shows them. Can be shorter than `players` says, and at most 100 |
+| `container` | `running`, `stopped`, `missing` if there is none, `restarting`, or `unknown` when the program that restarts went silent. `null` if the app can't restart it |
+| `restart_again_at` | When it can be restarted again, or `null` if that is now |
+| `last_restart` | `null`, or `at`, `ended` (`worked`, `failed`, or `null` while it goes on or if nobody knows) and `by` (`id` and `name`). `by` is `null` if someone in another server asked for it. Only restarts from the app count |
+
+A deleted account is the nil id with the name "Deleted account".
 
 The game server itself chose `map` and `player_names`. Show them as plain text.
 
@@ -1340,7 +1350,7 @@ Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `edit_welcome`, `give_badges`, `make_events`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
+| `administrator`, `manage_server`, `limit_shares`, `switch_recording`, `set_away_channel`, `manage_invites`, `create_invites`, `kick_members`, `ban_members`, `view_bans`, `undo_bans`, `time_out_members`, `turn_off_join_sounds`, `view_log`, `handle_reports`, `lock_down`, `share_themes`, `remove_themes`, `turn_off_banners`, `use_join_sound`, `poke`, `manage_emoji`, `edit_welcome`, `give_badges`, `make_events`, `restart_game_servers`, `edit_shelf`, `open_incidents` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `remove_reactions`, `pin_messages`, `save_copies`, `manage_channels`, `make_channels`, `delete_channels`, `arrange_channels`, `change_channel_sound`, `make_temporary_channels`, `manage_roles`, `give_roles`, `change_channel_permissions`, `explain_access`, `connect`, `speak`, `whisper`, `use_camera`, `share_screen`, `start_streams`, `share_sound`, `record_calls`, `mute_members`, `move_members`, `take_out_members`, `join_full_channels`, `priority_speaker`, `invite_guests` |
 
 A few reach further than their name says:
 
@@ -1530,7 +1540,7 @@ it also covered has names of its own:
 - `record_calls`, `use_join_sound` and `use_camera` belong to no broad name, so an older app
   can't change them. The update that brought `use_camera` gave it to whoever could share a
   screen, and denied it wherever `share_screen` was denied. `poke`, `handle_reports`, `give_badges`,
-  `make_events`, `invite_guests`, `lock_down` and `save_copies` belong to none either, but any app can
+  `make_events`, `restart_game_servers`, `invite_guests`, `lock_down` and `save_copies` belong to none either, but any app can
   change them.
   `edit_shelf` belongs to none, and older apps can't change it.
 
@@ -1971,14 +1981,14 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/copy?since=&until=&largest=` | | `save_copies` |
 | `POST /channels/{channel}/copy` | `nonce` | `save_copies` |
 | `PUT /messages/{message}/wall` | `up`, `file_ids`?, `shows_me`? | See [Photo wall](#photo-wall) |
-| `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/vote` | `answers` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `POST /messages/{message}/previews` | `url`, `title`, `description`?, `picture`? in base64 | Being the author, and `send_messages` |
 | `DELETE /messages/{message}/previews/{preview}` | | Being the author, or `manage_messages` |
 | `GET /link-previews/{preview}` | | `view_channel`. Answers with the picture |
 | `GET /messages/{message}/free-times` | | `view_channel` |
-| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `PUT /messages/{message}/free-times` | `days`, `instead_of` | `view_channel`, no timeout or [lockdown](#lockdown) that stops writing, and no [closed channel](#something-broke) |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -2008,6 +2018,9 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   with the same `nonce` does not roll again.
 - **Times** are only text to the server. The app writes "2 January 2027, 17:00 UTC" between U+2068 and
   U+2069, and shows that in the time zone of whoever reads it.
+- **Spoilers** are written `||between bars||`, and the app covers them. Bars in code count for nothing. The
+  server only reads them for the notifications of phones, which get "[Spoiler]" in their place. In the
+  title of a stream and the answers of a poll, the app shows the bars as text.
 - **Mentions** are written `<@user id>`.
 - **Emoji of the server** are written `:name:`. A message then has `emoji`, with the `id` that
   each name stood for when it was sent, such as `{ "party": "<id>" }`. So a new or renamed
@@ -2941,7 +2954,7 @@ Each server has a quote book, for things that its members said.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes, `spoiler`? | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel`, or seeing its section of the [game shelf](#game-shelf) |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
@@ -2960,6 +2973,9 @@ To share a file:
 
 - A message lists its `files`, each with `id`, `name` and `size`, and `has_words` if there are
   [words](#words-in-pictures) to ask for.
+- `spoiler` has the `width` and `height` of a picture, up to 16,384. Its message then has it too, and the app
+  covers the picture in that shape until someone asks to see it. Other files don't have the field. The server
+  doesn't check it against the picture, and still sends the file to anyone who may see the message.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk, and stops
@@ -3436,7 +3452,7 @@ kind of message by itself, at the start and whenever it changes:
   `server_name`, `channel_id`, `channel_name`, `opened_by_name` and `line`. The same rules hold as for tasks.
 - Changes are sent after 3 seconds, together. A message that is read at once on another
   device never reaches the phone.
-- `body` holds the first 500 characters. `names` has the people it mentions. A message
+- `body` holds the first 500 characters, with "[Spoiler]" in place of each spoiler. `names` has the people it mentions. A message
   with only files has an empty `body`.
 - After losing the connection, connect again. The first message has everything, so
   remember what was shown before, and don't alert for it again.
@@ -4396,7 +4412,7 @@ Besides what every round has, the round holds:
 
 Someone asks "Who wins?", and people put points on an answer. It is for the people in a call, for those
 who [watch a stream](streams.md), or for both. `has_predictions` in `GET /servers/{server}` says that this server has
-them. The app does not use it yet.
+them. In the app they are under "Activities", for people who try what comes after the next release.
 
 | Request | Needs |
 | --- | --- |

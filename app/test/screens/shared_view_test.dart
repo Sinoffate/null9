@@ -137,6 +137,60 @@ void main() {
     expect(find.text('Copy address'), findsOneWidget);
   });
 
+  testDesktop('keeps covered what is a spoiler', (tester) async {
+    opened.api.post(
+      'netcode',
+      'see ||https://a.example/he-dies|| and [this||one||](https://b.example/x) '
+          'or https://c.example/open',
+      by: 'tess',
+      files: const [
+        SharedFile(
+          id: 'f-end',
+          name: 'ending.png',
+          size: 212000,
+          spoiler: (width: 40, height: 30),
+        ),
+      ],
+    );
+    await open(tester);
+
+    void expectCovered() {
+      for (final word in ['he-dies', 'a.example', 'b.example', 'ending']) {
+        expect(
+          find.descendant(of: list, matching: find.textContaining(word)),
+          findsNothing,
+        );
+        expect(find.bySemanticsLabel(RegExp(word)), findsNothing);
+      }
+      expect(opened.api.log, isNot(contains(contains('f-end'))));
+    }
+
+    expectCovered();
+    expect(inList('[Spoiler]'), findsNWidgets(3));
+    expect(inList('https://c.example/open'), findsOneWidget);
+    expect(
+      find.textContaining('Picture, 212 KB. Tess, ', findRichText: true),
+      findsOneWidget,
+    );
+
+    // Nothing in the menu tells more, and a press leads to where it can be opened.
+    await tapOn(tester, find.byTooltip('Options for [Spoiler]').first);
+    expect(find.text('Show in chat'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
+    expect(find.text('Copy address'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tapOn(tester, inList('[Spoiler]').first);
+    expect(find.byType(Dialog), findsNothing);
+
+    await pick(tester, 'Kind', 'Pictures');
+    expectCovered();
+    expect(find.byTooltip('Options for [Spoiler]'), findsOneWidget);
+    await tapOn(tester, inList('[Spoiler]'));
+    expect(find.byType(Dialog), findsNothing);
+    expectCovered();
+  });
+
   testDesktop('looks for a kind, a person and a name', (tester) async {
     post('https://a.example/route', files: ['route.pdf']);
     post('', by: 'mako', files: ['route.png', 'other.zip']);

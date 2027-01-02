@@ -53,6 +53,7 @@ class ServerAddress {
   Uri get guestPage => _base.replace(path: '/guest');
 
   Uri get live => _socket('/live');
+  Uri board(String id) => _socket('/boards/$id/live');
   Uri get liveGuest => _socket('/guest/live');
   Uri guestTerminal(String groupId) =>
       _socket('/guest/terminals/$groupId/live');

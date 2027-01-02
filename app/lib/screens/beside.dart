@@ -68,7 +68,7 @@ class BesideButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final open = {session.channel?.id, beside.channel?.id};
     final channels = [
-      for (final section in channelSections(session.server!))
+      for (final section in channelSections(session, session.server!))
         for (final channel in section.channels)
           if (!open.contains(channel.id)) channel,
     ];

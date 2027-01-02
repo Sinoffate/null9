@@ -9,6 +9,7 @@ import '../call_check/check_window.dart';
 import '../call/call_service.dart';
 import '../call/cameras.dart';
 import '../call_signs/knock_parts.dart';
+import '../call_signs/line_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../cameras/camera_room.dart';
 import '../cameras/camera_tile.dart';
@@ -18,6 +19,7 @@ import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/timeouts.dart';
 import '../places/places_window.dart';
+import '../predictions/prediction_places.dart';
 import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -27,12 +29,15 @@ import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
+import '../stream_windows/stream_stage.dart' as stage;
 import '../tabletop/call_table.dart';
 import '../tabletop/table_parts.dart';
 import '../teams/team_notes.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/device_picker.dart';
+import '../whiteboard/board_in_call.dart';
+import '../whiteboard/call_board.dart';
 import 'call_bar.dart' show CallActions, canShare;
 import 'call_errors.dart';
 import 'call_places.dart';
@@ -59,6 +64,8 @@ class VoiceView extends StatelessWidget {
     required this.onShowCameras,
     this.table,
     this.onTable,
+    this.board,
+    this.onBoard,
     this.isPhone = false,
   });
 
@@ -77,6 +84,12 @@ class VoiceView extends StatelessWidget {
   /// Opens them. Null while they are open.
   final VoidCallback? onTable;
 
+  /// The whiteboard of the call that this device is in.
+  final CallBoard? board;
+
+  /// Opens it on a page of its own, for a phone. Without one, it grows here.
+  final VoidCallback? onBoard;
+
   /// Phones have no room for the details of the connection beside the name of the call.
   final bool isPhone;
 
@@ -89,23 +102,48 @@ class VoiceView extends StatelessWidget {
       session.knocks,
       recordings,
       table,
+      predictionNews(session),
       SignRow.changesOf(session),
+      board,
     ]),
-    builder: (context, _) => session.callChannel?.id == channel.id
-        ? _InCall(
-            session: session,
-            state: session.calls.state.value,
-            channel: channel,
-            volumes: volumes,
-            priority: priority,
-            recordings: recordings,
-            onShowCameras: onShowCameras,
-            table: table,
-            onTable: onTable,
-            isPhone: isPhone,
-          )
-        : _Join(session: session, channel: channel),
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasLineRow(session, channel))
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              context.palette.inset,
+              0,
+              context.palette.inset,
+              12,
+            ),
+            child: CallLineRow(
+              key: ValueKey(channel.id),
+              session: session,
+              channel: channel,
+            ),
+          ),
+        Expanded(child: _page()),
+      ],
+    ),
   );
+
+  Widget _page() => session.callChannel?.id == channel.id
+      ? _InCall(
+          session: session,
+          state: session.calls.state.value,
+          channel: channel,
+          volumes: volumes,
+          priority: priority,
+          recordings: recordings,
+          onShowCameras: onShowCameras,
+          table: table,
+          onTable: onTable,
+          board: board,
+          onBoard: onBoard,
+          isPhone: isPhone,
+        )
+      : _Join(session: session, channel: channel);
 }
 
 /// The way in for someone who looks at a channel without being in its call.
@@ -245,6 +283,8 @@ class _InCall extends StatefulWidget {
     required this.onShowCameras,
     required this.table,
     required this.onTable,
+    required this.board,
+    required this.onBoard,
     required this.isPhone,
   });
 
@@ -257,6 +297,8 @@ class _InCall extends StatefulWidget {
   final VoidCallback onShowCameras;
   final CallTable? table;
   final VoidCallback? onTable;
+  final CallBoard? board;
+  final VoidCallback? onBoard;
   final bool isPhone;
 
   @override
@@ -287,13 +329,66 @@ class _InCallState extends State<_InCall> {
   /// Whose camera stands large, by [CallPerson.id].
   String? _large;
 
-  void _enlarge(String? personId) => setState(() => _large = personId);
+  void _enlarge(String? personId) {
+    if (personId != null) _board?.shrink();
+    setState(() => _large = personId);
+  }
+
+  /// Null without an open whiteboard.
+  CallBoard? get _board => widget.board?.room == null ? null : widget.board;
+
+  /// Keeps what someone writes on the board when the page changes around it.
+  final _boardKey = GlobalKey();
+
+  bool get _isBoardLarge => !isPhone && (_board?.isLarge ?? false);
+
+  /// What stands large: the whiteboard, or the shared screens.
+  List<Widget> get _pictures => _isBoardLarge
+      ? [LargeBoard(key: _boardKey, board: _board!)]
+      : [for (final share in state.shares) _picture(share)];
+
+  /// What could be large, and is small now. A phone has the board above all of this.
+  List<Widget> get _small => [
+    if (_isBoardLarge)
+      for (final share in state.shares) _shareTile(share)
+    else if (_board?.room case final room? when !isPhone)
+      BoardTile(room: room, onPressed: _board!.enlarge),
+  ];
+
+  Widget _shareTile(CallShare share) {
+    final title = share.isMine ? 'Your screen' : screenTitle(share.name);
+    return SmallTile(
+      key: ValueKey(share.id),
+      icon: Icons.desktop_windows_outlined,
+      title: title,
+      label: '$title, show it large',
+      onPressed: _board!.shrink,
+      child: share.isMine
+          ? session.calls.pictureOf(share)
+          : stage.StreamView(source: CallShareSource(session.calls, share)),
+    );
+  }
+
+  /// Keeps what someone chose in the card while the page around it changes.
+  final _predictionKey = GlobalKey();
+
+  /// The prediction, above the people.
+  Widget? _prediction() => switch (session.predictions.inCall(channel.id)) {
+    null => null,
+    final one => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SessionPrediction(
+        key: _predictionKey,
+        session: session,
+        channelId: channel.id,
+        prediction: one,
+      ),
+    ),
+  };
 
   /// Those that this person wants to see something of.
   Map<String, CallCamera> get _cameras => {
-    for (final camera in session.camerasOfCall)
-      if (camera.isMine || !session.calls.cameras.areHidden)
-        camera.personId: camera,
+    for (final camera in session.shownCamerasOfCall) camera.personId: camera,
   };
 
   Widget _cameraTile(
@@ -355,12 +450,16 @@ class _InCallState extends State<_InCall> {
   }) {
     final people = state.people;
     final large = people
-        .where((one) => one.id == _large && cameras[one.id] != null)
+        .where(
+          (one) =>
+              !_isBoardLarge && one.id == _large && cameras[one.id] != null,
+        )
         .firstOrNull;
     final small = [
       for (final person in people)
         if (person != large) person,
     ];
+    final tiles = _small;
     return CallbackShortcuts(
       bindings: {
         if (large != null)
@@ -368,10 +467,10 @@ class _InCallState extends State<_InCall> {
               _enlarge(null),
       },
       child: CameraRoom(
-        people: small.length,
+        people: tiles.length + small.length,
         above: above,
         large: [
-          for (final share in state.shares) _picture(share),
+          ..._pictures,
           if (large != null)
             Column(
               children: [
@@ -408,14 +507,18 @@ class _InCallState extends State<_InCall> {
             ),
         ],
         below: CallLimits(session: session, channel: channel),
-        person: (index, {required isSmall}) => KeyedSubtree(
-          key: ValueKey(small[index].id),
-          child: _cameraTile(
-            small[index],
-            camera: cameras[small[index].id],
-            isSmall: isSmall,
-          ),
-        ),
+        person: (index, {required isSmall}) {
+          if (index < tiles.length) return tiles[index];
+          final person = small[index - tiles.length];
+          return KeyedSubtree(
+            key: ValueKey(person.id),
+            child: _cameraTile(
+              person,
+              camera: cameras[person.id],
+              isSmall: isSmall,
+            ),
+          );
+        },
       ),
     );
   }
@@ -499,6 +602,25 @@ class _InCallState extends State<_InCall> {
       _ => null,
     };
     final cameras = isJoining ? const <String, CallCamera>{} : _cameras;
+    // Beside something large, the prediction is only a sign in the row.
+    final hasLarge =
+        state.shares.isNotEmpty || _isBoardLarge || cameras[_large] != null;
+    final hasPrediction =
+        !isJoining && session.predictions.inCall(channel.id) != null;
+    final prediction = hasPrediction && !hasLarge ? _prediction() : null;
+    final above = blocked == null || prediction == null
+        ? blocked ?? prediction
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [blocked, prediction],
+          );
+    final turns = switch (widget.table) {
+      final table? when table.isOn && table.turns.current != null => TurnSign(
+        table: table,
+        onOpen: widget.onTable,
+      ),
+      _ => null,
+    };
     // For one thumb, the button to talk is in the panel of the call.
     final isTalkBelow =
         isPhone && thumbIn(context, CallPlaces.of(context).settings) != null;
@@ -619,21 +741,49 @@ class _InCallState extends State<_InCall> {
                     KnocksInCall(session: session, channel: channel),
                   if (!isJoining && session.signs.hands.isNotEmpty)
                     HandsUp(session: session, channel: channel),
-                  if (widget.table case final table?
-                      when table.isOn && table.turns.current != null)
-                    TurnSign(table: table, onOpen: widget.onTable),
+                  if (turns != null || hasPrediction && hasLarge)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ?turns,
+                        if (hasPrediction && hasLarge)
+                          PredictionOpener(
+                            session: session,
+                            place: (channelId: channel.id, streamId: null),
+                          ),
+                      ],
+                    ),
+                  if (_board?.room case final room? when isPhone)
+                    // Large words and the people need their room too.
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight:
+                            box.maxHeight *
+                            (state.shares.isEmpty && cameras.isEmpty
+                                ? 0.3
+                                : 0.16),
+                      ),
+                      child: BoardTile(room: room, onPressed: widget.onBoard!),
+                    ),
                   if (cameras.isNotEmpty) ...[
                     Expanded(
-                      child: _cameraRoom(context, cameras, above: blocked),
+                      child: _cameraRoom(context, cameras, above: above),
                     ),
                     below(box),
                   ] else if (voice.usesButton) ...[
-                    for (final share in state.shares)
-                      Expanded(flex: 3, child: _picture(share)),
+                    for (final picture in _pictures)
+                      Expanded(flex: 3, child: picture),
                     Expanded(
                       child: ListView(
                         children: [
-                          ?blocked,
+                          ?above,
+                          for (final tile in _small)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(width: 220, child: tile),
+                            ),
                           if (isJoining)
                             ..._waitingFor(context)
                           else
@@ -663,11 +813,9 @@ class _InCallState extends State<_InCall> {
                           ? ListView(children: _waitingFor(context))
                           : _CallRoom(
                               people: state.people.length,
-                              pictures: [
-                                for (final share in state.shares)
-                                  _picture(share),
-                              ],
-                              above: blocked,
+                              pictures: _pictures,
+                              small: _small,
+                              above: above,
                               below: CallLimits(
                                 session: session,
                                 channel: channel,
@@ -807,6 +955,7 @@ class _CallRoom extends StatelessWidget {
   const _CallRoom({
     required this.people,
     required this.pictures,
+    this.small = const [],
     required this.person,
     this.above,
     required this.below,
@@ -814,6 +963,9 @@ class _CallRoom extends StatelessWidget {
 
   final int people;
   final List<Widget> pictures;
+
+  /// Stand before the people. Only together with [pictures].
+  final List<Widget> small;
 
   /// Makes someone's row, or their tile.
   final Widget Function(int index, {required bool isTile}) person;
@@ -851,6 +1003,7 @@ class _CallRoom extends StatelessWidget {
               child: _CallRoom(
                 people: people,
                 pictures: pictures,
+                small: small,
                 person: person,
                 below: below,
               ),
@@ -858,9 +1011,17 @@ class _CallRoom extends StatelessWidget {
           ],
         );
       }
-      final perRow = max(1, width ~/ _besideWidth);
+      // Below the picture, the people stand beside what is small.
+      final left = width - small.length * (_besideWidth + _gap);
+      final hasRoomLeft = left >= _besideWidth;
+      final peopleWidth = hasRoomLeft ? left : width;
+      final perRow = max(1, peopleWidth ~/ _besideWidth);
       final rowHeight = 40 + ReadingScope.room(context, 20);
-      final belowHeight = min(height / 3, (people / perRow).ceil() * rowHeight);
+      final tileHeight = small.isEmpty ? 0.0 : _besideWidth * 9 / 16 + 2 * _gap;
+      final belowHeight = min(
+        height / 3,
+        max(tileHeight, (people / perRow).ceil() * rowHeight),
+      );
       final isBeside =
           _pictureWidth(width - _besideWidth - _gap, height, pictures.length) >
           _pictureWidth(width, height - belowHeight - _gap, pictures.length);
@@ -869,10 +1030,20 @@ class _CallRoom extends StatelessWidget {
           children: [for (final picture in pictures) Expanded(child: picture)],
         ),
       );
+      final tiles = [
+        for (final tile in small)
+          SizedBox(
+            width: _besideWidth,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: _gap),
+              child: tile,
+            ),
+          ),
+      ];
       final rows = [
         for (var n = 0; n < people; n++)
           SizedBox(
-            width: isBeside ? _besideWidth : width / perRow,
+            width: isBeside ? _besideWidth : peopleWidth / perRow,
             child: person(n, isTile: false),
           ),
       ];
@@ -884,7 +1055,7 @@ class _CallRoom extends StatelessWidget {
                 screens,
                 SizedBox(
                   width: _besideWidth,
-                  child: ListView(children: [...rows, below]),
+                  child: ListView(children: [...tiles, ...rows, below]),
                 ),
               ],
             )
@@ -897,7 +1068,19 @@ class _CallRoom extends StatelessWidget {
                   height: belowHeight,
                   child: ListView(
                     children: [
-                      Wrap(children: rows),
+                      if (hasRoomLeft)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final tile in tiles) ...[
+                              tile,
+                              const SizedBox(width: _gap),
+                            ],
+                            Expanded(child: Wrap(children: rows)),
+                          ],
+                        )
+                      else
+                        Wrap(children: [...tiles, ...rows]),
                       below,
                     ],
                   ),

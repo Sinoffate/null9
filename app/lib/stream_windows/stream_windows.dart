@@ -109,13 +109,14 @@ class StreamWindows extends ChangeNotifier {
     required WidgetBuilder builder,
     required VoidCallback onClosing,
     VoidCallback? onNoInput,
+    bool isFullScreen = false,
     bool isOverAll = false,
     bool isOutOfCaptures = false,
   }) async {
     final window = OtherWindow._(builder, onClosing, onNoInput);
     final view = await _system!.open(
       title: title,
-      isFullScreen: false,
+      isFullScreen: isFullScreen,
       isOverAll: isOverAll,
       isOutOfCaptures: isOutOfCaptures,
     );

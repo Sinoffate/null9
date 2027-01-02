@@ -20,6 +20,7 @@ import '../short_commands/short_commands.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../state/line_writer.dart';
 import '../state/session.dart';
+import '../incidents/open_window.dart';
 import '../tasks/tasks_view.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
@@ -145,7 +146,9 @@ class _CommandLineState extends State<CommandLine> {
     unawaited(_take(all[min(_chosen, all.length - 1)]));
   }
 
-  void _send() {
+  void _send() => unawaited(_sendWritten());
+
+  Future<void> _sendWritten() async {
     final channel = _session.channel;
     final timeline = _session.timeline;
     if (!widget.writer.isChannelShown) {
@@ -158,6 +161,7 @@ class _CommandLineState extends State<CommandLine> {
       );
     }
     if (channel == null || timeline == null || !_mayWrite(channel)) return;
+    if (!await mayAskAi(context, _session, timeline, _text) || !mounted) return;
     if (!sendWritten(_session, timeline, _text)) return;
     setState(
       () => _said = (words: 'Sent to ${channel.name}.', isProblem: false),
@@ -363,6 +367,7 @@ class _CommandLineState extends State<CommandLine> {
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final hasCounters = mayWrite && _session.hasCountersIn(channel.id);
     final mayAddTime = mayWrite && _session.triesLater;
+    final mayTellBroken = mayWrite && _session.mayOpenIncidents;
     final hints = _suggestions;
     final prompt = TextStyle(
       fontSize: 18,
@@ -425,6 +430,7 @@ class _CommandLineState extends State<CommandLine> {
                           files: timeline.draftFiles,
                           asText: pastes.asText,
                           maxFileBytes: maxBytes,
+                          canHide: _session.server?.hasSpoilers ?? false,
                           wordsFor: channel.name,
                         ),
                       ),
@@ -459,6 +465,7 @@ class _CommandLineState extends State<CommandLine> {
                         mayFindTimes ||
                         hasTasks ||
                         hasCounters ||
+                        mayTellBroken ||
                         mayAddTime))
                   AttachButton(
                     files: timeline.draftFiles,
@@ -480,8 +487,17 @@ class _CommandLineState extends State<CommandLine> {
                             addCounterIn(context, _session, channel),
                           )
                         : null,
+                    onSomethingBroke: mayTellBroken
+                        ? () => unawaited(saySomethingBroke(context, _session))
+                        : null,
                     onAddTime: mayAddTime
                         ? () => unawaited(addMoment(context, _text, _focus))
+                        : null,
+                    onHide: mayAddTime
+                        ? () {
+                            _text.hide();
+                            _focus.requestFocus();
+                          }
                         : null,
                   ),
                 if (maxBytes != null && timeline != null)

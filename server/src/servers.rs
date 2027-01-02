@@ -141,6 +141,8 @@ pub struct Details {
     deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for pictures that a message hides. An older server would show them.
+    has_spoilers: bool,
     /// The same for the game shelf.
     has_shelf: bool,
     /// The same for polls.
@@ -161,6 +163,8 @@ pub struct Details {
     has_decisions: bool,
     /// Whether this server rolls dice, in calls and in messages.
     has_dice: bool,
+    /// Whether voice channels can have whiteboards.
+    has_boards: bool,
     /// The same for counters.
     has_counters: bool,
     /// Whether this server knows `/servers/{id}/game-news`. The host can still have it off.
@@ -343,6 +347,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_stream_plans: true,
         deletes_many: true,
         has_pins: true,
+        has_spoilers: true,
         has_shared_list: true,
         has_shelf: true,
         has_polls: true,
@@ -354,6 +359,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_incidents: true,
         has_decisions: true,
         has_dice: true,
+        has_boards: true,
         has_counters: true,
         has_game_news: true,
         has_celebrations: true,

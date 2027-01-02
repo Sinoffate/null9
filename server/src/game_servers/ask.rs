@@ -64,9 +64,13 @@ async fn show(listed: &Listed) -> Shown {
         id: listed.id.clone(),
         name: listed.name.clone(),
         game: listed.game.clone(),
-        protocol: listed.protocol,
+        protocol: listed.ask.as_ref().map(|(protocol, _)| *protocol),
         join: listed.join.clone(),
-        state: if answer.is_some() { Health::Up } else { Health::Down },
+        state: match (&listed.ask, &answer) {
+            (None, _) => Health::Unknown,
+            (Some(_), Some(_)) => Health::Up,
+            (Some(_), None) => Health::Down,
+        },
         last_answer_at: answer.is_some().then(OffsetDateTime::now_utc),
         players: None,
         most_players: None,
@@ -84,11 +88,12 @@ async fn show(listed: &Listed) -> Shown {
 }
 
 async fn ask(listed: &Listed) -> Option<Answer> {
+    let (protocol, address) = listed.ask.as_ref()?;
     for _ in 0..TRIES {
         let answer = async {
-            match listed.protocol {
-                Protocol::Minecraft => minecraft::ask(&listed.address).await,
-                Protocol::Valve => valve::ask(&listed.address, listed.show_names).await,
+            match protocol {
+                Protocol::Minecraft => minecraft::ask(address).await,
+                Protocol::Valve => valve::ask(address, listed.show_names).await,
             }
         };
         match timeout(PATIENCE, answer).await {
@@ -186,8 +191,8 @@ mod tests {
             id: "ours".into(),
             name: "Ours".into(),
             game: None,
-            protocol,
-            address,
+            ask: Some((protocol, address)),
+            container: None,
             join: None,
             show_names: true,
             show_count: true,
@@ -211,7 +216,7 @@ mod tests {
         let shown = show(&listed).await;
         assert_eq!((shown.players, shown.most_players, &shown.player_names), (None, None, &None));
         let shown = serde_json::to_string(&shown).unwrap();
-        assert!(!shown.contains("Ann") && !shown.contains(&listed.address), "{shown}");
+        assert!(!shown.contains("Ann") && !shown.contains(&listed.ask.unwrap().1), "{shown}");
     }
 
     #[tokio::test]
