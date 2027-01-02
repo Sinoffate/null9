@@ -12,7 +12,7 @@ class TeamSpeakAddress {
   const TeamSpeakAddress._(this.host, this.port, {required this.isEncrypted});
 
   /// Reads what a person types. Without `http` or `https` it is encrypted, except for an
-  /// address in the home network. Throws a [MoveException] that says what to type.
+  /// address in the home network, or a name that only such a network has. Throws a [MoveException] that says what to type.
   factory TeamSpeakAddress.parse(String typed) {
     const problem = MoveException(
       'Type the address of the TeamSpeak server, like ts.example.com or '
@@ -29,7 +29,7 @@ class TeamSpeakAddress {
     final isEncrypted = switch (match[1]?.toLowerCase()) {
       'https' => true,
       'http' => false,
-      _ => !(literal == null ? host == 'localhost' : isAtHome(literal)),
+      _ => !(literal == null ? _isHomeName(host) : isAtHome(literal)),
     };
     final port = match[3] == null
         ? (isEncrypted ? 10443 : 10080)
@@ -41,6 +41,14 @@ class TeamSpeakAddress {
   final String host;
   final int port;
   final bool isEncrypted;
+
+  /// Where it leads is still checked before a key goes there.
+  static bool _isHomeName(String host) =>
+      !host.contains('.') ||
+      RegExp(
+        r'\.(local|lan|home|internal|localdomain|home\.arpa)$',
+        caseSensitive: false,
+      ).hasMatch(host);
 }
 
 /// Whether an address is this device or in a home network, by the ranges reserved for that.
@@ -102,6 +110,9 @@ class TeamSpeakReader {
   /// The commands that need `scope=manage` are those for groups.
   static const keyCommand = 'apikeyadd scope=manage lifetime=1';
 
+  /// Sets a key of `scope=manage` when a TeamSpeak 6 server starts.
+  static const keyVariable = 'TSSERVER_QUERY_ADMIN_API_KEY';
+
   /// Stops, and forgets what was read. What is being read ends with a [MoveException].
   void close() {
     _isClosed = true;
@@ -120,7 +131,10 @@ class TeamSpeakReader {
   }) async {
     // Dart puts a value that can't be in a header into its error, so check it first.
     if (!RegExp(r'^[A-Za-z0-9_+/=-]{8,200}$').hasMatch(key)) {
-      throw const MoveException('That is not a key of a TeamSpeak server.');
+      throw const MoveException(
+        'That is not a key that Null9 can use. It takes at least 8 letters and '
+        'numbers, without spaces.',
+      );
     }
     try {
       final client = await _connect();
@@ -133,32 +147,67 @@ class TeamSpeakReader {
     } on MoveException {
       rethrow;
     } on FormatException {
-      throw const MoveException('The server answered something unexpected.');
+      throw await _unexpected();
     } on TypeError {
-      throw const MoveException('The server answered something unexpected.');
+      throw await _unexpected();
     } on HandshakeException {
-      throw const MoveException(
+      throw await _noWay(
         'The connection to this server can’t be trusted. Its certificate is '
         'missing, too old or for another address.',
       );
     } on TimeoutException {
-      throw _silence();
+      throw await _silence();
     } on IOException {
-      throw _silence();
+      throw await _silence();
     } finally {
       close();
     }
   }
 
-  MoveException _silence() => MoveException(
-    _isClosed
-        ? 'Stopped.'
-        : _hasAnswered
-        ? 'The server stopped answering. It may take a break of 10 minutes. '
-              'Nothing was made here.'
-        : 'The server did not answer. Check the address, and that its web '
-              'query is on.',
-  );
+  Future<MoveException> _unexpected() async {
+    const what = 'The server answered something unexpected.';
+    return _hasAnswered ? const MoveException(what) : await _noWay(what);
+  }
+
+  Future<MoveException> _silence() async => _isClosed
+      ? const MoveException('Stopped.')
+      : _hasAnswered
+      ? const MoveException(
+          'The server stopped answering. It may take a break of 10 minutes. '
+          'Nothing was made here.',
+        )
+      : await _noWay(
+          'The server did not answer on port ${address.port}. Check the '
+          'address, and that its web query is on.',
+        );
+
+  /// Says [what] went wrong before the first answer, and what to try if it is the name.
+  Future<MoveException> _noWay(String what) async {
+    if (_isClosed) return const MoveException('Stopped.');
+    if (InternetAddress.tryParse(address.host) != null) {
+      return MoveException(what);
+    }
+    List<InternetAddress> found;
+    try {
+      found = await _lookup(address.host).timeout(timeout);
+    } on Exception {
+      found = const [];
+    }
+    if (found.isEmpty) {
+      return const MoveException(
+        'This device can’t find a server of that name. Type its IP address, '
+        'like 192.168.1.5.',
+      );
+    }
+    final hint = address.isEncrypted && found.every(isAtHome)
+        ? ' At home you can also type http:// in front of it, without '
+              'encryption.'
+        : '';
+    return MoveException(
+      '$what If the name leads to a web proxy, type the IP address of the '
+      'machine that TeamSpeak runs on.$hint',
+    );
+  }
 
   Future<HttpClient> _connect() async {
     final client = HttpClient()
@@ -176,11 +225,28 @@ class TeamSpeakReader {
         'this from the network of the server.',
       );
     }
-    // Go to the address that was checked. Looking it up again could give another one.
+    // Go to an address that was checked. Looking it up again could give another one.
     return client
       ..findProxy = ((_) => 'DIRECT')
-      ..connectionFactory = (uri, _, _) =>
-          Socket.startConnect(found.first, uri.port);
+      ..connectionFactory = (uri, _, _) async =>
+          ConnectionTask.fromSocket(_firstOf(found, uri.port), () {});
+  }
+
+  /// A name can have several addresses, and the server may listen on only one of them.
+  Future<Socket> _firstOf(List<InternetAddress> found, int port) async {
+    final each = timeout ~/ found.length;
+    SocketException? problem;
+    for (final one in found) {
+      if (_isClosed) break;
+      try {
+        final socket = await Socket.connect(one, port, timeout: each);
+        if (!_isClosed) return socket;
+        socket.destroy();
+      } on SocketException catch (error) {
+        problem = error;
+      }
+    }
+    throw problem ?? const SocketException.closed();
   }
 
   /// The list that a command answers with.
@@ -214,7 +280,7 @@ class TeamSpeakReader {
       // Nothing found.
       1281 => const [],
       5120 => throw const MoveException(
-        'This key may not read the groups. Make one with "$keyCommand".',
+        'This key may not read the groups. It needs scope=manage.',
       ),
       5122 => throw const MoveException(
         'The server does not know this key. It may have run out, or be for '

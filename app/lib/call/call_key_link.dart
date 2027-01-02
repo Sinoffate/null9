@@ -34,6 +34,9 @@ abstract interface class KeyChannel {
   /// The name to show for someone, by their user id.
   String nameOf(String userId);
 
+  /// Fires when [nameOf] may answer something else.
+  Stream<void> get nameChanges;
+
   /// What this app knows about someone's device, by its public key as text.
   DeviceTrust trustOf(String userId, String deviceKey);
 
@@ -244,6 +247,7 @@ class CallKeyLink implements WhisperHost {
         whispers.callChanged();
       }),
       channel.whisperChanges.listen((_) => whispers.callChanged()),
+      channel.nameChanges.listen((_) => _onChanged()),
     ];
   }
 

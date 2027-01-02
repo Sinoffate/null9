@@ -152,7 +152,7 @@ class Findings {
       ? [
           if (!isReached) Trouble.unreachable,
           ...switch (microphone) {
-            null => const [],
+            null || MicrophoneProblem.listens => const [],
             MicrophoneProblem.missing => const [Trouble.noMicrophone],
             _ => const [Trouble.noAccess],
           },

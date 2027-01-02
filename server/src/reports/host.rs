@@ -14,7 +14,7 @@ use super::{
 use crate::{
     App,
     error::{Error, Result},
-    events,
+    events, files,
 };
 
 /// Everything about reports for the host that anyone reads on the server's own output. The rest
@@ -310,6 +310,9 @@ pub async fn act(app: &App, code: &str, action: Action) -> Result<String> {
     };
     note(&mut tx, report.id, what).await?;
     tx.commit().await?;
+    if let Err(error) = files::remove_deleted_now(app).await {
+        tracing::warn!(?error, "the server will try again to move the files of a report");
+    }
     Ok(answer)
 }
 

@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension as _, Row, params};
 use uuid::Uuid;
 
 use crate::{
-    content::{self, Content, Opened, Text},
+    content::{self, Content, File, Opened, Text},
     conversation::{Conversation, State},
     error::{Error, Result},
     line::Entry,
@@ -56,6 +56,17 @@ impl Shown {
             Self::News(news) => news.number,
         }
     }
+}
+
+/// A file of a message that is here, or that waits to be sent.
+#[derive(Clone)]
+pub struct KnownFile {
+    pub conversation: Uuid,
+    /// Whose message it is in. `None` while that message waits on this device.
+    pub from: Option<Identity>,
+    /// By the server's clock, or 0 while the message waits.
+    pub sent_at: i64,
+    pub file: File,
 }
 
 /// Some entries of a conversation, oldest first.
@@ -502,6 +513,47 @@ impl Change<'_> {
             Some(Shown::Message(message)) => Some(message),
             _ => None,
         })
+    }
+
+    /// The files of all messages that were not deleted, the oldest first, and then of those
+    /// that wait.
+    pub fn files(&self) -> Result<Vec<KnownFile>> {
+        // Only what may have files is opened. The rest is told apart below.
+        let mut found = self.db.prepare_cached(
+            "SELECT conversation, user, session, sent_at, content FROM message
+             WHERE kind = 'text' AND instr(content, CAST('\"files\"' AS BLOB)) > 0
+             ORDER BY sent_at, seq",
+        )?;
+        let rows = found.query_map([], |row| {
+            let from = Identity { user: row.get(1)?, session: row.get(2)? };
+            Ok((row.get(0)?, from, row.get(3)?, row.get::<_, Vec<u8>>(4)?))
+        })?;
+        let mut all = Vec::new();
+        for row in rows {
+            let (conversation, from, sent_at, content) = row?;
+            let Some(Content::Text(text)) = content::open(&content).content else { continue };
+            all.extend(text.files.into_iter().map(|file| KnownFile {
+                conversation,
+                from: Some(from),
+                sent_at,
+                file,
+            }));
+        }
+        let mut waiting = self
+            .db
+            .prepare_cached("SELECT conversation, plan FROM outbox WHERE what = 'message'")?;
+        let rows = waiting.query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (conversation, plan) = row?;
+            let Ok(Content::Text(text)) = serde_json::from_str(&plan) else { continue };
+            all.extend(text.files.into_iter().map(|file| KnownFile {
+                conversation,
+                from: None,
+                sent_at: 0,
+                file,
+            }));
+        }
+        Ok(all)
     }
 
     pub fn search(&self, words: &str, most: u32) -> Result<Vec<(Uuid, Message)>> {

@@ -43,6 +43,14 @@ class CallConnections {
   )
   encrypt;
 
+  /// Whether a picture from others is a share that someone here watches, by the name that the
+  /// media server gave it. Only such a picture may come in a newer format than H.264.
+  bool Function(String track)? isWatched;
+
+  /// Hears whether a receiver may get a newer format, before it can. It then may hold only
+  /// the key of a share that someone watches, so that nothing else is ever decoded there.
+  Future<void> Function(rtc.RTCRtpReceiver receiver, bool mayBeNewer)? setNewer;
+
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
 
@@ -119,7 +127,18 @@ class _Connection extends RTCPeerConnectionNative {
     Future<void> apply(String sdp) => super.setRemoteDescription(
       rtc.RTCSessionDescription(sdp, description.type),
     );
-    final named = withOwnNames(withAllowedCodecs(description.sdp ?? ''), _id);
+    // The server offers what we receive, and answers about what we send. The app itself never
+    // sends a newer format: the share part does, on a connection of its own.
+    final newerIn = switch (_call.isWatched) {
+      final isWatched?
+          when description.type == 'offer' && _call.setNewer != null =>
+        placesOfTracks(description.sdp ?? '', isWatched),
+      _ => const <int>{},
+    };
+    final named = withOwnNames(
+      withAllowedCodecs(description.sdp ?? '', newerIn: newerIn),
+      _id,
+    );
     if (description.type != 'offer') {
       final own = (await getLocalDescription())?.sdp ?? '';
       return apply(
@@ -139,6 +158,13 @@ class _Connection extends RTCPeerConnectionNative {
     // A new receiver first gets its decryption and is closed, and only then hears
     // which stream to expect. So this covers any stream that ever reaches it.
     final unnumbered = withoutStreamNumbers(named, except: _decrypted);
+    // The names that [withOwnNames] gives.
+    final newer = {for (final place in newerIn) '$_id-${place + 1}'};
+    for (final receiver in await getReceivers()) {
+      if (newer.contains(receiver.track?.id)) {
+        await _call.setNewer!(receiver, true);
+      }
+    }
     await apply(unnumbered);
     // Until all of this has worked, there is no answer.
     _isSafe = false;
@@ -152,6 +178,7 @@ class _Connection extends RTCPeerConnectionNative {
       final track = receiver.track!;
       if (!(_tracks[track.id]?.isOpen ?? false)) track.enabled = false;
       if (_decrypted.add(track.id!)) await _call.decrypt(receiver);
+      await _call.setNewer?.call(receiver, newer.contains(track.id));
     }
     if (unnumbered != named) await apply(named);
     _isSafe = true;

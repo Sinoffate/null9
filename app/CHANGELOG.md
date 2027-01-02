@@ -61,6 +61,11 @@ The first version of the app, for testing calls between a few people.
   permissions" in the server settings. Null9 says first what they will be able to do there and
   whom they will rank above. Whoever makes a temporary channel can get such a role in it by
   itself. The person who runs the server has to update it first.
+- Choose for each role who can remove, time out, mute, move or whisper to its people, and which
+  other roles may hand it out. You can also let a role have a permission without giving it to
+  others. All of it is on the page of the role. Before others can hand out more than now, Null9
+  asks. The person who runs the server has to update it first, and nothing changes until you
+  choose something.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Read in the log who changed what on a server, who joined with whose invite and who left.
   Press the arrow beside an entry for every detail, such as what a setting was before. Narrow
@@ -78,7 +83,7 @@ The first version of the app, for testing calls between a few people.
   and have icons and lines between groups. What deletes or removes something is red.
 - Put headings, lines and gaps between channels to sort a long list.
 - Close a group of channels with a press on its heading, and open it again the same way. Null9
-  remembers it on this device. A closed group still shows the channel you have open and the
+  remembers it on all your devices. A closed group still shows the channel you have open and the
   call you are in, and says when something is new.
 - Change everything about a channel in one window: its name, what it is for, its look, its
   group and its sound. It is in the channel's menu and at the top of the open channel.
@@ -121,6 +126,11 @@ The first version of the app, for testing calls between a few people.
   Updates, brings them back.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Use the same settings on all your devices. Your look, your themes, the interface you picked and
+  similar choices follow your account to every computer and phone where you sign in. The
+  microphone, hotkeys and privacy choices stay on each device, and so do the pictures in
+  themes. Turn it off for a device in Null9 settings, under Account. The person who runs the
+  server has to update it first.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
 - See the themes that people shared on a server, and share yours there, with "Themes on" at
@@ -174,6 +184,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- On Android, streams, shared screens and cameras don't load while the screen is off or another app is in
+  front. Their sound goes on, and the picture is back when you are. That saves battery and data.
 - On Android, a call goes on while the screen is off or another app is in front. A notification
   says meanwhile whether your microphone is open.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
@@ -238,9 +250,10 @@ The first version of the app, for testing calls between a few people.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
-- Watch up to four shared screens and streams at once. Click one to make it large, or open
-  each in a window of its own. If your connection is too slow for all of them, some pause so
-  that your call stays clear.
+- Watch up to 15 shared screens and streams at once. Those that you scroll out of sight don't use
+  your connection. Click one to make it large, or open each in a window of its own. If your
+  connection is too slow for all of them, some pause so that the rest stays clear. The person
+  who runs the server has to update it first.
 - Share a screen or a window from Windows or Linux, at the resolution and frame rate you pick
   from a list, with normal 16:9 and ultrawide 21:9 sizes, or at any other. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -253,9 +266,11 @@ The first version of the app, for testing calls between a few people.
   NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
   share window.
   Null9 then recommends 1080 lines at 60 frames per second for games, on ultrawide screens too.
-- On Windows, your graphics card can decode the streams you watch, when the person who shares
-  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
-  Null9 settings, under Streams.
+- On Windows, your graphics card can decode the streams you watch, in H.264 or AV1, when the
+  person who shares encodes on theirs. The processor takes over when that doesn't work. You can
+  turn it off in Null9 settings, under Streams.
+- On Windows, showing large streams takes much less work from your processor, because your
+  graphics card now makes their colors.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
@@ -264,6 +279,8 @@ The first version of the app, for testing calls between a few people.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
 - On Windows, shares and streams that your graphics card encodes no longer stop for a moment
   again and again, above all while a game keeps the card busy.
+- On Windows, what you share with your graphics card reaches viewers a little sooner. While nothing
+  moves on your screen, it also takes less data and less work from the card.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
@@ -294,13 +311,19 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Updates on nearly every Android phone are about a third as large, because the app no longer
+  downloads what only other kinds of processor need.
+- If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- The Android app also installs on an Android TV, stands in the TV's menu and works with the
+  remote. A large view for the couch comes later.
 - Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
   do when messages arrive, people come online or you move a slider, and themes with a scene
   behind the messages cost much less. The app for Android is less than half as large. On
-  Windows and Linux, the strong noise removal rests while your microphone is closed.
+  Windows and Linux, the strong noise removal rests while your microphone is closed. On Linux,
+  the line around the window no longer doubles the work of drawing.
 - Use Null9 as a command line. Type to talk, or type / to join a channel,
   mute, search and more. Choose it in Null9 settings, under Look. "Normal view" at the top
   brings you back.

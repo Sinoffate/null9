@@ -22,10 +22,14 @@ const PIECE: usize = 3;
 pub struct OldText {
     /// Rows that were on the screen while the call could not see it.
     hidden: HashSet<String>,
-    /// There were more of them.
+    /// There were more of them. This stays, because any of them can come back until the terminal
+    /// closes. So the person is asked each time that unknown rows are drawn from the top.
     has_too_many: bool,
     /// Rows that the call has got.
     known: HashSet<String>,
+    /// Rows that are not old, so that drawing the same screen again costs nothing. With both sets
+    /// full, finding out takes up to 5 ms for each row.
+    fine: HashSet<String>,
     /// Where the cursor is, if it has only gone on or down since it was at the very beginning.
     from_top: Option<usize>,
     /// The last row that was drawn that way since [`Self::drawn_rows`] was asked.
@@ -62,6 +66,7 @@ impl OldText {
         if self.hidden.contains(row.trim()) || row.trim().is_empty() {
             return;
         }
+        self.fine.clear();
         if self.hidden.len() < MOST_ROWS {
             self.hidden.insert(row.trim().to_owned());
         } else {
@@ -80,22 +85,38 @@ impl OldText {
     }
 
     /// Whether this row can be one that the call was never shown.
-    pub fn is_old(&self, row: &str) -> bool {
+    pub fn is_old(&mut self, row: &str) -> bool {
         let row = row.trim();
+        if row.is_empty() || self.fine.contains(row) {
+            return false;
+        }
+        let is_old = self.can_be_old(row);
+        if !is_old {
+            if self.fine.len() == MOST_ROWS {
+                self.fine.clear();
+            }
+            self.fine.insert(row.to_owned());
+        }
+        is_old
+    }
+
+    fn can_be_old(&self, row: &str) -> bool {
         // A piece of what the call has says nothing new. Rows also come in pieces.
         let is_known = |row: &str| {
             self.known.contains(row) || self.known.iter().any(|known| known.contains(row))
         };
-        if row.is_empty() || is_known(row) {
-            return false;
-        }
         let is_part =
             |long: &str, short: &str| short.chars().count() >= PIECE && long.contains(short);
-        self.has_too_many
+        let is_hidden = self.has_too_many
             || self.hidden.contains(row)
             || self
                 .hidden
                 .iter()
-                .any(|old| (is_part(old, row) || is_part(row, old)) && !is_known(old))
+                .any(|old| (is_part(old, row) || is_part(row, old)) && !is_known(old));
+        // This comes last, because it is seldom needed.
+        is_hidden && !is_known(row)
     }
 }
+
+#[cfg(test)]
+mod tests;

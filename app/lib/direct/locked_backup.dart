@@ -224,7 +224,7 @@ class LockedBackup {
     final index = isWhole ? null : server?.index;
     final plan = await _store.planBackup(own: _own, index: index);
     if (!isWhole && !plan.hasNew && plan.again.isEmpty) return;
-    final sealed = await _direct.files.withFolder((folder) async {
+    final sealed = await _direct.sealedFiles.withFolder((folder) async {
       final draft = await _store.packBackup(
         own: _own,
         index: index,
@@ -378,7 +378,7 @@ class LockedBackup {
     var loaded = 0;
     var messages = 0;
     int? newest;
-    await _direct.files.withFolder((folder) async {
+    await _direct.sealedFiles.withFolder((folder) async {
       final file = File(path.join(folder.path, 'part'));
       for (final part in parts) {
         _checkOpen();

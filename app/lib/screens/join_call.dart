@@ -12,8 +12,11 @@ import '../state/session.dart';
 Future<bool> joinCall(
   BuildContext context,
   Session session,
-  Channel channel,
-) async {
+  Channel channel, {
+
+  /// Starts with the microphone off, for someone who did not ask for it just now.
+  bool isMuted = false,
+}) async {
   bool isSharing() =>
       session.calls.state.value.shares.any((share) => share.isMine);
   if (isSharing()) {
@@ -40,6 +43,6 @@ Future<bool> joinCall(
     );
     if (goes != true) return false;
   }
-  unawaited(session.joinCall(channel));
+  unawaited(session.joinCall(channel, isMuted: isMuted));
   return true;
 }

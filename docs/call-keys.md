@@ -230,7 +230,7 @@ Set LiveKit up like this:
 | Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
 | Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded. Sound is only decoded while it is played, so a speaker that stalls says nothing about the keys. The app then keeps what it knew before |
-| Codecs | Opus, and VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
+| Codecs | Opus, and VP8 or H.264. The picture of a share that someone watches also AV1, on Windows and Linux. See [H.265 and AV1 only for shares](#h265-and-av1-only-for-shares) | Encrypted AV1 needs [our own steps](../app/native/av1_frames/README.md), which only our build of the media library has. VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
 | Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
@@ -258,7 +258,8 @@ epochs of the voice, so whoever loses the keys of the call loses every camera wi
 - **Only the person turns it on,** after seeing their own picture, which is not published. Then
   the picture goes dark, and stays so until the app has confirmed the encryption, as under
   [Failing safely](#failing-safely). The media server can't turn it on: if it mutes the track or
-  lets go of it, the camera is off, and unmuting does nothing.
+  lets go of it, the camera is off, and unmuting does nothing. The app itself mutes the track
+  while it [holds the picture back](cameras.md#what-is-behind-a-person), and unmutes it after.
 - **It is off in every new call.** After a reconnect in the same call it goes on, once its
   encryption has been checked again.
 - **If it can't be encrypted,** only the camera goes off, and the call goes on.
@@ -382,7 +383,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | App | Not for OBS: show a preview of at most this size, or stop that |
+| App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
+| Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
@@ -408,13 +411,19 @@ The checks in the app do not cover this connection, so the share part does its o
   not.
 - It checks which codec is really in use. For pictures that the media library encodes, it allows
   VP8 and H.264 only. For pictures that a graphics card or OBS encoded, it allows only the format
-  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs, no
-  dynacast, and no more than one version of the picture.
+  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs and no
+  dynacast.
+- **The picture goes out once, or in exactly two sizes.** Two only if the app asks for that, and a
+  graphics card encodes both as H.264. They have one key and one encryptor, as with a
+  [camera](#cameras): the nonce has the number of the stream, and each size is a stream of its own.
+  The program stops if there are more. The small size runs all the time, whether someone watches
+  it or not. If the program stops it, because there is no room for it, it stays away until the next
+  connection, which has a new encryptor and new streams. The media server can't stop or start it.
 - One connection never carries two formats. When the format changes, the share part goes to the
   slot without a key, and the connection ends. The next one begins with every check.
-- H.264 stays the usual one. The app can't ask for H.265 or AV1 yet, and
-  `deploy/livekit.yaml` leaves them out. If the media server does not take one of them, the share
-  part goes on with H.264.
+- H.264 stays the usual one. The app can ask for H.265 or AV1. With AV1 it asks for a fifth less
+  data, and for 24 Mbps at most instead of 40. If the media server does not take one of them, as
+  one with older settings, the share part goes on with H.264.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
 - It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
   offers, and relies on the list in `deploy/livekit.yaml` for that. If it ever has to receive
@@ -460,6 +469,20 @@ With real media, next to the tests for the Flutter kit:
 8. The member list and `presence` show the person once.
 9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
    while a share starts and runs.
+
+## H.265 and AV1 only for shares
+
+On Windows, [a program of its own](../app/native/hw_watch/README.md), which has no keys, decodes
+AV1 on the graphics card where that works. Everywhere else, AV1 is decoded inside the app. H.265 is
+only ever decoded by that program. Only the picture of a share that someone chose to watch may reach
+a decoder of either, never a camera. The app takes care of it before anything is decoded:
+
+- The server's offer names the track in each of its parts. The app leaves these two only in
+  a part that names the share it asked for. In every other part, and in what the app itself sends,
+  there is only VP8 and H.264.
+- The server could lie about the names. So a receiver that may get one of them first loses
+  every key but that of such a share, and gets no other for as long as it may. Anything else there
+  can't be decrypted, and the media library drops it before the decoder.
 
 ## Recording a call
 
@@ -523,10 +546,11 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   silence until encryption works. The server can't start a sound by unmuting it, and can't
   ask for pauses in it, which would give away which sound it is. The track has a name that
   marks it as a soundboard. If the media server puts that name on a voice, or takes it away
-  here, the app tries the wrong key and plays nothing.
+  here, the app tries the wrong key and plays nothing. Lines that someone typed, in a
+  computer's voice, [go out on this track too](security-model.md#typed-lines-in-calls).
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
-  and its sender is in the group. Refuse AV1 and anything marked unencrypted.
+  and its sender is in the group. Refuse AV1 on Android, and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had
   someone else's keys before, wait until something was decoded with the new ones.
 - Judge by what the app attached itself, not by track details that came through the

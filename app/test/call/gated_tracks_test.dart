@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
+import 'package:livekit_client/livekit_client.dart'
+    show ScreenShareCaptureOptions;
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/microphone_use.dart';
 
@@ -137,6 +139,59 @@ void main() {
   });
 
   // It must never hear a closed microphone.
+  group('a paused screen', () {
+    var mayShow = true;
+    late GatedScreen screen;
+    setUp(() {
+      mayShow = true;
+      screen = GatedScreen(
+        _FakeStream(),
+        device,
+        const ScreenShareCaptureOptions(),
+        () => mayShow,
+      );
+    });
+
+    test('tells viewers, and keeps capturing', () async {
+      await screen.start();
+      mayShow = false;
+      screen.isPaused = true;
+      await pumpEventQueue();
+      expect(screen.muted, isTrue);
+      expect(device.enabled, isFalse);
+      expect(device.isStopped, isFalse);
+      mayShow = true;
+      screen.isPaused = false;
+      await pumpEventQueue();
+      expect(screen.muted, isFalse);
+      expect(device.enabled, isTrue);
+    });
+
+    test('ends up as it was asked for last', () async {
+      screen
+        ..isPaused = true
+        ..isPaused = false
+        ..isPaused = true;
+      await pumpEventQueue();
+      expect(screen.muted, isTrue);
+      screen
+        ..isPaused = false
+        ..isPaused = true
+        ..isPaused = false;
+      await pumpEventQueue();
+      expect(screen.muted, isFalse);
+    });
+
+    test('shows nothing when told of its end while it may not', () async {
+      mayShow = false;
+      screen.isPaused = true;
+      await pumpEventQueue();
+      screen.isPaused = false;
+      await pumpEventQueue();
+      expect(device.enabled, isFalse);
+    });
+  });
+
   group('what listens for trouble', () {
     late bool listens;
     setUp(() {

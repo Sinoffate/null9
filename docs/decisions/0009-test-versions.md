@@ -64,7 +64,7 @@ One job reads them. It signs and publishes, and runs nothing from the app or its
 
 ## If the test key is lost or stolen
 
-Run `release/make_test_keys.py` again and put the new `test.pub` in the app. A stable release
+Run `release/make_test_keys.py versions --replace` and put the new `test.pub` in the app. A stable release
 brings it to people on stable versions. **People on test versions have to install one by hand
 once.** Their app knows only the stolen key for test versions, so nothing that comes that way
 can be trusted.

@@ -2,7 +2,34 @@
 
 A trial for [#594](https://github.com/Sinoffate/null9/issues/594), on 30 December 2026: can each
 listener hear the others from the side where they put them? **Yes, with the media library as it
-is, and without a delay that can be measured.** Nothing of it is in the app yet.
+is, and without a delay that can be measured.**
+
+The app does it on Windows, Linux and Android, in test versions with "Try what comes after 0.5.0".
+The rest of this page is the trial, but for the next part.
+
+## In the app
+
+- **Where:** "Place people around you" in the menu of the speaker during a call. It is off until
+  someone turns it on. [The screens](design/sound-screens.md#placing-people-around-you) say how it works.
+- **Places stay on the device,** with the app's other settings, and go away with the account.
+- **The server can't tell who was placed.** It sees how many channels someone asks for. So the app
+  asks for two for every voice of a call or for none, whether anyone has a place or not. It
+  does see that someone's app has this feature.
+- **The sound** changes in `app/native/placed_voice.h`, with a fade of 10 ms after each move.
+  Recordings get the original.
+- **A speaker with one channel** switches it off for as long as it lasts. The app looks every 2
+  seconds. On Android that is a Bluetooth headset, unless it has LE Audio, and the phone held to the ear.
+- **On Android, calls play in two channels** only for who tries what comes after 0.5.0. The media library
+  reads that once, when the app first uses it. So someone who turns the switch on after a call has to start the
+  app again. `app/android/build.gradle.kts` adds the line that does it to `flutter_webrtc`, and stops the
+  build when that part of `flutter_webrtc` has changed.
+- **Checked in real encrypted calls** through LiveKit on Linux, with a virtual speaker, by
+  `app/integration_test/places_test.dart`. A tone of 1,500 Hz was 2.5 times as loud in the near ear, as the model
+  says it should be.
+- **After each new version of `flutter_webrtc` or the media library,** run
+  `app/integration_test/placed_voice_test.dart`, on Windows and Android too. It needs no server. On a GitHub
+  machine with Windows and a virtual sound cable it measured the same as on Linux, 2.5 times. So did
+  emulators with Android 10, 14 and 16, in what the app gave Android to play.
 
 ## What works
 
@@ -60,9 +87,9 @@ server and the others can't know where someone was put.
   original. Recording has to get the original.
 - **The sign for who is talking** measures the loudness after this step. A placed voice is up to
   twice as loud in the near ear, so the limit has to allow for that.
-- **Android plays calls in one channel now.** The app has to ask for two
+- **Android plays calls in one channel by itself.** The app has to ask for two
   (`setUseStereoOutput`), which `flutter_webrtc` only does together with turning its voice
-  processing off. So this needs a change of ours to its Android part.
+  processing off. So this needs a change of ours to its Android part, as above.
 - **One-channel headsets can't do it.** Many Bluetooth headsets switch to one channel while their
   microphone is in use. Everyone is then heard in the middle, with the sound a little changed. The app
   should notice this, and leave the voices alone.
@@ -82,4 +109,4 @@ a limiter of its own.
 - Real headphones and ears: whether left and right are clear, and whether front and back need more.
 - Real computers with Windows and real sound cards.
 - Real phones, with wired and with Bluetooth headsets.
-- A call through LiveKit in the app itself, with its encryption, on all three systems.
+- A call through LiveKit in the app itself, with its encryption, on Windows and Android.

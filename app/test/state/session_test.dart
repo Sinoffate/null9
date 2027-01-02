@@ -36,8 +36,10 @@ void main() {
     SecretStore? list,
     NetworkChanges? networks,
     String address = 'voice.example.org',
+    bool Function()? isCallElsewhere,
   }) => Session(
     networks: networks,
+    isCallElsewhere: isCallElsewhere,
     knownDevices: KnownDevices(
       list ?? FakeSecretStore(),
       shapesOf: (name) => {name},
@@ -78,6 +80,62 @@ void main() {
     expect(session.timeline!.isLoaded, isTrue);
     expect((live.socket.sent.single! as Map)['cursors'], {'s1': 100});
     expect(session.nameOf(benId), 'Ben');
+  });
+
+  group('counters', () {
+    const deaths = {
+      'id': 'd',
+      'name': 'Deaths',
+      'number': 5,
+      'changed_by': null,
+      'changed_by_name': null,
+      'can_undo': false,
+    };
+    Json news(String serverId) => {
+      'type': 'counters',
+      'server_id': serverId,
+      'channel_id': 'netcode',
+      'counters': [deaths],
+    };
+
+    test('come live, from servers that the person is on', () async {
+      await start();
+      live.push(news('another'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+      live.push(news('s1'));
+      await pumpEventQueue();
+      expect(session.counters.of('netcode')!.single.number, 5);
+    });
+
+    test('are asked for again after a lost connection', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('are asked for again when too much was missed', () async {
+      await start();
+      session.counters.show('netcode');
+      await pumpEventQueue();
+      api.log.clear();
+      live.push({'type': 'resync', 'server_id': 's1', 'seq': 200});
+      await pumpEventQueue();
+      expect(api.log, contains('counters netcode'));
+    });
+
+    test('go away with their channel', () async {
+      await start();
+      live.push(news('s1'));
+      await pumpEventQueue();
+      live.push({'type': 'removed', 'server_id': 's1'});
+      await pumpEventQueue();
+      expect(session.counters.of('netcode'), isNull);
+    });
   });
 
   test('keeps trying when it starts offline', () async {
@@ -1291,6 +1349,24 @@ void main() {
         expect(calls.state.value.isMuted, isFalse);
       });
 
+      test('keep night voice, which ends when they leave', () async {
+        calls.nightVoice.turnOn();
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isTrue);
+        await session.leaveCall();
+        expect(calls.nightVoice.isOn, isFalse);
+        await session.joinCall(channel('lounge'));
+        expect(calls.nightVoice.isOn, isFalse);
+      });
+
+      test('lose night voice if the next call does not work', () async {
+        calls.nightVoice.turnOn();
+        calls.joinError = const CallException('No.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callChannel, isNull);
+        expect(calls.nightVoice.isOn, isFalse);
+      });
+
       test('are joined as deafened as they were', () async {
         await calls.setDeafened(true);
         await session.joinCall(channel('lounge'));
@@ -1561,6 +1637,21 @@ void main() {
         expect(session.homeCall, isNull);
         expect(session.callToRetry?.id, 'workshop');
       });
+
+      test(
+        'leave the call of a guest to the connection of the guest',
+        () async {
+          networks = FakeNetworks();
+          session.dispose();
+          session = make(networks: networks, isCallElsewhere: () => true);
+          await start();
+          final before = live.attempts;
+          networks.controller.add(NetworkKind.mobile);
+          await pumpEventQueue();
+          expect(calls.moves, isEmpty);
+          expect(live.attempts, before + 1);
+        },
+      );
 
       test('say nothing of home for any other server', () async {
         await startAt('192.0.2.2');

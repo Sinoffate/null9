@@ -53,7 +53,7 @@ class Whispers extends ChangeNotifier {
     hotkeys.addListener(_update);
     _session.addListener(_update);
     _settings.addListener(_update);
-    _calls.state.addListener(_onCall);
+    _session.callState.addListener(_onCall);
     _wasMuted = _state.isMuted;
     _session.showsWhispers = true;
     _update();
@@ -72,7 +72,7 @@ class Whispers extends ChangeNotifier {
   static const longestName = 40;
 
   CallService get _calls => _session.calls;
-  CallState get _state => _calls.state.value;
+  CallState get _state => _session.callState.value;
   CallWhispers get state => _state.whispers;
   String get _me => _session.account.id;
 
@@ -217,6 +217,15 @@ class Whispers extends ChangeNotifier {
     for (final sent in state.sent)
       for (final device in sent.impostors) nameOf(device.userId),
   };
+
+  /// Changes when there is something else to tell or to ask about whispers.
+  String get newsId => [
+    for (final one in toMe) one.name,
+    '?',
+    for (final (device, _) in asking) device.userId,
+    '!',
+    ...impostors,
+  ].join(',');
 
   Future<void> answer(WhisperDevice device, {required bool mayListen}) =>
       _calls.answerWhisper(device, mayListen: mayListen);
@@ -504,7 +513,7 @@ class Whispers extends ChangeNotifier {
     hotkeys.removeListener(_update);
     _session.removeListener(_update);
     _settings.removeListener(_update);
-    _calls.state.removeListener(_onCall);
+    _session.callState.removeListener(_onCall);
     _session.showsWhispers = false;
     _warning?.cancel();
     for (final timer in _ends.values) {

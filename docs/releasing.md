@@ -107,8 +107,9 @@ builds check the hash of that library, so nobody can swap it unnoticed.
 
    It checks that GitHub built the files from `main`, and lists every pull request since
    the last version that you signed. Stop if you don't know one of them, or if it warns
-   about new update keys that you didn't make. It then asks for the two passwords, signs,
-   and puts the results in the draft. It notes in `KEYS/last-signed.json` what you signed.
+   about new update keys that you didn't make. It then asks for the two passwords, the
+   Android key's twice because there are two Android files, signs, and puts the results in
+   the draft. It notes in `KEYS/last-signed.json` what you signed.
 5. Disconnect the drive.
 6. Open the draft on GitHub, read it, and publish it. Leave "Set as a pre-release" off, or
    the app does not see it.
@@ -119,8 +120,8 @@ tag that people may already have seen. Release the next version instead.
 
 ## Update the signing script
 
-The version of 29 December 2026 also signs the server's file, and refuses a draft without it.
-Copies from before then have to be replaced.
+The version of 2 January 2027 also signs the small Android file, and refuses a draft without it. The
+one of 29 December 2026 did the same for the server's file. Older copies have to be replaced.
 
 After that, only when the script says it has to, or a release needs a newer one. With the drive
 connected, look at what changed, and copy the new script only if you understand every line
@@ -144,15 +145,33 @@ there, in words for people who use the app.
 You make those keys once. This needs `gh`, `minisign` and `keytool`, but not your drives:
 
 ```sh
-python3 -I release/make_test_keys.py
+python3 -I release/make_test_keys.py versions
 ```
 
 It opens a place for them in GitHub that only `main` can use, puts the private halves there,
 and leaves no copy on your computer. Then it prints one public line. Hand that over. It goes
 in `app/release-keys/test.pub` through a pull request. Until then, nothing is published.
 
-To replace the keys, do the same again. Everyone with a test version then has to install one
-by hand once.
+The script never replaces keys that GitHub has already, unless you add `--replace`.
+Everyone with a test version then has to install one by hand once.
+
+### The F-Droid list
+
+The same workflow keeps [a list for F-Droid](decisions/0031-fdroid-list-for-test-versions.md) up to
+date. This is how it was turned on:
+
+1. In the repository's settings, open **Pages**, and choose **GitHub Actions** as the source.
+2. Make the key of the list. It also goes straight to GitHub, and leaves no copy with you:
+
+   ```sh
+   python3 -I release/make_test_keys.py fdroid
+   ```
+
+3. Hand over the line that it prints last. It is the public fingerprint, and goes in
+   `release/fdroid-test.sha256` and the install guide through a pull request.
+
+The script stops if GitHub has a key for the list already. `--replace` makes a new one. Then everyone
+has to remove the list and add it again.
 
 ## Replace a key
 

@@ -7,12 +7,21 @@ import 'release.dart';
 enum UpdateSystem {
   windows('windows-x64', 'null9-windows-x64.exe'),
   linux('linux-x64', 'null9-linux-x64.tar.gz'),
-  android('android', 'null9-android.apk');
+  android('android', 'null9-android.apk'),
 
-  const UpdateSystem(this.id, this.fileName);
+  /// The same app with only what the processor of most phones needs.
+  androidArm64('android-arm64', 'null9-android-arm64.apk', orElse: android);
+
+  const UpdateSystem(this.id, this.fileName, {this.orElse});
 
   final String id;
   final String fileName;
+
+  /// What to take from a list without a file for this one. Releases had no small file for
+  /// phones at first.
+  final UpdateSystem? orElse;
+
+  bool get isAndroid => this == android || this == androidArm64;
 }
 
 /// What a signed list says about the file for one system.
@@ -26,6 +35,9 @@ class UpdateFile {
 
   /// Reads a list whose signature was already checked. Throws a
   /// [FormatException] unless it is for [version] and has a file for [system].
+  ///
+  /// [UpdateSystem.orElse] counts only if the list does not name [system] at all. If its entry
+  /// is wrong, or its file later turns out to be, nothing takes its place.
   factory UpdateFile.parse(
     String list, {
     required AppVersion version,
@@ -40,6 +52,12 @@ class UpdateFile {
           'files': final List<Object?> files,
         }
         when AppVersion.tryParse(signed) == version) {
+      final isNamed = files.any(
+        (file) => file is Map && file['system'] == system.id,
+      );
+      if (system.orElse case final other? when !isNamed) {
+        return UpdateFile.parse(list, version: version, system: other);
+      }
       for (final file in files) {
         if (file
             case {

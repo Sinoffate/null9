@@ -13,6 +13,7 @@ class VoiceGate {
     required this.setOpen,
     required this.level,
     required this.talkKeyWatcher,
+    this.isForSoftVoice = _never,
   });
 
   /// Opens or closes the microphone in the call.
@@ -23,6 +24,13 @@ class VoiceGate {
 
   /// Null where the system has no way to watch a key.
   final HoldWatcher? talkKeyWatcher;
+
+  /// Whether the person talks softly. Then a quieter sound opens the microphone.
+  final bool Function() isForSoftVoice;
+  static bool _never() => false;
+
+  /// The part of the chosen loudness that is enough for a soft voice: 12 dB less.
+  static const softPart = 0.25;
 
   /// Keeps the ends of words, and short pauses in a sentence.
   static const voiceTail = Duration(milliseconds: 500);
@@ -55,7 +63,8 @@ class VoiceGate {
       case VoiceMode.voiceActivation:
         _input = level.listen(
           (level) {
-            if (level < settings.threshold) return;
+            final part = isForSoftVoice() ? softPart : 1;
+            if (level < settings.threshold * part) return;
             _open();
             _closeAfter(voiceTail);
           },

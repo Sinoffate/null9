@@ -1,3 +1,5 @@
+import 'share_support.dart';
+
 /// Decides which sound and pictures may pass.
 ///
 /// A track is closed until the app has seen its own encryption work on it. See
@@ -26,14 +28,18 @@ class MediaGate {
 
   bool isWatching(Object track) => _tracks.containsKey(track);
 
+  bool isWaiting(Object track) => _tracks[track] == _Check.waiting;
+
   bool isOpen(Object track) => _tracks[track] == _Check.confirmed;
 }
 
 enum _Check { waiting, confirmed, failed }
 
-/// Whether a codec such as `video/VP8` is one that we know gets encrypted.
-bool isAllowedCodec(String codec) => const {
+/// Whether a codec such as `video/VP8` is one that we know gets encrypted. [newer] has the
+/// newer formats that may pass too, which is only for shares that arrive.
+bool isAllowedCodec(String codec, {Set<ShareFormat> newer = const {}}) => {
   'audio/opus',
   'video/vp8',
   'video/h264',
+  for (final format in newer) 'video/${format.name}',
 }.contains(codec.toLowerCase());
