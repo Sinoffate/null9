@@ -26,6 +26,10 @@ class Card {
   // "card" that is really the processor only counts with `allow_processor`, for tests.
   static std::shared_ptr<Card> Open(IDXGIAdapter* adapter, bool allow_processor = false) noexcept;
 
+  // Whether Windows draws on the processor because there is no driver for a card. Moving the
+  // conversion there would only make it slower.
+  static bool IsProcessor(const DXGI_ADAPTER_DESC1& about) noexcept;
+
   explicit Card(Microsoft::WRL::ComPtr<IDXGIAdapter> adapter);
 
   // Makes new ones after Windows has reset the card, such as for a new driver. Throws Failure.

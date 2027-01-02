@@ -24,37 +24,36 @@ void main() {
     final renderer = RTCVideoRenderer();
     await renderer.initialize();
     final shown = GlobalKey();
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Nothing is the same when it is turned over.
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: ColoredBox(color: Color(0xFFD02020))),
-                  Expanded(child: ColoredBox(color: Color(0xFF20B040))),
-                  Expanded(child: ColoredBox(color: Color(0xFF2040D0))),
-                  Expanded(child: ColoredBox(color: Color(0xFFF0E060))),
-                ],
+    Widget screen() => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Nothing is the same when it is turned over.
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: ColoredBox(color: Color(0xFFD02020))),
+                Expanded(child: ColoredBox(color: Color(0xFF20B040))),
+                Expanded(child: ColoredBox(color: Color(0xFF2040D0))),
+                Expanded(child: ColoredBox(color: Color(0xFFF0E060))),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RepaintBoundary(
+              key: shown,
+              child: RTCVideoView(
+                renderer,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
               ),
             ),
-            Expanded(
-              child: RepaintBoundary(
-                key: shown,
-                child: RTCVideoView(
-                  renderer,
-                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    await tester.pumpWidget(screen());
     await const MethodChannel('null9/window').invokeMethod<void>('raise');
 
     final screens = await desktopCapturer.getSources(
@@ -67,6 +66,8 @@ void main() {
       },
     });
     renderer.srcObject = stream;
+    // It only looks for video when it is built.
+    await tester.pumpWidget(screen());
     final track = stream.getVideoTracks().first;
 
     final onCard = DynamicLibrary.open(

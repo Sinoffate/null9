@@ -384,7 +384,7 @@ int main() {
   for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
     DXGI_ADAPTER_DESC1 about = {};
     Need(adapter->GetDesc1(&about), "what card it is");
-    const bool is_processor = about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE;
+    const bool is_processor = hw_show::Card::IsProcessor(about);
     // Only where there is nothing better.
     if (is_processor && cards > 0) continue;
     ++cards;

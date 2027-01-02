@@ -91,13 +91,20 @@ std::shared_ptr<Card> Card::Open(IDXGIAdapter* adapter, bool allow_processor) no
     DXGI_ADAPTER_DESC1 about = {};
     Check(adapter->QueryInterface(IID_PPV_ARGS(&newer)), "the card");
     Check(newer->GetDesc1(&about), "what card it is");
-    if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE && !allow_processor) return nullptr;
+    if (IsProcessor(about) && !allow_processor) return nullptr;
     auto card = std::make_shared<Card>(adapter);
     card->tools();
     return card;
   } catch (...) {
     return nullptr;
   }
+}
+
+bool Card::IsProcessor(const DXGI_ADAPTER_DESC1& about) noexcept {
+  // Where it is the only one, Windows lists it once more without the flag. These are its numbers,
+  // "Microsoft Basic Render Driver".
+  return about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE ||
+         (about.VendorId == 0x1414 && about.DeviceId == 0x8c);
 }
 
 Card::Card(ComPtr<IDXGIAdapter> adapter) : adapter_(std::move(adapter)) {}
