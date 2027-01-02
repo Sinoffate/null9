@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/models.dart';
 import '../call/voice_sound.dart';
 import '../theme/theme_file.dart';
+import 'protection.dart';
 import 'role_says.dart';
 
 /// How much someone may do, by the server's name for it. Those that this version of the app
@@ -20,6 +21,10 @@ Set<String> permissionsIn(Object? json) => {
   for (final name in json as List) name as String,
 };
 
+Set<String> _idsIn(Object? json) => {
+  for (final id in json as List) id as String,
+};
+
 @immutable
 class Role {
   const Role({
@@ -32,6 +37,9 @@ class Role {
     this.color,
     this.isHiddenInList,
     this.limits = const {},
+    this.ownOnly = const {},
+    this.givers = const {},
+    this.protection,
   });
 
   Role.fromJson(Json json)
@@ -49,7 +57,13 @@ class Role {
         _ => null,
       },
       isHiddenInList = json['hidden_in_list'] as bool?,
-      limits = limitsIn(json['limits']);
+      limits = limitsIn(json['limits']),
+      ownOnly = permissionsIn(json['own_only'] ?? const []),
+      givers = _idsIn(json['givers'] ?? const []),
+      protection = switch (json['protection']) {
+        final Json acts => protectionIn(acts),
+        _ => null,
+      };
 
   final String id;
   final String name;
@@ -75,6 +89,17 @@ class Role {
 
   /// The most that it lets its people do. Only those that are set.
   final Map<String, int> limits;
+
+  /// Those of [permissions] that its people may not give to others.
+  final Set<String> ownOnly;
+
+  /// The roles whose people may give this one, whatever else they may do.
+  final Set<String> givers;
+
+  /// For each act, the roles whose people may do it to the people of this one. Everyone who
+  /// ranks above may do those that are missing. Null on an older server, which knows nothing
+  /// of this, [givers] and [ownOnly].
+  final Map<Act, Set<String>>? protection;
 
   bool get isEveryone => position == 0;
 
@@ -290,6 +315,9 @@ class RoleEffect {
     this.openedChannels = const [],
     this.people = const [],
     this.hasMorePeople = false,
+    this.handedOut = const {},
+    this.handedOutBy = const [],
+    this.stopped = const {},
   });
 
   RoleEffect.fromJson(Json json)
@@ -297,20 +325,52 @@ class RoleEffect {
         for (final id in json['opened_channels'] as List) id as String,
       ],
       people = listOf(json['people'], AffectedPerson.fromJson),
-      hasMorePeople = json['more_people'] as bool;
+      hasMorePeople = json['more_people'] as bool,
+      handedOut = permissionsIn(json['handed_out'] ?? const []),
+      handedOutBy = [..._idsIn(json['handed_out_by'] ?? const [])],
+      stopped = {
+        for (final act in Act.values)
+          if ((json['protection'] as Json?)?[act.id]
+              case {'stopped': final List<Object?> people}
+              when people.isNotEmpty)
+            act: [..._idsIn(people)],
+      };
 
   /// Those that someone could not see before.
   final List<String> openedChannels;
   final List<AffectedPerson> people;
   final bool hasMorePeople;
+
+  /// What the people of the roles in [handedOutBy] could not give with this role before.
+  final Set<String> handedOut;
+  final List<String> handedOutBy;
+
+  /// Who may no longer do something to the people of this role.
+  final Map<Act, List<String>> stopped;
 }
 
-/// What a role says about all permissions together.
-typedef RoleRules = ({
-  Set<String> permissions,
-  Set<String> always,
-  Set<String> never,
-});
+/// What a role says, all together.
+class RoleRules {
+  const RoleRules({
+    this.permissions = const {},
+    this.always = const {},
+    this.never = const {},
+    this.ownOnly,
+    this.givers,
+    this.protection = const {},
+  });
+
+  final Set<String> permissions;
+  final Set<String> always;
+  final Set<String> never;
+
+  /// Null to leave them as they are, like on a server that doesn't know them.
+  final Set<String>? ownOnly;
+  final Set<String>? givers;
+
+  /// Only the acts to change. Null stands for everyone who ranks above.
+  final Map<Act, Set<String>?> protection;
+}
 
 /// Why someone can or cannot do one thing in a channel.
 class Reason {
@@ -319,18 +379,23 @@ class Reason {
     required this.isAllowed,
     required this.decidedBy,
     this.roleIds = const [],
+    this.mayGive = true,
   });
 
   Reason.fromJson(Json json)
     : permission = json['permission'] as String,
       isAllowed = json['allowed'] as bool,
       decidedBy = json['decided_by'] as String,
-      roleIds = [for (final id in json['role_ids'] as List) id as String];
+      roleIds = [for (final id in json['role_ids'] as List) id as String],
+      mayGive = json['may_give'] as bool? ?? true;
 
   final String permission;
   final bool isAllowed;
   final String decidedBy;
   final List<String> roleIds;
+
+  /// Whether their roles let them give it to others there.
+  final bool mayGive;
 }
 
 /// The most that one person may do of something, and the roles that say so.
@@ -351,12 +416,25 @@ class LimitReason {
 
 /// What one person can do in a channel.
 class Reasons {
-  const Reasons(this.all, {this.groupId, this.limits = const []});
+  const Reasons(
+    this.all, {
+    this.groupId,
+    this.limits = const [],
+    this.handsOut = const {},
+    this.protectedBy = const {},
+  });
 
   Reasons.fromJson(Json json)
     : groupId = json['group_id'] as String?,
       all = listOf(json['permissions'], Reason.fromJson),
-      limits = listOf(json['limits'] ?? const [], LimitReason.fromJson);
+      limits = listOf(json['limits'] ?? const [], LimitReason.fromJson),
+      handsOut = _idsIn(json['hands_out'] ?? const []),
+      protectedBy = {
+        for (final one in json['protected_by'] as List? ?? const [])
+          (one as Json)['role_id'] as String: protectionIn(
+            one['protection'] as Json,
+          ),
+      };
 
   /// Set when the channel follows this group.
   final String? groupId;
@@ -364,6 +442,12 @@ class Reasons {
 
   /// The same in every channel. Empty on an older server.
   final List<LimitReason> limits;
+
+  /// The roles that they may give because a role of theirs is named for it.
+  final Set<String> handsOut;
+
+  /// Their roles that say who may act on them, with the roles that each names.
+  final Map<String, Map<Act, Set<String>>> protectedBy;
 }
 
 /// What a role or person can see and do.
@@ -372,6 +456,8 @@ class Preview {
     this.permissions = const {},
     this.channels = const {},
     this.limits = const {},
+    this.ownOnly = const {},
+    this.handsOut = const {},
   });
 
   Preview.fromJson(Json json)
@@ -382,7 +468,9 @@ class Preview {
             channel['permissions'],
           ),
       },
-      limits = limitsIn(json['limits']);
+      limits = limitsIn(json['limits']),
+      ownOnly = permissionsIn(json['own_only'] ?? const []),
+      handsOut = _idsIn(json['hands_out'] ?? const []);
 
   /// In the server as a whole.
   final Set<String> permissions;
@@ -391,6 +479,12 @@ class Preview {
   /// in each.
   final Map<String, Set<String>> channels;
   final Map<String, int> limits;
+
+  /// Those of [permissions] that they may not give to others.
+  final Set<String> ownOnly;
+
+  /// The roles that they may give because a role of theirs is named for it.
+  final Set<String> handsOut;
 }
 
 /// A new spacer, or an edit to one. What is left out stays as it is.

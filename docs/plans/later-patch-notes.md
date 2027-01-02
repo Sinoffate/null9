@@ -16,6 +16,11 @@ without the switch "Try what comes after 0.5.0", which
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your
   computer or phone stays on.
+- **Blur what is behind you.** On Windows and Linux, the window "Your camera" has the choice "Behind
+  you": your room as it is, blurred, or one plain color. It happens on your computer, before anything
+  is sent. It is no promise of privacy. Parts of your room, people behind you and what you hold can
+  still show clearly. The plain color hides the most. If your computer can't keep up, others see
+  nothing instead of your room, and Null9 tells you.
 - **Streams on your speakers, voices on your headset.** On Windows and Linux, "Voice and sound" in the
   settings lets you pick a speaker for streams and the soundboard, and another one for Null9's own sounds.
   Null9 takes the sound of both out of your microphone. Some Bluetooth speakers play too late for that, and
@@ -94,6 +99,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Keep what you decided.** Choose "Keep" and "Mark as decided" in the menu of a message, and say in
   one line what was decided. The channel lists its decisions behind the pin at its top, and each one
   leads back to the talk before it. A new decision can replace an older one, which is then crossed out.
+- **Find a picture by its words.** Null9 on your computer reads the words in a picture that you send in a
+  channel, and Search finds it for everyone who can see the channel. Press "Words" beside the picture to see them or to
+  take them out, also after sending. "Files" in the settings turns it off. Pictures sent earlier are not read.
 - **Tasks.** Turn a message into a task, or add one from the plus. Give it to someone and pick a day if you
   like. The open ones are under "Kept here" at the top of the channel.
 - Whoever gets a task is told once, and can hand it back. Ticking one off can be undone, and what is done
@@ -150,6 +158,11 @@ without the switch "Try what comes after 0.5.0", which
 - Bring both your Discord and your TeamSpeak server into one Null9 server. Each goes into a group of its
   own with its old groups inside, so they stay apart.
 
+- **Sign in with your own login.** If your server has a login service, such as Authentik, Keycloak or
+  Authelia, you can sign in there instead of with a Null9 password. Null9 opens your browser for it and
+  never sees that password. An account that you have already can be tied to your login, under "Account"
+  in the settings. Its Null9 password ends with that, and all its other sign-ins.
+
 ## Make it yours
 
 - Share the sounds of the app as a sound pack: post it in a channel, keep it on your server for
@@ -158,6 +171,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Easier reading.** The page "Look" now begins with more space between letters, words and lines, in three
   steps, and a second font, OpenDyslexic. Choose them for messages only or for the whole app. It is
   yours alone: no theme changes it, and it is not shared with one.
+- **Tell signs apart without their color.** What a moderator muted or stopped now stands on a filled ground,
+  and your own mute stays a plain microphone. The sign for the encryption has another icon for each state,
+  and the theme and the interface that you chose have a tick.
 - **Start Null9 where you want.** It can open a channel, or join your usual voice channel. You always
   join muted, and people see you there as soon as Null9 starts. If it can't join, it says why once. The
   choice is under "Start and window" in the settings, on a phone under "Start", and stays on this device.
@@ -172,3 +188,6 @@ without the switch "Try what comes after 0.5.0", which
   when there was no good backup for 3 days.
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
+- People can sign in with the login that your group has for everything. Set it up on the machine, as
+  the guide for self-hosting says. "Accounts" in the server's settings shows who uses it. Someone who
+  is removed there is out of Null9 within an hour, with Authelia within a day.

@@ -3,7 +3,6 @@
 #include <d3d11_4.h>
 
 #include <codecapi.h>
-#include <dxgi1_6.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mftransform.h>
@@ -15,12 +14,15 @@
 #include <string>
 
 #include "failure.h"
+#include "on_card.h"
 
 namespace hw_watch {
 
 namespace {
 
 using Microsoft::WRL::ComPtr;
+
+const GUID& kProfile = D3D11_DECODER_PROFILE_H264_VLD_NOFGT;
 
 // Without the registry, so that nothing else can step in as the decoder.
 ComPtr<IMFTransform> MakeTransform() {
@@ -39,46 +41,6 @@ ComPtr<IMFTransform> MakeTransform() {
   return transform;
 }
 
-bool CanDecode(ID3D11Device* device, int width, int height) {
-  ComPtr<ID3D11VideoDevice> video;
-  if (FAILED(device->QueryInterface(IID_PPV_ARGS(&video)))) return false;
-  BOOL is_known = FALSE;
-  if (FAILED(video->CheckVideoDecoderFormat(&D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
-                                            DXGI_FORMAT_NV12, &is_known)) ||
-      !is_known) {
-    return false;
-  }
-  D3D11_VIDEO_DECODER_DESC about = {};
-  about.Guid = D3D11_DECODER_PROFILE_H264_VLD_NOFGT;
-  about.SampleWidth = static_cast<UINT>(width);
-  about.SampleHeight = static_cast<UINT>(height);
-  about.OutputFormat = DXGI_FORMAT_NV12;
-  UINT ways = 0;
-  return SUCCEEDED(video->GetVideoDecoderConfigCount(&about, &ways)) && ways > 0;
-}
-
-ComPtr<ID3D11Device> FindCard() {
-  ComPtr<IDXGIFactory1> factory;
-  Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
-  ComPtr<IDXGIAdapter1> adapter;
-  for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
-    DXGI_ADAPTER_DESC1 about = {};
-    if (FAILED(adapter->GetDesc1(&about)) || about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-    ComPtr<ID3D11Device> device;
-    if (FAILED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
-                                 D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0,
-                                 D3D11_SDK_VERSION, &device, nullptr, nullptr))) {
-      continue;
-    }
-    ComPtr<ID3D11Multithread> threads;
-    if (!CanDecode(device.Get(), 1920, 1088) || FAILED(device.As(&threads))) continue;
-    // The decoder has threads of its own.
-    threads->SetMultithreadProtected(TRUE);
-    return device;
-  }
-  throw Failure{DXGI_ERROR_NOT_FOUND, "finding a graphics card"};
-}
-
 class DecoderImpl : public Decoder {
  public:
   explicit DecoderImpl(Where where) {
@@ -87,15 +49,13 @@ class DecoderImpl : public Decoder {
     // this doesn't work says so before the first frame.
     MakeTransform();
     if (where == Where::kProcessor) return;
-    device_ = FindCard();
-    device_->GetImmediateContext(&context_);
+    device_ = FindCard(kProfile);
     UINT reset_token = 0;
     Check(MFCreateDXGIDeviceManager(&reset_token, &manager_), "MFCreateDXGIDeviceManager");
     Check(manager_->ResetDevice(device_.Get(), reset_token), "ResetDevice");
   }
 
-  void Decode(const SafeFrame& frame,
-              const std::function<void(const Planes& planes)>& take) override {
+  void Decode(const SafeFrame& frame, const TakePlanes& take) override {
     if (!transform_ || frame.shape != shape_) Begin(frame.shape);
     const LONGLONG time = ++frames_;
     Put(frame, time);
@@ -127,11 +87,10 @@ class DecoderImpl : public Decoder {
 
  private:
   void Begin(const Shape& shape) {
-    if (device_ && !CanDecode(device_.Get(), shape.coded_width, shape.coded_height)) {
+    if (device_ && !CanDecode(device_.Get(), kProfile, shape.coded_width, shape.coded_height)) {
       throw Failure{E_NOTIMPL, "a picture of this size"};
     }
     shape_ = shape;
-    readable_.Reset();
     transform_ = MakeTransform();
     if (device_) {
       Check(transform_->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,
@@ -213,7 +172,7 @@ class DecoderImpl : public Decoder {
     return width >= shape_.coded_width && height >= shape_.coded_height;
   }
 
-  void TakeFromMemory(IMFSample* sample, const std::function<void(const Planes& planes)>& take) {
+  void TakeFromMemory(IMFSample* sample, const TakePlanes& take) {
     ComPtr<IMFMediaBuffer> buffer;
     Check(sample->GetBufferByIndex(0, &buffer), "GetBufferByIndex");
     BYTE* bytes = nullptr;
@@ -228,7 +187,7 @@ class DecoderImpl : public Decoder {
     buffer->Unlock();
   }
 
-  void TakeFromCard(IMFSample* sample, const std::function<void(const Planes& planes)>& take) {
+  void TakeFromCard(IMFSample* sample, const TakePlanes& take) {
     ComPtr<IMFMediaBuffer> buffer;
     ComPtr<IMFDXGIBuffer> on_card;
     ComPtr<ID3D11Texture2D> texture;
@@ -238,44 +197,16 @@ class DecoderImpl : public Decoder {
     Check(buffer.As(&on_card), "a picture on the card");
     Check(on_card->GetResource(IID_PPV_ARGS(&texture)), "GetResource");
     Check(on_card->GetSubresourceIndex(&index), "GetSubresourceIndex");
-    D3D11_TEXTURE2D_DESC about = {};
-    texture->GetDesc(&about);
-    const int width = static_cast<int>(about.Width);
-    const int height = static_cast<int>(about.Height);
-    if (about.Format != DXGI_FORMAT_NV12 || !HoldsPicture(width, height)) {
-      throw Failure{E_UNEXPECTED, "a picture of another kind"};
-    }
-    if (!readable_ || readable_width_ != width || readable_height_ != height) {
-      about.MipLevels = 1;
-      about.ArraySize = 1;
-      about.BindFlags = 0;
-      about.MiscFlags = 0;
-      about.Usage = D3D11_USAGE_STAGING;
-      about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-      Check(device_->CreateTexture2D(&about, nullptr, readable_.ReleaseAndGetAddressOf()),
-            "a readable picture");
-      readable_width_ = width;
-      readable_height_ = height;
-    }
-    context_->CopySubresourceRegion(readable_.Get(), 0, 0, 0, 0, texture.Get(), index, nullptr);
-    D3D11_MAPPED_SUBRESOURCE mapped = {};
-    Check(context_->Map(readable_.Get(), 0, D3D11_MAP_READ, 0, &mapped), "reading the picture");
-    const auto* const bytes = static_cast<const uint8_t*>(mapped.pData);
-    const int stride = static_cast<int>(mapped.RowPitch);
-    take({bytes, bytes + static_cast<size_t>(stride) * height, stride});
-    context_->Unmap(readable_.Get(), 0);
+    read_back_.Read(device_.Get(), texture.Get(), index, shape_, take);
   }
 
   ComPtr<ID3D11Device> device_;
-  ComPtr<ID3D11DeviceContext> context_;
   ComPtr<IMFDXGIDeviceManager> manager_;
   ComPtr<IMFTransform> transform_;
   Shape shape_;
   int output_width_ = 0;
   int output_height_ = 0;
-  ComPtr<ID3D11Texture2D> readable_;
-  int readable_width_ = 0;
-  int readable_height_ = 0;
+  ReadBack read_back_;
   LONGLONG frames_ = 0;
 };
 

@@ -258,7 +258,8 @@ epochs of the voice, so whoever loses the keys of the call loses every camera wi
 - **Only the person turns it on,** after seeing their own picture, which is not published. Then
   the picture goes dark, and stays so until the app has confirmed the encryption, as under
   [Failing safely](#failing-safely). The media server can't turn it on: if it mutes the track or
-  lets go of it, the camera is off, and unmuting does nothing.
+  lets go of it, the camera is off, and unmuting does nothing. The app itself mutes the track
+  while it [holds the picture back](cameras.md#what-is-behind-a-person), and unmutes it after.
 - **It is off in every new call.** After a reconnect in the same call it goes on, once its
   encryption has been checked again.
 - **If it can't be encrypted,** only the camera goes off, and the call goes on.

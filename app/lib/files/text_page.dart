@@ -683,6 +683,10 @@ class _LinesState extends State<_Lines> {
         tooltip: 'Break long lines',
         isSelected: _breaks,
         color: _breaks ? palette.warning : null,
+        // A ground too, for whoever can't tell the colour apart.
+        style: _breaks
+            ? IconButton.styleFrom(backgroundColor: palette.line)
+            : null,
         icon: const Icon(Icons.wrap_text),
         onPressed: () => setState(() => _breaks = !_breaks),
       ),

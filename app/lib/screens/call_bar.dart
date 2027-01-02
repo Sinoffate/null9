@@ -44,10 +44,12 @@ import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import '../call_check/check_window.dart';
+import '../theme/sign_shapes.dart';
 import 'call_places.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whisper_windows.dart';
 import '../whispers/whispers.dart';
+import 'closed_sign.dart';
 import 'encryption_sign.dart';
 import 'hold_to_talk.dart';
 import 'more_below.dart';
@@ -886,6 +888,11 @@ class CallBar extends StatelessWidget {
             ? const StartSign()
             : null;
         final cameraProblems = CameraProblems(session: session);
+        final backgroundNote = BackgroundNote(
+          session: session,
+          settings: settings,
+          onChange: actions.changeCamera,
+        );
         final ownSigns = isIn ? OwnSigns(session: session) : null;
         final question =
             isIn &&
@@ -1186,6 +1193,7 @@ class CallBar extends StatelessWidget {
             cameraProblems,
             if (!isTyping) ...[?ownSigns, ?question],
             if (isSeen && !hasButtons) SeenSign(session: session),
+            if (backgroundNote.hasNews) backgroundNote,
             if (isIn &&
                 isTyping &&
                 (!maySpeak ||
@@ -1272,6 +1280,7 @@ class CallBar extends StatelessWidget {
             WhisperPanel(whispers: whispers, session: session),
           // Never out of sight.
           if (!isRoomy) ?recorded,
+          if (backgroundNote.hasNews) backgroundNote,
           ...shares,
           ?question,
           // On a phone, large text leaves no room outside of what scrolls.
@@ -1613,6 +1622,14 @@ class CallButton extends StatelessWidget {
         : isOn
         ? (palette.accent, palette.onAccent)
         : (palette.selection, palette.listText);
+    Widget drawn(double size, [String? label]) => isTaken
+        ? TakenIcon(
+            icon,
+            size: size,
+            colour: palette.listDanger,
+            semanticLabel: label,
+          )
+        : Icon(icon, size: size, semanticLabel: label);
     final button = FilledButton(
       style: FilledButton.styleFrom(
         backgroundColor: back,
@@ -1633,7 +1650,7 @@ class CallButton extends StatelessWidget {
       ),
       onPressed: onTap,
       child: isIconOnly
-          ? Icon(icon, size: 24, semanticLabel: label ?? text)
+          ? drawn(24, label ?? text)
           : Flex(
               direction: isBeside || isLine && !hasLargeText(context)
                   ? Axis.horizontal
@@ -1642,7 +1659,7 @@ class CallButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: isBeside || isLine ? 4 : 0,
               children: [
-                if (!palette.hasLines) Icon(icon, size: 20),
+                if (!palette.hasLines) drawn(20),
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -1652,7 +1669,13 @@ class CallButton extends StatelessWidget {
                       semanticsLabel: label ?? text,
                       maxLines: 1,
                       style: palette.hasLines
-                          ? const TextStyle(fontSize: 15)
+                          ? TextStyle(
+                              fontSize: 15,
+                              decoration:
+                                  isTaken && SignShapes.hasSecondIn(context)
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            )
                           : const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.normal,

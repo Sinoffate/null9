@@ -223,6 +223,8 @@ class CallerSigns extends StatelessWidget {
         isMutedByModerator: caller.isMutedByModerator,
         colour: palette.listText,
         moderatorColour: palette.listDanger,
+        // They lie over a picture.
+        isNarrow: true,
       ),
     ];
     if (signs.isEmpty) return const SizedBox.shrink();

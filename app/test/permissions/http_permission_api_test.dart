@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/http_permission_api.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/protection.dart';
 
 void main() {
   late List<(String, String, Json?, Map<String, String>?)> requests;
@@ -196,11 +197,15 @@ void main() {
         ],
         'more_people': true,
       };
-      final effect = await api.tryRole('s1', 'r1', (
-        permissions: {'speak'},
-        always: {'speak'},
-        never: {'poke'},
-      ));
+      final effect = await api.tryRole(
+        's1',
+        'r1',
+        const RoleRules(
+          permissions: {'speak'},
+          always: {'speak'},
+          never: {'poke'},
+        ),
+      );
       expect(requests.last.$3, {
         'permissions': ['speak'],
         'always': ['speak'],
@@ -212,6 +217,71 @@ void main() {
       expect(effect.hasMorePeople, isTrue);
     },
   );
+
+  test('says who may act on a role and give it, and what was there', () async {
+    await api.updateRole(
+      's1',
+      'r1',
+      ownOnly: {'speak'},
+      expectedOwnOnly: {},
+      givers: {'r2'},
+      expectedGivers: {'r3'},
+      protection: {Act.timeOut: {}, Act.mute: null},
+      expectedProtection: {
+        Act.timeOut: null,
+        Act.mute: {'r2'},
+      },
+    );
+    expect(requests.single.$3, {
+      'own_only': ['speak'],
+      'expected_own_only': <String>[],
+      'givers': ['r2'],
+      'expected_givers': ['r3'],
+      'protection': {'time_out': <String>[], 'mute': null},
+      'expected_protection': {
+        'time_out': null,
+        'mute': ['r2'],
+      },
+    });
+    answer = {
+      'opened_channels': <String>[],
+      'people': <Object>[],
+      'more_people': false,
+      'handed_out': ['speak'],
+      'handed_out_by': ['r2'],
+      'protection': {
+        'time_out': {
+          'stopped': ['u1'],
+          'allowed': <String>[],
+        },
+        'mute': {
+          'stopped': <String>[],
+          'allowed': ['u1'],
+        },
+        'from_a_newer_server': {
+          'stopped': ['u1'],
+        },
+      },
+    };
+    final effect = await api.tryRole(
+      's1',
+      'r1',
+      const RoleRules(givers: {'r2'}, protection: {Act.timeOut: {}}),
+    );
+    expect(requests.last.$3, {
+      'permissions': <String>[],
+      'always': <String>[],
+      'never': <String>[],
+      'givers': ['r2'],
+      'protection': {'time_out': <String>[]},
+      'knows_parts': true,
+    });
+    expect(effect.handedOut, {'speak'});
+    expect(effect.handedOutBy, ['r2']);
+    expect(effect.stopped, {
+      Act.timeOut: ['u1'],
+    });
+  });
 
   test('tells taking the color of a role away from keeping it', () async {
     await api.updateRole('s1', 'r1', name: 'new');
