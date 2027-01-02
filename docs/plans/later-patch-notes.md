@@ -39,6 +39,11 @@ without the switch "Try what comes after 0.5.0", which
   the share window, choose it if your graphics card can make it: NVIDIA RTX 40, AMD RX 7000, Intel
   Arc, or newer. H.264 stays the usual choice. While someone watches from a phone, everyone gets
   H.264, and AV1 comes back by itself.
+- **Share your screen in H.265.** It looks better than H.264 at the same bitrate, and more graphics
+  cards can make it than AV1. Choose it under "Format" in the share window. People can watch it on
+  Windows if their graphics card decodes it and they try what comes after 0.5.0, too. While someone
+  watches who can't, such as on Linux or a phone, everyone gets H.264, and H.265 comes back by
+  itself. Whoever runs your server has to update it first.
 - **A sleep timer.** Under "More" in a call, you can let Null9 leave the call for you: after a while,
   at a time of the day, or once you have been quiet. Streams that you watch stop too. A minute before,
   Null9 asks without a sound, and one press on "Stay" keeps you there. It holds for one call. Your

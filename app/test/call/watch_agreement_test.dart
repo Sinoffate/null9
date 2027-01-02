@@ -160,8 +160,12 @@ class _Host implements WatchHost {
   @override
   Set<ShareFormat> playableFormats = const {};
   @override
-  void cannotPlay(ShareFormat format) =>
-      playableFormats = playableFormats.difference({format});
+  void cannotPlay(ShareFormat format) {
+    failed.add(format);
+    playableFormats = playableFormats.difference({format});
+  }
+
+  final failed = <ShareFormat>[];
 
   @override
   void send(Map<String, Object?> message) => sent.add(message);
@@ -920,6 +924,42 @@ void main() {
         expect(host.sent.single['formats'], ['av1']);
       },
     );
+
+    testWatching(
+      'gets H.264 when H.265 is blocked, before or after it played',
+      (_) async {
+        for (final hasPlayed in [true, false]) {
+          host.playableFormats = {ShareFormat.h265};
+          open();
+          watch.cannotPlay(ShareFormat.h265, hasPlayed: hasPlayed);
+          expect(host.sent.single['type'], 'watch_ask');
+          expect(host.sent.single, isNot(contains('formats')));
+          // After it played, it may be tried again in the next share.
+          expect(host.failed, hasPlayed ? isEmpty : [ShareFormat.h265]);
+          watch.stop();
+          host.sent.clear();
+        }
+      },
+    );
+
+    testWatching('asks again at once when a format that it named goes off', (
+      _,
+    ) async {
+      host.playableFormats = {ShareFormat.h265, ShareFormat.av1};
+      open();
+      host.playableFormats = {ShareFormat.av1};
+      watching.formatsChanged();
+      expect(host.sent.single['type'], 'watch_ask');
+      expect(host.sent.single['formats'], ['av1']);
+      // It may be turned on again.
+      expect(host.failed, isEmpty);
+      // Neither that nor the next change disturbs the picture.
+      host.playableFormats = {ShareFormat.h265, ShareFormat.av1};
+      watching.formatsChanged();
+      host.playableFormats = {ShareFormat.av1};
+      watching.formatsChanged();
+      expect(host.sent, hasLength(1));
+    });
 
     testWatching('gives up after asking 3 times again in a minute', (_) async {
       open();
