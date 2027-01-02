@@ -329,6 +329,8 @@ first.
   [words_part](words_part/README.md). Nothing in the app asks for them yet. That comes with
   [#911](https://github.com/Sinoffate/null9/issues/911).
 - `lib/updates/` has the Updates page.
+- `lib/ui/tv.dart` makes the arrows and the middle button of a TV's remote work, and draws a
+  frame around what has the focus. That is only for Android devices that say they are a TV.
 - `icon/` has the app icon.
 
 ## Theme files

@@ -88,6 +88,39 @@ says so, and opens the phone's list of apps. Find Null9 there, and choose not to
 it. Some phones have more settings like this. [Don't kill my app](https://dontkillmyapp.com)
 lists them for each brand.
 
+## On an Android TV
+
+The Android file also works on a TV, or a box for one, with Android 7 or newer. For now it shows
+the normal view, moved through with the remote. A view made for the couch comes later.
+
+1. Install **Downloader** by AFTVnews from the TV's Play Store, and open it.
+2. Go to `github.com/Sinoffate/null9/releases`, and choose `null9-android.apk` under the newest
+   version.
+3. The TV asks whether Downloader may install apps. Allow it, go back, and choose
+   **Install**.
+4. Null9 now stands among the TV's apps.
+
+If the TV never asks in step 3, open **About** in its settings, press the line with the build
+number until it says that you are a developer, and try again.
+
+With a computer on the same network, [adb](https://developer.android.com/tools/adb) does it too.
+Turn on network debugging in the TV's developer options first:
+
+```sh
+adb connect <address of the TV>
+adb install null9-android.apk
+```
+
+Once Null9 is installed, close what you opened for it:
+
+- In the TV's settings, take back Downloader's permission to install apps. With it, Downloader could
+  offer you any other app too.
+- Turn network debugging off again. While it is on, any device on your network can ask to control
+  the TV.
+
+With the remote, the arrows move a white frame, and the middle button presses what is in it. In a
+text field, "Back" closes the keyboard, and the middle button opens it again.
+
 ## Voice channels on the Android home screen
 
 For now, this is only in test versions, once you turn on **Try what comes after 0.5.0** under

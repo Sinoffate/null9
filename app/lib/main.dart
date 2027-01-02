@@ -68,6 +68,7 @@ import 'updates/installed_by.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/tv.dart';
 import 'ui/window_frame.dart';
 import 'voice_widgets/voice_widgets.dart';
 import 'voice_widgets/widget_system.dart';
@@ -263,6 +264,7 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -280,6 +282,7 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {
