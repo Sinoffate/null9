@@ -2,7 +2,7 @@
 
 How someone without an account can join one call for one evening, and reach nothing else. This is the
 security design for "Guest pass" in the [plan for chat and hosting](plans/chat-and-hosting.md).
-**The server part is built, the app is not.** The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
+**It is built,** and the app shows it from the release after 0.5.0 on. The [server interface](server-api.md#guests) has the addresses and messages. [Decision 0021](decisions/0021-guests-without-an-account.md) has the choice behind it,
 and [linked servers](linked-servers.md) builds on it. Read [call keys](call-keys.md) first.
 
 ## What people get
@@ -65,6 +65,7 @@ out. Otherwise a link that got around would give strangers free calls on someone
 | Looking at a pass, and using it | What step 2 above lists |
 | The call of that channel | A token for the media server with the rights of the pass |
 | A share in that channel | The [watch group](watch-keys.md) of that share, as anyone in the call |
+| A [terminal](shared-terminal.md) in that channel | The same, and a connection that only brings its sealed messages. Anything that the guest sends there ends it |
 | A live connection of their own kind | The messages for keys, the people in this call, their mute signs, who is talking, that [someone records](call-keys.md#the-sign), and when the pass ends |
 | Saying that the recording sign was shown | As for everyone. A guest gets the sign before any keys, and arrives muted |
 | The pictures of people in this call | Only while both are in it |
@@ -112,6 +113,10 @@ Most of [call keys](call-keys.md) applies unchanged. A guest's name in the group
 | Internet address | Log files of the server's parts | As for [everyone](childrens-privacy.md#the-main-things-a-server-holds-about-a-person) |
 | That a pass was made and used | Log of the server | 90 days |
 
+The app deletes the key and token by its own clock, so a clock that is wrong ends the call early or keeps them too long. The
+server refuses them at the right time in any case. If the key store of the device won't delete them, the app says so and tries again at
+the next start.
+
 They are in the table in [children's privacy](childrens-privacy.md) too.
 
 **Staying:** a guest who gets a normal invite makes a normal account, with a new id and a new key. Nothing ties it to the guest.
@@ -140,6 +145,8 @@ They are in the table in [children's privacy](childrens-privacy.md) too.
 7. After the end, no table holds the typed name, and the log file holds neither code nor token.
 8. A guest with the name of a member is refused, also with look-alike letters.
 9. A guest who joins while someone records sees the sign and hears its sound before they get a key.
+
+`app/integration_test/guest_test.dart` holds real calls between a member and a guest, with a real server, media server and sound.
 
 ## For whoever builds it
 

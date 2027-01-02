@@ -106,6 +106,9 @@ enum PictureMotion {
   never,
 }
 
+/// Shared settings of one account, as text by name. See `SettingsSync`.
+typedef Synced = ({String account, Map<String, String> values});
+
 /// The thumb that reaches the buttons of a call on a phone.
 enum CallThumb { left, right }
 
@@ -163,6 +166,13 @@ class Settings extends ChangeNotifier {
   bool get showsChannelLooks => choice<bool>(_channelLooks) ?? true;
   set showsChannelLooks(bool shows) =>
       setChoice(_channelLooks, shows ? null : false);
+
+  static const _linkPreviews = 'links.previews';
+
+  /// Whether links have previews. When this is off, this device looks at no page either.
+  bool get showsLinkPreviews => choice<bool>(_linkPreviews) ?? true;
+  set showsLinkPreviews(bool shows) =>
+      setChoice(_linkPreviews, shows ? null : false);
 
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
@@ -241,6 +251,43 @@ class Settings extends ChangeNotifier {
   /// Whether others see that this person is away once nobody uses this device.
   bool get sharesIdle => choice<bool>(_idle) ?? false;
   set sharesIdle(bool shares) => setChoice(_idle, shares ? true : null);
+
+  static const _shared = 'settings.shared';
+
+  /// Whether this device has the same settings as the person's others, as far as they are
+  /// among the `SharedSettings`.
+  bool get sharesSettings => choice<bool>(_shared) ?? true;
+  set sharesSettings(bool shares) {
+    // When it is turned on again, what the others have counts, and not what was changed here.
+    if (!shares) _synced = null;
+    setChoice(_shared, shares ? null : false);
+  }
+
+  Synced? _synced;
+
+  /// The shared settings as an account had them on its server when this device last heard.
+  Synced? get synced => _synced;
+  set synced(Synced? synced) {
+    _synced = synced;
+    _saveSoon();
+  }
+
+  /// [look] as the person's other devices get it. Its picture stays on this device, and only
+  /// the id goes along, so that a device that has the picture still shows it.
+  Map<String, Object> toShared(Look look) => {
+    'theme': _withoutPicture(look),
+    'picture': ?(look.picture?.id ?? _unread[look]),
+  };
+
+  /// The opposite of [toShared]. Null for anything that this version would not have written.
+  Future<Look?> fromShared(Object json) => switch (json) {
+    // One with a picture inside would take long to read.
+    {'theme': {'null9_theme': 1 || 2} && final theme} => _theme(
+      theme,
+      json['picture'],
+    ),
+    _ => Future.value(),
+  };
 
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
@@ -350,6 +397,18 @@ class Settings extends ChangeNotifier {
         }
       }
     }
+    if (saved['synced'] case {
+      'account': final String account,
+      'values': final Map<String, Object?> values,
+    }) {
+      _synced = (
+        account: account,
+        values: {
+          for (final MapEntry(:key, :value) in values.entries)
+            if (value is String) key: value,
+        },
+      );
+    }
     notifyListeners();
   }
 
@@ -411,6 +470,10 @@ class Settings extends ChangeNotifier {
 
   void _changed() {
     notifyListeners();
+    _saveSoon();
+  }
+
+  void _saveSoon() {
     _saveAgain = true;
     if (!_isSaving) unawaited(_save());
   }
@@ -424,6 +487,8 @@ class Settings extends ChangeNotifier {
         'look': _withoutPicture(_look),
         'themes': [for (final theme in _themes) _withoutPicture(theme)],
         'choices': _choices,
+        if (_synced case (:final account, :final values))
+          'synced': {'account': account, 'values': values},
         'pictures': [
           for (final look in looks) look.picture?.id ?? _unread[look],
         ],

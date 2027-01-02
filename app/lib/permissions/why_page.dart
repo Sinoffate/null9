@@ -103,13 +103,16 @@ class WhyPage extends StatelessWidget {
       final colour = reason.isAllowed ? palette.text : palette.danger;
       return PermissionRow(
         title: permission.here,
-        detail: reasonText(
-          session,
-          reason,
-          name: name,
-          groupId: reasons.groupId,
-          isHeldInGroup: session.isHeldInGroup(reason, userId!, channelId),
-        ),
+        detail: [
+          reasonText(
+            session,
+            reason,
+            name: name,
+            groupId: reasons.groupId,
+            heldIn: session.whereHeld(reason, userId!, channelId),
+          ),
+          if (reason.isAllowed && !reason.mayGive) 'Not to give to others',
+        ].join('. '),
         keepsBeside: true,
         control: Row(
           mainAxisSize: MainAxisSize.min,
@@ -164,6 +167,30 @@ class WhyPage extends StatelessWidget {
           for (final reason in reasons.limits)
             if (RoleLimit.named(reason.limit) case final limit?)
               _limit(context, limit, reason),
+        ],
+        if (reasons.protectedBy.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          SectionTitle('Who can act on $name'),
+          for (final MapEntry(key: roleId, value: acts)
+              in reasons.protectedBy.entries)
+            for (final MapEntry(key: act, value: by) in acts.entries)
+              PermissionRow(
+                title: act.title,
+                detail:
+                    'Only ${session.actorsText(by)}, because of the role '
+                    '${session.roleName(roleId)}',
+                control: null,
+              ),
+          const SizedBox(height: 8),
+          const Muted('The owner and administrators always can.'),
+        ],
+        if (reasons.handsOut.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Muted(
+            '$name can hand out '
+            '${listed(reasons.handsOut.map(session.roleName))}.',
+            size: 15,
+          ),
         ],
         const SizedBox(height: 18),
         Muted(

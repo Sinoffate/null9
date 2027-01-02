@@ -38,6 +38,8 @@ deploy/nightly/
 deploy/move/
 deploy/move-request
 deploy/update/
+deploy/game-servers.conf
+deploy/games/
 deploy/updater/test-keys/
 *.backup
 null9-files.tar

@@ -265,6 +265,7 @@ pub async fn update(
     let (old, access) = lock(&mut tx, id, caller.user_id).await?;
     let channel_id = old.channel_id;
     access.require_in(channel_id, Permissions::MANAGE_MESSAGES)?;
+    access.require_open(channel_id)?;
     let new = Stored {
         name: name.unwrap_or_else(|| old.name.clone()),
         number: number.unwrap_or(old.number),

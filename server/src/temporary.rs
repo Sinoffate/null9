@@ -383,7 +383,7 @@ fn due(all: &[Candidate], seen: &Seen, now: Instant) -> Vec<(Uuid, Uuid)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use sqlx::PgPool;
 
     use super::*;
@@ -392,8 +392,8 @@ mod tests {
         config::{CallConfig, Config},
     };
 
-    /// Its media server can't be reached.
-    fn app(db: &PgPool) -> App {
+    /// Its media server never answers.
+    pub fn app_with_calls(db: PgPool) -> App {
         let calls = CallConfig {
             public_url: String::new(),
             url: "http://127.0.0.1:9".into(),
@@ -412,6 +412,7 @@ mod tests {
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             own_login: None,
@@ -419,7 +420,7 @@ mod tests {
             spare: None,
             time_zone: "UTC".into(),
         };
-        App::new(db.clone(), config)
+        App::new(db, config)
     }
 
     fn guest(channel_id: Uuid, user: u128, most: i32) -> Guest {
@@ -476,7 +477,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let app = app(&db);
+        let app = app_with_calls(db.clone());
         let left = async || -> Vec<Uuid> {
             sqlx::query_scalar("SELECT id FROM channels ORDER BY id").fetch_all(&db).await.unwrap()
         };
@@ -529,7 +530,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let app = app(&db);
+        let app = app_with_calls(db.clone());
         let removed = async || -> Vec<Uuid> {
             let all = "SELECT channel_id FROM call_limits ORDER BY channel_id";
             sqlx::query_scalar(all).fetch_all(&db).await.unwrap()

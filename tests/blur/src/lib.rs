@@ -2,6 +2,5 @@
 
 pub mod broken;
 pub mod c;
-pub mod effect;
-pub mod guard;
-pub mod model;
+
+pub use background_effect::{effect, guard, model, shared};

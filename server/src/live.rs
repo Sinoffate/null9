@@ -2,7 +2,7 @@
 //! connection continue from the last event it saw.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -76,6 +76,9 @@ enum FromApp {
         /// The app can show whose guest someone is. Apps from before call them "Someone".
         #[serde(default)]
         knows_guests: bool,
+        /// Whether it knows the event `messages_deleted`. It gets a `resync` otherwise.
+        #[serde(default)]
+        knows_messages_deleted: bool,
     },
 }
 
@@ -101,6 +104,10 @@ enum ToApp {
         task: Option<ChangedTask>,
         #[serde(flatten)]
         tournament: Option<ChangedTournament>,
+        #[serde(flatten)]
+        deleted: Option<Deleted>,
+        #[serde(flatten)]
+        incident: Option<ChangedIncident>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -170,9 +177,25 @@ struct ChangedTournament {
 
 /// The app loads it again if it shows it.
 #[derive(Serialize)]
+struct ChangedIncident {
+    channel_id: Uuid,
+    incident_id: Uuid,
+}
+
+/// The app loads it again if it shows it.
+#[derive(Serialize)]
 struct ChangedTask {
     channel_id: Uuid,
     task_id: Uuid,
+}
+
+/// Messages of one channel that were deleted together.
+#[derive(Serialize)]
+struct Deleted {
+    channel_id: Uuid,
+    message_ids: Vec<Uuid>,
+    /// The threads that they were replies in.
+    thread_root_ids: BTreeSet<Uuid>,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -318,12 +341,14 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         qualities: HashMap::new(),
         rests_at: None,
         warnings: Arc::default(),
+        knows_messages_deleted: false,
     };
-    let Some(FromApp::Resume { cursors, knows_guests }) = hello else {
+    let Some(FromApp::Resume { cursors, knows_guests, knows_messages_deleted }) = hello else {
         End::Close(BAD_HELLO).log("app", opened);
         feed.wire.close(BAD_HELLO).await;
         return;
     };
+    feed.knows_messages_deleted = knows_messages_deleted;
 
     let _knows = knows_guests.then(|| feed.app.knows_guests(feed.wire.caller.session_id));
     let connection = Uuid::new_v4();
@@ -355,6 +380,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.show_direct(news).await?;
                         }
                     }
+                    // Whoever has the board open has another connection for it.
+                    Ok(Wake::Board(_)) => {}
                     Ok(Wake::User(id)) if id != feed.wire.caller.user_id => {}
                     // These come by themselves, below.
                     Ok(Wake::Counters(..)) => {}
@@ -523,6 +550,8 @@ struct Feed {
     rests_at: Option<OffsetDateTime>,
     /// Only for people who run this machine.
     warnings: Arc<Vec<health::Warning>>,
+    /// What the app said when it connected.
+    knows_messages_deleted: bool,
 }
 
 /// What an app was last told about who is present in a server.
@@ -841,8 +870,8 @@ impl Feed {
     /// Sends everything new in one server. `newest` is the event that this is about, if
     /// it is known.
     ///
-    /// Every change to what people can see comes with an event that is not a message, in
-    /// the same transaction. So what someone may do is only looked up again after such an
+    /// Every change to what people can see comes with an event without a channel, in the
+    /// same transaction. So what someone may do is only looked up again after such an
     /// event, or when in doubt, and always after reading the events: what is looked up
     /// before could already be out of date for them.
     async fn update(&mut self, server_id: Uuid, newest: Option<i64>) -> Result<(), End> {
@@ -859,7 +888,7 @@ impl Feed {
             let known = self
                 .access
                 .get(&server_id)
-                .filter(|_| newest.is_some_and(|newest| batch.only_messages_up_to(newest)));
+                .filter(|_| newest.is_some_and(|newest| batch.only_in_channels_up_to(newest)));
             let access = match known {
                 Some(access) => Arc::clone(access),
                 None => {
@@ -882,6 +911,8 @@ impl Feed {
                 .iter()
                 .filter(|row| !row.is_message())
                 .filter_map(|row| row.channel_id)
+                // A write-up may lead to a channel that not everyone can see.
+                .chain(batch.messages.values().filter_map(|m| m.write_up.as_ref()?.channel_id()))
                 .collect();
             let still_there: Vec<Uuid> = if places.is_empty() {
                 vec![]
@@ -899,7 +930,10 @@ impl Feed {
                 }) {
                     continue;
                 }
-                if row.kind == events::ACCOUNT_DELETED {
+                let deleted = row.channel_id.zip(row.subject_ids.as_ref());
+                if row.kind == events::ACCOUNT_DELETED
+                    || deleted.is_some() && !self.knows_messages_deleted
+                {
                     // Too many messages may have changed to send each of them.
                     self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
                     continue;
@@ -917,9 +951,28 @@ impl Feed {
                         channel_id,
                         tournament_id,
                     });
+                let incident = row
+                    .channel_id
+                    .zip(row.subject_id)
+                    .filter(|_| row.kind == events::INCIDENT_CHANGED)
+                    .map(|(channel_id, incident_id)| ChangedIncident { channel_id, incident_id });
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| m.is_personal()) {
                     Arc::make_mut(shared).seen_by(self.wire.caller.user_id);
+                }
+                let deleted = deleted.map(|(channel_id, ids)| Deleted {
+                    channel_id,
+                    message_ids: ids.clone(),
+                    thread_root_ids: ids
+                        .iter()
+                        .filter_map(|id| batch.roots.get(id))
+                        .copied()
+                        .collect(),
+                });
+                if let Some(shared) = message.as_mut().filter(|m| m.write_up.is_some())
+                    && let Some(write_up) = &mut Arc::make_mut(shared).write_up
+                {
+                    write_up.show_to(|id| access.can_view(id) && still_there.contains(&id));
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
@@ -937,6 +990,8 @@ impl Feed {
                         message,
                         task,
                         tournament,
+                        deleted,
+                        incident,
                     })
                     .await?;
             }

@@ -357,7 +357,7 @@ async fn make(
     name: &str,
 ) -> Result<Uuid> {
     temporary::require_room(db, access.server_id).await?;
-    channels::require_room(db, access.server_id).await?;
+    channels::require_room(db, access.server_id, 1).await?;
     let id = Uuid::now_v7();
     channels::insert_like(db, id, split_from, name).await?;
     for query in [
