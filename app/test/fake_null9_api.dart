@@ -29,6 +29,7 @@ import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/theme/theme_file.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/teams/team_models.dart';
+import 'package:null9/timer/call_timer.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
@@ -2641,6 +2642,23 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setBreak(String channelId, {required bool isOn}) async =>
       _check('break $channelId $isOn');
+
+  /// By the server's clock.
+  int Function() clock = () => 1767000000000;
+
+  @override
+  Future<int> serverTime() async {
+    if (failure case final failure?) throw failure;
+    return clock();
+  }
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) async =>
+      _check('timer $channelId ${plan.toJson()}');
+
+  @override
+  Future<void> stopTimer(String channelId) async =>
+      _check('stop timer $channelId');
 
   /// What the next answer about knocking is instead of success.
   ApiException? knockFailure;

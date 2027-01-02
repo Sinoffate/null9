@@ -2120,6 +2120,7 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTimer = false,
     this.hasTeams = false,
   });
 
@@ -2128,6 +2129,7 @@ class CallGrant {
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       hasSigns = json['has_signs'] as bool? ?? false,
+      hasTimer = json['has_timer'] as bool? ?? false,
       hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
@@ -2136,6 +2138,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can run a timer in a call.
+  final bool hasTimer;
 
   /// Whether the server can split a call into teams. Older ones can't.
   final bool hasTeams;

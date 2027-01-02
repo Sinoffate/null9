@@ -310,6 +310,11 @@ void main() {
     expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
   });
 
+  testWidgets('has no words about timers where there are none', (tester) async {
+    await show(tester);
+    expect(find.textContaining('timer'), findsNothing);
+  });
+
   testWidgets('a phone offers a button to hold, not a key', (tester) async {
     await show(tester, usesButton: true);
     expect(find.text('While I hold a key'), findsNothing);
