@@ -66,6 +66,7 @@ class AppSounds extends StatelessWidget {
           groups: [
             if (settings.sounds) ...ToneSettings.microphone,
             ...ToneSettings.joining,
+            ...ToneSettings.signs,
           ],
           choices: settings.tones,
           onChanged: (tones) => voice.change(voice.settings.withTones(tones)),

@@ -29,7 +29,10 @@ void main() {
       200,
       scrollable: find
           .descendant(
-            of: find.byType(SettingsList),
+            of: find.descendant(
+              of: find.byType(SettingsList),
+              matching: find.byType(ListView),
+            ),
             matching: find.byType(Scrollable),
           )
           .first,

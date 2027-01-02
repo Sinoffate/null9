@@ -13,6 +13,7 @@ const commandNames = {
   'events',
   'form',
   'hand',
+  'help',
   'join',
   'leave',
   'mute',

@@ -532,6 +532,9 @@ void main() {
 
     await tapOn(tester, button('Show preview').first);
     expect(find.text('what I stream'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Help: My share is black').first);
+    expect(find.textContaining('borderless window'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Back'));
     await tapOn(tester, find.byTooltip('Hide preview').first);
 
     // Its chat stays beside another channel.

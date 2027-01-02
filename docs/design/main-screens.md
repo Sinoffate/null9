@@ -39,7 +39,7 @@ on another device, don't get it. `app/lib/tour/` has it.
 - **Opening something or joining a call is not "Skip".** The card goes away, and the next note comes once the
   channels are on screen again without a call.
 - **It counts as seen** from the first note on, also if the app closes. This is kept on the device, and the server
-  doesn't learn of it. "Show the tour" under "Updates" starts it again.
+  doesn't learn of it. "Show the tour" in the help, under "Starting", starts it again.
 - **The first note** has "Test your microphone", which opens "Voice and sound".
 - **On a phone** the second note points at the first text channel, because the message box is on its own page.
 - **In another interface** the same sentences stand in one window without arrows.

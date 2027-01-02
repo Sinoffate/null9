@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/card_decoding.dart';
+import 'package:null9/finding/find_box.dart';
 import 'package:null9/screens/settings_view.dart';
 import 'package:null9/screens/streams_page.dart';
 import 'package:null9/state/settings.dart';
@@ -8,6 +9,7 @@ import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../fake_settings_store.dart';
+import '../help/no_help.dart';
 
 void main() {
   test('follows the setting, and hears only of changes to it', () {
@@ -57,7 +59,12 @@ void main() {
           theme: Palette.of(Look.standard).theme,
           home: Scaffold(
             body: SettingsList(
-              onSelected: (_) {},
+              onSelected: (_, [_]) {},
+              onClose: () {},
+              finding: Finding(),
+              help: noHelp,
+              settings: Settings(FakeSettingsStore()),
+              serverName: null,
               hasHotkeys: false,
               hasSoundboard: false,
               hasWhispers: false,

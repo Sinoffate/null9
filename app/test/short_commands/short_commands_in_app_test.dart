@@ -170,6 +170,7 @@ void main() {
     testDesktop('they stand below those of Null9', (tester) async {
       await it.open(tester);
       await type(tester, '/h', line);
+      await press(tester, LogicalKeyboardKey.arrowDown);
       await press(tester, LogicalKeyboardKey.enter);
       expect(written(tester).text, 'Hello , welcome!');
       expect(written(tester).selection.baseOffset, 6);
@@ -241,18 +242,18 @@ void main() {
       expect(commands.called('faq').single.text, 'Ask me{cursor}');
 
       await tapOn(tester, find.byTooltip('Change /faq'));
-      await type(tester, 'help', word);
+      await type(tester, 'guide', word);
       await tapOn(tester, find.text('Save'));
       expect(
         [for (final one in commands.all) one.word],
-        ['help', 'hi', 'rules'],
+        ['guide', 'hi', 'rules'],
       );
 
-      await tapOn(tester, find.byTooltip('Delete /help'));
-      expect(commands.called('help'), isEmpty);
-      expect(find.text('/help'), findsNothing);
+      await tapOn(tester, find.byTooltip('Delete /guide'));
+      expect(commands.called('guide'), isEmpty);
+      expect(find.text('/guide'), findsNothing);
       await tapOn(tester, find.text('Undo'));
-      expect(commands.called('help').single.text, 'Ask me{cursor}');
+      expect(commands.called('guide').single.text, 'Ask me{cursor}');
     });
 
     testDesktop('the mark for the cursor moves, so there is one', (

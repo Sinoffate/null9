@@ -11,7 +11,9 @@ import 'package:null9/phone_call/making_way.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
 import 'package:null9/plex/plex_account.dart';
+import 'package:null9/read_aloud/read_aloud.dart';
 import 'package:null9/requests/seerr_accounts.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/look_page.dart';
@@ -211,6 +213,9 @@ class OpenApp {
   Hotkeys? hotkeys;
   HeadsetButtons? headset;
   MakingWay? makingWay;
+
+  /// Makes what reads messages aloud. Null for none.
+  ReadAloud Function(AppModel app)? readAloud;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
 
@@ -230,6 +235,9 @@ class OpenApp {
   /// The same.
   Programs? programs;
   SoundFiles soundFiles = const SystemSoundFiles();
+
+  /// Reads the words in pictures. Null as on a phone, unless a test sets it.
+  WordsReader? words;
 
   /// Null unless a test sets them before it opens the app.
   PlexAccount? plex;
@@ -255,6 +263,9 @@ class OpenApp {
 
   /// Null leaves the frame of the window to the system.
   WindowFrame? frame;
+
+  /// Without it, the app opens where someone signs in.
+  bool isSignedIn = true;
 
   final store = FakeSettingsStore();
   late final settings = Settings(store);
@@ -283,11 +294,13 @@ class OpenApp {
     settings.setChoice('phone_notifications', phone != null);
     app = AppModel(
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = !isSignedIn
+            ? null
+            : SavedSession(
+                ServerAddress.parse('voice.example.org'),
+                'token',
+                api.account,
+              ),
       voice: voice,
       voiceOutput: voiceOutput,
       hotkeys: hotkeys,
@@ -317,6 +330,7 @@ class OpenApp {
       device: settings,
       system: notices,
       phone: phone,
+      readAloud: readAloud?.call(app),
       connectQuiet: (_, _, {required withStreams}) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
@@ -327,6 +341,7 @@ class OpenApp {
         notifications: notifications,
         updates: UpdateChecks(settings, source: releases)..isOn = false,
         frame: frame,
+        words: words,
       ),
     );
     beforeStart?.call(app);

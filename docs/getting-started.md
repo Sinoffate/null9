@@ -100,13 +100,18 @@ Found a way to harm someone or read what you shouldn't? Report that
 
 ## If something doesn't work
 
-| What happens | What to do |
-| --- | --- |
-| The invite isn't accepted | Paste all of it, also the part after the `#`. It may be used up or too old, so ask for a new one |
-| Nobody hears you | Look at the bottom left. "You are muted" goes away with **Unmute**. Otherwise [test your microphone](#3-test-your-microphone) |
-| Windows or Android blocks the microphone | Press the button in Null9's own message about it, and allow the microphone |
-| Your talk key does nothing in a game | If the game runs as administrator, start it without |
-| Linux asks for your password at each start | Null9 needs a key store, such as GNOME Keyring or KWallet |
-| A new feature is missing | The server may need an update first. The patch notes under **Settings > Updates** say so |
+Null9 has short answers in the app: open **Settings**, then **Help** at the bottom of the list, or press **Help** before
+you sign in. Type what is wrong, such as "nobody hears me". They work without internet too. These are the same answers:
+
+- [Starting](../app/help/starting.md): [your invite isn't accepted](../app/help/starting.md#my-invite-isnt-accepted),
+  [the server doesn't answer](../app/help/starting.md#the-server-doesnt-answer), or
+  [Null9 asks for your password at each start](../app/help/starting.md#null9-asks-for-my-password-at-each-start)
+- [Talking](../app/help/talking.md): [nobody hears you](../app/help/talking.md#nobody-hears-me), or
+  [your talk key does nothing in a game](../app/help/talking.md#my-talk-key-does-nothing-in-a-game)
+- [Sharing and streaming](../app/help/sharing.md)
+- [Writing](../app/help/writing.md)
+- [Running a server](../app/help/server.md)
+
+If a new feature is missing, the server may need an update first. The patch notes under **Settings > Updates** say so.
 
 More about installing, updating and removing Null9 is in [Installing the app](installing.md).

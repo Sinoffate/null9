@@ -1,13 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/finding/find_box.dart';
 import 'package:null9/permissions/server_settings.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/settings_view.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
+import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
+import '../help/no_help.dart';
 
 /// The headings in [list] with the pages below each, from the top.
 Map<String, List<String>> _pages(WidgetTester tester, Type list) {
@@ -23,6 +27,9 @@ Map<String, List<String>> _pages(WidgetTester tester, Type list) {
     switch (widget) {
       case SectionHeading(:final text):
         pages[text] = [];
+      // It stands below all of them.
+      case ListButton(text: 'Help'):
+        break;
       case ListButton(:final text):
         (pages.values.lastOrNull ?? (pages['no heading'] = [])).add(text);
     }
@@ -45,7 +52,12 @@ Future<void> _pump(
       theme: Palette.of(Look.standard).theme,
       home: Scaffold(
         body: SettingsList(
-          onSelected: (_) {},
+          onSelected: (_, [_]) {},
+          onClose: () {},
+          finding: Finding(),
+          help: noHelp,
+          settings: Settings(FakeSettingsStore()),
+          serverName: null,
           hasHotkeys: has,
           hasSoundboard: has,
           hasWhispers: has,

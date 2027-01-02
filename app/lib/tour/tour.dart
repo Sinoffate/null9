@@ -26,10 +26,10 @@ enum TourStop {
     share => 'Show your screen here, or with Share while you are in a call.',
     settings when isList =>
       'Choose your microphone and the look in Settings, and see this tour again '
-          'under Updates.',
+          'under Help.',
     settings =>
       'Choose your microphone and the look here, and see this tour again under '
-          'Updates.',
+          'Help.',
   };
 }
 

@@ -43,6 +43,7 @@ class InterfaceHost {
     required this.open,
     required this.openCall,
     required this.openPage,
+    required this.openHelp,
     required this.showDecisions,
     required this.closePage,
     required this.toggleSoundboard,
@@ -89,6 +90,9 @@ class InterfaceHost {
   /// Shows the channel of the call, with everything about it.
   final VoidCallback openCall;
   final void Function(InterfacePage page) openPage;
+
+  /// Opens the help, and searches it for what someone typed.
+  final void Function(String typed) openHelp;
 
   /// Shows what was decided in a channel. Null where nothing of it is shown.
   final void Function(Channel channel)? showDecisions;
