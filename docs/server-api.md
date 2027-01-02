@@ -38,6 +38,8 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 403 | `joining_paused`, `read_only` | See [lockdown](#lockdown) |
 | 429 | `slow_mode` | See [slow mode](#slow-mode) |
+| 409 | `ai_off`, `ai_not_here` | See [the host's own AI](#the-hosts-own-ai) |
+| 429 | `ai_waiting`, `ai_busy`, `ai_too_many` | The same |
 | 400, 409, 403 | `form_wrong`, `form_changed`, `form_only` | See [forms](#forms) |
 | 429 | `deletion_limit` | See [deleting many at once](#deleting-many-at-once) |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
@@ -606,6 +608,7 @@ see it, in the account, the profile and the list of members:
 - The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
+- Their [days](#celebrations) go before the answer too, also from the messages about them.
 - Their answers to [events](#events) go with the memberships.
 - The server then erases messages, files, reactions, what they drew on [whiteboards](#whiteboards), the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, what they typed into the timelines of [something broken](#something-broke), the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
@@ -635,7 +638,7 @@ see it, in the account, the profile and the list of members:
 | `POST /servers` | `name`, `move_in`? | `is_admin`. `move_in` is what [moves in](#moving-in) |
 | `POST /servers/{server}/move-in` | [See below](#moving-in) | A permission for each kind of thing in it |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `link_previews`?, `away`?, `seerr_address`?, `temporary_role_id`? | `manage_server` for the name, `link_previews`, Seerr's address and the [role for temporary channels](#temporary-channels), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `max_viewers`?, `camera_limits`?, `recording_allowed`?, `link_previews`?, `away`?, `seerr_address`?, `temporary_role_id`?, `celebrations_channel_id`? | `manage_server` for the name, `link_previews`, Seerr's address, the [role for temporary channels](#temporary-channels) and the channel for [celebrations](#celebrations), `limit_shares` for the limits, viewers and cameras, `switch_recording`, and `set_away_channel` |
 | `POST /servers/{server}/delete` | `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#deleting-a-server) |
 | `PUT /servers/{server}/owner` | `user_id`, `password` or [a fresh sign-in](#serious-steps), [proof](#two-factor-sign-in)? | Being the owner. [See below](#giving-a-server-away) |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -662,17 +665,19 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), and `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
 there for servers that [roll dice](#dice-and-turns), in calls and in messages. `away` is the [away channel](#away-channel).
 `lockdown` is the [lockdown](#lockdown) that is on, or `null`, and missing on older servers.
 `owner_change` is [who took over from whom](#a-stand-in-for-the-owner) lately, or `null`.
+`ai` is [the host's own AI](#the-hosts-own-ai), or `null`.
 `seerr_address` is [where members ask for films and series](#requests-for-films-and-series).
 `temporary_role_id` is the [role that whoever makes a temporary channel gets in it](#temporary-channels),
 or `null`. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `emoji`, `color`, `sound`, `allows_visitors`, `follows_group`, `permissions`, `read_seq`, `unread`, `mentions`,
-`slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), and `forms` and `form_only` for [forms](#forms). `muted`,
+`slow_mode_seconds` and `slow_mode_wait` for [slow mode](#slow-mode), `forms` and `form_only` for [forms](#forms), and `ai`, which says whether
+[the AI is allowed](#the-hosts-own-ai) there. `muted`,
 `camera_stopped` and `removed` say whether a moderator has [muted the caller, stopped their
 camera or taken them out](#moderating-a-call) there. `incident` is there for a channel where
 [something broke](#something-broke). A group has
@@ -993,7 +998,7 @@ or name of a person.
 | `guest_joined` | `pass_id`, `uses`. `user_id` is who made the pass, and `by_server` is true. Never the name that the guest typed |
 | `guest_pass_ended` | `pass_id`, `uses`, `max_uses`, and the [`reason`](#guests). `user_id` is who made the pass |
 | `guest_muted`, `guest_unmuted` | `pass_id` |
-| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say |
+| `message_deleted` | `message_id`, `sent_at`, `files` (how many), `is_reply`. Only when someone deletes another person's message, or hides it because of a [report](#reports), which this entry doesn't say. For an answer of the AI, `by_ai` is true and no person is named. For news of a game, so is `is_game_news`, and for people's days `is_celebration` |
 | `video_ended` | None. Only when someone ends another person's [video](#watching-a-video-together). `user_id` is who started it |
 | `messages_deleted` | `messages` and `files` (how many), and `hours` if they were what one person wrote in that time. `user_id` is empty when a selection was from several people. [Many at once](#deleting-many-at-once) add one entry for each channel |
 | `channel_copied` | None. The channel is in `channel_id` |
@@ -1002,6 +1007,8 @@ or name of a person.
 | `form_updated` | Changed: `name`, `fields` (how many). `fields_changed` when any field is different. Never what the fields say |
 | `decision_removed` | `message_id`, unless the message is deleted. Only when someone takes off a [decision](#decisions) that another person marked, who is the `user_id` |
 | `counter_changed`, `counter_removed` | None. Only when someone types in a name or number, or removes a counter |
+| `game_news_added`, `game_news_removed` | `app_id`, `name`, and `only_updates` for one that was added |
+| `game_news_changed` | `app_id`. Changed: `name`, `only_updates`. `moved` is true if it went to another channel |
 | `link_preview_removed` | `message_id`. Never the link. Only when someone removes a preview from another person's message |
 | `task_deleted` | None. `user_id` is who made the [task](#tasks) |
 | `picker_removed` | None. Only when someone takes another person off the list of [who picks next](#who-picks-next) |
@@ -1031,7 +1038,7 @@ or name of a person.
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`, and `topic` if it has one. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `reordered`, `follows_group`, `allows_visitors`, `sound_mode`, `sound_kbps`, `slow_mode_seconds`, `form_only`, `max_people`, `ai` |
 | `group_updated` | Changed: `name`, `reordered`, `moved`, `follows_parent` |
 | `channel_deleted` | `name`, `kind`, `messages` (how many went with it), and `topic` if it had one. When the server deletes an empty temporary channel, or the voice channel of [something broken](#something-broke), `by_server` is true |
 | `pet_added` | `name`, `kind` |
@@ -1046,6 +1053,7 @@ or name of a person.
 | `game_servers_chosen` | `game_servers`, the ids that the server shows |
 | `away_channel_set` | `minutes` |
 | `away_channel_unset` | None. Turned off, or replaced by another channel |
+| `celebrations_channel_set`, `celebrations_channel_unset` | None. Choosing another channel adds both, one for each channel |
 | `shelf_game_added` | `name`, `roles` |
 | `shelf_game_deleted`, `shelf_game_restored` | `name` |
 | `shelf_game_updated` | `game`. Changed: `name`, `roles`. `picture` is `true` when that changed |
@@ -1879,7 +1887,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce` | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce`. Or `body` with [`ask_ai`](#the-hosts-own-ai) | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1981,8 +1989,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   the message, and repeating them changes nothing. `pinned` in a message says whether it is
   pinned. `GET` lists the `pins` of a channel, the newest pin first, each with the `message`,
   `pinned_by`, `pinned_by_name` and `pinned_at`. For a deleted account, the first two are as in
-  a message. A reply can be pinned too, but nothing in a voice channel. A channel holds 100
-  pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
+  a message. A reply can be pinned too, but nothing in a voice channel, no answer of the AI
+  and no line of the server. A channel holds 100 pins, and another one answers `409`. A pin arrives live as `message_updated`, leaves
   `edited_at` alone and makes nothing unread.
 - **Previews of links.** The app of whoever sends a link looks at the page, and adds what it says
   with `POST`. This server never opens a link.
@@ -2303,7 +2311,8 @@ is `404`. Someone who cannot see it learns nothing about it, not even that somet
 - **Ending** closes the text channel for everyone, the owner too. `send_messages`, `attach_files`,
   `add_reactions` and `pin_messages` are gone from its `permissions`. Whatever would add or change
   something there answers `403` with the code `closed`: tasks, counters, votes and answers about free times
-  too. Deleting still works, and so does taking back a vote or an answer.
+  too. So does allowing the [AI](#the-hosts-own-ai) there or turning it off. [News of games](#news-of-games) and
+  [celebrations](#celebrations) wait. Deleting still works, and so does taking back a vote or an answer.
   - The voice channel goes once its call has been empty for 30 seconds. Until then nobody is
     disconnected. It never goes while this is open. If someone deletes it, the rest goes on.
   - `write_up_id` is a message that the caller wrote anywhere in this server, or the answer is `409`.
@@ -2458,10 +2467,239 @@ does: an empty record stays.
 - `kept`, in the last answer for a person, is how many the caller can see but may not delete.
   Nothing says that there are others in channels that the caller can't see. `kept_ids`, for a
   selection, are those that were not deleted. The post of a running stream
-  is always kept, and so is the line that tells of [a saved copy](#saving-a-copy).
+  is always kept, and so are the lines that tell of [a saved copy](#saving-a-copy) or [where the AI is allowed](#where-it-is-allowed).
 - One account can delete 20,000 messages in a day with these, on each server. After that they answer
   `429` with the code `deletion_limit`, and `wait_seconds` in the error.
 - Everyone gets one live event for each request and channel, `messages_deleted`.
+
+### The host's own AI
+
+A host can connect a model that runs on a machine of theirs. People then ask it in the channels where
+that is allowed. [Asking your own AI](own-ai.md) says what it gets and why.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `PUT /channels/{channel}/ai` | `allowed` | `manage_server`, and seeing the channel. Text channels only |
+| `GET /channels/{channel}/ai` | | `view_channel` |
+| `POST /channels/{channel}/messages` | `ask_ai`: true, and the rest as always | `send_messages` |
+| `POST /messages/{message}/ask` | | Being the author, and `send_messages` |
+| `DELETE /messages/{message}/ask` | | Being the author, or `manage_messages` |
+| `GET /messages/{answer}/given` | | `view_channel` |
+| `POST /channels/{channel}/ai/answers` | `message_ids`, up to 100 | `view_channel` |
+| `GET /ai` | | `is_admin` |
+| `POST /ai/test` | | `is_admin` |
+
+#### Where it is allowed
+
+- `ai` of a server is `null` without a model. Otherwise it has `is_on`, `words` (what the host calls
+  the model, so show that these are the host's words) and `setup_id`, which changes when the model or
+  its address does. Show the notice before someone's first question again then.
+- `ai` of a channel is `null` where it is not allowed. Otherwise it has `allowed_by`,
+  `allowed_by_name`, `since` and `since_seq`. Only messages with a higher `seq` are ever given to the
+  model. The first two are `null` if that person deleted their account.
+- Allowing it or turning it off writes a [line](#what-the-server-writes) in the channel, and
+  `channels_changed` announces it. When the host turns the AI off for the whole machine, or on again,
+  each of these channels gets a line too, and `since` starts again.
+
+#### Asking
+
+- Send the message with `ask_ai`. Its text needs `@ai` as a word of its own, or the answer is `400`. So
+  is the answer if it is a [roll](#dice-and-turns), a [poll](#polls), a [form](#forms) or a question about
+  [free times](#finding-a-time) too.
+  Without `ask_ai`, `@ai` is only text, so an older app never asks.
+- If the question is refused, the message is not sent either:
+
+  | `code` | Meaning |
+  | --- | --- |
+  | `ai_off` | The host has no model, or turned it off |
+  | `ai_not_here` | It is not allowed in this channel. Asking again: the question is older than that |
+  | `ai_waiting` | This person already has a question waiting |
+  | `ai_busy` | 20 questions are waiting |
+  | `ai_too_many` | This person asked 20 times in an hour. `wait_seconds` says for how long to wait |
+
+- The message then has `ai_question`, which `message_updated` announces after each change:
+
+  | `ai_question` | Meaning |
+  | --- | --- |
+  | `waiting` | In the line, or being answered |
+  | `answered` | The answer is in the thread |
+  | `stopped` | The person or a moderator stopped it |
+  | `dropped` | Something that it was given was deleted, the person may not write there any more, or the AI was turned off there |
+  | `no_answer` | The model could not be reached, failed or took more than 2 minutes |
+  | `nothing_said` | It answered without any text to show |
+  | `lost` | The server restarted |
+
+- `POST /messages/{message}/ask` asks once more after any of these but `waiting`. The model gets the
+  thread up to the question. `DELETE` takes a question out of the line, or drops the answer on its way.
+- `GET /channels/{channel}/ai` returns `answers`, which is false if the model failed last time, and
+  `questions`: each with `question_id`, `root_id`, `asked_by`, `ahead` (how many are before it on the
+  whole machine) and `answering`. Everyone who sees the channel gets each change as
+  [`ai_questions`](#live-updates).
+
+#### The answer
+
+- It is a message in the thread of the question with the `kind` `ai_answer`. `author_id` is the nil
+  UUID and `body` is "An AI answered. Update Null9 to read it.", for apps that don't know the kind.
+- `ai_answer` has the real `text` of up to 4,000 characters, `cut_off` if there was more,
+  `question_id`, `asked_by` and `asked_by_name` (`null` and "Deleted account" for someone who
+  deleted their account) and `given`, the number of messages that the model got.
+- **Draw the frame and the word "AI" from `kind`, never from a name.** Show `text` exactly as it is:
+  no links, formatting, emoji of the server, mentions or previews. Nothing in it can be pressed.
+- **Nobody can pin it, report it, mark it as a decision or make a task from it:** each answers `409`. It
+  has to go together with what it was given, and a copy would stay.
+- `changed` is `null`, or has `message_id`, `name` and `at` if a message that the model got was
+  edited since. The answer then has older words.
+- `GET /messages/{answer}/given` returns `question_id` and `messages`, each with `id` and `seq`,
+  oldest first. They are all in the same thread, so whoever sees the answer can load them.
+- **Deleting a message deletes every answer that was given it,** and every answer that was given one
+  of those. Say so before. `POST /channels/{channel}/ai/answers` returns `count`: how many answers
+  would go with these messages.
+- The person who asked can delete an answer, and so can people with `manage_messages`. Nobody can edit one.
+- Only the person who asked is notified. For everyone else, it does not count as unread. Search does not find it.
+
+#### For the host
+
+`GET /ai` returns `is_on`, `model`, `words`, `address`, `place` (`this_machine`, `tailscale`, `home_network`,
+or `null` while the address is not allowed or not found), `others_could_read` (no `https` in a home
+network), `last_answer` with `at` and `milliseconds`, `problem` with `kind` and `since`,
+`asked_in_a_day`, and how many `channels` in how many `servers` allow it. It never says who asked, or what.
+`kind` is `address_not_allowed`, `no_answer`, `wrong_model` or `wrong_key`. All of it can only be
+changed [on the machine](self-hosting.md#let-people-ask-your-own-ai).
+
+`POST /ai/test` answers `202` and asks the model a fixed question. `test` in `GET /ai` then has
+`is_running`, and in the end `text` or `problem`.
+
+### What the server writes
+
+Some messages come from the server itself. They have a `kind`, which ordinary messages leave out. Nobody
+can send, edit or delete one, except that an [answer of the AI](#the-hosts-own-ai), [news of a game](#news-of-games) and a
+[celebration](#celebrations) can be deleted. For the rest,
+`author_id` is the nil UUID, `author_name` is "Null9" and `body` is the whole sentence with the name
+in it, so an app that does not know the `kind` can show it as it is.
+
+| `kind` | When |
+| --- | --- |
+| `ai_answer` | The AI answered |
+| `ai_allowed`, `ai_turned_off` | Someone allowed the AI in the channel, or turned it off there |
+| `ai_host_off`, `ai_host_on` | The host turned the AI off for the machine, or on again |
+| `game_news` | A game that someone chose for the channel has news |
+| `celebration` | People have a [day](#celebrations) that they want celebrated |
+
+### News of games
+
+People can choose a game from Steam for a text channel. The server then posts there when the game gets
+an update. It asks Steam itself, and only if the [host turned that on](self-hosting.md#post-news-of-games).
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/game-news` | | Being a member |
+| `POST /servers/{server}/game-news` | `app_id`, `name`, `channel_id`, `only_updates` | `manage_server`, and seeing the channel |
+| `PATCH /game-news/{id}` | Any of `name`, `channel_id`, `only_updates` | The same, for both channels |
+| `DELETE /game-news/{id}` | | The same |
+
+- `GET` returns `is_on`, which is false while the host has it off, and `games`. Each has `id`, `app_id`,
+  `name`, `channel_id`, `only_updates` and `works`. **Games in channels that the caller can't see are left out,**
+  and `channels_changed` announces a change to the list without saying which game or channel.
+- `app_id` is the number of the game at Steam, as in the address of its page in the store. `name` is what
+  to call the game, up to 80 characters. The server doesn't check either against Steam.
+- With `only_updates`, only what the game's maker tagged as patch notes is posted. **Some makers never use
+  the tag,** so without it, everything that they announce is posted, sales too.
+- `works` says whether Steam's last answer could be used, and is `null` before the first one. It is also
+  false for a number that is no game.
+- While the host has it off, `POST` answers `503`. A game that the channel has already answers `409`, and
+  so does a 51st game among those that the caller sees.
+- Steam is asked about each game at most every 30 minutes. Only what came out after the game was chosen, or
+  after `only_updates` changed, is posted, and nothing older than 7 days. Each time, a channel gets at
+  most the 3 newest. Nothing is posted twice for one choice.
+
+A post is a message with the `kind` `game_news`. `author_id` is the nil UUID and `author_name` is "Game
+news". `body` is "News about a game:" and the address of the game's news at Steam, for apps that don't
+know the kind. `game_news` has the rest:
+
+| Field | Meaning |
+| --- | --- |
+| `app_id`, `name` | The game, as someone chose it |
+| `title` | Written by the game's maker. One line of up to 150 characters |
+| `link` | An address at `https://store.steampowered.com/` or `https://steamcommunity.com/` |
+
+- **Show `title` exactly as it is:** no links, formatting, emoji of the server, mentions or previews. It
+  was written by a stranger.
+- **Check `link` again before making it pressable,** as an app may be connected to a server that someone
+  changed: `https`, exactly one of these two hosts, and no port or name in front of the host. Otherwise show it as plain text.
+- `link` is Steam's own only if it leads straight to news on one of the two hosts. Steam usually answers with
+  one that leads through another host first. Then it is the page with all news of the game.
+- People can answer in a thread. Those with `manage_messages` can delete it, and nobody can edit or pin it.
+  Nobody can report it, mark it as a [decision](#decisions) or make a [task](#tasks) from it, which all answer `409`.
+  Search does not find it. It counts as unread like any message, and notifies people who chose "all".
+- During a [lockdown](#lockdown) that leaves writing to moderators, `POST` and `PATCH` answer `403` with the code
+  `read_only` for everyone else, because the name can be read in the channel. `DELETE` still works. **The posts
+  go on,** as no person writes them, and they also go to a channel that [only takes forms](#forms).
+- In a channel that is closed because what [broke](#something-broke) is over, the posts wait until it is opened again,
+  and `POST` and `PATCH` answer `403` with the code `closed`.
+
+### Celebrations
+
+People can pick days of the year that they want celebrated, each with a few words of their own. On such a
+day, the server writes one message in the channel that was chosen for it, about everyone who has a day.
+
+**There is never a year, and no app may ask for one,** nor say what the day could be. [Children's
+privacy](childrens-privacy.md#rules-for-every-feature) says why. An app must not call it a birthday.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/celebrations` | | Being a member |
+| `POST /servers/{server}/celebrations/days` | `month`, `day`, `words` | Being a member, without a timeout |
+| `DELETE /servers/{server}/celebrations/days/{day}` | | It is one's own |
+| `PUT /servers/{server}/celebrations/years` | `on` | Being a member |
+| `DELETE /messages/{message}/celebration` | | `view_channel` |
+
+- `GET` returns only what the caller has: `days`, each with `id`, `month`, `day` and `words`, and
+  `celebrates_years`. **Nobody can see or add someone else's,** not even the owner. `is_on` says whether the server has a
+  channel for it. `channel_id` is that channel, or `null` if there is none or the caller can't see it.
+- `words` has 1 to 60 characters. They are one line, and mention nobody. Any other field than these three is refused with
+  `400`, above all a year. So is a day that doesn't exist. 29 February does.
+- Someone can have 5 days in a server. A sixth answers `409`. Adding the same day with the same words again
+  answers `200` with the first one.
+- `celebrates_years` is off at first. With it, the day someone joined the server counts too, from the first
+  whole year on.
+- **The channel** is `celebrations_channel_id` in `PATCH /servers/{server}`, or `null` for none, which is how it
+  starts. It takes `manage_server`, and has to be a text channel that the person can see. Deleting the channel turns
+  this off. `server_updated` announces a change.
+
+The message comes at 9:00 by the [server's clock](self-hosting.md#set-the-clock), once a day
+in each server. If the server was off at that time, or the channel is chosen later in the day, it comes as soon as it can on the same
+day. Without anything to celebrate, there is none. A day added after the message shows next year. In years
+without a 29 February, that day is celebrated on the 28th. People in a timeout are left out, and a message has up to
+100 entries.
+
+**A day is only celebrated if the person has `send_messages` in the channel** at that moment, so nobody's words get
+into a channel where they may not write or that they can't see. Nobody's words get into one that
+[only takes forms](#forms) either. An app should say so where someone adds a day. Years hold no words, so they are
+there anyway.
+
+During a [lockdown](#lockdown) that leaves writing to moderators, **the message waits.** It comes once the lockdown is over, if that is on
+the same day. Otherwise the days of that day show next year. The same goes for a channel that is closed because
+what [broke](#something-broke) is over.
+
+It has the `kind` `celebration`. `author_id` is the nil UUID, and `author_name` is the name of the server. `body` is a
+line for apps that don't know the kind, such as "Celebrating today: Vee, "The day I moved to the coast". Orrin,
+3 years in Example group." It has a backslash before the signs that could start formatting, a link or an emoji in
+what people typed, so that nothing in it can be pressed. `celebration` has `month`, `day` and `people`, a list of entries:
+
+| Field | Meaning |
+| --- | --- |
+| `user_id`, `name` | Who it is, with the name they have now. Someone can be there several times |
+| `words` | The words for the day, or `null` for years. Show them as they are, without links or formatting |
+| `years` | How many years they have been a member, or `null` for a day |
+
+- `DELETE /messages/{message}/celebration` takes the caller out of one message. The day stays for next year. It
+  answers `204` too if they were not in it.
+- Removing a day, turning the years off, leaving the server, being removed from it and deleting the account take it out of earlier
+  messages. `message_updated` announces that. When nobody is left, the message is deleted.
+- People can react and answer in a thread. Those with `manage_messages` can delete the message, and nobody can
+  edit or pin it. Nobody can report it, mark it as a [decision](#decisions) or make a [task](#tasks) from it, which all
+  answer `409`, so nothing keeps a copy of someone's words. Search does not find it. It counts as unread like any
+  message, but notifies nobody.
 
 ## Reports
 
@@ -2484,7 +2722,7 @@ one list. The most serious ones go past them, to whoever runs the machine.
 
 | Field | What it is |
 | --- | --- |
-| `message_id`, `file_id` or `user_id` | Exactly one of them |
+| `message_id`, `file_id` or `user_id` | Exactly one of them. What [the AI](#the-hosts-own-ai) or the server itself wrote answers `409` |
 | `reason` | `spam`, `harassment`, `threats`, `private_information`, `intimate_image`, `harm_to_child` or `other` |
 | `words`? | What the person adds, up to 1,000 characters in 20 lines. Required for `other`, for something said in a call, and for private messages without an `excerpt` |
 | `channel_id`? | With `user_id`: the voice channel where they said something |
@@ -3041,6 +3279,9 @@ kind of message by itself, at the start and whenever it changes:
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
   stream ends, or when the channel is read up to its `seq`. Without the parameter there are none.
+- An answer of [the AI](#the-hosts-own-ai) has `is_ai_answer` set to `true`, and only the person who
+  asked gets it.
+- [News of a game](#news-of-games) has `game_news`, the same as in the message, and `author_name` is "Game news".
 - For accounts with `is_admin`, `warnings` comes too while there are any about the
   [machine](#health-of-the-machine). Show each `id` once. Do not disturb leaves them out.
 - With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
@@ -4382,6 +4623,7 @@ a `resync` instead. The server then sends:
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
 | `counters` | All `counters` of `channel_id` in `server_id` as they are now | Replace what it showed before. See [Counters](#counters) |
+| `ai_questions` | All `questions` that wait for [the AI](#the-hosts-own-ai) in `channel_id` of `server_id` as they are now | Replace what it showed before |
 | `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
@@ -4824,7 +5066,7 @@ nobody else, not even the person themselves:
 | Guests in one call | 10 |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
-| Messages and edits by one person, private ones too, and changes to tournaments | 20, then 2 a second |
+| Messages and edits by one person, private ones too, days added for [celebrations](#celebrations), and changes to tournaments and [news of games](#news-of-games) | 20, then 2 a second |
 | Reactions, pins, pictures on the wall, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
 | Previews of links added by one person | 20, then 1 every 2 seconds |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
@@ -4855,6 +5097,8 @@ nobody else, not even the person themselves:
 | Emoji and GIFs added by one person, together | 50, then 1 every 10 seconds |
 | Changes to the game shelf by one person | 30, then 1 every 2 seconds |
 | Searches, and questions about who could read a section, by one person | 10, then 1 a second |
+| Questions to the AI by one person | 20 an hour, and one waiting |
+| Questions to the AI on the whole machine | One at a time, and 20 waiting |
 | Files announced and GIFs sent by one person, and words given for pictures, together | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Splitting a call or bringing everyone back, by one person | 10, then 1 every 20 seconds |
@@ -4906,7 +5150,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. It also encrypts what the sessions of tied accounts are renewed with. After a change, people who have two-factor sign-in need a recovery code |
 | `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_GUESTS` | `off` turns [guests](#guests) off and ends the passes that are open. `on` unless set |
-| `NULL9_TIME_ZONE` | Whose clock says when a [day begins](self-hosting.md#set-the-clock), such as `Europe/Berlin`. `UTC` unless set |
+| `NULL9_TIME_ZONE` | Whose clock says when a [day begins](self-hosting.md#set-the-clock) and when [days are celebrated](#celebrations), such as `Europe/Berlin`. `UTC` unless set |
 | `NULL9_LOGIN_SERVICE` | The address (issuer) of the [host's own login service](#the-hosts-own-login-service), with `https://`. It needs the next two, `NULL9_ADDRESS` and `NULL9_TWO_FACTOR_KEY` too, and stays off until `test-own-login` worked |
 | `NULL9_LOGIN_CLIENT_ID`, `NULL9_LOGIN_CLIENT_SECRET` | What that service calls this server, and the secret for it |
 | `NULL9_LOGIN_CA` | The certificate authority to trust for that service, in the PEM format, if its certificate is not from a public one |
@@ -4914,6 +5158,11 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_ADDRESS` | Where browsers find this server, such as `https://voice.example`. The login service sends them back there |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
+| `NULL9_AI_URL`, `NULL9_AI_MODEL` | Where [the host's own AI](#the-hosts-own-ai) is, such as `http://127.0.0.1:11434`, and the name of the model there. Both or neither. Only private addresses work. `/v1/chat/completions` is added to an address without a path |
+| `NULL9_AI_NAME` | What members read about the model, up to 60 characters. The name of the model unless set |
+| `NULL9_AI_KEY` | The key of that program, if it wants one |
+| `NULL9_AI` | `off` turns the AI off for the whole machine. `on` unless set |
+| `NULL9_GAME_NEWS` | `on` lets the server ask Steam for [news of games](#news-of-games). `off` unless set. Where it asks can't be changed |
 | `NULL9_MACHINE_NUMBER` | The number of this machine, if the group has [several](#several-machines). The first one has 1. The three settings after this go with it |
 | `NULL9_SPARE_KEY` | 64 random hexadecimal digits, the same on each machine. Signs who is in charge |
 | `NULL9_SPARE_DIR` | A folder on this machine where the server keeps who is in charge. It must be outside the database and in no backup, or an old one could set it back. If a record lies there and one of the other three settings is missing, the server doesn't start |

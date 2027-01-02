@@ -8,6 +8,7 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -323,6 +324,8 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
         "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
     )

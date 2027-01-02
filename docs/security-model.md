@@ -16,6 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -660,9 +661,11 @@ The server's machine contacts GitHub only if its host turned on
 [updates from the app](#updating-a-server-from-the-app) and someone pressed the button. It tells its version only to accounts that can create servers,
 so that strangers can't look for old ones.
 
-It contacts one more place, and only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
+It contacts a second place only if the host set up [their own login service](#the-hosts-own-login-service): that one host name, over HTTPS. It
 asks it when someone signs in, and once an hour for each device of someone who signed in there. It follows no redirects to other places. In the app, only the
 person's browser opens a page there, and the service then sees their internet address and that they use Null9.
+
+It contacts Steam, at `api.steampowered.com`, only if the host turned on [news of games](#news-of-games).
 
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
@@ -695,6 +698,49 @@ The Updates page also has a button for the list of planned features, a page on c
 app itself does not contact that website. The person's browser opens the page after the press,
 and claude.ai then sees their internet address. The address holds nothing about them or their
 server.
+
+If a server's host has connected [their own AI](own-ai.md), the app still contacts nobody else. The server
+passes the question and its thread to the host's model.
+
+If a server's host has turned on [news of games](#news-of-games), the app contacts nobody else either. The
+server asks Steam. A person's browser contacts Steam only when they press the link in a post.
+
+## The host's own AI
+
+A host can connect a model that answers questions in the channels where that is allowed. The server has
+this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+
+- **We take for granted that people can trick the model.** So it can only answer, and only where
+  everyone who reads the answer can read all that it was given: one thread of one channel.
+- It gets no names, ids or times, nothing from before it was allowed there, and never a private
+  message or anything from a call.
+- Only the host can say where it is, on the machine itself, and only at a private address. The server checks that
+  address again for each question and connects to exactly that one.
+- An answer is a message of a kind that nobody can make. The server keeps only letters, digits, signs and
+  spaces of it, and nothing that hides or turns text.
+- **What the program with the model does with the text is up to the host.** It could pass it on. The app has to say
+  that before anyone's first question.
+
+## News of games
+
+A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
+server has this already. The app gets its part later.
+
+- **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
+  Never anything about people, the server's name or its version. It asks about each game at most
+  every 30 minutes, and only about games that someone chose.
+- **Nobody can make the server ask anywhere else.** The address is fixed in the program. No setting changes
+  it, no redirect is followed, and only HTTPS with a certificate that counts everywhere is accepted. An
+  answer has a largest size and a longest time.
+- **What Steam answers was written by strangers.** The server uses the title, as plain text with a limited
+  length and without anything that hides or turns text. An answer that doesn't look as it should
+  changes nothing.
+- A link can only lead to the news at `store.steampowered.com` or `steamcommunity.com`, over HTTPS. Any
+  other link from Steam is dropped, and the server puts the address of the game's own news page in its place.
+- Games in channels that someone can't see are left out for them everywhere.
+- These rules are in one part of the server, `server/src/outside.rs`, for everything that fetches what
+  strangers published. A new site needs a security review.
 
 ## Updating a server from the app
 

@@ -32,6 +32,7 @@ pub mod about;
 mod access;
 pub mod accounts;
 mod activity;
+pub mod ai;
 pub mod auth;
 mod away;
 mod badges;
@@ -46,9 +47,11 @@ mod call_signs;
 mod calls;
 mod cameras;
 mod catch_up;
+pub mod celebrations;
 mod certificates;
 mod challenges;
 mod channels;
+pub mod clock;
 mod color;
 pub mod config;
 mod copies;
@@ -66,6 +69,7 @@ mod forms;
 mod four;
 mod free_times;
 mod friends;
+pub mod game_news;
 pub mod game_servers;
 mod gif;
 mod gifs;
@@ -91,6 +95,7 @@ mod move_in;
 mod names;
 mod notifications;
 mod order;
+mod outside;
 mod overrides;
 pub mod own_login;
 mod permissions;
@@ -239,6 +244,7 @@ pub struct Shared {
     own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
+    ai: ai::Ai,
     started: Instant,
 }
 
@@ -282,6 +288,7 @@ impl App {
             certificates: certificates::Certificates::new(config.domain.as_deref()),
             own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
+            ai: ai::Ai::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -343,6 +350,8 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    // Before anyone can ask or read that it is allowed.
+    ai::settle(&app).await.map_err(|error| std::io::Error::other(format!("{error:?}")))?;
     // They end with this, also when it is dropped.
     let mut background = JoinSet::new();
     background.spawn(events::listen(app.db.clone(), app.wakes.clone()));
@@ -366,6 +375,9 @@ pub async fn serve(
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
     background.spawn(stand_ins::watch(app.clone()));
+    background.spawn(celebrations::watch(app.clone()));
+    background.spawn(ai::watch(app.clone()));
+    background.spawn(game_news::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -420,6 +432,8 @@ fn router(app: App) -> Router {
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
         .route("/health/history", get(health::history))
+        .route("/ai", get(ai::page))
+        .route("/ai/test", post(ai::test))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -772,6 +786,11 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/celebrations", get(celebrations::list))
+        .route("/servers/{server}/celebrations/days", post(celebrations::add))
+        .route("/servers/{server}/celebrations/days/{day}", delete(celebrations::remove))
+        .route("/servers/{server}/celebrations/years", put(celebrations::set_years))
+        .route("/messages/{message}/celebration", delete(celebrations::leave_message))
         .route("/servers/{server}/wall", get(wall::list))
         .route("/servers/{server}/wall/first", get(wall::first))
         .route("/servers/{server}/streams", get(streams::list))
@@ -802,6 +821,12 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/counters", get(counters::list).post(counters::create))
         .route("/counters/{counter}", patch(counters::update).delete(counters::delete))
         .route("/counters/{counter}/count", post(counters::count))
+        .route("/channels/{channel}/ai", get(ai::show).put(ai::switch))
+        .route("/channels/{channel}/ai/answers", post(ai::count_answers))
+        .route("/messages/{message}/ask", post(ai::ask_again).delete(ai::stop))
+        .route("/messages/{message}/given", get(ai::given))
+        .route("/servers/{server}/game-news", get(game_news::list).post(game_news::add))
+        .route("/game-news/{game}", patch(game_news::update).delete(game_news::remove))
         .route("/channels/{channel}/picks", get(picks::list))
         .route("/channels/{channel}/picks/me", put(picks::join).delete(picks::leave))
         .route("/channels/{channel}/picks/me/chosen", post(picks::chosen))

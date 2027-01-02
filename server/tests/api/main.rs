@@ -2,6 +2,7 @@
 
 mod accounts;
 mod activity;
+mod ai;
 mod always_never;
 mod away;
 mod badges;
@@ -12,6 +13,7 @@ mod call_lines;
 mod call_signs;
 mod cameras;
 mod catch_up;
+mod celebrations;
 mod certificates;
 mod common;
 mod copies;
@@ -24,6 +26,7 @@ mod files;
 mod forms;
 mod free_times;
 mod friends;
+mod game_news;
 mod game_servers;
 mod gifs;
 mod guests;
