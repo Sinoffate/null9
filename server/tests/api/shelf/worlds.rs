@@ -329,6 +329,24 @@ async fn the_last_five_of_each_stay(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn nobody_alone_can_push_out_what_the_others_made(db: PgPool) {
+    let w = Worlds::start(db).await;
+    let (cat, dan, world) = (&w.s.cat, &w.dan, &w.world);
+    for round in 0..2 {
+        play(dan, world, &format!("good {round}")).await;
+    }
+    for round in 0..7 {
+        play(cat, world, &format!("bad {round}")).await;
+    }
+    let saves = words(&show(cat, world).await["saves"]);
+    assert_eq!(saves, ["bad 6", "bad 5", "bad 4", "bad 3", "bad 2", "good 1"]);
+    // With one from someone else among the last five, there is no sixth.
+    play(dan, world, "again").await;
+    let saves = words(&show(cat, world).await["saves"]);
+    assert_eq!(saves, ["again", "bad 6", "bad 5", "bad 4", "bad 3"]);
+}
+
+#[sqlx::test]
 async fn an_editor_can_release_a_world(db: PgPool) {
     let w = Worlds::start(db).await;
     let (ann, cat, dan, world) = (&w.s.ann, &w.s.cat, &w.dan, &w.world);

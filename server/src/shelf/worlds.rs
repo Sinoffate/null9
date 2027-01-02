@@ -40,7 +40,7 @@ const PER_GAME: i64 = 20;
 const KEPT: i64 = 5;
 const NAME_CHARS: usize = 80;
 const WORDS: usize = 100;
-/// How many saves the server looks at together. The list of one can take 20 MB of memory.
+/// How many saves the server looks at together. The list of one can take 30 MB of memory.
 static CHECKS: Semaphore = Semaphore::const_new(2);
 
 const TAKEN: Error =
@@ -650,7 +650,9 @@ impl Arrived {
     }
 }
 
-/// Keeps the last 5 saves and the last 5 copies. The files go with the others from the disk.
+/// Keeps the last 5 saves and the last 5 copies. If all these saves are from one person, the newest
+/// of someone else stays too, so that nobody alone can push out what the others made. The files go
+/// with the others from the disk.
 async fn drop_oldest(db: &mut PgConnection, world_id: Uuid) -> Result<()> {
     sqlx::query(
         "DELETE FROM files WHERE id IN (
@@ -658,7 +660,13 @@ async fn drop_oldest(db: &mut PgConnection, world_id: Uuid) -> Result<()> {
                  SELECT file_id, row_number() OVER (PARTITION BY is_copy
                      ORDER BY newest_since DESC, id DESC) AS place
                  FROM world_saves WHERE world_id = $1) s
-             WHERE place > $2)",
+             WHERE place > $2)
+         AND id NOT IN (
+             SELECT file_id FROM world_saves
+             WHERE world_id = $1 AND NOT is_copy AND made_by <> (
+                 SELECT made_by FROM world_saves WHERE world_id = $1 AND NOT is_copy
+                 ORDER BY newest_since DESC, id DESC LIMIT 1)
+             ORDER BY newest_since DESC, id DESC LIMIT 1)",
     )
     .bind(world_id)
     .bind(KEPT)

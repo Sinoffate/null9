@@ -393,7 +393,8 @@ made, so the app treats it like any stranger's file:
 - **All of it or nothing.** The app looks at every name and size first, then unpacks into a new folder,
   and only then puts it in the place of the old one. What was there is put aside next to it. The
   last 3 stay.
-- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them. A save over 64 MB may be
+- **Limits:** 20,000 files and folders, 1 GB for a file and 2 GB for all of them, and 4 MB for the list of
+  names. A save over 64 MB may be
   at most 100 times as large as its zip file. The app stops where a file says it ends, whatever is
   packed in it.
 - **One way to read it.** The app takes only plain zip files, without gaps, comments, passwords or
@@ -430,6 +431,8 @@ The server has [its part](server-api.md#shared-worlds):
   they have a world loses sight of it too, and an editor can free it.
 - **Everyone who sees a world can load all of its saves,** and so can people with `edit_shelf`. The app has to say how many that are
   before it sends one.
+- **Nobody alone can push out what the others made.** The last 5 saves stay, and if all are from one person, the newest
+  one from someone else too. Two people together could still do it.
 - **Saves are stored as they are,** so the host can read them, and they are in backups.
 
 ## Lists of mods

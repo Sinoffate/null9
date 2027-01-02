@@ -19,6 +19,9 @@ const ALL: u64 = 2 << 30;
 const PACKED_FROM: u64 = 64 << 20;
 const PACKED_TIMES: u64 = 100;
 
+/// Of the whole list. All names and their folders are in memory for a moment.
+const LIST: usize = 4 << 20;
+
 const NAME_BYTES: usize = 255;
 const PATH_BYTES: usize = 1024;
 const DEEPEST: usize = 32;
@@ -90,7 +93,7 @@ fn look(file: &mut (impl Read + Seek)) -> std::result::Result<Contents, Problem>
             && two(&end, 20) == 0
             && list_start + list_length as u64 == length - END as u64
             && (1..=FILES).contains(&count)
-            && list_length <= count * (LINE + PATH_BYTES + 1),
+            && list_length <= LIST.min(count * (LINE + PATH_BYTES + 1)),
     )?;
     let mut list = vec![0; list_length];
     file.seek(SeekFrom::Start(list_start))?;
@@ -428,6 +431,16 @@ mod tests {
         let names: Vec<&str> = names.iter().map(|name| &**name).collect();
         assert!(look_at(zip(&names[1..], base)).is_some());
         assert!(look_at(zip(&names, base)).is_none());
+        // Long names of many files would take much memory.
+        let names = |count: usize| -> Vec<String> {
+            (0..count).map(|number| format!("{number:0>200}")).collect()
+        };
+        let most = LIST / (LINE + 200);
+        for (count, is_fine) in [(most, true), (most + 1, false)] {
+            let names = names(count);
+            let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+            assert_eq!(look_at(zip(&names, base)).is_some(), is_fine, "{count}");
+        }
         // The folders count too.
         let names: Vec<String> = (0..FILES).map(|number| format!("x/{number}")).collect();
         let names: Vec<&str> = names.iter().map(|name| &**name).collect();

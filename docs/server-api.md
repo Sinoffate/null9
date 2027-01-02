@@ -1219,7 +1219,8 @@ Taking it and giving it back:
 - `copies` keeps a save beside the world, whoever has it. That is the only way for everyone who doesn't have the
   world, and for someone from whom it was taken. A file that `give-back` refused with `409` can still
   go there without another upload.
-- The last 5 saves and the last 5 copies stay. Older ones are deleted from the disk at once.
+- The last 5 saves and the last 5 copies stay. If these saves are all from one person, the newest of someone else stays as
+  a sixth. Older ones are deleted from the disk at once.
 - `newest` makes a save or a copy the newest again, which is not possible while someone has the world.
 - A save is a zip file as [the app unpacks it](security-model.md#shared-saves). The server reads only the list of names
   and sizes in it. It refuses what no app would take.
