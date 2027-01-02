@@ -2,7 +2,8 @@
 
 How a model on a machine of the host can answer questions in a channel, and what keeps it from doing or learning more. This is the
 security design for "Ask your own AI" in the [plan for the host and tools](plans/host-and-tools.md).
-**Nothing of it is built.** [Decision 0025](decisions/0025-own-ai-that-only-answers.md) has the choice behind it.
+**The server's part is built,** with [its requests](server-api.md#the-hosts-own-ai) and
+[a guide for hosts](self-hosting.md#let-people-ask-your-own-ai). The app's part is not ([#762](https://github.com/Sinoffate/null9/issues/762)). [Decision 0025](decisions/0025-own-ai-that-only-answers.md) has the choice behind it.
 
 ## What people get
 

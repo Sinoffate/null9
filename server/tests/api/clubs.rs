@@ -842,3 +842,53 @@ async fn a_report_takes_a_message_out_of_a_talk_and_back(db: PgPool) {
     s.ann.delete(&format!("/messages/{}", text(&said["id"]))).await.ok(204);
     assert_eq!(stages(&db).await, (0, 0, 0));
 }
+
+#[sqlx::test]
+async fn deleting_many_at_once_keeps_what_a_running_club_needs(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let said = s.talk(&s.bob, &club.parts[0], "the dragon").await;
+    let root = said["thread_root_id"].clone();
+    let delete = async || {
+        let body = json!({ "id": Uuid::new_v4(), "message_ids": [said["id"], root] });
+        let path = format!("/channels/{}/messages/delete", s.channel);
+        s.ann.post(&path, body).await.ok(200)
+    };
+    let done = delete().await;
+    assert_eq!((&done["messages"], &done["kept_ids"]), (&json!(1), &json!([root])));
+    assert_eq!(s.message(&s.ann, &root).await["deleted"], false);
+
+    // Once it has ended, nothing needs it any more, and nothing of the club stays.
+    club.end(&s.ann).await.ok(204);
+    assert_eq!(delete().await["messages"], 1);
+    let left = "SELECT (SELECT count(*) FROM clubs) + (SELECT count(*) FROM club_parts)";
+    let left: i64 = sqlx::query_scalar(left).fetch_one(&s.server.db).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn a_saved_copy_has_no_talk(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    s.ann.say(&s.channel, "hello").await;
+    let file = s.ann.announce(&s.channel, "dragon.png", 5).await;
+    assert_eq!(s.ann.upload(&file, b"hello".to_vec()).await, 204);
+    let said = json!({ "club_part_id": club.parts[0], "file_ids": [file] });
+    s.ann.post_message(&s.channel, said).await.ok(201);
+    let size = s.ann.get(&format!("/channels/{}/copy", s.channel)).await.ok(200);
+    assert_eq!((&size["messages"], &size["pictures"]), (&json!(1), &json!(0)));
+}
+
+#[sqlx::test]
+async fn no_picture_of_a_talk_gets_on_the_wall(db: PgPool) {
+    let s = Scene::new(db).await;
+    let club = s.start().await;
+    let file = s.ann.announce(&s.channel, "dragon.png", 5).await;
+    assert_eq!(s.ann.upload(&file, b"hello".to_vec()).await, 204);
+    let said = json!({ "club_part_id": club.parts[0], "file_ids": [file] });
+    let said = s.ann.post_message(&s.channel, said).await.ok(201);
+    let path = format!("/messages/{}/wall", text(&said["id"]));
+    s.ann.put(&path, json!({ "up": true })).await.ok(409);
+    let wall = s.bob.get(&format!("/servers/{}/wall", s.id)).await.ok(200);
+    assert_eq!(wall["messages"], json!([]));
+}

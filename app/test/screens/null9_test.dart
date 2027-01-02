@@ -23,6 +23,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
+import 'package:null9/screens/home_screen.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/typing_sign.dart';
@@ -38,6 +39,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/reading.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/two_factor/qr_picture.dart';
@@ -60,6 +62,7 @@ import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 import '../soundboard/fake_sounds.dart';
 import '../stream_windows/fake_windows.dart';
+import '../type_to_talk/fake_speech.dart';
 import '../voice_input/fake_watcher.dart';
 import '../notifications/fake_notices.dart';
 import '../permissions/open_app.dart' show findOnLook;
@@ -116,6 +119,7 @@ void main() {
   late FakeNotices notices;
   late FakeSoundFiles sounds;
   late FakeSoundPlayer ears;
+  late FakeSpeech speech;
 
   setUp(() {
     api = FakeNull9Api();
@@ -123,6 +127,7 @@ void main() {
     calls = FakeCallService();
     sounds = FakeSoundFiles();
     ears = FakeSoundPlayer();
+    speech = FakeSpeech();
     store = FakeSessionStore();
     settings = Settings(FakeSettingsStore());
     watcher = FakeWatcher();
@@ -161,6 +166,7 @@ void main() {
       settings: settings,
       soundFiles: sounds,
       soundPlayer: ears,
+      speechMaker: speech,
     );
     notices = FakeNotices();
     final notifications = AppNotifications(
@@ -202,6 +208,28 @@ void main() {
   }
 
   Finder message(String text) => find.text(text, findRichText: true);
+
+  testWidgets('has the theme for the time of day', (tester) async {
+    final now = DateTime.now();
+    final minute = now.hour * 60 + now.minute;
+    settings
+      ..isTestVersion = true
+      ..triesLater = true
+      ..dayFollowsSystem = false
+      ..setDayTimes(day: (minute + 720) % 1440, night: (minute + 1380) % 1440)
+      ..followsDay = true;
+    await open(tester);
+    Color background() => tester.element(find.byType(HomeScreen)).palette.main;
+    expect(background(), Look.standard.background);
+    settings.setDayTimes(
+      day: (minute + 1380) % 1440,
+      night: (minute + 720) % 1440,
+    );
+    await tester.pump();
+    expect(background(), Look.light.background);
+    // Stops the timer for the next change.
+    await tester.pumpWidget(const SizedBox());
+  });
 
   group('signing in', () {
     testWidgets('is not needed to get an update', (tester) async {
@@ -2354,6 +2382,177 @@ void main() {
     });
   });
 
+  group('type to talk', () {
+    final field = find.widgetWithText(TextField, 'Type what to say');
+
+    Future<void> join(WidgetTester tester, {Size size = _desktop}) async {
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      await open(tester, size: size);
+      await tapOn(tester, find.text('Workshop'));
+    }
+
+    Future<void> openBox(WidgetTester tester) async {
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Type to talk'));
+    }
+
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField).last, text);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+
+    _testDesktop('is not there without the switch', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.text('Workshop'));
+      await tapOn(tester, find.text('More'));
+      expect(find.text('Soundboard'), findsOneWidget);
+      expect(find.text('Type to talk'), findsNothing);
+    });
+
+    _testDesktop('reads lines out while muted, one after the other', (
+      tester,
+    ) async {
+      await join(tester);
+      await calls.setMuted(true);
+      await openBox(tester);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(find.textContaining('Everyone in Workshop hears'), findsOneWidget);
+      await type(tester, 'Go left');
+      await type(tester, 'Then right');
+      expect(calls.sentSound, SentSound.line);
+      expect(calls.state.value.isMuted, isTrue);
+      expect(find.text('Being read'), findsOneWidget);
+      expect(find.text('Go left'), findsOneWidget);
+      expect(find.text('Then right'), findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+      // It goes on without the box, and the call panel says so.
+      expect(find.text('Reading, 1 waits'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.text('Being read'), findsNothing);
+      expect(find.text('Reading, 1 waits'), findsOneWidget);
+      await tester.tap(find.text('Stop'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Reading'), findsOneWidget);
+      expect(speech.spoken, ['Go left', 'Then right']);
+      await calls.stopSound();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Reading'), findsNothing);
+    });
+
+    _testDesktop('keeps what was typed, and only one box is open', (
+      tester,
+    ) async {
+      await join(tester);
+      await openBox(tester);
+      await tester.enterText(field, 'Not yet');
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Soundboard'));
+      expect(find.text('Add or change sounds'), findsOneWidget);
+      expect(find.text('Say it'), findsNothing);
+      await openBox(tester);
+      expect(find.text('Add or change sounds'), findsNothing);
+      expect(find.text('Not yet'), findsOneWidget);
+      expect(find.text('7 of 300'), findsOneWidget);
+    });
+
+    _testDesktop('does not cut a line that is too long', (tester) async {
+      await join(tester);
+      await openBox(tester);
+      await type(tester, 'a' * 323);
+      expect(find.text('323 of 300'), findsOneWidget);
+      expect(
+        tester.widget<ButtonStyleButton>(button('Say it')).enabled,
+        isFalse,
+      );
+      expect(speech.spoken, isEmpty);
+    });
+
+    _testDesktop('closes the field while five lines wait', (tester) async {
+      await join(tester);
+      await openBox(tester);
+      for (var i = 0; i < 6; i++) {
+        await type(tester, 'Line $i');
+      }
+      expect(find.text('Wait until a line is done'), findsOneWidget);
+      await tester.tap(find.byTooltip('Remove this line').first);
+      await tester.pump();
+      expect(find.text('Line 1'), findsNothing);
+      expect(field, findsOneWidget);
+      await tapOn(tester, find.text('Leave'));
+      expect(calls.sentSound, isNull);
+    });
+
+    _testDesktop('gives a line back that did not work', (tester) async {
+      speech.length = 0;
+      await join(tester);
+      await openBox(tester);
+      await type(tester, 'Привет!');
+      expect(find.text("This voice can't read that"), findsOneWidget);
+      expect(find.text('Привет!'), findsOneWidget);
+      expect(find.text('7 of 300'), findsOneWidget);
+    });
+
+    _testDesktop('picks a voice', (tester) async {
+      await join(tester);
+      await openBox(tester);
+      await tapOn(tester, find.text('Automatic'));
+      await tapOn(tester, find.text('Hedda (de-DE)'));
+      expect(find.text('Hedda'), findsOneWidget);
+      await type(tester, 'Links');
+      expect(speech.voiceId, 'v2');
+      await calls.stopSound();
+      await tester.pump(const Duration(milliseconds: 150));
+    });
+
+    _testDesktop('says what to do without a voice', (tester) async {
+      speech.known = const [];
+      await join(tester);
+      await openBox(tester);
+      expect(find.text('This computer has no voice yet'), findsOneWidget);
+      expect(find.text('Open settings'), findsOneWidget);
+      expect(find.text('Say it'), findsNothing);
+    });
+
+    _testDesktop('stops when a moderator mutes the person', (tester) async {
+      await join(tester);
+      await openBox(tester);
+      await type(tester, 'Go left');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(calls.sentSound, isNull);
+      expect(find.text('Your line was stopped'), findsOneWidget);
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Type to talk'));
+      expect(find.text('You may not speak in Workshop'), findsOneWidget);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    _testDesktop('fits with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await join(tester, size: const Size(900, 600));
+      await openBox(tester);
+      await type(tester, 'Go left ' * 30);
+      await type(tester, 'Then right');
+      expect(tester.takeException(), isNull);
+      await calls.stopSound();
+      await tester.pump(const Duration(milliseconds: 150));
+      await calls.stopSound();
+      await tester.pump(const Duration(milliseconds: 150));
+    });
+  });
+
   group('a priority speaker', () {
     void tell({bool ann = false, bool ben = false}) => live.push({
       'type': 'presence',
@@ -3033,6 +3232,35 @@ void main() {
       expect(find.text('1 message for needle'), findsOneWidget);
     });
 
+    _testDesktop('says which picture a search found by its words', (
+      tester,
+    ) async {
+      const shot = SharedFile(
+        id: 'f1',
+        name: 'shot.png',
+        size: 1200,
+        hasWords: true,
+      );
+      final sent = api.post('netcode', 'Look', files: [shot]);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.words['f1'] = 'Error 1204';
+      await open(tester);
+      await search(tester, '1204');
+      expect(message('Look'), findsOneWidget);
+      expect(find.text('Found in a picture'), findsOneWidget);
+      // The same picture, found by what the message says.
+      await search(tester, 'Look');
+      expect(sent.body, 'Look');
+      expect(find.text('Found in a picture'), findsNothing);
+      await search(tester, '1205');
+      expect(
+        find.text('Pictures are found only by words that a device could read.'),
+        findsOneWidget,
+      );
+    });
+
     _testDesktop('shows files in search and in followed threads', (
       tester,
     ) async {
@@ -3491,6 +3719,25 @@ void main() {
       // The draft that waits there is not typing.
       await tapOn(tester, find.text('netcode'));
       expect(told(), hasLength(2));
+    });
+
+    testWidgets('a device can keep its own settings', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      final same = find.text('Use the same settings on all your devices');
+      await tester.scrollUntilVisible(
+        same,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(settings.sharesSettings, isTrue);
+      await tapOn(tester, same);
+      expect(settings.sharesSettings, isFalse);
     });
 
     testWidgets('can be kept to oneself', (tester) async {

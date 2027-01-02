@@ -419,6 +419,7 @@ pub async fn end(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the person who made a vote can end it."));
     }
+    access.require_not_over(message.channel_id)?;
     if matches!(vote.state, Stage::Open | Stage::Ended) {
         sqlx::query(
             "UPDATE game_votes SET ends_at = least(ends_at, clock_timestamp())
@@ -446,6 +447,7 @@ pub async fn decide(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the person who made a vote can decide it."));
     }
+    access.require_not_over(message.channel_id)?;
     let Some(tie) = &vote.tie else {
         // It may have been this very choice, and the app did not hear back.
         let is_same = vote.state == Stage::Won
@@ -637,15 +639,6 @@ async fn leave_notice(
 /// Fails for a message with a vote, whose votes would otherwise stand for something else.
 pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.game_vote.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
-}
-
-/// Takes it away from a message, with every vote. An event that came from it stays.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM game_votes WHERE message_id = $1")
-        .bind(message_id)
-        .execute(db)
-        .await?;
-    Ok(())
 }
 
 /// What it takes to show a vote again after its message was hidden. No votes, and no notices.

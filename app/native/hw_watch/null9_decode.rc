@@ -1,0 +1,26 @@
+// What Windows and its virus protection say about the program.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEOS VOS__WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904e4"
+        BEGIN
+            VALUE "CompanyName", "nullHybrid" "\0"
+            VALUE "FileDescription", "Null9 stream decoder" "\0"
+            VALUE "InternalName", "null9-decode" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 nullHybrid." "\0"
+            VALUE "OriginalFilename", "null9-decode.exe" "\0"
+            VALUE "ProductName", "Null9" "\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END

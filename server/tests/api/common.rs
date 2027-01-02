@@ -11,8 +11,9 @@ use futures_util::{SinkExt, StreamExt};
 use null9_server::{
     App,
     about::About,
-    accounts, auth,
+    accounts, ai, auth,
     config::{CallConfig, Config, FileConfig},
+    game_news::Steam,
     health::{Counters, Look, Machine, Space},
     own_login::service::Settings,
     serve,
@@ -24,7 +25,7 @@ use sqlx::PgPool;
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
+    tungstenite::{self, Message, client::IntoClientRequest},
 };
 
 pub const PASSWORD: &str = "a long test password";
@@ -141,12 +142,15 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         setup_code: Code::choose(SETUP_CODE),
         two_factor_key: Some([8; 32]),
         update_dir: Some(files.join("update")),
+        games_dir: Some(files.join("games")),
         domain: Some(DOMAIN.into()),
         guests: true,
         own_login: None,
         machine,
         spare: None,
         time_zone: "UTC".into(),
+        ai: None,
+        steam: None,
     }
 }
 
@@ -179,9 +183,27 @@ impl TestServer {
         Self::start_with(db, 200_000, NO_MEDIA, true, machine).await
     }
 
+    pub async fn start_with_ai(db: PgPool, ai: Option<ai::Setup>) -> Self {
+        Self::start_changed(db, |config| Config { ai, ..config }).await
+    }
+
+    pub async fn start_without_calls(db: PgPool) -> Self {
+        Self::start_changed(db, |config| Config { calls: None, ..config }).await
+    }
+
     pub async fn start_with_login(db: PgPool, settings: Settings) -> Self {
         let own_login = Some(settings);
         Self::start_changed(db, |config| Config { own_login, ..config }).await
+    }
+
+    pub async fn start_with_steam(db: PgPool, steam: Steam) -> Self {
+        let steam = Some(steam);
+        Self::start_changed(db, |config| Config { steam, ..config }).await
+    }
+
+    pub async fn start_in_zone(db: PgPool, time_zone: &str) -> Self {
+        let time_zone = time_zone.into();
+        Self::start_changed(db, |config| Config { time_zone, ..config }).await
     }
 
     async fn start_with(
@@ -446,8 +468,14 @@ impl Client {
     }
 
     pub async fn live(&self, cursors: Value) -> Live {
+        self.live_with(json!({ "cursors": cursors })).await
+    }
+
+    /// Says more than that when it connects.
+    pub async fn live_with(&self, mut hello: Value) -> Live {
         let mut live = self.open("/live").await;
-        live.say(json!({ "type": "resume", "cursors": cursors })).await;
+        hello["type"] = json!("resume");
+        live.say(hello).await;
         live
     }
 
@@ -458,15 +486,26 @@ impl Client {
     }
 
     pub async fn open(&self, path: &str) -> Live {
+        Live(self.connect(path).await.unwrap())
+    }
+
+    /// A WebSocket, or the status that the server answers instead.
+    pub async fn connect(&self, path: &str) -> Result<Socket, u16> {
         let mut request =
             format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
         let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
         request.headers_mut().insert("authorization", header);
-        Live(connect_async(request).await.unwrap().0)
+        match connect_async(request).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(tungstenite::Error::Http(answer)) => Err(answer.status().as_u16()),
+            Err(error) => panic!("{error}"),
+        }
     }
 }
 
-pub struct Live(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>);
+pub type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+pub struct Live(Socket);
 
 impl Live {
     pub async fn say(&mut self, message: Value) {

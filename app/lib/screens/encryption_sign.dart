@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/big_screen.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../theme/palette.dart';
+import '../theme/sign_shapes.dart';
 
 /// A short line in the call panel that opens something.
-class SignButton extends StatelessWidget {
+class SignButton extends StatefulWidget {
   const SignButton({
     super.key,
     required this.icon,
@@ -20,27 +22,49 @@ class SignButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<SignButton> createState() => _SignButtonState();
+}
+
+class _SignButtonState extends State<SignButton> {
+  var _isSelected = false;
+
+  @override
   Widget build(BuildContext context) {
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final palette = context.palette;
+    // Only the big screen fills what is selected.
+    final isFilled =
+        _isSelected && (BigScreen.maybeOf(context)?.isShown ?? false);
+    final ink = isFilled ? palette.main : widget.colour;
     return Semantics(
       button: true,
       child: InkWell(
-        borderRadius: context.palette.corners,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: isTouch ? 48 : 28),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              icon,
-              Flexible(
-                child: Text(
-                  text,
-                  style: TextStyle(fontSize: 14, color: colour),
+        borderRadius: palette.corners,
+        onTap: widget.onTap,
+        onFocusChange: (isSelected) => setState(() => _isSelected = isSelected),
+        child: Ink(
+          color: isFilled ? palette.text : null,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: isTouch ? 48 : 28),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                if (isFilled)
+                  ColorFiltered(
+                    colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+                    child: widget.icon,
+                  )
+                else
+                  widget.icon,
+                Flexible(
+                  child: Text(
+                    widget.text,
+                    style: TextStyle(fontSize: 14, color: ink),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -90,19 +114,26 @@ class _EncryptionSignState extends State<EncryptionSign> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final status = EncryptionStatus.of(widget.state);
+    final hasShapes = SignShapes.hasSecondIn(context);
     final (icon, colour) = switch (status.step) {
       EncryptionStep.joining ||
       EncryptionStep.checking => (null, palette.listText),
-      EncryptionStep.reconnecting || EncryptionStep.testKey => (
-        Icons.warning_amber_rounded,
+      EncryptionStep.reconnecting => (
+        hasShapes ? Icons.sync_problem_outlined : Icons.warning_amber_rounded,
+        palette.listAccent,
+      ),
+      EncryptionStep.testKey => (
+        hasShapes ? Icons.key_off_outlined : Icons.warning_amber_rounded,
         palette.listAccent,
       ),
       EncryptionStep.failing => (
         Icons.warning_amber_rounded,
         palette.listDanger,
       ),
-      EncryptionStep.waiting ||
-      EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
+      EncryptionStep.waiting || EncryptionStep.ready => (
+        hasShapes ? Icons.lock_clock_outlined : Icons.lock_outline,
+        palette.listMuted,
+      ),
       EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
     };
     Widget drawn(double size) => icon == null

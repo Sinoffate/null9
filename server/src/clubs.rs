@@ -95,6 +95,11 @@ pub fn seen_by(message: &mut Message, viewer: Uuid) {
         true => String::new(),
         false => closed_text(&talk.club_title),
     };
+    message.ai_answer = None;
+    message.ai_question = None;
+    message.previews = None;
+    message.write_up = None;
+    message.wall.0.clear();
     message.emoji = None;
     message.roll = None;
     message.form = None;
@@ -971,6 +976,20 @@ pub async fn tidy(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
         sqlx::query(query).bind(server_id).execute(&mut *db).await?;
     }
     Ok(())
+}
+
+/// Whether the thread is a talk that is closed for this person.
+pub async fn is_closed_for(db: &mut PgConnection, root_id: Uuid, user_id: Uuid) -> Result<bool> {
+    let is_closed = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM club_parts p WHERE p.root_id = $1
+             AND NOT EXISTS (SELECT FROM club_marks WHERE part_id = p.id AND user_id = $2)
+             AND NOT EXISTS (SELECT FROM club_opens WHERE part_id = p.id AND user_id = $2))",
+    )
+    .bind(root_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?;
+    Ok(is_closed)
 }
 
 pub async fn is_in_talk(db: &mut PgConnection, message_id: Uuid) -> Result<bool> {

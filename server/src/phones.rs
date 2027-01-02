@@ -30,9 +30,10 @@ use crate::{
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
-    game_votes,
+    game_news, game_votes,
     health::{self, Warning},
     home_screen::{self, Questions},
+    incidents,
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -86,6 +87,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What broke, where the person should know. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incidents: Vec<incidents::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
@@ -121,6 +125,12 @@ struct Notice {
     /// A stream that the person was told of, and that still runs. Its title is the text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     is_stream: bool,
+    /// The answer of the AI to a question of this person. The text only says that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_ai_answer: bool,
+    /// News of a game. The text only says that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    game_news: Option<sqlx::types::Json<game_news::Post>>,
     /// The message is in a talk of this game club that is closed for the person. The text says
     /// only that.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -188,6 +198,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                                 | News::Blocks
                         )
                     }
+                    Ok(Wake::Board(_)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));
@@ -294,7 +305,7 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.rows.iter().any(|row| {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
@@ -321,6 +332,9 @@ impl Phone {
         let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
+            // Nobody is told of one.
+            && message.celebration.is_none()
+            && message.ai_answer.as_ref().is_none_or(|answer| answer.asked_by == Some(me))
             && !self.settings.silences()
             && match self.settings.level(server_id, message.channel_id) {
                 Level::All => true,
@@ -349,7 +363,11 @@ impl Phone {
             Personal::ThreadFollowed { .. }
             | Personal::EventNews
             | Personal::TaskGiven { .. }
-            | Personal::StandInsChanged { .. } => true,
+            | Personal::StandInsChanged { .. }
+            | Personal::IncidentOpened { .. } => true,
+            Personal::IncidentSeen { incident_id } => {
+                self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
+            }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -362,6 +380,9 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ShelfChanged { .. }
+            | Personal::CatchUpChanged
+            | Personal::WallNews
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
@@ -370,6 +391,7 @@ impl Phone {
             | Personal::PlayersNotice { .. }
             | Personal::GameVoteNotice { .. }
             | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged
             // What is on the screen already stays. The next one is as it should be.
             | Personal::ClubMarked { .. } => false,
             Personal::StreamStarted { .. } => self.streams,
@@ -407,6 +429,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],
@@ -445,7 +468,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  SELECT msg.id FROM messages msg
                  WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
-                     AND msg.author_id <> $1
+                     AND (msg.author_id <> $1 OR msg.kind = 'game_news')
                  ORDER BY msg.seq DESC LIMIT 1) found
              -- What a voice channel holds outside of threads are streams. They come last here.
              WHERE w.level = 'all' AND w.kind = 'text'
@@ -463,7 +486,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              CROSS JOIN LATERAL (
                  SELECT msg.id FROM messages msg
                  WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
-                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                     AND msg.deleted_at IS NULL
+                     AND (msg.author_id <> $1 OR msg.kind = 'ai_answer' AND msg.by_id = $1)
                  ORDER BY msg.seq DESC LIMIT 1) found
              WHERE f.user_id = $1
              UNION ALL
@@ -476,7 +500,9 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                  WHERE (b.user_id, b.blocked_id) = (f.follower_id, f.followed_id)
                      OR (b.user_id, b.blocked_id) = (f.followed_id, f.follower_id)))
          SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
-             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
+             w.channel_name, msg.thread_root_id, msg.seq,
+             coalesce(author.display_name,
+                 CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
              CASE WHEN EXISTS (SELECT FROM player_asks a WHERE a.message_id = msg.id)
                  THEN 'Who''s up for ' || msg.body || '?'
                  WHEN EXISTS (SELECT FROM game_votes v WHERE v.message_id = msg.id)
@@ -486,6 +512,10 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
              w.kind = 'voice' AND msg.thread_root_id IS NULL AS is_stream,
+             msg.kind = 'ai_answer' AS is_ai_answer,
+             (SELECT json_build_object('app_id', g.app_id, 'name', g.name, 'title', g.title,
+                  'link', g.link)
+              FROM game_posts g WHERE g.message_id = msg.id) AS game_news,
              (SELECT json_build_object('club_id', club.id, 'title', club.title)
               FROM club_parts part JOIN clubs club ON club.id = part.club_id
               WHERE part.root_id = msg.thread_root_id
@@ -494,7 +524,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
                   AND NOT EXISTS (SELECT FROM club_opens
                       WHERE part_id = part.id AND user_id = $1)) AS closed_in
          FROM newest w JOIN messages msg ON msg.id = w.id
-         JOIN users author ON author.id = msg.author_id
+         LEFT JOIN users author ON author.id = msg.author_id
          WHERE msg.created_at > now() - interval '1 day'
          ORDER BY msg.created_at DESC, msg.id",
     )

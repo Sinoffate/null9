@@ -11,6 +11,7 @@ import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
 import '../status/person_status.dart';
+import '../tabletop/dice.dart';
 import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
@@ -33,8 +34,14 @@ class Account {
     this.hasJoinSounds = true,
     this.status = const PersonStatus(),
     this.hasStatuses = true,
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.hasLooks = true,
+    this.sharesGames = false,
     this.knowsMovingIn = true,
     this.movesInTogether = true,
+    this.knowsReadyMade = true,
   });
 
   Account.fromJson(Json json)
@@ -48,8 +55,14 @@ class Account {
       hasJoinSounds = json.containsKey('join_sound'),
       status = _statusIn(json),
       hasStatuses = json.containsKey('status'),
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      hasLooks = json.containsKey('name_effect'),
+      sharesGames = json['shares_games'] as bool?,
       knowsMovingIn = json['moves_in'] == true,
-      movesInTogether = json['moves_in_inner_groups'] == true;
+      movesInTogether = json['moves_in_inner_groups'] == true,
+      knowsReadyMade = json['moves_in_ready_made'] == true;
 
   final String id;
   final String username;
@@ -76,11 +89,29 @@ class Account {
   /// False for a server that is too old for those.
   final bool hasStatuses;
 
+  /// The words for the color of their name and the frame around their picture. They can be
+  /// from a newer app, so ask `NameEffect.named` and `PictureFrame.named` what they mean.
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of the wide picture at the top of their profile.
+  final String? banner;
+
+  /// False for a server that is too old for the three above.
+  final bool hasLooks;
+
+  /// Whether the person lets others compare their games. Null from a server that is too old
+  /// for that.
+  final bool? sharesGames;
+
   /// Whether the server takes what comes from an old one. False for one that is too old.
   final bool knowsMovingIn;
 
   /// Whether that can have groups in groups.
   final bool movesInTogether;
+
+  /// Whether it takes the ready-made channels and roles of the app.
+  final bool knowsReadyMade;
 
   Account withStatus(PersonStatus status) => Account(
     id: id,
@@ -93,8 +124,14 @@ class Account {
     hasJoinSounds: hasJoinSounds,
     status: status,
     hasStatuses: hasStatuses,
+    nameEffect: nameEffect,
+    frame: frame,
+    banner: banner,
+    hasLooks: hasLooks,
+    sharesGames: sharesGames,
     knowsMovingIn: knowsMovingIn,
     movesInTogether: movesInTogether,
+    knowsReadyMade: knowsReadyMade,
   );
 }
 
@@ -194,6 +231,7 @@ class ServerDetails extends ServerSummary {
     this.knowsAway = true,
     this.maxViewers,
     this.hasPins = false,
+    this.hasCopies = false,
     this.hasPolls = false,
     this.hasFreeTimes = false,
     this.hasForms = false,
@@ -208,6 +246,9 @@ class ServerDetails extends ServerSummary {
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
+    this.hasCounters = false,
+    this.hasDice = false,
+    this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
     this.temporaryRoleId,
@@ -238,6 +279,7 @@ class ServerDetails extends ServerSummary {
       knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       hasPins = json['has_pins'] as bool? ?? false,
+      hasCopies = json['has_copies'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
       hasForms = json['has_forms'] as bool? ?? false,
@@ -255,6 +297,9 @@ class ServerDetails extends ServerSummary {
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
+      hasCounters = json['has_counters'] as bool? ?? false,
+      hasDice = json['has_dice'] as bool? ?? false,
+      hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
@@ -327,6 +372,13 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough to pin messages.
   final bool hasPins;
 
+  /// Whether the server is new enough to tell a channel that someone saves a copy of it.
+  final bool hasCopies;
+
+  /// Whether messages here can have previews of their links. Null if this server is too old
+  /// for them.
+  final bool? hasLinkPreviews;
+
   /// Whether the server is new enough for polls.
   final bool hasPolls;
 
@@ -384,6 +436,12 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to keep such an address.
   final bool knowsSeerr;
+
+  /// Whether its channels can have a [Counter].
+  final bool hasCounters;
+
+  /// Whether the server is new enough to roll dice and keep a list of turns.
+  final bool hasDice;
 
   /// Whether the server passes on reactions to streams.
   final bool hasStreamReactions;
@@ -446,6 +504,7 @@ class ServerDetails extends ServerSummary {
     knowsAway: knowsAway,
     maxViewers: maxViewers,
     hasPins: hasPins,
+    hasCopies: hasCopies,
     hasPolls: hasPolls,
     hasFreeTimes: hasFreeTimes,
     hasForms: hasForms,
@@ -453,17 +512,20 @@ class ServerDetails extends ServerSummary {
     cameraLimits: cameraLimits,
     seerrAddress: seerrAddress,
     knowsSeerr: knowsSeerr,
+    hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
+    hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     limits: limits,
+    hasDice: hasDice,
   );
 }
 
@@ -922,6 +984,10 @@ class Member {
     this.joinSound,
     this.isJoinSoundOff = false,
     this.status = const PersonStatus(),
+    this.nameEffect,
+    this.frame,
+    this.banner,
+    this.isBannerOff = false,
   });
 
   Member.fromJson(Json json)
@@ -931,6 +997,10 @@ class Member {
       picture = json['picture'] as String?,
       joinSound = json['join_sound'] as String?,
       isJoinSoundOff = json['join_sound_off'] == true,
+      nameEffect = json['name_effect'] as String?,
+      frame = json['frame'] as String?,
+      banner = json['banner'] as String?,
+      isBannerOff = json['banner_off'] == true,
       status = _statusIn(json),
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
@@ -952,6 +1022,16 @@ class Member {
   final bool isJoinSoundOff;
 
   final PersonStatus status;
+
+  /// As in [Account].
+  final String? nameEffect;
+  final String? frame;
+
+  /// The id of their banner. Null too while a moderator of this server has turned it off.
+  final String? banner;
+
+  /// Told to the same people as [isJoinSoundOff].
+  final bool isBannerOff;
 }
 
 /// One kind of reaction to a message.
@@ -993,12 +1073,22 @@ class Reaction {
 /// A file that came with a message.
 @immutable
 class SharedFile {
-  const SharedFile({required this.id, required this.name, required this.size});
+  const SharedFile({
+    required this.id,
+    required this.name,
+    required this.size,
+    this.hasWords = false,
+    this.loadBy,
+    this.isGone = false,
+  });
 
   SharedFile.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      size = json['size'] as int;
+      size = json['size'] as int,
+      hasWords = json['has_words'] as bool? ?? false,
+      loadBy = null,
+      isGone = false;
 
   final String id;
 
@@ -1007,6 +1097,114 @@ class SharedFile {
 
   /// In bytes.
   final int size;
+
+  /// Whether the device of whoever shared it read words in it.
+  final bool hasWords;
+
+  /// When the server deletes it, if this device has to have it before then.
+  final DateTime? loadBy;
+
+  /// Whether nobody can give it to this device any more.
+  final bool isGone;
+}
+
+/// How a person can count.
+enum CounterStep { more, less, undo }
+
+/// A number that the people in a channel count together.
+@immutable
+class Counter {
+  const Counter({
+    required this.id,
+    required this.name,
+    required this.number,
+    this.changedBy,
+    this.changedByName,
+    this.canUndo = false,
+  });
+
+  Counter.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      number = json['number'] as int,
+      changedBy = json['changed_by'] as String?,
+      changedByName = json['changed_by_name'] as String?,
+      canUndo = json['can_undo'] as bool;
+
+  /// The largest [number]. The smallest is 0.
+  static const most = 999999;
+
+  /// How many characters a [name] can have.
+  static const longestName = 40;
+
+  /// How many a channel can have.
+  static const mostInChannel = 20;
+
+  final String id;
+
+  /// As typed by whoever added it, so never trusted.
+  final String name;
+  final int number;
+
+  /// Who changed it last. Null if they deleted their account.
+  final String? changedBy;
+  final String? changedByName;
+
+  /// Whether the last change can still be taken back, by whoever made it.
+  final bool canUndo;
+
+  bool canBeUndoneBy(String userId) => canUndo && changedBy == userId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Counter &&
+      other.id == id &&
+      other.name == name &&
+      other.number == number &&
+      other.changedBy == changedBy &&
+      other.changedByName == changedByName &&
+      other.canUndo == canUndo;
+
+  @override
+  int get hashCode => Object.hash(id, name, number, changedBy, canUndo);
+}
+
+/// Where a counter stands on a stream.
+enum CounterCorner {
+  topLeft('top_left'),
+  topRight('top_right'),
+  bottomLeft('bottom_left'),
+  bottomRight('bottom_right');
+
+  const CounterCorner(this.id);
+
+  /// What the server calls it.
+  final String id;
+}
+
+/// The counter that everyone who watches a stream sees.
+@immutable
+class StreamCounter {
+  const StreamCounter(this.counterId, this.corner);
+
+  StreamCounter.fromJson(Json json)
+    : counterId = json['counter_id'] as String,
+      corner = CounterCorner.values.firstWhere(
+        (corner) => corner.id == json['corner'],
+        orElse: () => CounterCorner.topLeft,
+      );
+
+  final String counterId;
+  final CounterCorner corner;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StreamCounter &&
+      other.counterId == counterId &&
+      other.corner == corner;
+
+  @override
+  int get hashCode => Object.hash(counterId, corner);
 }
 
 /// A picture of a server's own, for messages and reactions there.
@@ -1178,12 +1376,16 @@ class Message {
     this.files = const [],
     this.isStream = false,
     this.streamEndedAt,
+    this.streamCounter,
     this.isPinned = false,
+    this.isSavedCopy = false,
     this.decision,
     this.poll,
     this.freeTimes,
     this.form,
     this.emoji = const {},
+    this.roll,
+    this.previews = const [],
   });
 
   Message.fromJson(Json json)
@@ -1207,6 +1409,18 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      streamCounter = switch (json['stream_counter']) {
+        final Json counter => StreamCounter.fromJson(counter),
+        _ => null,
+      },
+      roll = switch (json['roll']) {
+        final Json roll => DiceRoll.fromJson(
+          roll,
+          id: json['id'] as String,
+          userId: json['author_id'] as String,
+        ),
+        _ => null,
+      },
       emoji = switch (json['emoji']) {
         final Json names => names.cast<String, String>(),
         _ => const {},
@@ -1215,8 +1429,10 @@ class Message {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
+      previews = listOf(json['previews'] ?? const [], LinkPreview.fromJson),
       // An older server has no pins.
       isPinned = json['pinned'] as bool? ?? false,
+      isSavedCopy = json['saved_copy'] as bool? ?? false,
       decision = switch (json['decision']) {
         final Json decision => DecisionMark.fromJson(decision),
         _ => null,
@@ -1266,8 +1482,14 @@ class Message {
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
 
+  /// What the person who streams put on it.
+  final StreamCounter? streamCounter;
+
   /// Whether it is in the list of pins of its channel.
   final bool isPinned;
+
+  /// Whether this is the line that says that its author saves a copy of the channel.
+  final bool isSavedCopy;
 
   /// Null unless someone marked it as what was decided.
   final DecisionMark? decision;
@@ -1287,6 +1509,13 @@ class Message {
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
   final Map<String, String> emoji;
+
+  /// The dice that the server rolled for it. [body] says the same in words.
+  final DiceRoll? roll;
+
+  /// What the author's app found behind links in [body]. Show them through
+  /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
+  final List<LinkPreview> previews;
 
   bool mentions(String userId) => body.contains('<@$userId>');
 
@@ -1313,14 +1542,68 @@ class Message {
       files: files,
       isStream: isStream,
       streamEndedAt: streamEndedAt,
+      streamCounter: streamCounter,
       isPinned: isPinned,
+      isSavedCopy: isSavedCopy,
       decision: decision,
       poll: poll,
       freeTimes: freeTimes,
       form: form,
       emoji: emoji,
+      roll: roll,
+      previews: previews,
     );
   }
+}
+
+/// What a page behind a link says about itself. All of it is what a stranger wrote.
+@immutable
+class LinkPreview {
+  const LinkPreview({
+    required this.id,
+    required this.url,
+    required this.title,
+    this.description = '',
+    this.picture,
+  });
+
+  LinkPreview.fromJson(Json json)
+    : id = json['id'] as String,
+      url = json['url'] as String,
+      title = json['title'] as String,
+      description = json['description'] as String,
+      picture = switch (json['picture']) {
+        {'width': final int width, 'height': final int height}
+            when width > 0 && height > 0 =>
+          (width: width, height: height),
+        _ => null,
+      };
+
+  final String id;
+  final String url;
+  final String title;
+
+  /// Can be empty.
+  final String description;
+
+  /// The size of its picture in pixels, if it has one.
+  final ({int width, int height})? picture;
+}
+
+/// A preview that this app made, for the server.
+@immutable
+class FoundPreview {
+  const FoundPreview({
+    required this.title,
+    this.description = '',
+    this.picture,
+  });
+
+  final String title;
+  final String description;
+
+  /// A small PNG.
+  final Uint8List? picture;
 }
 
 /// A question with answers to choose from. Everyone who can read it sees who chose what.
@@ -1519,15 +1802,82 @@ class DecisionPage {
 }
 
 class MessagePage {
-  const MessagePage(this.messages, {this.hasMore = false});
+  const MessagePage(
+    this.messages, {
+    this.hasMore = false,
+    this.foundInPictures = const {},
+  });
 
   MessagePage.fromJson(Json json)
     : messages = listOf(json['messages'], Message.fromJson),
-      hasMore = json['has_more'] as bool;
+      hasMore = json['has_more'] as bool,
+      foundInPictures = {
+        ...(json['found_in_pictures'] as List? ?? const []).cast<String>(),
+      };
 
   /// Oldest first.
   final List<Message> messages;
   final bool hasMore;
+
+  /// The files whose words a search found.
+  final Set<String> foundInPictures;
+}
+
+/// How much a copy of a channel would hold.
+@immutable
+class CopySize {
+  const CopySize({
+    required this.messages,
+    this.pictures = 0,
+    this.others = 0,
+    this.bytes = 0,
+    this.leftOut = 0,
+    this.leftOutBytes = 0,
+    this.firstSeq,
+    this.lastSeq,
+  });
+
+  CopySize.fromJson(Json json)
+    : messages = json['messages'] as int,
+      pictures = json['pictures'] as int,
+      others = json['others'] as int,
+      bytes = json['bytes'] as int,
+      leftOut = json['left_out'] as int,
+      leftOutBytes = json['left_out_bytes'] as int,
+      firstSeq = json['first_seq'] as int?,
+      lastSeq = json['last_seq'] as int?;
+
+  Json toJson() => {
+    'messages': messages,
+    'pictures': pictures,
+    'others': others,
+    'bytes': bytes,
+    'left_out': leftOut,
+    'left_out_bytes': leftOutBytes,
+    'first_seq': firstSeq,
+    'last_seq': lastSeq,
+  };
+
+  /// About how many bytes the whole copy takes.
+  int get estimate => bytes + messages * 1000;
+
+  /// Those in threads too.
+  final int messages;
+
+  /// Files that call themselves pictures.
+  final int pictures;
+  final int others;
+
+  /// Of all these files.
+  final int bytes;
+
+  /// Files that are too large.
+  final int leftOut;
+  final int leftOutBytes;
+
+  /// The first and last message outside of threads. Null for no messages.
+  final int? firstSeq;
+  final int? lastSeq;
 }
 
 /// A thread that the person follows.

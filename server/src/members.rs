@@ -8,10 +8,11 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
-    game_votes,
+    game_votes, incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
@@ -328,6 +329,8 @@ pub async fn remove_member(
     // While they are still among those who are in.
     players::forget_member(db, server_id, user_id).await?;
     game_votes::forget_member(db, server_id, user_id).await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
         "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
     )
@@ -349,6 +352,7 @@ pub async fn remove_member(
         .execute(&mut *db)
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
+    incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     stats::forget_person(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;

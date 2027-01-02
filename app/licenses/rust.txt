@@ -5074,6 +5074,7 @@ ff
 filetime
 flacenc
 flagset
+flatbuffers
 flate2
 form_urlencoded
 fs4
@@ -5642,6 +5643,7 @@ tract-onnx
 tract-onnx-opl
 tract-pulse
 tract-pulse-opl
+tract-tflite
 tract-transformers
 typeid
 winnow

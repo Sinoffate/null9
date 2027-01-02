@@ -159,6 +159,9 @@ pub async fn set(
     if message.talk.is_some() {
         return Err(Error::Conflict("Messages in the talks of a game club can't be decisions."));
     }
+    if message.kind.is_some() {
+        return Err(Error::Conflict("Only messages that a person wrote can be decisions."));
+    }
     // Read now that nothing can change: the message may have just been deleted.
     let words = tasks::words_of(&mut tx, message_id, channel_id).await?.ok_or(Error::NotFound)?;
     let old: Option<Stored> = sqlx::query_as(

@@ -252,7 +252,9 @@ pub async fn create(
     let is_copied = match body.message_id {
         Some(message_id) => {
             let Some(words) = words_of(&mut tx, message_id, channel_id).await? else {
-                return Err(Error::Conflict("That message is not in this channel any more."));
+                return Err(Error::Conflict(
+                    "That message is not in this channel any more, or no person wrote it.",
+                ));
             };
             // Everyone sees a task, and the talk is closed for some of them.
             if clubs::is_in_talk(&mut tx, message_id).await? {
@@ -333,6 +335,7 @@ pub async fn update(
         && title.is_none()
         && due.is_none()
         && body.done.is_none();
+    access.require_not_over(channel_id)?;
     if !only_hands_back {
         access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
     }
@@ -553,7 +556,7 @@ pub async fn notices(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>
 }
 
 /// Whether someone can see each of these channels, given with their servers.
-async fn which_visible(
+pub async fn which_visible(
     db: &mut PgConnection,
     user_id: Uuid,
     places: &[(Uuid, Uuid)],
@@ -649,7 +652,8 @@ async fn require_can_see(
 }
 
 /// The text of a message, the names of its files and the answers of its poll. `None` if it is
-/// deleted or elsewhere.
+/// deleted or elsewhere, or if no person wrote it: what an AI said is never copied, as it has to
+/// go with what it was given.
 pub async fn words_of(
     db: &mut PgConnection,
     message_id: Uuid,
@@ -658,7 +662,8 @@ pub async fn words_of(
     Ok(sqlx::query_scalar(
         "SELECT ARRAY[m.body] || ARRAY(SELECT name FROM files WHERE message_id = m.id)
              || ARRAY(SELECT text FROM poll_answers WHERE message_id = m.id)
-         FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL",
+         FROM messages m WHERE m.id = $1 AND m.channel_id = $2 AND m.deleted_at IS NULL
+             AND m.kind = 'message'",
     )
     .bind(message_id)
     .bind(channel_id)

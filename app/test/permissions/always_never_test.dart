@@ -32,8 +32,10 @@ const _serverOnly = {
   'view_log',
   'share_themes',
   'remove_themes',
+  'turn_off_banners',
   'use_join_sound',
   'poke',
+  'give_badges',
   'make_events',
 };
 const _seeing = 'See channels and read them';

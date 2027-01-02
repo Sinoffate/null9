@@ -75,8 +75,10 @@ CREATE TABLE club_opens (
 CREATE INDEX ON club_opens (server_id, user_id);
 
 -- The message that starts a talk comes from no person. Its text is made from the part.
+-- Neither does what the server itself writes, which has a kind of its own since 0082.
 ALTER TABLE messages
     ADD COLUMN is_talk boolean NOT NULL DEFAULT false,
     DROP CONSTRAINT only_deleted_messages_lack_an_author,
     ADD CONSTRAINT only_deleted_messages_and_talks_lack_an_author
-        CHECK (author_id IS NOT NULL OR deleted_at IS NOT NULL OR is_talk);
+        CHECK (author_id IS NOT NULL OR deleted_at IS NOT NULL OR is_talk OR kind <> 'message'),
+    ADD CHECK (kind = 'message' OR NOT is_talk);
