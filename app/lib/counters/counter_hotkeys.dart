@@ -7,6 +7,7 @@ import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../permissions/parts.dart' show Muted;
 import '../screens/call_places.dart';
+import 'counter_words.dart';
 import 'kept_counters.dart';
 
 /// Has the person choose keys that count [counter], for this device.
@@ -19,7 +20,7 @@ Future<void> showCounterHotkeys(
 }) async {
   final uses = [
     for (final step in const [CounterStep.more, CounterStep.less])
-      CounterHotkey(counter.id, step, name: counter.name),
+      CounterHotkey(counter.id, step, name: counterName(context, counter)),
   ];
   // Before the first key, because the desktop may ask about it by name.
   kept.keepName(channel.id, counter);
@@ -45,7 +46,7 @@ class _HotkeysWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CallWindow(
-    title: 'Hotkeys for ${counter.name}',
+    title: 'Hotkeys for ${counterName(context, counter)}',
     width: 480,
     actions: [
       FilledButton(

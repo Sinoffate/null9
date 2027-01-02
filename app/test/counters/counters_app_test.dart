@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/counters/counter_row.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/screens/sign_row.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
 import '../interfaces/command_line_test.dart' show run;
 import '../permissions/open_app.dart';
@@ -19,6 +20,15 @@ const deaths = Counter(
   changedByName: 'Mako',
 );
 const wins = Counter(id: 'w', name: 'Wins', number: 12);
+
+/// Anyone who may write can call one this.
+const invite = Counter(
+  id: 'i',
+  name: 'Join null9.example#abc123',
+  number: 3,
+  changedBy: 'mako',
+  changedByName: 'Mako',
+);
 
 const _reader = {'view_channel', 'connect', 'speak'};
 const _writer = {..._reader, 'send_messages'};
@@ -226,6 +236,25 @@ void main() {
       expect(rowOf('Deaths'), findsOneWidget);
       // Pins are only in text channels.
       expect(find.text('Pins'), findsNothing);
+    });
+
+    testDesktop('streamer mode hides an invite in a name', (tester) async {
+      final handle = tester.ensureSemantics();
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      it.api.counterLists['room'] = const [invite];
+      await join(tester);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      expect(rowOf('Join (invite hidden)'), findsOneWidget);
+      expect(find.textContaining('null9.example'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('null9.example')), findsNothing);
+      expect(
+        find.byTooltip('One more: Join null9.example#abc123'),
+        findsNothing,
+      );
+      await openMenu(tester, 'Join (invite hidden)');
+      await tapOn(tester, find.text('Remove…'));
+      expect(find.text('Remove Join (invite hidden)?'), findsOneWidget);
+      handle.dispose();
     });
 
     testDesktop('the menu of a sign stays open', (tester) async {
@@ -481,6 +510,21 @@ void main() {
       await it.open(tester);
       await run(tester, '/count deaths');
       expect(it.api.log, contains('count d more'));
+    });
+
+    testDesktop('/count keeps an invite in a name off a stream', (
+      tester,
+    ) async {
+      StreamerMode.setUse(it.settings, StreamerModeUse.always);
+      it.api.counterLists['netcode'] = const [invite];
+      await it.open(tester);
+      await tester.enterText(find.byType(EditableText).first, '/count ');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('null9.example'), findsNothing);
+      expect(
+        find.textContaining('(invite hidden)', findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testDesktop('/count says so when it has no connection', (tester) async {

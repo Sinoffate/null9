@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../screens/parts.dart' show phoneWidth;
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'counter_words.dart';
 import 'counters_scope.dart';
 
 /// The picture of a stream in [child], with the counter that the person who streams put on
@@ -177,7 +178,7 @@ class CounterChip extends StatelessWidget {
           children: [
             Flexible(
               child: Semantics(
-                label: '${counter.name}, ${counter.number}',
+                label: '${counterName(context, counter)}, ${counter.number}',
                 excludeSemantics: true,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -185,7 +186,7 @@ class CounterChip extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        counter.name,
+                        counterName(context, counter),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: size, color: Colors.white),

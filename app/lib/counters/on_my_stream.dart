@@ -92,7 +92,7 @@ class _StreamWindowState extends State<_StreamWindow> {
       children: places,
     );
     return CallWindow(
-      title: 'Show ${widget.counter.name} on my stream',
+      title: 'Show ${counterName(context, widget.counter)} on my stream',
       close: 'Cancel',
       width: 430,
       actions: [

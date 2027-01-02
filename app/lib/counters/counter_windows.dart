@@ -221,7 +221,7 @@ class _RemoveWindowState extends State<_RemoveWindow> {
 
   @override
   Widget build(BuildContext context) => CallWindow(
-    title: 'Remove ${widget.counter.name}?',
+    title: 'Remove ${counterName(context, widget.counter)}?',
     close: 'Keep it',
     width: 430,
     actions: [

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../api/models.dart';
 import '../state/counters.dart';
 import '../state/settings.dart';
+import '../streamer_mode/streamer_mode.dart';
 
 /// What a text file says about a counter.
 enum CounterFileText {
@@ -17,13 +18,12 @@ enum CounterFileText {
   const CounterFileText(this.title);
   final String title;
 
-  /// What is in the file.
-  String of(Counter counter) => switch (this) {
+  /// What is in the file of a counter that is called [name] there.
+  String of(String name, int number) => switch (this) {
     // A name on two lines would push the number out of sight.
     nameAndNumber =>
-      '${counter.name.replaceAll(RegExp(r'[\s\p{C}]+', unicode: true), ' ')}: '
-          '${counter.number}',
-    number => '${counter.number}',
+      '${name.replaceAll(RegExp(r'[\s\p{C}]+', unicode: true), ' ')}: $number',
+    CounterFileText.number => '$number',
   };
 }
 
@@ -156,12 +156,14 @@ class KeptCounters extends ChangeNotifier {
     required this._counters,
     this._documents = getApplicationDocumentsDirectory,
     this._onGone,
+    this._streamerMode,
   }) {
     for (final one in _settings._countersOf(_accountId)) {
       _kept[one.id] = one;
       if (one.file != null) _counters.show(one.channelId);
     }
     _counters.addListener(_onCounters);
+    _streamerMode?.addListener(_onCounters);
     _onCounters();
   }
 
@@ -172,6 +174,9 @@ class KeptCounters extends ChangeNotifier {
 
   /// Called with the id of a counter that was removed.
   final void Function(String counterId)? _onGone;
+
+  /// Others may see the files, and someone else can change what a counter is called.
+  final StreamerMode? _streamerMode;
 
   final _kept = <String, _Kept>{};
 
@@ -324,7 +329,10 @@ class KeptCounters extends ChangeNotifier {
   }
 
   void _write(Counter counter) {
-    final text = _kept[counter.id]!.file!.text.of(counter);
+    final text = _kept[counter.id]!.file!.text.of(
+      _streamerMode?.safeText(counter.name) ?? counter.name,
+      counter.number,
+    );
     if (_wanted[counter.id] == text && _done[counter.id] == text) return;
     _wanted[counter.id] = text;
     _writing = _writing.then((_) => _writeNow(counter.id));
@@ -363,6 +371,7 @@ class KeptCounters extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _counters.removeListener(_onCounters);
+    _streamerMode?.removeListener(_onCounters);
     for (final one in _kept.values) {
       if (one.file != null) _counters.hide(one.channelId);
     }

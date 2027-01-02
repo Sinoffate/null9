@@ -205,7 +205,10 @@ class CommandPlaces {
     required this.settings,
     required this.normal,
     this.fillIn,
+    this.safeText = _asItIs,
   });
+
+  static String _asItIs(String text) => text;
 
   /// Answers whether they went ahead.
   final Future<bool> Function(Channel channel) join;
@@ -257,6 +260,9 @@ class CommandPlaces {
 
   /// Goes back to the normal view.
   final void Function() normal;
+
+  /// What someone wrote, as it may be on screen now.
+  final String Function(String text) safeText;
 
   /// Opens a form of the channel on screen. Null if it has none.
   final void Function(FormTitle form)? fillIn;
@@ -597,7 +603,7 @@ List<Command> commandsFor(
     }
     try {
       await session.counters.count(counter.id, CounterStep.more);
-      return _did('One more for ${counter.name}.');
+      return _did('One more for ${to.safeText(counter.name)}.');
     } on ApiException catch (error) {
       return _cannot(counterProblem(error, what: 'Not counted'));
     }
@@ -898,10 +904,10 @@ List<Command> commandsFor(
           for (final one in _called(
             typed,
             countable,
-            (one) => one.counter.name,
+            (one) => to.safeText(one.counter.name),
           ))
             Suggestion(
-              '/count ${one.counter.name}',
+              '/count ${to.safeText(one.counter.name)}',
               '${one.counter.number} now, in ${one.channel.name}',
               () => count(one.counter),
             ),

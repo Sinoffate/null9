@@ -74,6 +74,8 @@ For [#582](https://github.com/Sinoffate/null9/issues/582).
   counter, with only its letters and numbers, and keeps that name if the counter is renamed, so
   that OBS still finds it. If the file can't be written, the window says so and why.
 - **Removing** asks first, because it can't be undone. Everyone's hotkeys for it go with it.
+- **In streamer mode** an invite or the server's address in a name is hidden, as in messages. That also
+  holds for the text file and for the corner of a stream.
 
 ### On a stream
 

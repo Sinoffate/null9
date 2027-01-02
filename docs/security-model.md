@@ -942,8 +942,8 @@ for streaming with another program, or turn it off.
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
   and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
-- **In messages and statuses,** the app takes out invites and the address of this server. That is
-  a help and no guarantee: a picture, a file, the title of a stream or an address written in
+- **In messages, statuses and the names of counters,** also in a counter's text file for OBS, the app
+  takes out invites and the address of this server. That is a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
 - **Never hidden:** warnings about encryption, recording and the microphone, and who watches.
   Someone who asks to watch, and a call that the app ended, still make a notification. Those

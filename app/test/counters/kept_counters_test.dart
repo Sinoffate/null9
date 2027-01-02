@@ -6,7 +6,9 @@ import 'package:null9/api/models.dart';
 import 'package:null9/counters/kept_counters.dart';
 import 'package:null9/state/counters.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 
+import '../fake_call_service.dart';
 import '../fake_null9_api.dart';
 import '../fake_settings_store.dart';
 
@@ -143,6 +145,37 @@ void main() {
       expect(read('Deaths.txt'), '5');
     },
   );
+
+  test('streamer mode keeps an invite in the name out of the file', () async {
+    final mode = StreamerMode(
+      settings,
+      FakeCallService(),
+      addressOf: () => 'voice.example.org',
+    );
+    addTearDown(mode.dispose);
+    kept.dispose();
+    kept = KeptCounters(
+      settings,
+      accountId: 'ann',
+      counters: counters,
+      documents: () async => home,
+      streamerMode: mode,
+    );
+    final named = at(4, name: 'voice.example.org#abc123');
+    await kept.startFile('c', named, CounterFileText.nameAndNumber);
+    await settle();
+    counters.apply('c', [named]);
+    await settle();
+    final file = kept.fileOf('d')!.name;
+    expect(read(file), 'voice.example.org#abc123: 4');
+
+    StreamerMode.setUse(settings, StreamerModeUse.always);
+    await settle();
+    expect(read(file), '(invite hidden): 4');
+    counters.apply('c', [at(5, name: 'At voice.example.org')]);
+    await settle();
+    expect(read(file), 'At (address hidden): 5');
+  });
 
   test('forgets a counter that was removed', () async {
     await kept.startFile('c', deaths, CounterFileText.number);

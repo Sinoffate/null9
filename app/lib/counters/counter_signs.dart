@@ -64,7 +64,10 @@ class CounterSigns extends StatelessWidget {
         final widths = [
           for (final counter in counters)
             around(counter) +
-                min(_CounterSign.widestName, _widthOf(context, counter.name)),
+                min(
+                  _CounterSign.widestName,
+                  _widthOf(context, counterName(context, counter)),
+                ),
         ];
         final shown = <double>[];
         var left = box.maxWidth;
@@ -169,13 +172,13 @@ class _CounterSignState extends State<_CounterSign>
     final palette = context.palette;
     return CallSign(
       leading: const Icon(counterIcon, size: 18),
-      name: counter.name,
+      name: counterName(context, counter),
       text: '${counter.number}',
-      label: counterInWords(session, counter),
+      label: counterInWords(context, session, counter),
       action: !_canCount(session, widget.channel)
           ? null
           : IconButton(
-              tooltip: 'One more: ${counter.name}',
+              tooltip: 'One more: ${counterName(context, counter)}',
               style: IconButton.styleFrom(
                 fixedSize: Size.square(_CounterSign._button(context)),
                 minimumSize: Size.zero,

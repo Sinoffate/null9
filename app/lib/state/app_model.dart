@@ -596,6 +596,7 @@ class AppModel extends ChangeNotifier {
       accountId: account.id,
       counters: opened.counters,
       onGone: _dropCounterKeys,
+      streamerMode: streamerMode,
     );
     hotkeys?.isSignedIn = true;
     _settingsSync = SettingsSync(opened, settings);

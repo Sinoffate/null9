@@ -8,6 +8,7 @@ import '../permissions/parts.dart' show Muted;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../theme/palette.dart';
+import 'counter_words.dart';
 import 'kept_counters.dart';
 
 /// Has the person keep the number of [counter] in a text file, for a program such as OBS.
@@ -94,7 +95,9 @@ class _FileWindowState extends State<_FileWindow> {
                   contentPadding: EdgeInsets.zero,
                   value: text,
                   title: Text(text.title),
-                  subtitle: Text(text.of(_counter)),
+                  subtitle: Text(
+                    text.of(counterName(context, _counter), _counter.number),
+                  ),
                 ),
             ],
           ),

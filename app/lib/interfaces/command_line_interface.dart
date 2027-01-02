@@ -12,6 +12,7 @@ import '../screens/call_places.dart';
 import '../message_body/message_controller.dart';
 import '../screens/command_line.dart';
 import '../screens/commands.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../screens/server_dialogs.dart';
 import '../state/line_writer.dart';
 import '../state/settings.dart';
@@ -154,6 +155,7 @@ class _CommandLineViewState extends State<CommandLineView> {
           (final show?, final channel?) => () => show(channel),
           _ => null,
         },
+        safeText: (text) => StreamerScope.safeText(context, text),
         counters: switch (_host.session.channel) {
           final channel?
               when _host.isChannelOpen &&

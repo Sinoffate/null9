@@ -94,7 +94,9 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
     final isPhone = MediaQuery.sizeOf(context).width < phoneWidth;
     final isMore = step == CounterStep.more;
     return IconButton(
-      tooltip: '${isMore ? 'One more' : 'One less'}: ${counter.name}',
+      tooltip:
+          '${isMore ? 'One more' : 'One less'}: '
+          '${counterName(context, counter)}',
       style: IconButton.styleFrom(
         fixedSize: Size.square(isPhone ? 44 : 36),
         minimumSize: Size.zero,
@@ -147,7 +149,8 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
             icon: const Icon(Icons.undo, size: 14),
             label: Text(
               'Undo',
-              semanticsLabel: 'Undo your last change of ${counter.name}',
+              semanticsLabel:
+                  'Undo your last change of ${counterName(context, counter)}',
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.normal,
@@ -189,10 +192,10 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
                 spacing: 2,
                 children: [
                   Semantics(
-                    label: counterInWords(session, counter),
+                    label: counterInWords(context, session, counter),
                     excludeSemantics: true,
                     child: Text(
-                      counter.name,
+                      counterName(context, counter),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -267,7 +270,7 @@ class _CounterRowState extends State<CounterRow> with Counting<CounterRow> {
           row,
     ],
     builder: (context, menu, _) => IconButton(
-      tooltip: 'Options of ${counter.name}',
+      tooltip: 'Options of ${counterName(context, counter)}',
       icon: const Icon(Icons.more_horiz),
       onPressed: () => menu.isOpen ? menu.close() : menu.open(),
     ),
