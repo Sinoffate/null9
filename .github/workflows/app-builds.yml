@@ -45,7 +45,8 @@ jobs:
   # Says which of the jobs below a pull request needs. Releases and test versions need them all.
   changes:
     name: What changed
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       bridge: ${{ steps.compare.outputs.bridge }}
@@ -212,7 +213,8 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed .
           flutter analyze
-          flutter test
+          # By itself it uses only half of the cores.
+          flutter test --concurrency="$(nproc)"
       - name: Test where the window goes
         if: matrix.name == 'Linux'
         run: |
