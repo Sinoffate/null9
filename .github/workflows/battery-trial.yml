@@ -94,15 +94,15 @@ jobs:
           sleep 10
           $adb install built/app-release.apk
 
-      - name: Measure
+      - name: Probe
+        run: |
+          sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" timeout 300 tests/media/.venv/bin/python -u .github/trial/probe.py || true
+          grep -iE "audio|mic|grpc" /tmp/emulator.log | head -40
+      - name: Use the app
         working-directory: tests/battery
         run: |
+          (sleep 75; for i in 1 2 3; do sleep 15; $ANDROID_HOME/platform-tools/adb shell dumpsys audio | grep -iE "rec update|silenced|session:.*source" | tail -6; done) &
           sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound \
             DATABASE_URL='postgres://postgres:trial@%2Ftmp%2Fdb/postgres' \
-            timeout 4000 ../media/.venv/bin/python -u work.py ../../built/app/null9 ../../built/null9-server \
-            --phone "$(hostname -I | cut -d' ' -f1)" --save /tmp/work
-      - if: always()
-        run: |
-          tail -5 /tmp/emulator.log; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d -t 3000 | grep -iE "AndroidRuntime|flutter" | cut -c1-300 | tail -40 || true
-          sudo gzip -c /tmp/work/work.json | base64 -w 0 | fold -w 4000 | sed 's/^/WORK /' || true
-          for one in /tmp/work/*.png; do echo "PICTURE $one"; sudo convert "$one" -resize 360x -quality 70 jpg:- | base64 -w 0 | fold -w 4000 | sed 's/^/SHOT /'; done || true
+            timeout 600 ../media/.venv/bin/python -u work.py ../../built/app/null9 ../../built/null9-server \
+            --phone "$(hostname -I | cut -d' ' -f1)" --scene talking --rounds 2 --seconds 20
