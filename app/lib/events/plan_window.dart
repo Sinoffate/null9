@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/spoilers.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../free_times/free_times.dart';
@@ -94,7 +95,10 @@ class _PlanWindowState extends State<PlanWindow> {
         switch (widget.from) {
           // Everyone reads it, wherever they are.
           final from? => withoutMomentMarks(
-            readMentions(from.times.title, _session.usernameOf),
+            readMentions(
+              withoutSpoilers(from.times.title),
+              _session.usernameOf,
+            ),
           ),
           null => null,
         },

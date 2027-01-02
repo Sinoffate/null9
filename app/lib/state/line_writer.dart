@@ -18,7 +18,7 @@ class LineWriter {
   }
 
   final Session _session;
-  late final text = MessageController(hasMoments: () => _session.triesLater);
+  late final text = MessageController(triesLater: () => _session.triesLater);
   final focus = FocusNode();
   Timeline? _timeline;
   bool _wasCommand = false;

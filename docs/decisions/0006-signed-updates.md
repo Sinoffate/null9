@@ -27,7 +27,8 @@ A release has two extra files: `null9-update.json` and its
   "files": [
     { "system": "windows-x64", "name": "null9-windows-x64.exe", "size": 1, "sha256": "…" },
     { "system": "linux-x64", "name": "null9-linux-x64.tar.gz", "size": 1, "sha256": "…" },
-    { "system": "android", "name": "null9-android.apk", "size": 1, "sha256": "…" }
+    { "system": "android", "name": "null9-android.apk", "size": 1, "sha256": "…" },
+    { "system": "android-arm64", "name": "null9-android-arm64.apk", "size": 1, "sha256": "…" }
   ]
 }
 ```
@@ -38,6 +39,11 @@ author of minisign), through the Rust library that [call keys](0002-call-keys-wi
 also need. Support for old-style signatures (`allow_legacy`) is off. We write no
 cryptography. The hashes GitHub shows do not count, because whoever
 can change a release can change those too.
+
+The last entry is the same Android app with only what the processor of nearly every phone needs, a
+third as large. It is made from the large file without building again, so both hold the same code
+and have the same version. Such a phone takes the large file only if the signed list does not name
+the small one at all. If that entry or its file is wrong, the app stops, and never tries the other.
 
 ### What the app does
 
@@ -121,7 +127,7 @@ The project owner holds these offline. GitHub never has them:
    - List all those pull requests. If the version holds other update keys than the last
      one, say so, check them against the owner's own copies, and ask separately.
    - Ask for the key's password.
-   - Sign the Android file, which changes it.
+   - Sign both Android files, which changes them.
    - Take every size and hash, write the list, and sign it.
 4. The owner uploads the results and publishes the release.
 

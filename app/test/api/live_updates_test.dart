@@ -174,6 +174,9 @@ void main() {
       'boards': {
         'c': {'id': 'b1', 'name': 'Raid plan'},
       },
+      'lines': {
+        'c': {'text': 'Last round', 'user_id': 'ben'},
+      },
       'timers': {
         'c': {
           'by': 'ben',
@@ -193,6 +196,9 @@ void main() {
     });
     expect((updates.last as LivePresence).boards, {
       'c': (id: 'b1', name: 'Raid plan'),
+    });
+    expect((updates.last as LivePresence).lines, {
+      'c': (text: 'Last round', userId: 'ben'),
     });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);

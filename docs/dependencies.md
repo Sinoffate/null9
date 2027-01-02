@@ -75,6 +75,8 @@ would warn us.
 | DotGothic16 and Zen Old Mincho | From the npm packages @fontsource/dotgothic16 6.0.1 and @fontsource/zen-old-mincho 6.0.1 | SIL OFL 1.1 | Not applicable | The letters of the power lines. `scripts/interface_fonts.py` checks the hashes of the packages and makes our files. Only European letters, 124 KB in place of 7.6 MB with the Japanese ones, which their licences allow under the same names. Read only when that interface is chosen |
 | Chakra Petch | From the npm package `@fontsource/chakra-petch` 6.0.2 | SIL OFL 1.1 | Not applicable | The letters of the starship bridge. The licence reserves no font name. The same script checks the hash of the package and makes our file, 51 KB. Read only when that interface is chosen |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
+| WebView2 SDK | 1.0.4443.33, from NuGet | BSD 3-Clause | Not in a database we could reach | Opens the WebView2 that Windows brings, for [YouTube's player](../app/native/youtube/README.md). The build checks its hash. Only its small loader is in the app. WebView2 itself is not shipped, and Windows updates it |
+| WebKitGTK | 4.1, the system's own | LGPL 2.1 and BSD 2-Clause | The system updates it | Shows YouTube's player under Linux. Not shipped: a small library of ours loads it only where it is installed, and only when someone watches |
 | Grenze and Grenze Gotisch | From Google Fonts, 2026-12-30 | SIL OFL 1.1, no reserved name | Not applicable | The lettering of the [Grim Engine](design/main-screens.md#the-grim-engine), 120 KB for both. Only the letters of European languages and the weights it uses. Loaded once someone opens it. `scripts/interface_fonts.py` checks the hash of the originals and makes our files |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | libfido2 | The system's own, `libfido2.so.1` | BSD 2-Clause | Not in a database we could reach | Talks to security keys under Linux. By Yubico, for keys of any maker. Not shipped: it is loaded only where it is installed. OpenSSH brings it to Ubuntu |
@@ -154,8 +156,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again),
   adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share), and hands the
   sound of a track to a [recording](call-keys.md#recording-a-call). On Windows
-  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
-  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  it also handles [HDR screens](../app/native/hdr_share/README.md), keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call), and
+  [shows video with the graphics card](../app/native/hw_show/README.md). The builds stop
   when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent, sound has keys of its own, only Opus is offered for it, and all its packets have

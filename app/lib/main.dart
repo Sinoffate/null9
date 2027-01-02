@@ -31,6 +31,7 @@ import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
+import 'debug_log/card_pictures.dart';
 import 'debug_log/debug_log.dart';
 import 'debug_log/log_entry.dart';
 import 'direct/direct_storage.dart';
@@ -99,6 +100,13 @@ Future<void> main(List<String> arguments) async {
       ], await rootBundle.loadString('fonts/$file.txt'));
     }
   });
+  if (defaultTargetPlatform == TargetPlatform.windows) {
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks([
+        'WebView2',
+      ], await rootBundle.loadString('youtube/WebView2-LICENSE.txt'));
+    });
+  }
   SceneFont.registerLicences();
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
@@ -122,6 +130,7 @@ Future<void> main(List<String> arguments) async {
     isGamingMode: isSteamGamingMode(),
   );
   CardDecoding.here?.follow(settings);
+  CardPictures.here?.follow(debugLog);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
   await frame?.follow(
@@ -241,6 +250,7 @@ Future<void> main(List<String> arguments) async {
     connectBoard: connectBoard,
     connectGuest: connectGuest,
     guestStore: SystemSecret.guest(settings),
+    sectionDrafts: SystemSecret.sectionDrafts(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,

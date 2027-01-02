@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../games_in_common/games_in_common_view.dart';
+import '../ai/ai_signs.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../away/away_question.dart';
@@ -16,6 +17,7 @@ import '../api/null9_api.dart';
 import '../big_screen/big_parts.dart';
 import '../big_screen/big_screen.dart';
 import '../big_screen/pick.dart';
+import '../big_screen/big_watch.dart' show isPlaying;
 import '../call/card_decoding.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
@@ -34,6 +36,8 @@ import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
 import '../direct/own_devices.dart';
 import '../events/event_page.dart';
+import '../game_shelf/games_page.dart';
+import '../game_shelf/shelves.dart' show GamesTab, ShelfPlace;
 import '../events/event_parts.dart';
 import '../events/events_view.dart';
 import '../events/planned_event.dart';
@@ -48,6 +52,9 @@ import '../guests/other_call.dart';
 import '../headset/headset_buttons.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
+import '../incidents/incident.dart';
+import '../incidents/incident_card.dart';
+import '../incidents/incidents_scope.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/interface_frame.dart';
 import '../interfaces/interface_host.dart';
@@ -121,6 +128,7 @@ import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
 import '../ui/phone_sheet.dart';
 import '../ui/tray.dart';
+import '../ui/tv.dart';
 import '../call/cameras.dart';
 import '../cameras/camera_choices.dart';
 import '../cameras/camera_signs.dart';
@@ -130,6 +138,8 @@ import '../type_to_talk/type_to_talk.dart';
 import '../type_to_talk/type_to_talk_card.dart';
 import '../voice_messages/voice_player.dart';
 import '../voice_messages/voice_message_scope.dart';
+import '../welcome/daily_message.dart';
+import '../welcome/server_menu.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import '../guests/guest_mark.dart';
@@ -156,6 +166,7 @@ import 'kept_here.dart';
 import 'pins_view.dart';
 import '../decisions/decisions_scope.dart';
 import '../decisions/decisions_view.dart';
+import '../watch_together/start_video.dart';
 import 'priority_parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
@@ -259,6 +270,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Session get _session => widget.session;
   Watching get _watching => _session.calls.watching;
+
+  var _keepsOn = false;
+
+  /// A TV stays on for a stream, in every view. A call alone lets it go dark, because nobody
+  /// looks at it.
+  void _keepScreenOn() {
+    final settings = widget.settings;
+    if (!settings.isTv || !settings.triesLater) return;
+    final isOn = _watching.state.value.watched.any(isPlaying);
+    if (isOn == _keepsOn) return;
+    _keepsOn = isOn;
+    unawaited(keepScreenOn(isOn));
+  }
+
   Hotkeys? get _hotkeys => widget.app.hotkeys;
   late final Starter _starter = widget.app.starter;
 
@@ -283,6 +308,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<SignNews> _fromSigns;
   late final StreamSubscription<LiveUpdate> _fromReports;
   late final StreamSubscription<GivenTask> _fromTasks;
+  late final StreamSubscription<ToldIncident> _fromIncidents;
   late final StreamSubscription<TimerNews> _fromTimer;
   late final StreamSubscription<KnockNews> _fromKnocks;
   late final StreamSubscription<String> _toChannels;
@@ -373,6 +399,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The tab that was used last in each channel.
   final Map<String, KeptTab> _keptTabs = {};
 
+  /// The channels whose timeline someone closed. It is open at first, where there is room.
+  final Set<String> _closedTimelines = {};
+
   /// The decision that someone went to.
   DecisionSpot? _decision;
 
@@ -432,6 +461,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       _normally(() => _openGiven(task));
     });
+    _fromIncidents = widget.notifications.openedIncidents.listen((one) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _normally(() => _openIncident(one));
+    });
     _fromPokes = _session.pokes.listen(_onPoke);
     _fromReports = _session.reportUpdates.listen(_onReport);
     widget.notifications.liveNews.addListener(_onLiveNews);
@@ -448,6 +482,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
+    _keepScreenOn();
     _watching.terminals.addListener(_onTerminals);
     _volumes = CallVolumes(
       _session.calls,
@@ -521,7 +556,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
-    _programs?.runner = _runner = CommandRunner(_session, _board);
+    _programs?.runner = _runner = CommandRunner(
+      _session,
+      _board,
+      widget.settings,
+    );
     _fromPrograms = _programs?.deeds.listen(_onDeed);
     _voicePlayer = VoicePlayer(
       calls: _session.calls,
@@ -687,8 +726,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onDeed(ProgramDeed deed) {
     final words = deedInWords(deed, hidesName: widget.app.streamerMode.isOn);
     _say(words);
-    // The panel is gone with the call.
-    if (deed.command != Command.leave || !mounted) return;
+    // The panel is gone with the call, or there was none beside a stream.
+    if (_session.callChannel != null && deed.command != Command.leave) return;
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
   }
 
@@ -1008,6 +1048,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     widget.settings.removeListener(_onSettings);
     _session.removeListener(_onTeams);
     _watching.state.removeListener(_onWatching);
+    if (_keepsOn) unawaited(keepScreenOn(false));
     _watching.terminals.removeListener(_onTerminals);
     _sheet.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
@@ -1030,6 +1071,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromTurns.cancel());
     unawaited(_fromReports.cancel());
     unawaited(_fromTasks.cancel());
+    unawaited(_fromIncidents.cancel());
     widget.notifications.liveNews.removeListener(_onLiveNews);
     unawaited(_fromSigns.cancel());
     unawaited(_fromTimer.cancel());
@@ -1155,7 +1197,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onSettings() {
     _watchScreenshotKey();
     _session.lookForEvents();
-    if (_pane == _Pane.events && !_session.hasEventsPage) {
+    if (_pane == _Pane.events && !_session.hasEventsPage ||
+        _pane == _Pane.games && _session.gamesPage == null) {
       setState(() => _pane = _Pane.channel);
     }
     // The switch for it can change at any time.
@@ -1170,6 +1213,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The last share is closed, so there is something else to look at again.
   void _onWatching() {
     if (_session.isCallElsewhere) return;
+    _keepScreenOn();
     final hasSome = _watching.state.value.watched.isNotEmpty;
     if (_pane == _Pane.watching) {
       setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);
@@ -1208,6 +1252,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   static const _worksWithoutCall = <HotkeyUse>{
+    // For a stream of this session, which needs no call.
+    HotkeyAction.cover,
     HotkeyAction.skipMessage,
     HotkeyAction.readAloud,
     HotkeyAction.nextChannel,
@@ -1261,6 +1307,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (call.share case final share?) {
           unawaited(_pick(share));
         }
+      case HotkeyAction.cover:
+        unawaited(call.toggleCover?.call());
       case HotkeyAction.camera:
         if (call.stopCamera case final stop?) {
           unawaited(stop());
@@ -1339,7 +1387,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The list of channels is not there, and changes in progress would be lost.
     if (_pane == _Pane.settings || _pane == _Pane.server) return;
     final channels = [
-      for (final section in channelSections(server)) ...section.channels,
+      for (final section in channelSections(_session, server))
+        ...section.channels,
     ];
     if (channels.isEmpty) return;
     final open = channels.indexWhere(
@@ -1464,6 +1513,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<KeptTab> _tabsOf(Channel channel) => channel.kind == ChannelKind.voice
       ? [if (_keptBoards.of(channel.id).isNotEmpty) KeptTab.boards]
       : [
+          if (_session.incidentOf(channel) != null) KeptTab.timeline,
           if (_hasPins) KeptTab.pins,
           // It stays while it is open, although the last one was taken off.
           if (_session.showsDecisions &&
@@ -1484,12 +1534,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _hasTasks(Channel channel) =>
       _session.tasks.of(channel.id)?.isUsed ?? false;
 
+  /// The timeline of what is broken stands beside its channel until someone closes it.
+  ({String channelId, Timeline? covers})? get _openTimeline {
+    final channel = _session.channel;
+    if (channel == null ||
+        !_session.hasRoomForThread ||
+        _isTableShown ||
+        _closedTimelines.contains(channel.id)) {
+      return null;
+    }
+    final incident = _session.incidentOf(channel);
+    return incident == null || incident.isOver
+        ? null
+        : (channelId: channel.id, covers: null);
+  }
+
   /// The channel whose pins, decisions, tasks or files are on screen. A thread that was opened after
   /// them comes first.
   Channel? get _pinsChannel {
-    final pins = _pins;
-    if (pins == null || _pane != _Pane.channel) return null;
+    if (_pane != _Pane.channel) return null;
     final thread = _session.thread;
+    final pins = _pins ?? (thread == null ? _openTimeline : null);
+    if (pins == null) return null;
     if (thread != null && thread != pins.covers) return null;
     return [
       ?_session.channel,
@@ -1502,6 +1568,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _session.thread != null || _pinsChannel != null || _isTableShown;
 
   void _closePins() => setState(() {
+    if (_pinsChannel?.id case final id?) _closedTimelines.add(id);
     _pins = null;
     _isKeptWide = false;
   });
@@ -1522,8 +1589,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (channel.kind == ChannelKind.voice) unawaited(_keptBoards.load());
     _task = null;
     _isTableOpen = false;
+    _closedTimelines.remove(channel.id);
     _pins = (channelId: channel.id, covers: _session.thread);
   });
+
+  void _showTimeline(Channel channel) {
+    if (![_session.channel?.id, _beside.channel?.id].contains(channel.id)) {
+      _open(channel);
+    }
+    _showKept(channel, tab: KeptTab.timeline);
+  }
 
   void _showPins(Channel channel) => _showKept(channel, tab: KeptTab.pins);
 
@@ -1546,6 +1621,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!_session.goToChannel(task.channelId)) return;
     _showChannel();
     _showTasks(_session.channel!, taskId: task.id);
+  }
+
+  /// Shows the channel for something that broke, on whichever server it is.
+  void _openIncident(ToldIncident incident) {
+    widget.notifications.incidentNews?.opened(incident.id);
+    if (_session.goToChannel(incident.channelId)) _showChannel();
+  }
+
+  /// The call about something that broke, if this person can join it.
+  Channel? _callAbout(ToldIncident incident) {
+    final text = _session.loadedChannel(incident.channelId);
+    final id = text?.incident?.voiceChannelId;
+    final voice = id == null ? null : _session.loadedChannel(id);
+    return voice != null && _session.mayTalkIn(voice) ? voice : null;
+  }
+
+  /// Joins the call, and shows the channel where people write about it.
+  Future<void> _joinIncident(ToldIncident incident) async {
+    final voice = _callAbout(incident);
+    if (voice == null) return;
+    if (voice.id != _session.callChannel?.id &&
+        !await joinCall(context, _session, voice)) {
+      return;
+    }
+    if (mounted) _normally(() => _openIncident(incident));
   }
 
   void _showTask(String? taskId) => setState(() => _task = taskId);
@@ -1681,7 +1781,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _findGame(Iterable<String> people) => setState(() {
     _pane = _Pane.games;
     _players = [...people];
+    _session.shelves.tab = GamesTab.inCommon;
   });
+
+  /// Shows the page "Games", with [gameId] open on the shelf if there is one.
+  void _showGames([String? gameId, String? sectionId]) {
+    // The line for the page also leads back from a game to the list.
+    if (gameId == null && _isGameOpen) {
+      return unawaited(_session.shelves.back(_session.serverId!));
+    }
+    setState(() {
+      _pane = _Pane.games;
+      _players = [
+        if (_session.callChannel case final channel?)
+          ..._session.callers(channel.id).keys,
+      ];
+    });
+    if (gameId == null) return;
+    _session.shelves.open(
+      _session.serverId!,
+      ShelfPlace(gameId, sectionId: sectionId),
+    );
+  }
+
+  /// Whether a game is open on the page "Games", which then has a way back to the list.
+  bool get _isGameOpen =>
+      _pane == _Pane.games &&
+      _session.serverId != null &&
+      _session.shelves.openOn(_session.serverId) != null &&
+      _session.gamesTab == GamesTab.shelf;
 
   /// Whom the page of games in common starts with.
   List<String> _players = const [];
@@ -1844,6 +1972,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _watchStream(Message stream) {
+    if (stream.isVideo) {
+      if (_session.videos.watchedId != stream.id) {
+        _session.videos.watch(stream.id);
+      }
+      return;
+    }
     final share = watchedStream(_session, stream.id);
     if (share == null || share.phase == WatchPhase.ended) {
       _watching.watch(stream.channelId, stream.authorId, streamId: stream.id);
@@ -1900,6 +2034,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         )
       : const SizedBox.shrink();
+
+  /// Nothing while this person can't start one.
+  Widget _videoButton() {
+    final channels = channelsForVideos(_session);
+    return channels.isEmpty
+        ? const SizedBox.shrink()
+        : Builder(
+            builder: (context) => OutlinedButton.icon(
+              onPressed: () async {
+                final video = await showStartVideo(
+                  context,
+                  _session,
+                  channels: channels,
+                  first: _session.callChannel,
+                );
+                if (video != null && mounted) _openStream(video);
+              },
+              icon: const Icon(Icons.ondemand_video, size: 20),
+              label: const Text('Watch a video'),
+            ),
+          );
+  }
 
   Future<void> _startStream([PlannedEvent? plan]) async {
     final stream = await startStream(
@@ -2085,6 +2241,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bool isTyping = false,
     bool isLow = false,
     bool isCallOpen = true,
+    bool isCallPageOpen = false,
     bool isStreamOpen = false,
     bool hasButtons = true,
     bool hasActivities = true,
@@ -2108,6 +2265,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isTyping: isTyping,
       isLow: isLow,
       isCallOpen: isCallOpen,
+      isCallPageOpen: isCallPageOpen,
       isStreamOpen: isStreamOpen,
       hasButtons: hasButtons,
       hasActivities: hasActivities,
@@ -2154,7 +2312,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _normally(() => open(() => _openStream(stream)));
         }
       },
-      child: child,
+      child: IncidentsScope(
+        show: (channel) => _normally(() => open(() => _showTimeline(channel))),
+        open: (channel) => _normally(() => open(() => _open(channel))),
+        child: child,
+      ),
     );
   }
 
@@ -2305,6 +2467,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showStreams();
     } else if (_shownEventId != null) {
       _showEvents();
+    } else if (_isGameOpen) {
+      unawaited(_session.shelves.back(_session.serverId!));
     } else if (_shownTournament case final _? when _pane == _Pane.events) {
       _session.tournaments.close(_session.serverId!);
     } else if (_pane != _Pane.channel) {
@@ -2438,6 +2602,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onOpen: (task) => _normally(() => _openGiven(task)),
           ),
         ),
+      if (widget.notifications.incidentNews case final news?)
+        closing(
+          IncidentCard(
+            news: news,
+            onOpen: (one) => _normally(() => _openIncident(one)),
+            onJoin: (one) => unawaited(_joinIncident(one)),
+            mayJoin: (one) => _callAbout(one) != null,
+          ),
+        ),
       closing(MovedAwayNote(session: _session)),
       closing(TeamNotes(session: _session)),
       closing(ViewerQuestion(session: _session)),
@@ -2531,7 +2704,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// An edge bar shows the call only when asked, so [hasSleepNews] opens it for that.
-  Widget _notices({bool hasSleepNews = false}) => ListenableBuilder(
+  /// With [hasDaily], it has the message of the day too, where no channel can show it.
+  Widget _notices({
+    bool hasSleepNews = false,
+    bool hasDaily = false,
+  }) => ListenableBuilder(
     listenable: Listenable.merge([_noticeNews, if (hasSleepNews) _sleepTimer]),
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
@@ -2559,6 +2736,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 offers: _offers,
                 onOpen: _openOffer,
               ),
+              if (hasDaily) DailyMessageCard(session: _session),
             ],
           ),
         ),
@@ -2569,6 +2747,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _channelView({
     required bool isPhone,
     bool hasRoomBeside = false,
+    bool hasDaily = false,
     LineWriter? writer,
   }) {
     final session = _session;
@@ -2610,6 +2789,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       server,
       channel,
       isPhone: isPhone,
+      hasDaily: hasDaily,
       writer: writer,
       actions: [
         if (hasRoomBeside) BesideButton(session: session, beside: _beside),
@@ -2622,6 +2802,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ServerDetails server,
     Channel channel, {
     bool isPhone = false,
+    bool hasDaily = false,
     VoidCallback? onClose,
     List<Widget> actions = const [],
     LineWriter? writer,
@@ -2641,8 +2822,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         PageHeader(
           title: channel.name,
-          detail: hasTopic ? channel.topic : '',
+          // The line of something that broke is its topic too, in case the name is cut.
+          detail: hasTopic && channel.topic != channel.name
+              ? channel.topic
+              : '',
           sign: slowModeSign(session, channel, onPressed: openSettings),
+          beside: switch (session.aiIn(channel)) {
+            final ai? => AiSign(ai: ai, channel: channel),
+            null => null,
+          },
           onBack: isPhone ? _back : null,
           onClose: onClose,
           closeTooltip: 'Close ${channel.name}',
@@ -2687,6 +2875,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
+        if (hasDaily) DailyMessageCard(session: session),
         Expanded(
           child: channel.kind == ChannelKind.voice
               ? _withDice(
@@ -2956,6 +3145,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onClose: isPhone ? null : _closePane,
       );
     }
+    if (_pane == _Pane.games && _session.server != null) {
+      return GamesPage(
+        key: ValueKey(_session.serverId),
+        session: _session,
+        inCommon: GamesInCommonView(
+          // Other people make it start again.
+          key: ValueKey(_players),
+          session: _session,
+          settings: widget.settings,
+          people: _players,
+        ),
+        hasWideHeader: _hasWideHeader,
+        onBack: isPhone ? _back : null,
+        onClose: isPhone ? null : _closePane,
+      );
+    }
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
@@ -2972,7 +3177,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Watch or stream without joining voice',
         StreamsView(
           session: _session,
-          start: _hasWideHeader ? null : _startButton(),
+          start: _hasWideHeader
+              ? null
+              : Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [_videoButton(), _startButton()],
+                ),
           onOpen: _openStream,
           onWatch: (stream) {
             _watchStream(stream);
@@ -2999,17 +3210,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Threads',
         'in $name',
         ThreadsView(session: _session, onOpen: _openThread),
-      ),
-      _Pane.games => (
-        'Games in common',
-        'in $name',
-        GamesInCommonView(
-          // Other people make it start again.
-          key: ValueKey((_session.serverId, _players)),
-          session: _session,
-          settings: widget.settings,
-          people: _players,
-        ),
       ),
       _Pane.events when eventId != null => (
         'Event',
@@ -3051,6 +3251,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           words: _searchWords,
           onJump: widget.settings.triesLater ? _openSwitcher : null,
           jumpKey: _switcherKey,
+          onOpenSection: (section) => _showGames(section.gameId, section.id),
           onOpenChat: (chat, message) => _openChat(chat, target: message.id),
         ),
       ),
@@ -3082,6 +3283,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),
               const SizedBox(width: 10),
+              if (channelsForVideos(_session).isNotEmpty) ...[
+                _videoButton(),
+                const SizedBox(width: 10),
+              ],
               _startButton(),
             ],
             if (event != null)
@@ -3159,6 +3364,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasGames:
                               _session.games != null || _session.hasMyGames,
                           hasCardDecoding: CardDecoding.here != null,
+                          hasPauseCard:
+                              widget.settings.triesLater &&
+                              canShare(_session.calls, widget.settings),
                           hasTray: Tray.here != null,
                           hasStart: _session.triesLater,
                           hasDirect: _hasDirect,
@@ -3204,17 +3412,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
+    final isCallOpen =
+        !isList &&
+        _pane == _Pane.channel &&
+        !hasSide &&
+        _session.channel?.id == _session.callChannel?.id;
     final callBar = _callBar(
       isPhone: true,
       isTyping: _isKeyboardOpen,
       isLow: MediaQuery.sizeOf(context).height < 480,
       hasButtons: !hasStrip,
       isStreamOpen: !isList && _shownStream != null,
-      isCallOpen:
-          !isList &&
-          _pane == _Pane.channel &&
-          !hasSide &&
-          _session.channel?.id == _session.callChannel?.id,
+      isCallOpen: isCallOpen,
+      isCallPageOpen: isCallOpen,
     );
     return ListenableBuilder(
       listenable: _sheet,
@@ -3248,6 +3458,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onSettings: () => _openSettings(isPhone: true),
                 onStreamerMode: () => _showSettings(streamerPage),
                 onSearch: () => _search(isQuick: true),
+                onServerSettings: () => _openServerSettings(isPhone: true),
                 isPhone: true,
               ),
             )
@@ -3301,7 +3512,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           )
                                         : box.maxHeight,
                                   ),
-                                  child: _notices(),
+                                  child: _notices(hasDaily: isList),
                                 ),
                                 Expanded(
                                   // The other pages have the look of the app's theme already.
@@ -3481,6 +3692,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.events => _showEvents(),
+        InterfacePage.games => _showGames(),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),
         InterfacePage.serverSettings => _openServerSettings(isPhone: isPhone),
@@ -3536,7 +3748,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : () => widget.settings.interface = null,
         onDirect: _hasDirect ? _openAllChats : null,
       ),
-      notices: _notices(hasSleepNews: interface.isEdgeBar && !isPhone),
+      notices: _notices(
+        hasSleepNews: interface.isEdgeBar && !isPhone,
+        hasDaily: !isPhone && !interface.isEdgeBar && !interface.isBigScreen,
+      ),
       noticeList: () => _noticeList(
         hasSleepNews: interface.isBigScreen || interface.isEdgeBar,
       ),
@@ -3603,10 +3818,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isInStreams: _pane == _Pane.streams || _shownStream != null,
       onRequests: _canRequest ? () => _show(_Pane.requests) : null,
       isInRequests: _pane == _Pane.requests,
-      onGames: () => _findGame(switch (_session.callChannel) {
-        final channel? => _session.callers(channel.id).keys,
-        null => const [],
-      }),
+      onGames: _showGames,
       onFindGame: (channel) => _findGame(_session.callers(channel.id).keys),
       isInGames: _pane == _Pane.games,
       onSettings: () => _openServerSettings(isPhone: isPhone),
@@ -3672,6 +3884,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasWhispers: _whispers != null,
                       hasGames: _session.games != null || _session.hasMyGames,
                       hasCardDecoding: CardDecoding.here != null,
+                      hasPauseCard:
+                          widget.settings.triesLater &&
+                          canShare(_session.calls, widget.settings),
                       hasTray: Tray.here != null,
                       hasStart: _session.triesLater,
                       hasDirect: _hasDirect,
@@ -3686,7 +3901,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : _channels(hasRoomBeside: hasRoomBeside),
             ),
             // The page of the call has a button for them.
-            _callBar(hasActivities: false),
+            _callBar(
+              hasActivities: false,
+              isCallPageOpen:
+                  pane == null &&
+                  (!hasSide || isSideBeside) &&
+                  _session.channel?.id == _session.callChannel?.id,
+            ),
           ],
         ),
       ),
@@ -3708,6 +3929,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             : _channelView(
                                 isPhone: false,
                                 hasRoomBeside: hasRoomBeside,
+                                hasDaily: true,
                               )),
                   ),
                   if (beside != null)
@@ -3743,6 +3965,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSearch: () => _search(isQuick: false),
           // The button looks for messages, and the key for places.
           switcherKey: _switcherKey,
+          onServerSettings: () => _openServerSettings(isPhone: false),
           onServer: _closePane,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
@@ -3885,6 +4108,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               open: _openServer,
               openMessage: _openMessage,
               openShortCommands: () => _showSettings(shortCommandsPage),
+              openOwnDays: () => _showSettings(profilePage),
               child: TasksScope(
                 show: _showTasks,
                 child: PinsScope(
@@ -4068,6 +4292,7 @@ class _TopBar extends StatelessWidget {
     required this.onStreamerMode,
     required this.onSearch,
     this.switcherKey,
+    required this.onServerSettings,
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
@@ -4082,6 +4307,7 @@ class _TopBar extends StatelessWidget {
   /// Opens the page about streamer mode.
   final VoidCallback onStreamerMode;
   final VoidCallback onSearch;
+  final VoidCallback onServerSettings;
 
   /// The key that opens the quick switcher. Null for people who don't have it.
   final String? switcherKey;
@@ -4127,6 +4353,14 @@ class _TopBar extends StatelessWidget {
                               '${hasUnread ? ', unread' : ''}',
                           isOpen: isOpen,
                           hasUnread: hasUnread,
+                          menu: isOpen
+                              ? serverMenu(
+                                  context,
+                                  session,
+                                  onSettings: onServerSettings,
+                                )
+                              : const [],
+                          menuButton: isPhone ? 'Menu of ${server.name}' : null,
                           onTap: () {
                             session.selectServer(server.id);
                             onServer?.call();

@@ -25,6 +25,7 @@ import 'cameras.dart';
 import 'check_microphone.dart';
 import 'check_room.dart';
 import 'card_encoders.dart';
+import 'cover.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
@@ -245,6 +246,9 @@ class LiveKitCallService implements CallService {
   bool get _isPhoneBusy => !(_way?.isOver ?? true);
   PhoneMicrophone _afterPhone = PhoneMicrophone.asItWas;
   bool _isShareHeld = false;
+
+  /// What viewers should see instead of what this person shares.
+  Cover? _cover;
   Timer? _openAgain;
 
   MicrophoneProblem? _problem;
@@ -1732,6 +1736,7 @@ class LiveKitCallService implements CallService {
       throw const CallException('You are streaming already. Stop that first.');
     }
     _isShareHeld = false;
+    _cover = null;
     _shareFrameRate = frameRate;
     _shareWidth = width;
     _shareHeight = height;
@@ -1827,7 +1832,11 @@ class LiveKitCallService implements CallService {
       room: room,
       connections: _connections!,
       encryption: _encryption!,
-      maySend: () => _maySendShareSound && own == _ownShare && own.maySendSound,
+      maySend: () =>
+          _maySendShareSound &&
+          own == _ownShare &&
+          own.maySendSound &&
+          (_cover?.keepsSound ?? true),
       hasBuiltInNoiseRemoval: () =>
           _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
       onChanged: () {
@@ -1917,7 +1926,29 @@ class LiveKitCallService implements CallService {
 
   /// Without keys of their own, such as in a test call, shares use those of the call.
   bool get _maySendShare =>
-      !_isPhoneBusy && !_isShareHeld && (_ownShare?.maySend ?? _keys == null);
+      !_isSharePaused && (_ownShare?.maySend ?? _keys == null);
+
+  /// Whether what the kit captures has to stay here.
+  bool get _isSharePaused => _isPhoneBusy || _isShareHeld || _cover != null;
+
+  @override
+  void cover(Cover? cover) {
+    final separate = _separateShare;
+    if (separate == null
+        ? _share == null
+        : separate.isStream || separate.height == null) {
+      return;
+    }
+    _cover = cover;
+    separate?.cover(cover);
+    _refresh();
+  }
+
+  Covering get _covering => switch ((_cover, _separateShare, _share)) {
+    (null, _, _) || (_, null, null) => Covering.off,
+    (_, final separate?, _) => separate.covering,
+    _ => Covering.stopped,
+  };
 
   /// The keys of what we share or watch have changed.
   void _onShareKeys() {
@@ -1994,6 +2025,7 @@ class LiveKitCallService implements CallService {
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return false;
+    _cover = null;
     _shareNotice = null;
     _streamHadSound = _maySendShareSound;
     try {
@@ -2095,6 +2127,7 @@ class LiveKitCallService implements CallService {
     sourceHeight: share.height,
     height: _shareLines(share.size),
     mostKbps: _shareKbps,
+    format: share.sentAs,
   );
 
   PartLimits _partLimits(SeparateShare share) {
@@ -2919,6 +2952,8 @@ class LiveKitCallService implements CallService {
     _sounds?.check();
     _record();
     _shareSound?.check();
+    // After the picture has stopped, because its viewers hear of it.
+    _share?.isPaused = _isSharePaused;
     final phase =
         _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
         ? CallPhase.reconnecting
@@ -3024,6 +3059,7 @@ class LiveKitCallService implements CallService {
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,
       shareFormat: _separateShare?.format,
+      covering: _covering,
       heardByViewers: {
         for (final person in room.remoteParticipants.values)
           ?speakerToViewers(person.identity),

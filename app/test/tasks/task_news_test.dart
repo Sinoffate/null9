@@ -275,7 +275,7 @@ void main() {
   });
 
   test('only the newest told tasks are remembered', () {
-    final told = ToldTasks(device);
+    final told = ToldOnce.tasks(device);
     for (var i = 0; i < 250; i++) {
       told.add('$i');
     }

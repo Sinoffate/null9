@@ -185,6 +185,12 @@ async fn shares_a_window_that_the_card_encodes() {
     // Nothing moves in the window. Whoever comes now needs a key frame.
     let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
     late.sees_more().await;
+    // Much fewer than the 30 in a second that it could be.
+    app.wait(1).await;
+    let before = friend.right();
+    app.wait(3).await;
+    let count = friend.right() - before;
+    assert!((15..=45).contains(&count), "{count} pictures in 3 seconds");
 
     let previews = app.look(1920, 1080).await;
     assert!(previews.len() >= 10, "{} in a second", previews.len());
@@ -206,7 +212,8 @@ async fn shares_a_window_that_the_card_encodes() {
         assert!(red > 245 && green < 10 && blue < 10, "{red} {green} {blue}");
     }
     assert_eq!(friend.right(), right);
-    assert!(friend.wrong.load(Relaxed) > wrong + 10);
+    // The cover does not move, so it comes only 10 times in a second.
+    assert!(friend.wrong.load(Relaxed) > wrong + 5);
     app.say(json!({ "cover": null }));
     friend.sees_more().await;
 
@@ -294,6 +301,8 @@ async fn shares_a_window_in_two_sizes() {
         Viewer::join(&room, "b", &[(0, FIRST)]).await,
     ];
     let window = Window::open();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flickers = window.flicker(stop.clone());
     let mut app = run();
     let mut command = start_with(json!({ "window": window.0 }), "card");
     command["start"]["limits"] = two_sizes();
@@ -316,6 +325,18 @@ async fn shares_a_window_in_two_sizes() {
         assert!(count > 60, "{count} of 90 pictures with {} lines", viewer.size.load(Relaxed));
     }
 
+    // Once nothing moves, both get fewer, and both sizes go on.
+    stop.store(true, Relaxed);
+    flickers.join().unwrap();
+    app.wait(2).await;
+    let before = viewers.each_ref().map(Viewer::right);
+    app.wait(21).await;
+    for (viewer, (before, height)) in viewers.iter().zip(before.into_iter().zip([360, 180])) {
+        let count = viewer.right() - before;
+        assert!((105..=300).contains(&count), "{count} pictures in 21 seconds");
+        assert_eq!(viewer.size.load(Relaxed), height);
+    }
+
     // Both show the cover, and nothing else. The window has a U of 40.
     app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
     app.wait(1).await;
@@ -324,7 +345,7 @@ async fn shares_a_window_in_two_sizes() {
     app.wait(1).await;
     for (before, after) in before.into_iter().zip(seen()) {
         assert_eq!(after.0, before.0);
-        assert!(after.1 > before.1 + 10);
+        assert!(after.1 > before.1 + 5);
     }
     app.say(json!({ "cover": null }));
     for (viewer, height) in viewers.iter().zip([360, 180]) {

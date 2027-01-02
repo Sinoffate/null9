@@ -624,12 +624,14 @@ pub(super) async fn bring_back(
 
 /// From here on, the message is a deleted one.
 async fn drop_hidden(db: &mut PgConnection, report_id: Uuid) -> Result<()> {
-    sqlx::query(
-        "WITH gone AS (DELETE FROM hidden_messages WHERE report_id = $1 RETURNING message_id)
-         DELETE FROM refused_quotes WHERE message_id IN (SELECT message_id FROM gone)",
-    )
-    .bind(report_id)
-    .execute(db)
-    .await?;
-    Ok(())
+    let messages: Vec<Uuid> =
+        sqlx::query_scalar("DELETE FROM hidden_messages WHERE report_id = $1 RETURNING message_id")
+            .bind(report_id)
+            .fetch_all(&mut *db)
+            .await?;
+    sqlx::query("DELETE FROM refused_quotes WHERE message_id = ANY($1)")
+        .bind(&messages)
+        .execute(&mut *db)
+        .await?;
+    incidents::forget_write_ups(db, &messages).await
 }

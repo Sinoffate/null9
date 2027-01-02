@@ -142,7 +142,8 @@ For the [plan of the same name](../plans/chat-and-hosting.md#something-broke). T
 ![Something broke in all its states](desktop-broke-states.png)
 
 - **On a locked phone and in streamer mode** the note says only "Something broke on nullHybrid", as for
-  [private messages](social-screens.md). In streamer mode nothing pops up. The same goes for the note about a new task, "You have a new task".
+  [private messages](social-screens.md). Elsewhere it says "Mako asks for help.", without the role, because the
+  server doesn't say which role was told. In streamer mode nothing pops up. The same goes for the note about a new task, "You have a new task".
 - **"Open again"** is for the same people as "It works again…". It makes a new voice channel, and the timeline goes on.
 - **Afterwards** the text channel goes back among the others, and is closed for writing. The voice channel goes
   when the last person leaves.

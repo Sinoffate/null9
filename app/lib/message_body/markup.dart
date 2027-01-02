@@ -1,10 +1,11 @@
 import 'dart:math';
 
-import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter/widgets.dart' show StringCharacters, TextRange;
 import 'package:markdown/markdown.dart' as md;
 
 import '../files/line_link.dart';
 import '../times/moment.dart';
+import 'spoilers.dart';
 import 'web_link.dart';
 
 /// A message split into the parts that the app draws.
@@ -18,12 +19,17 @@ class ParagraphBlock extends MessageBlock {
 }
 
 class CodeBlock extends MessageBlock {
-  const CodeBlock(this.code, this.info);
+  const CodeBlock(this.code, this.info, {this.spoiler});
   final String code;
 
   /// What was typed after the opening fence, usually a language. May be empty.
   final String info;
+  final Spoiler? spoiler;
 }
+
+/// Something that stays covered until the reader asks to see it. What belongs to one spoiler
+/// shares the same object.
+class Spoiler {}
 
 class QuoteBlock extends MessageBlock {
   const QuoteBlock(this.blocks);
@@ -55,6 +61,7 @@ class TextRun {
     this.emoji = false,
     this.moment,
     this.link,
+    this.spoiler,
   });
 
   /// For a mention, the person's id. For an emoji of the server, its name between colons, as
@@ -71,6 +78,7 @@ class TextRun {
 
   /// Runs of one link share the same object.
   final MessageLink? link;
+  final Spoiler? spoiler;
 }
 
 class MessageLink {
@@ -81,15 +89,21 @@ class MessageLink {
   final bool showsAddress;
 }
 
-/// The links in a text, in order, each with the words that stand for it.
-List<({MessageLink link, String text})> linksIn(List<MessageBlock> blocks) {
+/// The links in a text, in order, each with the words that stand for it, and whether any of
+/// them is a spoiler.
+List<({MessageLink link, String text, bool isHidden})> linksIn(
+  List<MessageBlock> blocks,
+) {
   final found = <MessageLink, StringBuffer>{};
+  final hidden = <MessageLink>{};
   void read(List<MessageBlock> blocks) {
     for (final block in blocks) {
       switch (block) {
         case ParagraphBlock(:final runs):
-          for (final TextRun(:link, :text) in runs) {
-            if (link != null) (found[link] ??= StringBuffer()).write(text);
+          for (final TextRun(:link, :text, :spoiler) in runs) {
+            if (link == null) continue;
+            (found[link] ??= StringBuffer()).write(text);
+            if (spoiler != null) hidden.add(link);
           }
         case QuoteBlock(:final blocks):
           read(blocks);
@@ -106,7 +120,7 @@ List<({MessageLink link, String text})> linksIn(List<MessageBlock> blocks) {
   read(blocks);
   return [
     for (final MapEntry(key: link, value: text) in found.entries)
-      (link: link, text: '$text'),
+      (link: link, text: '$text', isHidden: hidden.contains(link)),
   ];
 }
 
@@ -120,6 +134,9 @@ const _maxRuns = 2000;
 
 const _maxDepth = 8;
 
+/// Each has a cover of its own, which takes longer to draw than a run.
+const _maxSpoilers = 300;
+
 /// A line that opens more than 20 quotes or lists at once.
 final _absurdNesting = RegExp(
   r'^(?:[ \t]*(?:>|[-*](?=[ \t])|\d{1,4}[.)](?=[ \t]))){21}',
@@ -127,7 +144,7 @@ final _absurdNesting = RegExp(
 );
 
 /// Reads the formatting in a message. A message built to be slow to draw comes back
-/// as plain text.
+/// as plain text, and as one spoiler if it has too many.
 ///
 /// Where Markdown would change or hide what someone typed, this follows the typed
 /// text instead.
@@ -137,13 +154,26 @@ final _absurdNesting = RegExp(
 ///
 /// [emoji] has the names of the server's emoji that count, in small letters. [hasLineLinks]
 /// says whether a [LineLink] can be pressed. Without [hasMoments], a time is only its words
-/// in UTC.
+/// in UTC. Without [hasSpoilers], the bars of a spoiler are only text.
 List<MessageBlock> parseMessage(
   String text, {
   Set<String> emoji = const {},
   bool hasLineLinks = false,
   bool hasMoments = false,
+  bool hasSpoilers = false,
 }) {
+  if (hasSpoilers) text = text.replaceAll(_barMark, '');
+  final (:spoilers, :lineEnds) = hasSpoilers
+      ? findSpoilers(text)
+      : (spoilers: const <TextRange>[], lineEnds: const <int>{});
+  if (spoilers.length > _maxSpoilers) {
+    final words = [for (final part in partsOf(text, spoilers)) part.words];
+    return [
+      ParagraphBlock([
+        TextRun(withoutHiddenControls(words.join()), spoiler: Spoiler()),
+      ]),
+    ];
+  }
   if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
     final document = md.Document(
       blockSyntaxes: const [
@@ -171,7 +201,12 @@ List<MessageBlock> parseMessage(
       encodeHtml: false,
     );
     final reader = _Reader();
-    final blocks = reader.blocks(document.parse(text), 0);
+    final blocks = reader.blocks(
+      document.parse(
+        spoilers.isEmpty ? text : _withBars(text, spoilers, lineEnds),
+      ),
+      0,
+    );
     if (!reader.tooDeep &&
         reader.blockCount <= _maxBlocks &&
         reader.runCount <= _maxRuns) {
@@ -179,9 +214,54 @@ List<MessageBlock> parseMessage(
     }
   }
   return [
-    ParagraphBlock([TextRun(withoutHiddenControls(text))]),
+    ParagraphBlock([
+      for (final (:words, :isSpoiler) in partsOf(text, spoilers))
+        TextRun(
+          withoutHiddenControls(words),
+          spoiler: isSpoiler ? Spoiler() : null,
+        ),
+    ]),
   ];
 }
+
+/// Stand for the bars around a spoiler while a message is read. Markdown takes them for
+/// punctuation, as it does the bars.
+final _barMark = RegExp('[\u0002\u0003]');
+const _start = '|\u0002|', _end = '|\u0003|';
+
+/// [lineEnds] is as in [findSpoilers].
+String _withBars(String text, List<TextRange> spoilers, Set<int> lineEnds) {
+  /// A new line at [at], in the same quote or list.
+  String lineAt(int at) {
+    if (!lineEnds.contains(at)) return '';
+    final line = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+    final marks = _lineStart.matchAsPrefix(text.substring(line, at))![0]!;
+    return '\n${marks.replaceAll(RegExp(r'[^\s>]'), ' ')}';
+  }
+
+  final all = StringBuffer();
+  var done = 0;
+  for (final TextRange(:start, :end) in spoilers) {
+    all
+      ..write(text.substring(done, start))
+      ..write('$_start${lineAt(start + 2)}')
+      ..write(text.substring(start + 2, end - 2))
+      ..write('${lineAt(end - 2)}$_end');
+    done = end;
+    // The line that starts there needs no space before it.
+    if (lineEnds.contains(end - 2)) {
+      while (text.startsWith(' ', done)) {
+        done++;
+      }
+    }
+  }
+  all.write(text.substring(done));
+  return '$all';
+}
+
+final _lineStart = RegExp(r'[ \t>\-*.)0-9]*');
+
+final _bars = RegExp(r'\|[\x02\x03]\|');
 
 final _hiddenControls = RegExp(
   '[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]',
@@ -200,6 +280,9 @@ class _Reader {
   int blockCount = 0;
   int runCount = 0;
   bool tooDeep = false;
+
+  /// What the text is in at this place. It can go on over several blocks.
+  Spoiler? _spoiler;
 
   List<MessageBlock> blocks(List<md.Node> nodes, int depth) {
     if (depth > _maxDepth) {
@@ -233,9 +316,9 @@ class _Reader {
     return result;
   }
 
-  static CodeBlock _code(md.Element pre) {
+  CodeBlock _code(md.Element pre) {
     final code = pre.children!.single as md.Element;
-    final text = withoutMomentMarks(code.textContent);
+    final text = withoutMomentMarks(_asTyped(code.textContent));
     final language = (code.attributes['class'] ?? '').replaceFirst(
       'language-',
       '',
@@ -245,7 +328,10 @@ class _Reader {
       withVisibleControls(
         text.endsWith('\n') ? text.substring(0, text.length - 1) : text,
       ),
-      withVisibleControls(rest == null ? language : '$language $rest'),
+      withVisibleControls(
+        _asTyped(rest == null ? language : '$language $rest'),
+      ),
+      spoiler: _spoiler,
     );
   }
 
@@ -260,8 +346,7 @@ class _Reader {
   void _addRuns(List<TextRun> runs, List<md.Node> nodes, TextRun style) {
     for (final node in nodes) {
       if (node is! md.Element) {
-        final text = withoutHiddenControls(node.textContent);
-        if (text.isNotEmpty) runs.add(_styled(style, text: text));
+        _addText(runs, node.textContent, style);
         continue;
       }
       final children = node.children ?? const <md.Node>[];
@@ -272,7 +357,7 @@ class _Reader {
           _addRuns(runs, children, _styled(style, italic: true));
         case 'code':
           final code = withVisibleControls(
-            withoutMomentMarks(node.textContent),
+            withoutMomentMarks(_asTyped(node.textContent)),
           );
           runs.add(_styled(style, text: code, code: true));
         case 'mention':
@@ -308,10 +393,32 @@ class _Reader {
     }
   }
 
+  /// Bars that turned out to be part of code. If a spoiler starts there after all, it covers
+  /// that code and what comes after.
+  String _asTyped(String text) => text.replaceAllMapped(_bars, (bars) {
+    if (bars[0] == _start) _spoiler = Spoiler();
+    return '||';
+  });
+
+  void _addText(List<TextRun> runs, String text, TextRun style) {
+    text.splitMapJoin(
+      _bars,
+      onMatch: (bars) {
+        _spoiler = bars[0] == _start ? Spoiler() : null;
+        return '';
+      },
+      onNonMatch: (words) {
+        final shown = withoutHiddenControls(words);
+        if (shown.isNotEmpty) runs.add(_styled(style, text: shown));
+        return '';
+      },
+    );
+  }
+
   static bool _sameAddress(String text, Uri uri) =>
       text == withoutHiddenControls(text) && parseWebLink(text) == uri;
 
-  static TextRun _styled(
+  TextRun _styled(
     TextRun style, {
     String text = '',
     bool bold = false,
@@ -330,6 +437,7 @@ class _Reader {
     emoji: emoji,
     moment: moment,
     link: link ?? style.link,
+    spoiler: _spoiler,
   );
 }
 
@@ -555,12 +663,13 @@ class _LineLinkSyntax extends md.InlineSyntax {
 class _BareLinkSyntax extends md.InlineSyntax {
   _BareLinkSyntax()
     : super(
-        'https?://(?:$_character|\\[$_character*\\])+',
+        'https?://(?:$_character|\\[(?:$_character)*\\])+',
         caseSensitive: false,
       );
 
   // Addresses may hold pairs of square brackets. A single `]` can end a label.
-  static const _character = r'[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
+  static const _character =
+      r'(?!\|[\x02\x03])[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
 
   static final _wordCharacter = RegExp(r'[A-Za-z0-9]');
 
@@ -637,7 +746,9 @@ class _LabelledLinkSyntax extends md.LinkSyntax {
     String? title, {
     required List<md.Node> Function() getChildren,
   }) {
-    final uri = title == null ? parseWebLink(destination) : null;
+    final uri = title == null && !_barMark.hasMatch(destination)
+        ? parseWebLink(destination)
+        : null;
     if (uri != null) {
       return md.Element('a', getChildren(), {'href': uri.toString()});
     }

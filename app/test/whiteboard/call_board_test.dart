@@ -8,6 +8,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
 import 'package:null9/cameras/camera_room.dart';
 import 'package:null9/cameras/camera_tile.dart';
+import 'package:null9/predictions/prediction_card.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/streamer_mode/streamer_mode.dart';
@@ -19,6 +20,7 @@ import 'package:null9/whiteboard/board_view.dart';
 import 'package:null9/whiteboard/open_board.dart';
 
 import '../permissions/open_app.dart';
+import '../predictions/samples.dart' show predictionJson;
 import '../voice_input/fake_watcher.dart';
 import '../stream_windows/fake_windows.dart';
 
@@ -168,6 +170,26 @@ void main() {
       expect(find.byType(OpenBoardWindow), findsNothing);
     },
   );
+
+  testDesktop('a prediction is a sign beside the large board', (tester) async {
+    it.api.serverList = [serverWith(hasPredictions: true)];
+    await join(tester);
+    it.live.push({
+      'type': 'prediction_changed',
+      'server_id': 's1',
+      'channel_id': 'room',
+      'prediction': predictionJson(),
+    });
+    await tester.pumpAndSettle();
+    expect(large, findsOneWidget);
+    expect(find.byType(PredictionCard), findsNothing);
+    final sign = find.descendant(
+      of: find.byType(VoiceView),
+      matching: find.byType(PredictionSign),
+    );
+    await tapOn(tester, sign);
+    expect(find.byType(PredictionCard), findsOneWidget);
+  });
 
   testDesktop('is not there without the switch for later', (tester) async {
     it.settings.triesLater = false;

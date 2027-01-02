@@ -8,6 +8,7 @@ import '../stream_details/stream_details_button.dart';
 import '../stream_reactions/own_reactions.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encodingInWords;
+import '../pause_card/card_controls.dart';
 import 'call_places.dart';
 import 'own_preview.dart';
 import 'stream_microphone.dart';
@@ -105,6 +106,10 @@ class OwnSharePanel extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
             StreamMicrophone(session: session),
+            CardControls(
+              session: session,
+              settings: CallPlaces.of(context).settings,
+            ),
             Row(
               spacing: 8,
               children: [

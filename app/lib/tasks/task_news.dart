@@ -46,11 +46,13 @@ class GivenTask {
   final DateTime? due;
 }
 
-/// The tasks that this device told about, so that it tells once, also after a restart.
-class ToldTasks {
-  ToldTasks(this._device);
+/// What this device told about, so that it tells once, also after a restart.
+class ToldOnce {
+  ToldOnce.tasks(this._device) : _name = 'tasks.told';
+  ToldOnce.incidents(this._device) : _name = 'incidents.told';
 
-  static const _name = 'tasks.told';
+  /// The choice that remembers them.
+  final String _name;
   static const _most = 200;
 
   final Settings _device;
@@ -58,7 +60,7 @@ class ToldTasks {
   /// The oldest first.
   List<String> get _all => [...?_device.choice<String>(_name)?.split(' ')];
 
-  bool contains(String taskId) => _all.contains(taskId);
+  bool contains(String id) => _all.contains(id);
 
   void add(String taskId) {
     final all = _all..remove(taskId);
@@ -101,7 +103,7 @@ class TaskNews extends ChangeNotifier {
   }
 
   final Session _session;
-  final ToldTasks _told;
+  final ToldOnce _told;
   final ValueListenable<NotificationSettings> _settings;
 
   /// Completes once [_settings] are known.

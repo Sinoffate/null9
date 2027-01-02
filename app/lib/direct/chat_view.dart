@@ -61,7 +61,7 @@ class _ChatViewState extends State<ChatView> {
   final _messages = GlobalKey<ChatMessagesState>();
   late final _text = MessageController(
     text: _chat.draft,
-    hasMoments: () => _session.triesLater,
+    triesLater: () => _session.triesLater,
   );
   final _writing = FocusNode();
   final _box = GlobalKey();
@@ -190,6 +190,7 @@ class _ChatViewState extends State<ChatView> {
           onSendGif: _sendGif,
           onFindTime: null,
           onAddTask: null,
+          onSomethingBroke: null,
           onSend: _send,
           // Nobody sees who is typing in a private conversation.
           onTyped: (_) {},

@@ -39,8 +39,10 @@ class AttachButton extends StatefulWidget {
     this.onMakePoll,
     this.onFindTime,
     this.onAddTask,
+    this.onSomethingBroke,
     this.takesScreenshots = true,
     this.onAddTime,
+    this.onHide,
     this.picker = const SystemFilePicker(),
   });
 
@@ -58,11 +60,17 @@ class AttachButton extends StatefulWidget {
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
 
+  /// Null for people who can't open channels for that.
+  final VoidCallback? onSomethingBroke;
+
   /// False in a private conversation. The window of a screenshot sends to channels only.
   final bool takesScreenshots;
 
   /// Writes a time into the message. Null when nobody can do that here.
   final VoidCallback? onAddTime;
+
+  /// Puts the bars of a spoiler around what is selected. Null when nobody can do that here.
+  final VoidCallback? onHide;
   final FilePicker picker;
 
   @override
@@ -113,6 +121,13 @@ class _AttachButtonState extends State<AttachButton> {
           ),
         if (widget.onAddTime case final add?)
           MenuAction(Icons.schedule, 'Add a time', add, typed: '/time'),
+        if (widget.onHide case final hide?)
+          MenuAction(
+            Icons.visibility_off_outlined,
+            'Hide as a spoiler',
+            hide,
+            typed: '||text||',
+          ),
       ],
       [
         if (widget.onMakePoll case final make?)
@@ -123,6 +138,10 @@ class _AttachButtonState extends State<AttachButton> {
       [
         if (widget.onAddTask case final add?)
           MenuAction(Icons.check_box_outlined, 'Add a task', add),
+      ],
+      [
+        if (widget.onSomethingBroke case final tell?)
+          MenuAction(Icons.warning_amber_rounded, 'Something broke…', tell),
       ],
     ];
     final actions = [for (final group in groups) ...group];
@@ -143,6 +162,7 @@ class _AttachButtonState extends State<AttachButton> {
       builder: (context, menu, _) => IconButton(
         tooltip:
             widget.onAddTask != null ||
+                widget.onSomethingBroke != null ||
                 widget.onFindTime != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null
@@ -234,6 +254,7 @@ class AttachedFiles extends StatefulWidget {
     this.asText,
     this.maxFileBytes,
     this.wordsFor,
+    this.canHide = false,
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
@@ -247,6 +268,10 @@ class AttachedFiles extends StatefulWidget {
   /// The name of the channel whose people can search for the words in pictures. Null where the
   /// server can't have them, as in a private chat.
   final String? wordsFor;
+
+  /// Whether pictures can be hidden as a spoiler here. A private chat can't say it yet, nor can
+  /// an older server.
+  final bool canHide;
 
   @override
   State<AttachedFiles> createState() => _AttachedFilesState();
@@ -276,6 +301,7 @@ class _AttachedFilesState extends State<AttachedFiles> {
       }
       // The new picture has words of its own.
       file.words?.giveUp();
+      marked.isSpoiler = file.isSpoiler;
       _replace(file, marked);
     } on NotAPicture {
       say('${file.pickedName} can\'t be marked up.');
@@ -331,7 +357,17 @@ class _AttachedFilesState extends State<AttachedFiles> {
                   spacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _chip(file),
+                    if (triesLater && widget.canHide && file.shape != null)
+                      _PictureToSend(
+                        file: file,
+                        onHide: (hides) {
+                          file.isSpoiler = hides;
+                          widget.files.value = [...widget.files.value];
+                        },
+                        onRemove: () => _remove(file),
+                      )
+                    else
+                      _chip(file),
                     // Nobody gives the server words for a GIF that it keeps.
                     if (place != null &&
                         file.gifId == null &&
@@ -648,4 +684,68 @@ class _KeptAsText extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// A picture that goes with a message, and whether it stays covered there.
+class _PictureToSend extends StatelessWidget {
+  const _PictureToSend({
+    required this.file,
+    required this.onHide,
+    required this.onRemove,
+  });
+
+  final OutgoingFile file;
+  final ValueChanged<bool> onHide;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 360),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: palette.panel,
+        border: Border.all(color: palette.line),
+        borderRadius: palette.corners,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${file.pickedName}, ${sizeText(file.size)}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                MergeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Hide as a spoiler',
+                          style: TextStyle(fontSize: 14, color: palette.muted),
+                        ),
+                      ),
+                      Switch(value: file.isSpoiler, onChanged: onHide),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove ${file.pickedName}',
+            icon: const Icon(Icons.close),
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
 }

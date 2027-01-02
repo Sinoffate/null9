@@ -62,8 +62,9 @@ A list in `move.sh` names each thing, and nothing else gets in. For keys and sec
 | The key for the host's [own AI](own-ai.md) | Yes, if there is one | |
 | `call-signing-key`, the media server's keys, `setup-code` | **No** | The new machine makes its own |
 | The certificate for HTTPS | **No** | The new machine gets one, once the address points to it |
+| `game-servers.conf` | **No** | Its addresses and containers belong to the old machine. Game servers are off after a move, until the host copies the list and runs `./game-servers.sh on` |
 | Backups | **No** | They hold what people deleted since. The new machine starts its own |
-| Helpers such as the one for [updates from the app](decisions/0012-server-updates-from-the-app.md) | **No** | They are as powerful as root. The host turns them on again by hand |
+| Helpers such as the one for [updates from the app](decisions/0012-server-updates-from-the-app.md), and [the programs for game servers](security-model.md#game-servers) | **No** | They are as powerful as root. The host turns them on again by hand |
 
 **Why sealing keys and `direct_` tables may come here,** though they stay out of [a copy to look around in](look-around.md#the-copy) and out of backups: those stand beside a server that goes on. A copy that is older, or a second one, could bring back someone who was removed.
 Here the only copy with a future is the new one, and it holds the last state of the old. It is the same rule as for [a planned change to a spare](spare-server.md#before-the-door-opens). New sealing keys would protect nothing, because the old machine holds what they seal as well. [Erasing it](#afterwards) does.
@@ -144,7 +145,7 @@ So exactly one of the two goes on, whatever people do, as soon as one app or mac
 
 ## Afterwards
 
-- **The old machine still holds everything,** also all keys. `erase` deletes the database, shared files, secrets, settings and backups there. It also deletes the web proxy's volumes, with the certificate and its key, `update/work`, where an update that was cut short can leave a whole copy of the database, the volumes for trying backups and versions, and the containers with their logs. It asks the server's address first, and refuses unless the new machine answers there. The guide advises to wait a week.
+- **The old machine still holds everything,** also all keys. `erase` deletes the database, shared files, secrets, settings and backups there. It also deletes the web proxy's volumes, with the certificate and its key, the programs for game servers with their list, `update/work`, where an update that was cut short can leave a whole copy of the database, the volumes for trying backups and versions, and the containers with their logs. It asks the server's address first, and refuses unless the new machine answers there. The guide advises to wait a week.
 - It names what it can't reach: the second folder of the backups, copies made by hand, and copies of the disk.
 - **If the old machine is given away or sold,** the guide says to erase the whole disk.
 - **If someone else could have had the old machine,** keys have to be new. That is the same as for [a spare that was stolen](spare-server.md#adding-a-spare), and the guide links to it.

@@ -223,6 +223,7 @@ class WatchedShare {
     this.volume = 1,
     this.volumeBefore = 1,
     this.isPaused = false,
+    this.isPausedBySharer = false,
     this.streamId,
   });
 
@@ -258,10 +259,18 @@ class WatchedShare {
   /// comes back by itself.
   final bool isPaused;
 
+  /// Whether the sharer stopped the picture for now, such as while they have the pause card
+  /// up and this share can't carry it, or while their phone rings.
+  final bool isPausedBySharer;
+
+  /// Whether there is nothing to see, and the share goes on.
+  bool get isResting => isPaused || isPausedBySharer;
+
   /// The stream that this is the picture of. Null for a share that belongs to a call.
   final String? streamId;
 
   (
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -289,6 +298,7 @@ class WatchedShare {
     volume,
     volumeBefore,
     isPaused,
+    isPausedBySharer,
     streamId,
   );
   @override

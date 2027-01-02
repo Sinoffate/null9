@@ -36,7 +36,7 @@ use crate::{
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
-    planned, stand_ins, tasks,
+    planned, spoilers, stand_ins, tasks,
 };
 
 type State = axum::extract::State<App>;
@@ -46,6 +46,8 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
+/// In characters.
+const LONGEST_TEXT: usize = 500;
 /// In bytes. The phone has little to say.
 const LARGEST_MESSAGE: usize = 1024;
 
@@ -472,7 +474,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
              w.channel_name, msg.thread_root_id, msg.seq,
              coalesce(author.display_name,
                  CASE msg.kind WHEN 'game_news' THEN 'Game news' ELSE 'AI' END) AS author_name,
-             left(msg.body, 500) AS body,
+             -- Whole when it can hold a spoiler, whose end may come later.
+             CASE WHEN msg.body LIKE '%||%' THEN msg.body ELSE left(msg.body, 500) END AS body,
              (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
               FROM mentions x JOIN users p ON p.id = x.user_id
               WHERE x.message_id = msg.id) AS names,
@@ -500,5 +503,10 @@ async fn find(db: &mut PgConnection, user_id: Uuid, streams: bool) -> Result<Vec
         servers[&notice.server_id].as_ref().is_some_and(|a| a.can_view(notice.channel_id))
     });
     notices.truncate(MOST);
+    for notice in &mut notices {
+        if notice.body.contains("||") {
+            notice.body = spoilers::hide(&notice.body).chars().take(LONGEST_TEXT).collect();
+        }
+    }
     Ok(notices)
 }

@@ -88,6 +88,28 @@ void main() {
       if (line.startsWith('report {')) line,
   ];
 
+  testDesktop('does not open a spoiler, and says that it is sent', (
+    tester,
+  ) async {
+    await report(
+      tester,
+      id: 'm1',
+      entries: [wrote(tess, 'It is ||the ghost||')],
+      before: (it) => it.settings
+        ..isTestVersion = true
+        ..triesLater = true,
+    );
+    final window = find.byType(AlertDialog);
+    Finder inWindow(String text) =>
+        find.descendant(of: window, matching: find.textContaining(text));
+    expect(inWindow('It is [Spoiler]'), findsOneWidget);
+    expect(inWindow('the ghost'), findsNothing);
+    expect(
+      inWindow('What is hidden as a spoiler is sent too.'),
+      findsOneWidget,
+    );
+  });
+
   testDesktop('sends only what the person chose', (tester) async {
     final it = await open(tester);
     await tapOn(tester, inList('Tess'));

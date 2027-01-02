@@ -142,6 +142,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
+mod spoilers;
 pub mod stand_ins;
 mod statuses;
 mod stream_follows;
@@ -597,6 +598,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/game-servers", get(game_servers::show))
+        .route(
+            "/servers/{server}/game-servers/{game}/restart",
+            post(game_servers::restart::restart),
+        )
         .route(
             "/servers/{server}/game-servers/choices",
             get(game_servers::choices).put(game_servers::choose),

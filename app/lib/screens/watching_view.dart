@@ -85,6 +85,12 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
       ),
     };
   }
+  if (share.isPausedBySharer) {
+    return note(
+      'Paused',
+      '$name shows nothing right now. The picture comes back by itself.',
+    );
+  }
   if (share.isPaused) {
     return note(
       'Paused, so that the rest stays clear',
@@ -98,7 +104,7 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
 /// The words for how far a share is with its encryption.
 String watchStatus(WatchedShare share) => switch (share.phase) {
   WatchPhase.reconnecting => 'Reconnecting',
-  _ when share.isPaused => 'Paused',
+  _ when share.isResting => 'Paused',
   _ when share.hasPicture => 'Encrypted',
   _ => 'Checking encryption',
 };
@@ -601,7 +607,7 @@ class WatchPanel extends StatelessWidget {
                           if (isElsewhere && now.length == 1 && place != null)
                             'In ${place.name}.',
                           if (isElsewhere) 'You hear ${call.name}.',
-                          if (!isElsewhere || first.isPaused)
+                          if (!isElsewhere || first.isResting)
                             now.map(watchStatus).toSet().join(', '),
                         ].join(' '),
                         style: TextStyle(

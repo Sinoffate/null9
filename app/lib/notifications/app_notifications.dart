@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../message_body/plain_words.dart';
 import '../timer/call_timers.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../call_signs/knocks.dart';
@@ -17,12 +18,12 @@ import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
-import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../incidents/incident.dart';
+import '../incidents/incident_news.dart';
 import '../tasks/task_news.dart';
-import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -69,6 +70,7 @@ class AppNotifications {
         },
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
+        openIncident: _openedIncidents.add,
         textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
@@ -165,13 +167,14 @@ class AppNotifications {
   /// The channel whose copy the last notice was about.
   String? _copyShown;
 
-  String _textOf(ArrivedMessage arrival) => readMoments(
-    readMentions(
-      arrival.message.words,
-      (id) => _session?.nameOf(id, serverId: arrival.serverId),
-    ),
-    isLocal: _device.triesLater,
-  );
+  String _textOf(ArrivedMessage arrival) => arrival.message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? arrival.message.words
+      : plainWords(
+          arrival.message.words,
+          (id) => _session?.nameOf(id, serverId: arrival.serverId),
+          triesLater: _device.triesLater,
+        );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
@@ -200,7 +203,12 @@ class AppNotifications {
   /// Clicked before the conversation was there.
   String? _unopenedChat;
 
-  late final ToldTasks _told = ToldTasks(_device);
+  late final ToldOnce _told = ToldOnce.tasks(_device);
+  late final ToldOnce _toldIncidents = ToldOnce.incidents(_device);
+  final _openedIncidents = _Clicks<ToldIncident>();
+
+  /// What broke and is for this person. Null while nobody is signed in.
+  IncidentNews? incidentNews;
   final _openedTasks = _Clicks<GivenTask>();
 
   /// The tasks that others give this person. Null while nobody is signed in.
@@ -237,6 +245,9 @@ class AppNotifications {
 
   /// Tells when the notification of a badge was clicked.
   Stream<void> get badgeOpened => _badgeOpened.stream;
+
+  /// What broke, from the notifications that were clicked.
+  Stream<ToldIncident> get openedIncidents => _openedIncidents.stream;
 
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
@@ -295,6 +306,9 @@ class AppNotifications {
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
+    _openedIncidents.forget();
+    incidentNews?.dispose();
+    incidentNews = null;
     if (_session != null) {
       _events?.clearAll();
       _matches?.clearAll();
@@ -317,6 +331,16 @@ class AppNotifications {
       isInFront: _isInFront,
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
+    );
+    incidentNews = IncidentNews(
+      session,
+      told: _toldIncidents,
+      settings: _store.settings,
+      isReady: () => _store.current,
+      isHeldBack: () => _app.streamerMode.holdsBack,
+      isInFront: _isInFront,
+      notify: _onIncident,
+      clear: (id) => unawaited(_notifier?.clearIncident(id)),
     );
     session.knocks.addListener(_onKnocks);
     final notifier = _notifier;
@@ -427,6 +451,11 @@ class AppNotifications {
     unawaited(_notifier?.taskGiven(task));
   }
 
+  void _onIncident(ToldIncident incident) {
+    if (_isInFront() || phone?.isOn == false) return;
+    unawaited(_notifier?.broke(incident));
+  }
+
   void _onNotices(Notices notices, Map<String, int> known) {
     unawaited(
       _notifier!.replace(
@@ -446,9 +475,22 @@ class AppNotifications {
         },
       ),
     );
+    unawaited(
+      _notifier!.replaceIncidents(
+        notices.incidents,
+        isNews: (one) {
+          final isNews = !_toldIncidents.contains(one.id);
+          if (isNews && !_app.streamerMode.holdsBack) {
+            _toldIncidents.add(one.id);
+          }
+          return isNews;
+        },
+      ),
+    );
   }
 
   void _onSettings() {
+    incidentNews?.refresh();
     final isQuiet = _store.settings.value.doNotDisturb;
     if (isQuiet == _wasQuiet) return;
     _wasQuiet = isQuiet;
@@ -459,6 +501,7 @@ class AppNotifications {
 
   void _onStreamerMode() {
     taskNews?.refresh();
+    incidentNews?.refresh();
     final mode = _app.streamerMode;
     if (mode.knocks != KnockTelling.everything) {
       unawaited(_notifier?.clearKnocks((_) => true));
@@ -857,6 +900,7 @@ class AppNotifications {
     _app.streamerMode.removeListener(_onStreamerMode);
     _mayWarnNow?.removeListener(_warnings!.tell);
     _store.settings.removeListener(_onSettings);
+    incidentNews?.dispose();
     taskNews?.dispose();
     _session?.removeListener(_onCall);
     _session?.healthWarnings.removeListener(_onWarnings);
@@ -876,6 +920,7 @@ class AppNotifications {
     _healthOpened.close();
     _copiesOpened.close();
     _openedTasks.close();
+    _openedIncidents.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
     unawaited(_openedChannels.close());

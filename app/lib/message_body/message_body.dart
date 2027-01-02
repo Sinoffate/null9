@@ -16,6 +16,7 @@ import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
 import 'message_copying.dart';
+import 'spoiler_covers.dart';
 
 typedef OpenLink = Future<bool> Function(Uri address);
 
@@ -27,6 +28,7 @@ class MessageBody extends StatefulWidget {
     required this.mentionName,
     this.emoji,
     this.hasMoments = false,
+    this.hasSpoilers = false,
     this.openLink = openInBrowser,
   });
 
@@ -41,6 +43,9 @@ class MessageBody extends StatefulWidget {
 
   /// Whether times show in the time zone of this device.
   final bool hasMoments;
+
+  /// Whether text between double bars stays covered until someone presses it.
+  final bool hasSpoilers;
 
   final OpenLink openLink;
 
@@ -57,6 +62,8 @@ class _MessageBodyState extends State<MessageBody> {
   Set<String>? _names;
   bool? _hadMoments;
   bool _hasLineLinks = false;
+  bool? _hadSpoilers;
+  final _open = OpenSpoilers();
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
     () => widget.text.replaceAllMapped(
@@ -82,11 +89,12 @@ class _MessageBodyState extends State<MessageBody> {
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
     final names = widget.emoji?.keys.toSet();
-    final hasMoments = widget.hasMoments;
+    final MessageBody(:hasMoments, :hasSpoilers) = widget;
     final hasLineLinks = LineLinks.of(context) != null;
     if (text == _shown &&
         setEquals(names, _names) &&
         hasMoments == _hadMoments &&
+        hasSpoilers == _hadSpoilers &&
         hasLineLinks == _hasLineLinks) {
       return;
     }
@@ -94,27 +102,34 @@ class _MessageBodyState extends State<MessageBody> {
     _hasLineLinks = hasLineLinks;
     _shown = text;
     _names = names;
+    _hadSpoilers = hasSpoilers;
     _blocks = parseMessage(
       text,
       emoji: {...?names},
       hasLineLinks: hasLineLinks,
       hasMoments: hasMoments,
+      hasSpoilers: hasSpoilers,
     );
   }
 
   @override
   void dispose() {
     _copying.dispose();
+    _open.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final body = _Blocks(
-      _blocks,
-      mentionName: widget.mentionName,
-      emoji: widget.emoji ?? const {},
-      openLink: widget.openLink,
+    final body = ListenableBuilder(
+      listenable: _open,
+      builder: (context, _) => _Blocks(
+        _blocks,
+        mentionName: widget.mentionName,
+        emoji: widget.emoji ?? const {},
+        open: _open,
+        openLink: widget.openLink,
+      ),
     );
     final isLarge = widget.emoji != null && isOnlyEmoji(_blocks);
     return DefaultTextStyle.merge(
@@ -136,12 +151,14 @@ class _Blocks extends StatelessWidget {
     this.blocks, {
     required this.mentionName,
     required this.emoji,
+    required this.open,
     required this.openLink,
   });
 
   final List<MessageBlock> blocks;
   final String Function(String id) mentionName;
   final Map<String, ServerEmoji> emoji;
+  final OpenSpoilers open;
   final OpenLink openLink;
 
   @override
@@ -156,9 +173,15 @@ class _Blocks extends StatelessWidget {
             runs,
             mentionName: mentionName,
             emoji: emoji,
+            open: open,
             openLink: openLink,
           ),
-          CodeBlock() => _Code(block),
+          CodeBlock(spoiler: null) => _Code(block),
+          CodeBlock(:final spoiler!) => SpoilerBlock(
+            isOpen: open.contains(spoiler),
+            onToggle: () => open.toggle(spoiler),
+            child: _Code(block),
+          ),
           QuoteBlock(:final blocks) => _quote(context, blocks),
           ListBlock() => _list(block),
         },
@@ -169,6 +192,7 @@ class _Blocks extends StatelessWidget {
     blocks,
     mentionName: mentionName,
     emoji: emoji,
+    open: open,
     openLink: openLink,
   );
 
@@ -259,12 +283,14 @@ class _Paragraph extends StatefulWidget {
     this.runs, {
     required this.mentionName,
     required this.emoji,
+    required this.open,
     required this.openLink,
   });
 
   final List<TextRun> runs;
   final String Function(String id) mentionName;
   final Map<String, ServerEmoji> emoji;
+  final OpenSpoilers open;
   final OpenLink openLink;
 
   @override
@@ -272,38 +298,50 @@ class _Paragraph extends StatefulWidget {
 }
 
 class _ParagraphState extends State<_Paragraph> {
+  /// Those that can be pressed.
   final _links = <MessageLink, TapGestureRecognizer>{};
   int? _focused;
+
+  bool _isCovered(TextRun run) => switch (run.spoiler) {
+    final spoiler? => !widget.open.contains(spoiler),
+    null => false,
+  };
 
   @override
   void initState() {
     super.initState();
     _findLinks();
+    widget.open.addListener(_onOpen);
   }
 
   @override
   void didUpdateWidget(_Paragraph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.runs == widget.runs) return;
-    _dropLinks();
-    _findLinks();
-    if ((_focused ?? 0) >= _links.length) _focused = null;
+    if (oldWidget.runs != widget.runs) _findLinks();
+  }
+
+  void _onOpen() {
+    if (widget.runs.any((run) => run.spoiler != null)) setState(_findLinks);
   }
 
   @override
   void dispose() {
+    widget.open.removeListener(_onOpen);
     _dropLinks();
     super.dispose();
   }
 
   void _findLinks() {
-    for (final TextRun(:link) in widget.runs) {
-      if (link == null) continue;
+    _dropLinks();
+    for (final run in widget.runs) {
+      final link = run.link;
+      if (link == null || _isCovered(run)) continue;
       _links.putIfAbsent(
         link,
         () => TapGestureRecognizer()..onTap = () => _open(link),
       );
     }
+    if ((_focused ?? 0) >= _links.length) _focused = null;
   }
 
   void _dropLinks() {
@@ -318,9 +356,11 @@ class _ParagraphState extends State<_Paragraph> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Text.rich(
-      TextSpan(children: _spans(MessageColors.of(context))),
-    );
+    final (spans, places) = _spans(MessageColors.of(context));
+    final span = TextSpan(children: spans);
+    final text = places.isEmpty
+        ? Text.rich(span)
+        : SpoilerText(text: span, places: places, onToggle: widget.open.toggle);
     if (_links.isEmpty) return text;
 
     // Links inside text can't take keyboard focus, so each one has an invisible
@@ -359,77 +399,103 @@ class _ParagraphState extends State<_Paragraph> {
     );
   }
 
-  List<InlineSpan> _spans(MessageColors colors) {
-    final focused = _focused == null ? null : _links.keys.elementAt(_focused!);
+  /// What to draw, and where the spoilers are in it.
+  (List<InlineSpan>, List<SpoilerPlace>) _spans(MessageColors colors) {
     final spans = <InlineSpan>[];
+    final places = <SpoilerPlace>[];
+    var length = 0;
     for (final (index, run) in widget.runs.indexed) {
-      if (run.emoji) {
-        final name = run.text.substring(1, run.text.length - 1).toLowerCase();
-        if (widget.emoji[name] case final emoji?) {
-          final size = DefaultTextStyle.of(context).style.fontSize!;
-          spans.add(
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: EmojiPicture(emoji, size: size * 1.35, typed: run.text),
-            ),
-          );
-          continue;
-        }
+      final start = length;
+      for (final span in _spansOf(run, index, colors)) {
+        spans.add(span);
+        length += span.toPlainText(includeSemanticsLabels: false).length;
       }
-      if (run.moment case final moment?) {
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: MomentSign(moment),
-          ),
-        );
-        continue;
+      final spoiler = run.spoiler;
+      if (spoiler == null || length == start) continue;
+      final goesOn = places.lastOrNull?.spoiler == spoiler;
+      places.add((
+        spoiler: spoiler,
+        range: TextRange(
+          start: goesOn ? places.removeLast().range.start : start,
+          end: length,
+        ),
+        isOpen: !_isCovered(run),
+      ));
+    }
+    return (spans, places);
+  }
+
+  List<InlineSpan> _spansOf(TextRun run, int index, MessageColors colors) {
+    final isCovered = _isCovered(run);
+    WidgetSpan sign(Widget child) => WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: UnderCover(isCovered: isCovered, child: child),
+    );
+    if (run.emoji) {
+      final name = run.text.substring(1, run.text.length - 1).toLowerCase();
+      if (widget.emoji[name] case final emoji?) {
+        final size = DefaultTextStyle.of(context).style.fontSize!;
+        return [sign(EmojiPicture(emoji, size: size * 1.35, typed: run.text))];
       }
-      final link = run.link;
-      final focusColor = link != null && link == focused
-          ? colors.link.withValues(alpha: 0.3)
-          : null;
-      final style = TextStyle(
-        color: link != null
+    }
+    if (run.moment case final moment?) return [sign(MomentSign(moment))];
+
+    final link = run.link;
+    final focused = _focused == null ? null : _links.keys.elementAt(_focused!);
+    final focusColor = link != null && link == focused
+        ? colors.link.withValues(alpha: 0.3)
+        : null;
+    Color? readable(Color? color) => run.spoiler == null
+        ? color
+        : Palette.signOn(context.palette.openSpoiler, color ?? colors.text);
+    final style = TextStyle(
+      color: readable(
+        link != null
             ? colors.link
             : run.mention
             ? colors.mention
             : null,
-        fontWeight: run.bold || run.mention ? FontWeight.bold : null,
-        fontStyle: run.italic ? FontStyle.italic : null,
-        decoration: link == null ? null : TextDecoration.underline,
-        backgroundColor:
-            focusColor ?? (run.code ? colors.codeBackground : null),
-      );
+      ),
+      fontWeight: run.bold || run.mention ? FontWeight.bold : null,
+      fontStyle: run.italic ? FontStyle.italic : null,
+      decoration: link == null ? null : TextDecoration.underline,
+      backgroundColor: focusColor ?? (run.code ? colors.codeBackground : null),
+    );
 
-      TextSpan span(String text, TextStyle style) => TextSpan(
-        text: text,
-        style: style,
-        recognizer: _links[link],
-        mouseCursor: link == null ? null : SystemMouseCursors.click,
-      );
+    TextSpan span(String text, TextStyle style) => isCovered
+        ? TextSpan(
+            text: text,
+            // Not even selecting it makes it readable.
+            style: style.merge(
+              const TextStyle(
+                color: Colors.transparent,
+                backgroundColor: Colors.transparent,
+                decoration: TextDecoration.none,
+              ),
+            ),
+            semanticsLabel: '',
+          )
+        : TextSpan(
+            text: text,
+            style: style,
+            recognizer: _links[link],
+            mouseCursor: link == null ? null : SystemMouseCursors.click,
+          );
 
-      final text = run.mention ? '@${widget.mentionName(run.text)}' : run.text;
-      spans.add(
+    final text = run.mention ? '@${widget.mentionName(run.text)}' : run.text;
+    final linkEnds =
+        index + 1 == widget.runs.length || widget.runs[index + 1].link != link;
+    return [
+      span(
+        link != null && link.showsAddress ? _leftToRight(text) : text,
+        run.code ? style.merge(MessageColors.codeFont) : style,
+      ),
+      if (link != null && linkEnds && !link.showsAddress)
         span(
-          link != null && link.showsAddress ? _leftToRight(text) : text,
-          run.code ? style.merge(MessageColors.codeFont) : style,
+          ' (${_leftToRight(link.uri.authority)})',
+          TextStyle(color: readable(colors.muted), backgroundColor: focusColor),
         ),
-      );
-
-      final linkEnds =
-          index + 1 == widget.runs.length ||
-          widget.runs[index + 1].link != link;
-      if (link != null && linkEnds && !link.showsAddress) {
-        spans.add(
-          span(
-            ' (${_leftToRight(link.uri.authority)})',
-            TextStyle(color: colors.muted, backgroundColor: focusColor),
-          ),
-        );
-      }
-    }
-    return spans;
+    ];
   }
 }
 

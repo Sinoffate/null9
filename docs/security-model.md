@@ -16,7 +16,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Where someone points on a whiteboard, and what they have not finished drawing | Encrypted in transit, never stored or logged | Yes, as it passes through |
 | Direct messages, with their files and voice messages (the server's part is built, the app's comes with step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted, as in [direct messages](direct-messages.md) | No, but it knows who writes to whom, and when |
 | Calls, messages and files between two people who [connect directly](direct-connections.md) (messages are built, files and calls come with step 5) | End-to-end encrypted, and not sent through the server while both are there. Each sees the other's internet address | No, but it knows who calls and writes to whom, and when |
-| Questions to [the host's own AI](#the-hosts-own-ai) and its answers (the server's part is built, the app's comes later) | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
+| Questions to [the host's own AI](#the-hosts-own-ai) and its answers | Like text messages. The question and its thread also go to the host's model, without names | Yes, and so can the program that runs the model |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
@@ -264,6 +264,19 @@ A group can keep the addresses and passwords of its game servers here, for some 
 - **The host can read all of it.** It is stored as it is, unlike private messages, and it is in
   backups. So it is a place for the password of a game server, not for one that protects more.
 - Someone who could read a password may have kept it. After taking a role away, change it.
+- On the page of a game and in earlier versions, the app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
+  or streamer mode comes on, each time. Whoever edits a section sees them, but not in streamer mode. What it copies stays out of the clipboard history of Windows and the preview of Android.
+- A text that someone did not save stays in the system's key store on their device, with the roles chosen for it, but
+  never with an address, a password or a file. Signing out erases it, and so does leaving the server or losing the
+  permission, once the app hears of it. A timeout does not, because the permission comes back. An address that someone
+  types into the text itself is kept with it.
+- What is asked about is what is saved: nobody can change who can read a section while it saves. If someone else
+  opened the section to more people while a text for it was written, the app says so before it saves the text.
+- While the app runs, a section that someone writes stays in memory with its addresses and passwords, so that a look at
+  a channel loses nothing. Saving it, giving it up, and all that erases the text also end that.
+- Before an address or a password goes into a section that everyone can read, or a section or game with one opens to
+  everyone, the app asks. It shows how many
+  people can read a section, as the server counts them.
 - Other parts of the server that link to a section ask `shelf::seen` each time, and say
   nothing about one that the person may not see.
 
@@ -518,7 +531,8 @@ must never do anything.
   nothing. Names can't lead to another folder, have none that Windows reserves, and have no signs that turn text
   around. On Windows, files keep the mark that they came from someone else.
 - **What it can't do.** A copy is not locked, and nobody can take it back. What is deleted in the channel later
-  stays in it. The app says both before it saves. A picture or sound can still attack a weakness in the
+  stays in it. The app says both before it saves. Because people can take themselves out of a message about
+  [their days](server-api.md#celebrations) at any time, a copy only says that there was one. A picture or sound can still attack a weakness in the
   program that opens it.
 - **On the device.** Until a copy is done, the app keeps its state in its own folder: the channel, the folder and the names of the files,
   but no messages. It is deleted when the copy is done or thrown away.
@@ -707,6 +721,9 @@ places, and only for people who use it. Plex gets the sign-in that a person star
 gets their Plex token, but only after they agreed to its exact address, and then their searches and
 requests. Opening the page alone contacts neither.
 
+Someone who [watches a video together](#videos-from-youtube) loads YouTube's player, after they agreed. YouTube and
+the other Google addresses that its player uses then see their internet address and which video it is.
+
 When someone sends a link in a channel, their app opens that page once and adds its title, a few words and a
 small picture to the message. The site then sees the sender's internet address, as if they had opened it. People who only
 read the message contact nobody but the server, and the server never opens a link. People can turn this off in
@@ -731,8 +748,7 @@ server asks Steam. A person's browser contacts Steam only when they press the li
 
 ## The host's own AI
 
-A host can connect a model that answers questions in the channels where that is allowed. The server has
-this already. The app gets its part later. [Asking your own AI](own-ai.md) has the whole design.
+A host can connect a model that answers questions in the channels where that is allowed. [Asking your own AI](own-ai.md) has the whole design.
 
 - **We take for granted that people can trick the model.** So it can only answer, and only where
   everyone who reads the answer can read all that it was given: one thread of one channel.
@@ -748,8 +764,8 @@ this already. The app gets its part later. [Asking your own AI](own-ai.md) has t
 ## News of games
 
 A host can let the server post in a channel when a game gets an update. **The server then contacts Steam,**
-at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. The
-server has this already. The app gets its part later.
+at `api.steampowered.com`. It is off by default, and only the host can turn it on, on the machine. In the
+app this is still behind a switch, "Try what comes after 0.5.0", which only test versions have.
 
 - **What Steam sees:** the internet address of the server, the numbers of the chosen games, and when it asks.
   Never anything about people, the server's name or its version. It asks about each game at most
@@ -789,9 +805,8 @@ default. [Decision 0012](decisions/0012-server-updates-from-the-app.md) says how
 
 ## Game servers
 
-A host can let a server show the group's own game servers. It is off by default.
-[Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works. Restarting them is
-not built.
+A host can let a server show the group's own game servers, and let people restart them. Both are off by
+default. [Decision 0020](decisions/0020-restart-game-servers-from-the-app.md) says how it works.
 
 - **The Null9 server contacts no game server.** A program of its own asks those that the host listed in a
   file on the machine. Nobody can add an address in the app, so a stolen account can't use this to
@@ -799,12 +814,22 @@ not built.
 - That program reads what strangers may send. So it has no secret, no database and no control over
   Docker, and can't reach what listens only for the machine itself. It can reach the host's network
   and the internet, as any program in Docker can.
-- Both programs cut and clean the words that a game server sends. A game server can still lie about
+- That program and the Null9 server both cut and clean the words that a game server sends. A game server can still lie about
   itself.
 - **Names of players** stay out unless the host turns them on for that game server. What was asked
   is replaced twice a minute, and is not logged or stored in the database.
 - The address to join is visible to all members of a server that shows it. The address where the
   program asks is not.
+- **Restarting is a second program, with Docker's socket,** so it is as powerful as root. It has no
+  network. The Null9 server can only leave it an empty file with the id of a game server.
+- It goes through the host's own list, restarts only a container that runs and is listed, and never one
+  of Null9's own. **Someone who took over the Null9 server can restart the listed game servers, each
+  once in 10 minutes, and nothing else.** That program keeps those times where the Null9 server can't write.
+- It takes the permission `restart_game_servers`, which only the owner and administrators have at first.
+  The server's log says who did it, and members who see the game server see who was last.
+- **The app checks an address before it hands it on.** Only a host and a port get through, and nothing that leads back to the
+  person's own device. Steam gets a numeric address. A name is looked up only when the person presses "Join",
+  so that opening the page tells nobody who looked.
 
 ## Cameras
 
@@ -839,6 +864,22 @@ viewers hear the person, a share also keeps the microphone working beside other 
 the voice's own keys stay as they are. A share ends when the screen turns off. Notifications and
 passwords being typed can show in the picture, and the window for sharing says so.
 
+### The pause card
+
+A person can cover what they share or stream with a card, and the app says when viewers see nothing of the screen any more.
+
+- **It is not at once.** Pictures already on their way still arrive, and the app shows "Covering your screen" until the share part has
+  confirmed it. So it is for something private that comes next, not for taking back what was seen.
+- **The card goes out like any picture,** encrypted with the same key. The server isn't told that there is a card. Where the
+  app captures the screen itself, the picture stops instead, and the media server and viewers learn that the share is paused.
+- **The sound of the computer is silent meanwhile,** unless the person chose to keep it. The microphone never changes.
+- **A new share or stream starts without the card.** The button, the key and a program with the switch for it take it away.
+- **Words, color and picture** stay in the app's settings on this device. Viewers get them only as the card.
+- **It can't undo a recording** or what a changed app of a viewer keeps.
+- **The last seconds that a viewer's app could keep** go away at once when the share is paused. Nothing in the app keeps any
+  yet. The card of the share part looks like any other picture to a viewer, so before something keeps them, viewers need a
+  sign that it is on.
+
 ## Watching a share
 
 An app that asks to watch says which picture formats it can play besides H.264 and VP8, such as
@@ -846,6 +887,20 @@ AV1. Every app for Windows and Linux plays AV1, so that says no more than the ki
 server passes it on to the app of the person who shares and to nobody else. It keeps it in
 memory only until that person's app has let the viewer in, and never writes it down. It passes
 on only names that it knows, and refuses a list of more than 8.
+
+## Videos from YouTube
+
+[Watching together](watch-together.md) shows YouTube's own player, which runs YouTube's code.
+
+- **Nothing of YouTube loads before the person agreed,** after they read that YouTube sees their internet
+  address. Another member can't cause it.
+- **The system's web view runs that code in programs of its own,** without the app's keys, files,
+  microphone or camera. Under Linux the app opens it only if WebKit's sandbox works.
+- **Only YouTube's script and player load in it.** A link opens in the browser, after a press and only if
+  it leads to YouTube.
+- **YouTube's code can lie to the app.** The app takes a state, a position and a few fixed words from it, and
+  uses them only to keep this player in step. Nothing of it goes to the server or other members.
+- **Members and the server send 11 characters,** never an address. The server and the app both check them.
 
 ## Hearing oneself back
 
@@ -1011,7 +1066,7 @@ for streaming with another program, or turn it off.
 
 - **Hidden:** the addresses of the server and its Seerr, the host's contact, the person's own username in their
   account and profile, invites, the QR code and key of an authenticator app, recovery codes,
-  and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
+  addresses and passwords on the [game shelf](#game-shelf), and the names in a certificate. Copying still works, and "Show anyway" shows one of them.
 - **In messages, statuses and on whiteboards,** the app takes out invites and the address of this server. That is
   a help and no guarantee: a picture, a file, the title of a stream or an address written in
   another way still shows. So does what the person types.
@@ -1065,6 +1120,9 @@ A game that they add by hand counts as picked.
 - Games say this over the local connection that they use for Discord's app. The app answers
   there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
+- Someone who chooses a game for the news in a channel gets a list of the Steam games on their computer, whether
+  they share what they play or not. The app reads Steam's own files for it when that window opens. The
+  server learns only the game that they choose.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the
   secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns
@@ -1090,9 +1148,9 @@ lists the commands. This part comes after 0.5.0.
   others out, and a file elsewhere needs its permissions set by hand. The command sends
   the key only after the system has confirmed that the same user runs the other end.
 - **The list of commands is short.** None starts a share or a camera, reads or writes messages, changes settings, or does
-  anything to other people. Unmuting, joining with an open microphone and playing sounds are off for each program until the
+  anything to other people. Unmuting, joining with an open microphone, playing sounds and taking the pause card away are off for each program until the
   person allows them. A mute by a moderator stays.
-- **A program learns only** whether the person is in a call and muted. Every refusal says the same. A refused channel
+- **A program learns only** whether the person is in a call, muted, and covers what they share with the pause card. Every refusal says the same. A refused channel
   also takes at least a second, whether it is unknown, hidden or full. A server that answers more slowly than that could
   still give away that there was a channel to ask for, which the person can join anyway.
 - **Too many commands** stop a program until the person lets it go on. All of this runs apart from the app and its calls.

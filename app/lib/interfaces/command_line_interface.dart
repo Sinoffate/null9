@@ -128,6 +128,8 @@ class _CommandLineViewState extends State<CommandLineView> {
           null => null,
         },
         stopSharing: call.stopSharing,
+        cover: call.cover,
+        uncover: call.uncover,
         check: () => unawaited(showSoundCheck(context, _host.session)),
         terminal: call.terminal,
         leave: call.leave,
@@ -150,6 +152,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         threads: opens(InterfacePage.threads),
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
+        games: opens(InterfacePage.games),
         people: opens(InterfacePage.people),
         decisions: switch ((_host.showDecisions, _host.textChannel)) {
           (final show?, final channel?) => () => show(channel),

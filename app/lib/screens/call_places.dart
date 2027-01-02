@@ -229,6 +229,7 @@ class CallWindow extends StatelessWidget {
     this.list,
     this.close,
     this.before,
+    this.atTop,
     this.actions = const [],
     this.width = 480,
   });
@@ -244,6 +245,9 @@ class CallWindow extends StatelessWidget {
 
   /// A button that stands apart from [actions].
   final Widget? before;
+
+  /// Stands at the top on a phone, in place of [before].
+  final Widget? atTop;
 
   /// The one to press is the last.
   final List<Widget> actions;
@@ -262,7 +266,7 @@ class CallWindow extends StatelessWidget {
       children: children,
     );
     if (MediaQuery.sizeOf(context).width < phoneWidth) {
-      final buttons = [...actions.reversed, ?before];
+      final buttons = [...actions.reversed, if (atTop == null) ?before];
       final all = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -294,6 +298,7 @@ class CallWindow extends StatelessWidget {
                               icon: const Icon(Icons.arrow_back),
                             ),
                             Expanded(child: heading),
+                            ?atTop,
                           ],
                         ),
                       ),

@@ -11,6 +11,7 @@ import '../files/shared_filter.dart';
 import '../files/shared_picture.dart';
 import '../message_body/markup.dart';
 import '../message_body/message_body.dart';
+import '../message_body/spoilers.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -22,17 +23,26 @@ import 'parts.dart';
 
 /// One row of the list: a file or a link, and the message that it came with.
 sealed class _Item {
-  const _Item(this.message);
+  const _Item(this.message, {required this.isHidden});
   final Message message;
+
+  /// Whether it is a spoiler. Then nothing here tells what it is, and it opens in the chat.
+  final bool isHidden;
 }
 
 class _FileItem extends _Item {
-  const _FileItem(super.message, this.file);
+  const _FileItem(super.message, this.file, {required super.isHidden});
   final SharedFile file;
 }
 
 class _LinkItem extends _Item {
-  const _LinkItem(super.message, this.at, this.link, this.text);
+  const _LinkItem(
+    super.message,
+    this.at,
+    this.link,
+    this.text, {
+    required super.isHidden,
+  });
 
   /// Its place among the links of the message, where the same one can stand twice.
   final int at;
@@ -248,13 +258,21 @@ class _SharedViewState extends State<SharedView> {
     final message = entry.message;
     return [
       for (final file in message.files)
-        if (entry.fileIds.contains(file.id)) _FileItem(message, file),
+        if (entry.fileIds.contains(file.id))
+          _FileItem(
+            message,
+            file,
+            isHidden: spoilerShape(context, file) != null,
+          ),
       if (entry.hasLinks)
-        for (final (at, (:link, :text)) in linksIn(
-          parseMessage(StreamerScope.safeText(context, message.body)),
+        for (final (at, (:link, :text, :isHidden)) in linksIn(
+          parseMessage(
+            StreamerScope.safeText(context, message.body),
+            hasSpoilers: _session.triesLater,
+          ),
         ).indexed)
           if (_filter.fitsLink(text, link.uri))
-            _LinkItem(message, at, link, text),
+            _LinkItem(message, at, link, text, isHidden: isHidden),
     ];
   }
 
@@ -608,20 +626,22 @@ List<Widget> _menuOf(
       onPressed: onOpen,
     ),
   ],
-  [
-    switch (item) {
-      _FileItem(:final file) => MenuRow(
-        icon: Icons.download_outlined,
-        text: 'Save',
-        onPressed: () => unawaited(saveFile(context, session.api, file)),
-      ),
-      _LinkItem(:final link) => MenuRow(
-        icon: Icons.copy_outlined,
-        text: 'Copy address',
-        onPressed: () => Clipboard.setData(ClipboardData(text: '${link.uri}')),
-      ),
-    },
-  ],
+  if (!item.isHidden)
+    [
+      switch (item) {
+        _FileItem(:final file) => MenuRow(
+          icon: Icons.download_outlined,
+          text: 'Save',
+          onPressed: () => unawaited(saveFile(context, session.api, file)),
+        ),
+        _LinkItem(:final link) => MenuRow(
+          icon: Icons.copy_outlined,
+          text: 'Copy address',
+          onPressed: () =>
+              Clipboard.setData(ClipboardData(text: '${link.uri}')),
+        ),
+      },
+    ],
 ]);
 
 class _SharedRow extends StatefulWidget {
@@ -683,6 +703,14 @@ class _SharedRowState extends State<_SharedRow> {
     final VoidCallback? onTap;
     Widget? below;
     switch (item) {
+      case _ when item.isHidden:
+        sign = _sign(context, Icons.visibility_off_outlined);
+        title = hiddenSpoiler;
+        detail = switch (item) {
+          _FileItem(:final file) => 'Picture, ${sizeText(file.size)}. $by',
+          _LinkItem() => 'Link. $by',
+        };
+        onTap = widget.onOpen;
       case _LinkItem(:final link, :final text):
         sign = _sign(context, Icons.link);
         title = text;
@@ -847,11 +875,16 @@ class _PictureTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final file = item.file;
+    final fileName = item.isHidden ? hiddenSpoiler : file.name;
+    final sender = _senderOf(session, item.message);
+    void open() => item.isHidden
+        ? onOpen()
+        : unawaited(showLargePicture(context, session.api, file));
     final name = Center(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Text(
-          file.name,
+          fileName,
           maxLines: 2,
           textAlign: TextAlign.center,
           overflow: TextOverflow.ellipsis,
@@ -867,21 +900,21 @@ class _PictureTile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Semantics(
-            label:
-                'Picture ${file.name} from ${_senderOf(session, item.message)}. '
-                'Open larger',
+            label: item.isHidden
+                ? 'Hidden picture from $sender. Show in chat'
+                : 'Picture ${file.name} from $sender. Open larger',
             button: true,
             excludeSemantics: true,
-            onTap: () =>
-                unawaited(showLargePicture(context, session.api, file)),
+            onTap: open,
             child: InkWell(
-              onTap: () =>
-                  unawaited(showLargePicture(context, session.api, file)),
+              onTap: open,
               child: Padding(
                 // Leaves room to see that it has the focus.
                 padding: const EdgeInsets.all(3),
                 child:
-                    !mayBePicture(file) || !FileSettings.loadsPictures(context)
+                    item.isHidden ||
+                        !mayBePicture(file) ||
+                        !FileSettings.loadsPictures(context)
                     ? name
                     : Image(
                         fit: BoxFit.cover,
@@ -906,7 +939,7 @@ class _PictureTile extends StatelessWidget {
               builder: (context, menu, _) => Padding(
                 padding: const EdgeInsets.all(4),
                 child: IconButton(
-                  tooltip: 'Options for ${file.name}',
+                  tooltip: 'Options for $fileName',
                   style: IconButton.styleFrom(
                     // Readable on any picture.
                     backgroundColor: palette.main.withValues(alpha: 0.8),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/ai_frame.dart';
+import '../permissions/ranks.dart';
 import '../api/models.dart';
 import '../emoji/emoji_picture.dart';
 import '../permissions/navigation.dart';
@@ -32,6 +34,14 @@ class _Choice {
         text: '@${person.username}',
         isComplete: person.username == typed.toLowerCase(),
         row: _PersonRow(person),
+      );
+
+  _Choice.ai(String typed)
+    : this(
+        id: 'ai',
+        text: '@ai',
+        isComplete: typed.toLowerCase() == 'ai',
+        row: const _AiRow(),
       );
 
   _Choice.ownEmoji(ServerEmoji emoji, String serverName)
@@ -209,7 +219,10 @@ class _MentionPickerState extends State<MentionPicker> {
     }
     _show(channelId);
     final viewers = session.channelPeople.of(channelId!);
+    final ai = session.aiIn(session.channelOf(channelId));
     _set(begun, [
+      if (ai != null && 'ai'.startsWith(begun.name.toLowerCase()))
+        _Choice.ai(begun.name),
       for (final person in peopleCalled(begun.name, [
         for (final person in session.members)
           if (person.id != session.account.id &&
@@ -439,6 +452,29 @@ class _PersonRow extends StatelessWidget {
       Flexible(
         child: Text(
           '@${person.username}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ],
+  );
+}
+
+class _AiRow extends StatelessWidget {
+  const _AiRow();
+
+  @override
+  Widget build(BuildContext context) => const Row(
+    spacing: 10,
+    children: [
+      SizedBox(
+        width: 26,
+        child: ExcludeSemantics(child: Icon(aiIcon, size: 22)),
+      ),
+      Flexible(child: _Name('@ai')),
+      Flexible(
+        child: Text(
+          'Ask the AI. Everyone here sees it',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

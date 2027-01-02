@@ -22,7 +22,7 @@ String spokenName(Channel channel) => [
 /// The text channels of the server on screen, in the order of the list.
 List<Channel> textChannels(Session session) => switch (session.server) {
   final server? => [
-    for (final section in channelSections(server))
+    for (final section in channelSections(session, server))
       for (final channel in section.channels)
         if (channel.kind == ChannelKind.text) channel,
   ],

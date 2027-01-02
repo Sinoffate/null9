@@ -5,6 +5,8 @@ import '../call_signs/knocks.dart';
 import '../call/call_service.dart';
 import '../guests/passes.dart' show InvitingGuests;
 import '../forms/channel_form.dart';
+import '../game_shelf/shelf.dart' show ListedGame;
+import '../game_shelf/shelves.dart' show GamesTab, ShelfPlace;
 import '../short_commands/short_commands.dart';
 import '../state/call_volumes.dart';
 import '../state/command_names.dart';
@@ -188,6 +190,8 @@ class CommandPlaces {
     required this.stopCamera,
     required this.share,
     required this.stopSharing,
+    this.cover,
+    this.uncover,
     required this.check,
     this.terminal,
     required this.leave,
@@ -198,6 +202,7 @@ class CommandPlaces {
     required this.threads,
     required this.streams,
     required this.events,
+    required this.games,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -230,6 +235,12 @@ class CommandPlaces {
   final Future<void> Function()? share;
   final Future<void> Function()? stopSharing;
 
+  /// Puts the pause card up. Null if there is nothing to cover, or it is up already.
+  final Future<void> Function()? cover;
+
+  /// Takes it away. Null if it is not up.
+  final Future<void> Function()? uncover;
+
   /// Finds out why a call sounds bad.
   final void Function() check;
   final Future<void> Function()? terminal;
@@ -245,6 +256,7 @@ class CommandPlaces {
   final void Function() threads;
   final void Function() streams;
   final void Function() events;
+  final void Function() games;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -798,6 +810,16 @@ List<Command> commandsFor(
       await stop();
       return _did('You stopped sharing.');
     }, isOffered: isSharing),
+    if (to.cover case final cover?)
+      Command('cover', 'Cover what you share with the pause card', () async {
+        await cover();
+        return _did('The pause card is coming. The call shows when it is up.');
+      }),
+    if (to.uncover case final uncover?)
+      Command('uncover', 'Show what you share again', () async {
+        await uncover();
+        return _did('Viewers see your screen again.');
+      }),
     Command('check', 'Find out why a call sounds bad', () => go(to.check, '')),
     if (to.sleepTimer case final timer?)
       Command.about(
@@ -926,11 +948,39 @@ List<Command> commandsFor(
         session.tournaments.isOnTab = false;
         return go(to.events, '');
       }),
+    if (session.hasGameServers)
+      Command('servers', 'See the game servers of this group', () {
+        session.shelves.tab = GamesTab.servers;
+        return go(to.games, '');
+      }),
     if (session.showsTournaments)
       Command('tournaments', 'See who plays whom', () {
         session.tournaments.isOnTab = true;
         return go(to.events, '');
       }),
+    if (session.gamesPage != null)
+      Command(
+        'games',
+        'See the games of this server',
+        () {
+          final shelves = session.shelves;
+          if (shelves.isThereOn(session.serverId)) {
+            shelves.open(session.serverId!, null);
+          }
+          return go(to.games, '');
+        },
+        options: (typed) => [
+          for (final game in _called(
+            typed,
+            session.shelves.of(session.serverId)?.games ?? const <ListedGame>[],
+            (one) => one.name,
+          ))
+            Suggestion('/games ${game.name}', 'Open it', () {
+              session.shelves.open(session.serverId!, ShelfPlace(game.id));
+              return go(to.games, '');
+            }),
+        ],
+      ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
       Command(

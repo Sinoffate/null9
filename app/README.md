@@ -232,6 +232,11 @@ first.
 - `lib/games_in_common/` finds the [games that a group has in common](../docs/games-in-common.md).
   `my_games.dart` puts together what a person has and what they share. Only `steam.dart` contacts
   Steam.
+- `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
+  drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
+  a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
+  `SectionWorks` holds the sections that someone writes now, in memory. Open a window for editors with
+  `showShelfWindow`, so that it closes when they may not edit any more.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).
@@ -255,6 +260,11 @@ first.
 - `lib/streamer_mode/` knows when others can see the screen. Whatever shows an address, an
   invite or a code asks `StreamerScope` or sits in a `Covered`, and whatever pops up with
   words of other people asks `StreamerMode.holdsBack`.
+- `lib/pause_card/` has the pause card over one's own share or stream. `CardDesign` draws it and `PauseCard` puts it up. The
+  [share part](share_part/README.md) lays it over the picture and says once viewers see nothing else. What the app
+  captures itself can't carry it, so there the picture stops and viewers see "Paused". Say "covered" only for `Covering.isDone`.
+  Whatever keeps pictures of a share for its viewers has to empty them while `WatchedShare.isPausedBySharer` is true, and needs a
+  sign of its own for the card of the share part, which looks like any picture.
 - `lib/start/` is where Null9 goes when the person starts it. `start_choice.dart` keeps the choice
   on this device and tells a start by the person from one by a link, a notification or an update.
   `Starter` opens the channel or joins its call once. It joins only through `Session.joinMuted`.
@@ -273,6 +283,10 @@ first.
   [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/incidents/` has all about something that broke: the window that opens it, "Broken now", the timeline and the
+  write-up. `write_up_draft.dart` posts in steps: the message, then the tasks, then the end. Each has
+  an id of its own, so trying again makes nothing twice. The line, the entries and the write-up are typed by
+  people, so show them as plain text or through `lib/message_body/`.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
   person did at once, and ends up with the order that the server gives. `CallBoard` has the one
   that is open in the call, with a single connection for every place that shows it, and
@@ -348,6 +362,8 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `native/youtube/` and `youtube/page.html` show [YouTube's player](native/youtube/README.md) over a part of
+  the app. Under Linux this needs `libwebkit2gtk-4.1-dev` to build.
 - `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
   color. `native/guard.h` stands in the media library between the camera and everything else, and
   `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
@@ -380,6 +396,8 @@ first.
   `VoiceWidgets.kt` draws it, and `ChooseChannelsActivity.kt` is where people choose the channels.
 - `lib/events/` has what people plan to do together: the page, the window to plan something, and
   its notifications. Live updates have events too, which are something else.
+- `lib/game_servers/` shows the group's game servers and asks for their restart. `game_address.dart` alone decides which address
+  may go to Steam or the clipboard.
 - `lib/read_aloud/` reads new messages out loud. `spoken_text.dart` decides what a voice says for
   a message, and `read_aloud.dart` when. The voices are in `packages/speech/`.
 - `lib/picture_words/` reads the words in a picture, with the locked program in
