@@ -24,7 +24,7 @@ Future<Updater?> makeUpdater(CallService calls, Settings settings) async {
   final installer = switch (Platform.operatingSystem) {
     'linux' => LinuxInstaller.find(installed),
     'windows' => WindowsInstaller.find(),
-    'android' => const AndroidInstaller(),
+    'android' => AndroidInstaller(),
     _ => null,
   };
   if (installer == null) return null;
