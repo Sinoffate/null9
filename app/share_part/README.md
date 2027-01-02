@@ -88,6 +88,57 @@ The app's own tests of whole calls share with that program too. Name it when you
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 ```
 
+## The test for covered shares
+
+`tests/covered.rs` was written before the [pause card](https://github.com/Sinoffate/null9/issues/632),
+which must not be built without it. It shares a made-up screen from `examples/made_up_screen.rs`,
+covers the share, and looks at every picture that viewers get until it is uncovered. Run it like the
+others, on Linux:
+
+```sh
+cargo build --examples
+cargo test --test covered
+```
+
+The made-up screen has a pattern of colors, and each picture has a number. The program writes down when
+it gave which one to the share part. A viewer must not get:
+
+- a picture that was given after the share was covered, whenever it arrives,
+- one from before that takes longer than the slowest in the two seconds before, and 50 ms. More than
+  200 ms is never allowed,
+- any picture of the screen, if the viewer came while it was covered,
+- anything of the pattern in a twelfth of the picture, even if it is faint.
+
+It does this with pictures that the processor encodes, and with those of a made-up graphics card. In
+the meantime a viewer comes, the key, connection or size changes, or the card fails. A slow capture
+gives old pictures late. `finds_a_leak` uncovers the share without telling the test, which must notice.
+
+Until there is a card, the test takes the key out of use, and then nothing is sent. Whoever builds the
+card changes this:
+
+- `cover` sends the new command, and returns only when the share part has said "covered". `uncover`
+  takes the card away.
+- The test uses a card of one color, because a colorful one could look like a faint pattern.
+- It also checks that pictures of the card arrive. A share that just stops would pass otherwise.
+- `shows_nothing_with_a_new_key` uses the new key while the share is covered.
+
+The test can't cover these, so each needs a check of its own:
+
+- Shares that the app captures itself, under X11 and on Windows without a graphics card encoder.
+- What a real capture and a real graphics card do, on Linux and Windows. The made-up card never draws a
+  card, so it only shows that its pictures of the screen are left out.
+- H.265 and AV1. The made-up card gives only H.264 here.
+- Sound, and streams from OBS, which have no pause card.
+
+`tests/covered/screen.h264` is what the made-up card gives. After a change to `pattern.rs`, make it
+again with FFmpeg:
+
+```sh
+target/debug/examples/made_up_screen draw 300 | ffmpeg -y -f rawvideo -pix_fmt yuv420p \
+  -s 640x360 -r 30 -i - -c:v libx264 -profile:v high -preset veryslow -crf 18 -g 300 \
+  -keyint_min 300 -sc_threshold 0 -bf 0 -threads 1 tests/covered/screen.h264
+```
+
 ## Encoded on the graphics card
 
 On Windows, a picture stays on the graphics card from the capture until it is encoded
