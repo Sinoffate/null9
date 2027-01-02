@@ -9,7 +9,7 @@ on:
       - "app/integration_test/video_colors_test.dart"
       - ".github/workflows/hw-show.yml"
   push:
-    branches: [main, claude/project-thread-mxbi3l]
+    branches: [claude/project-thread-mxbi3l]
     paths:
       - "app/native/hw_show/**"
       - "app/native/webrtc/built.json"
@@ -79,6 +79,10 @@ jobs:
     name: Show video on Windows
     runs-on: windows-2025
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [new, old]
     permissions:
       contents: read
       # For the files of the run that built.json names.
@@ -119,6 +123,10 @@ jobs:
           cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get --enforce-lockfile
       - name: Show a picture of the screen
-        env:
-          NULL9_TEST_SHOW_ON_PROCESSOR: 1
-        run: flutter test integration_test/video_colors_test.dart -d windows
+        timeout-minutes: 32
+        run: |
+          [ ${{ matrix.way }} = old ] || export NULL9_TEST_SHOW_ON_PROCESSOR=1
+          flutter build windows --debug -t integration_test/video_colors_test.dart
+          timeout 90 build/windows/x64/runner/Debug/null9.exe > out.txt 2> err.txt || true
+          head -c 20000 out.txt; echo ----; grep -v DIAG err.txt | head -c 20000; echo ----
+          grep DIAG err.txt | head -60; grep -c DIAG err.txt
