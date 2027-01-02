@@ -435,7 +435,7 @@ The app reads the zip file with its own Dart code. Dart's own library unpacks th
 
 ## Lists of mods
 
-Only the reading is built, for Minecraft, Factorio and Terraria. Nothing in the app uses it yet. Mods come from strangers, so the
+Only the reading is built, for Minecraft, Factorio, Terraria and Valheim. Nothing in the app uses it yet. Mods come from strangers, so the
 app treats each one as a hostile file:
 
 - **It only reads,** and only small files with facts about a mod, and the game's list of those that are on. It never runs or writes anything.
@@ -445,10 +445,12 @@ app treats each one as a hostile file:
   file, and refuses a name that is there twice, passwords, and a file that is not where the
   list says. It never looks into a zip file inside of another.
 - **Limits:** 1,000 files and mods, 1 MB for a file with facts, 16 MB for the list of one zip file, and
-  512 MB for everything that is read and unpacked. In Steam's workshop, it looks into 10,000
-  folders, and never in circles. Over a limit, the list says that it is not complete.
+  512 MB for everything that is read and unpacked. In Steam's workshop and in the folder for
+  Valheim, it looks into 10,000 folders, and never in circles. Over a limit, the list says that it is not complete.
 - **Every name and version is cleaned** like the names when moving in, and cut. So are the names of files
   that could not be read.
+- **Mods for Valheim are programs.** The app reads the tables in them that describe a program for .NET, and
+  takes only what the mod tells BepInEx about itself. It never runs or loads one.
 - **A broken file is skipped** and named, and the others are still read.
 - **Checksums are not checked.** A damaged file can show a wrong name, and nothing else follows from it.
 
