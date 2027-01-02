@@ -2528,10 +2528,10 @@ class Session extends ChangeNotifier {
     _guests.remove(serverId);
     streams.forget(serverId);
     events.forget(serverId);
-    teams.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
+    teams.forget(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
