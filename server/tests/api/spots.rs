@@ -660,6 +660,58 @@ async fn a_hidden_ask_comes_back_with_its_spots(db: PgPool) {
     take(&s.cat, &message, &spot(&before, "Driller")).await.ok(200);
 }
 
+/// The names of spots are words that everyone in the channel reads.
+#[sqlx::test]
+async fn whoever_may_not_write_renames_no_spots(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let message = text(&s.try_ask(&s.bob, crew()).await.ok(201)["id"]);
+    let before = card(&s.bob, &message).await;
+    let mut spots = before["spots"].clone();
+    spots[1]["name"] = json!("Anything they like");
+
+    let timeout = format!("/servers/{}/timeouts/{}", s.id, s.bob.id);
+    s.ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+    change(&s.bob, &message, spots.clone()).await.ok(403);
+    s.ann.delete(&timeout).await.ok(204);
+    let place = format!("/channels/{}", s.text);
+    s.except(&s.bob, &place, json!({ "deny": ["send_messages"] })).await;
+    change(&s.bob, &message, spots.clone()).await.ok(403);
+    assert_eq!(card(&s.bob, &message).await["spots"], before["spots"]);
+
+    s.except(&s.bob, &place, json!({ "deny": [] })).await;
+    change(&s.bob, &message, spots).await.ok(200);
+}
+
+#[sqlx::test]
+async fn a_report_has_the_names_of_spots_as_they_were(db: PgPool) {
+    let s = Scene::start(db).await;
+    s.except_in_group(&s.bob, json!({ "allow": ["make_temporary_channels"] })).await;
+    let message = text(&s.try_ask(&s.bob, crew()).await.ok(201)["id"]);
+    let reports = format!("/servers/{}/reports", s.id);
+    let report = json!({ "message_id": message, "reason": "harassment" });
+    let first = text(&s.cat.post(&reports, report.clone()).await.ok(201)["code"]);
+
+    let mut spots = card(&s.bob, &message).await["spots"].clone();
+    spots[1]["name"] = json!("Cat <@1> is a fool");
+    change(&s.bob, &message, spots.clone()).await.ok(200);
+    // It says something else now, so the first one does not cover it.
+    let second = text(&s.cat.post(&reports, report).await.ok(201)["code"]);
+    assert_ne!(first, second);
+    spots[1]["name"] = json!("Driller");
+    change(&s.bob, &message, spots).await.ok(200);
+
+    let game = text(&card(&s.bob, &message).await["game"]);
+    let page = s.ann.get(&reports).await.ok(200);
+    let body = |code: &str| {
+        let all = page["reports"].as_array().unwrap();
+        text(&all.iter().find(|report| report["code"] == code).unwrap()["body"])
+    };
+    assert_eq!(body(&first), format!("{game}\n\n- Gunner\n- Driller\n"));
+    let insult = format!("{game}\n\n- Gunner\n- Cat < @1> is a fool\n");
+    assert_eq!(body(&second), insult);
+}
+
 #[sqlx::test]
 async fn a_planned_stream_has_no_spots(db: PgPool) {
     let s = Scene::start(db).await;

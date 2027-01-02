@@ -8,6 +8,7 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
+    fmt::Write,
     time::Duration,
 };
 
@@ -155,7 +156,13 @@ impl Players {
 
     /// Everything that whoever asked wrote.
     pub fn written(&self) -> String {
-        self.game.clone()
+        let Some(spots) = &self.spots.spots else { return self.game.clone() };
+        let mut text = format!("{}\n\n", self.game);
+        for spot in spots {
+            // Only the game mentions people.
+            let _ = writeln!(text, "- {}", spot.name.replace("<@", "< @"));
+        }
+        text
     }
 
     /// What an app that does not know this shows, because it only knows the text of a message.
@@ -687,8 +694,9 @@ pub async fn change_spots(
     if ask.author_id != Some(caller.user_id) {
         return Err(Error::Forbidden("Only the person who asked can change the spots."));
     }
-    // Their names are words.
+    // Their names are words that the whole channel reads.
     access.require_not_read_only(ask.text_channel)?;
+    access.require_in(ask.text_channel, Permissions::SEND_MESSAGES)?;
     if ask.state != Stage::Open {
         return Err(OVER);
     }

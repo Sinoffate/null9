@@ -2034,7 +2034,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
 | `PUT /messages/{message}/players` | `in`, `spot_id`? | `view_channel`. To be in, also `connect` where people will meet, and no timeout or [lockdown](#lockdown) that stops writing |
-| `PUT /messages/{message}/players/spots` | [`spots`](#spots) | Having asked |
+| `PUT /messages/{message}/players/spots` | [`spots`](#spots) | Having asked, and `send_messages` |
 | `PUT /messages/{message}/players/stand-by` | `on`, `spot_id`? | As for being in |
 | `POST /messages/{message}/players/start` | `channel_id`? | Having asked |
 | `POST /messages/{message}/players/take-back` | | Having asked |
