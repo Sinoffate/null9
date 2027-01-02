@@ -34,6 +34,7 @@ import '../tour/tour.dart';
 import '../whispers/whisper_parts.dart';
 import '../whispers/whispers.dart';
 import 'arrange_channels.dart';
+import 'call_places.dart';
 import 'caller_menu.dart';
 import 'caller_sign.dart';
 import 'channel_drag.dart';
@@ -622,6 +623,7 @@ class _ChannelListState extends State<ChannelList> {
                 showChannelSettings(
                   context,
                   session,
+                  CallPlaces.of(context).settings,
                   channel,
                   open: ServerNavigation.of(context),
                 ),

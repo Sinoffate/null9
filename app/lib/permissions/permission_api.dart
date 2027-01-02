@@ -128,6 +128,14 @@ abstract interface class PermissionApi {
   });
   Future<void> deleteChannel(String channelId);
 
+  /// Adds a pet to a voice channel, or renames the one that is there.
+  Future<void> setPet(
+    String channelId, {
+    required String name,
+    required String kind,
+  });
+  Future<void> removePet(String channelId);
+
   /// Answers with the new group's id. One in [parentId] has the permissions of that group.
   Future<String> createGroup(String serverId, String name, {String? parentId});
   Future<void> renameGroup(String serverId, String groupId, String name);

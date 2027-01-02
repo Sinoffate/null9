@@ -102,7 +102,9 @@ void main() {
         ..interface = 'dive'
         ..showsRoleColours = false;
       time.elapse(const Duration(seconds: 1));
-      desk.settings.showsChannelLooks = false;
+      desk.settings
+        ..showsChannelLooks = false
+        ..showsPets = false;
       expect(api.sharedChanges, isEmpty);
       desk.wait();
       expect(api.sharedChanges, hasLength(1));
@@ -112,6 +114,7 @@ void main() {
       expect(phone.settings.interface, 'dive');
       expect(phone.settings.showsRoleColours, isFalse);
       expect(phone.settings.showsChannelLooks, isFalse);
+      expect(phone.settings.showsPets, isFalse);
 
       // And back to normal again.
       phone.settings

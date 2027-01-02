@@ -286,6 +286,7 @@ class _LogViewState extends State<LogView> {
                           key != 'moved_in' &&
                               !key.startsWith('event_') &&
                               !key.startsWith('form_') &&
+                              !key.startsWith('pet_') &&
                               !key.startsWith('tournament_')))
                     key: value,
               },

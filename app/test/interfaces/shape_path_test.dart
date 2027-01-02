@@ -24,6 +24,28 @@ void main() {
   });
 
   test('What it does not know is an error, not a wrong shape', () {
-    expect(() => shapePath('M0 0 l10 10'), throwsA(anything));
+    expect(() => shapePath('M0 0 S10 10 20 20'), throwsA(anything));
+    expect(() => shapePath('M0 0 s10 10 20 20'), throwsA(anything));
+  });
+
+  test('Small letters go on from where the last one ended', () {
+    void same(String small, String large) {
+      final (one, other) = (shapePath(small), shapePath(large));
+      expect(one.getBounds(), other.getBounds());
+      final (oneLine, otherLine) = (
+        one.computeMetrics().toList(),
+        other.computeMetrics().toList(),
+      );
+      expect(oneLine.length, otherLine.length);
+      for (final (n, line) in oneLine.indexed) {
+        expect(line.length, closeTo(otherLine[n].length, 0.001));
+      }
+    }
+
+    same('M10 20h20v30l-20 0z', 'M10 20H30V50L10 50Z');
+    same('M10 20q5 10 20 0q5-10 20 0', 'M10 20Q15 30 30 20Q35 10 50 20');
+    same('M10 20c0 10 20 10 20 0', 'M10 20C10 30 30 30 30 20');
+    // After closing, it goes on from where the shape began.
+    same('M10 20h20v30zl5 5', 'M10 20H30V50ZM10 20L15 25');
   });
 }

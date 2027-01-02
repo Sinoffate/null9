@@ -565,6 +565,38 @@ class Group {
 
 enum ChannelKind { text, voice }
 
+/// An animal that lives in a voice channel and grows with its game nights.
+@immutable
+class Pet {
+  const Pet({required this.name, required this.kind, this.gameNights = 0});
+
+  Pet.fromJson(Json json)
+    : name = json['name'] as String,
+      kind = json['kind'] as String,
+      gameNights = json['game_nights'] as int;
+
+  final String name;
+
+  /// In the server's word, which this version of the app may not know.
+  final String kind;
+
+  /// Calls in the channel with at least 3 people for 30 minutes.
+  final int gameNights;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Pet &&
+      other.name == name &&
+      other.kind == kind &&
+      other.gameNights == gameNights;
+
+  @override
+  int get hashCode => Object.hash(name, kind, gameNights);
+
+  @override
+  String toString() => 'Pet($name, $kind, $gameNights)';
+}
+
 /// What a channel has that goes away by itself, 5 minutes after the last person leaves.
 @immutable
 class Temporary {
@@ -673,6 +705,8 @@ class Channel implements ListRow {
     this.slowModeWait = 0,
     this.forms = const [],
     this.isFormOnly = false,
+    this.pet,
+    this.knowsPets = false,
     this.permissions = const {},
   }) : unreadMessages = unread;
 
@@ -709,6 +743,11 @@ class Channel implements ListRow {
       slowModeWait = json['slow_mode_wait'] as int? ?? 0,
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
+      pet = switch (json['pet']) {
+        final Json pet => Pet.fromJson(pet),
+        _ => null,
+      },
+      knowsPets = json.containsKey('pet'),
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -764,6 +803,12 @@ class Channel implements ListRow {
 
   /// Whether every new message needs one of [forms]. Replies in threads don't.
   final bool isFormOnly;
+
+  /// Only voice channels have one.
+  final Pet? pet;
+
+  /// Whether the server is new enough for pets.
+  final bool knowsPets;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -802,6 +847,8 @@ class Channel implements ListRow {
     slowModeWait: slowModeWait,
     forms: forms,
     isFormOnly: isFormOnly,
+    pet: pet,
+    knowsPets: knowsPets,
     permissions: permissions ?? this.permissions,
   );
 }

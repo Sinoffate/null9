@@ -189,6 +189,21 @@ void main() {
     },
   );
 
+  testWidgets('shows or hides pets, once the app has any', (tester) async {
+    await open(tester);
+    await findOnLook(tester, find.text('Show emoji and colors of channels'));
+    expect(find.text('Show pets'), findsNothing);
+    settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await findOnLook(tester, find.text('Show pets'));
+    await tapOn(tester, find.text('Show pets'));
+    expect(settings.showsPets, isFalse);
+    await tapOn(tester, find.text('Show pets'));
+    expect(settings.showsPets, isTrue);
+  });
+
   testWidgets('puts a backdrop behind the messages, and takes it away', (
     tester,
   ) async {

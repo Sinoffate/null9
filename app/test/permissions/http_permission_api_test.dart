@@ -315,6 +315,16 @@ void main() {
     expect(requests[1].$4, {'expect': 'abc'});
   });
 
+  test('sets and removes the pet of a channel', () async {
+    await api.setPet('c1', name: 'Gravel', kind: 'pebble');
+    await api.removePet('c1');
+    expect(requests[0].$1, 'PUT');
+    expect(requests[0].$2, '/channels/c1/pet');
+    expect(requests[0].$3, {'name': 'Gravel', 'kind': 'pebble'});
+    expect(requests[1].$1, 'DELETE');
+    expect(requests[1].$2, '/channels/c1/pet');
+  });
+
   test('puts a channel or group after another one, or first', () async {
     await api.saveChannel('c1', const ChannelChange(after: (id: 'c2')));
     await api.saveChannel(

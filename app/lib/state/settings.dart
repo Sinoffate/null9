@@ -167,6 +167,12 @@ class Settings extends ChangeNotifier {
   set showsChannelLooks(bool shows) =>
       setChoice(_channelLooks, shows ? null : false);
 
+  static const _pets = 'look.pets';
+
+  /// Whether this person sees the pets of voice channels, on any server.
+  bool get showsPets => choice<bool>(_pets) ?? true;
+  set showsPets(bool shows) => setChoice(_pets, shows ? null : false);
+
   /// Whether this is a test version. Set at the start. Until then, and in a stable version,
   /// nothing can turn on [triesNext] or [triesLater].
   bool isTestVersion = false;
