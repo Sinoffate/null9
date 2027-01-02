@@ -16,6 +16,7 @@ class GuestSession extends Session {
     required SecretStore super.deviceKey,
     required void Function() onPassEnded,
     required this._onLeft,
+    super.connectTerminal,
   }) : super(
          api: guestServer,
          account: Account(

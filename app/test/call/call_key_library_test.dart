@@ -8,6 +8,7 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/frb_generated.dart';
 import 'package:null9/call/keys/names.dart';
+import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/keys/whispers.dart';
 
 import '../fake_secret_store.dart';
@@ -285,6 +286,46 @@ void main() {
         () => share.personCode(other: other),
         throwsA(isA<CallKeyError>()),
       );
+    });
+
+    test('starts a terminal, which has messages and no keys', () {
+      final terminal = SpeakerGroup.createForTerminal(
+        device: CallDevice(identity: _me),
+        groupId: _groupId,
+        serverKey: Uint8List(32),
+        channelId: _groupId,
+      );
+      expect(terminal.takeGroupInfo(), isNotEmpty);
+      for (final key in [
+        terminal.mediaKey,
+        terminal.soundKey,
+        terminal.voiceKey,
+      ]) {
+        expect(key, throwsA(CallKeyError.brokenRule));
+      }
+      // Whole, 20 columns, 5 rows, and one of those has an "a".
+      final picture = Uint8List.fromList([
+        ...[1, 7, 0, 0, 0, 1, 0, 20, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5],
+        ...[0, 1, 0, 1, 1, 2, 0, 1, 0, 97],
+        for (var row = 1; row < 5; row++) ...[row, 0, 0],
+      ]);
+      final read = readTerminalPicture(bytes: picture)!;
+      expect((read.number, read.columns, read.height), (7, 20, 5));
+      expect(read.rows, hasLength(5));
+      final run = read.rows.first.runs.single;
+      expect((run.text, run.color, run.bold), ('a', 0x0dbc79, true));
+      expect(run.behind, terminalColors().$2);
+
+      final sealed = terminal.sealPicture(picture: picture);
+      expect(sealed.length, inInclusiveRange(1024, 2048));
+      expect(terminal.sealPause().length, sealed.length);
+      for (final wrong in [picture.sublist(1), picture.sublist(0, 30)]) {
+        expect(readTerminalPicture(bytes: wrong), isNull);
+        expect(
+          () => terminal.sealPicture(picture: wrong),
+          throwsA(CallKeyError.unusable),
+        );
+      }
     });
 
     test('says why something is refused', () {

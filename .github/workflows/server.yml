@@ -27,7 +27,8 @@ jobs:
     concurrency:
       group: server-changes-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones. docs/team.md says more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
@@ -136,7 +137,7 @@ jobs:
     # Replaced on main is not a failure. In a pull request it has to count as one.
     if: always() && (github.event_name == 'pull_request' || !contains(needs.*.result, 'cancelled'))
     needs: [changes, test, dependencies]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - name: Check the results of the other jobs

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
 import '../badges/http_badge_api.dart';
+import '../ai/ai_api.dart';
 import '../files/file_source.dart';
 import '../friends/friends.dart';
 import '../guests/http_guest_api.dart';
@@ -13,12 +14,15 @@ import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../celebrations/celebration_api.dart';
 import '../celebrations/http_celebration_api.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
+import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -40,6 +44,8 @@ import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -78,6 +84,9 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final TournamentApi tournaments = HttpTournamentApi(_ask);
 
   @override
+  late final GameNewsApi gameNews = HttpGameNewsApi(_ask);
+
+  @override
   late final TaskApi tasks = HttpTaskApi(_ask);
 
   @override
@@ -87,10 +96,16 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   late final CelebrationApi celebrations = HttpCelebrationApi(_ask);
 
   @override
+  late final ShelfApi shelf = HttpShelfApi(_ask, _send, _readAll);
+
+  @override
   late final GuestApi guests = HttpGuestApi(
     _ask,
     (path) => _readAll(path, maxPictureBytes),
   );
+
+  @override
+  late final AiApi ai = HttpAiApi(_ask);
 
   @override
   void Function(ApiProblem why)? onSignedOut;
@@ -297,6 +312,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
         secondStep: _secondStepIn(error),
+        code: code,
         waitSeconds: switch (error['wait_seconds']) {
           final int seconds => seconds,
           _ => null,
@@ -1224,6 +1240,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     NewPoll? poll,
     List<AskedDay>? freeTimes,
     FilledIn? form,
+    bool asksAi = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -1248,6 +1265,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
                 {'field_id': key, 'value': value},
             ],
           },
+        if (asksAi) 'ask_ai': true,
       },
     ),
     Message.fromJson,
@@ -1374,6 +1392,33 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   Future<List<Pin>> pins(String channelId) => readAnswer(
     _ask('GET', '/channels/$channelId/pins'),
     (json) => listOf(json['pins'], Pin.fromJson),
+  );
+
+  @override
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/shared',
+      body: {
+        'kind': ?kind?.id,
+        'author_id': ?authorId,
+        if (name.isNotEmpty) 'name': name,
+        'before': ?before,
+      },
+    ),
+    SharedPage.fromJson,
+  );
+
+  @override
+  Future<List<SharedBy>> sharedBy(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/shared/people'),
+    (json) => listOf(json['people'], SharedBy.fromJson),
   );
 
   @override
@@ -1711,6 +1756,47 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams',
+      body: {
+        'teams': [for (final team in teams) team.target],
+      },
+    ),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams/end',
+    ).then((people) => {'people': people}),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) =>
+      _ask('POST', '/channels/$channelId/teams/answer', body: {'go': go});
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) => _ask(
+    'PUT',
+    '/channels/$channelId/teams/shown',
+    body: {
+      'teams': [for (final team in teams) team.shown],
+    },
+  );
+
+  @override
+  Future<void> hideTeams(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/teams/shown');
+
+  @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
       _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
 
@@ -1766,6 +1852,18 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
       _ask(isOn ? 'PUT' : 'DELETE', '/channels/$channelId/call/break');
 
   @override
+  Future<int> serverTime() =>
+      readAnswer(_ask('GET', '/clock'), (json) => json['now'] as int);
+
+  @override
+  Future<void> startTimer(String channelId, TimerPlan plan) =>
+      _ask('PUT', '/channels/$channelId/timer', body: plan.toJson());
+
+  @override
+  Future<void> stopTimer(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/timer');
+
+  @override
   Future<void> knock(String channelId, {String message = ''}) => _ask(
     'PUT',
     '/channels/$channelId/call/knock',
@@ -1813,6 +1911,32 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setAcceptsPokes(bool on) =>
       _ask('PUT', '/me/pokes', body: {'on': on});
+
+  @override
+  Future<GameServerPanel> gameServers(String serverId) => readAnswer(
+    _ask('GET', '/servers/$serverId/game-servers'),
+    GameServerPanel.fromJson,
+  );
+
+  @override
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId) =>
+      readAnswer(
+        _ask('GET', '/servers/$serverId/game-servers/choices'),
+        readGameServerChoices,
+      );
+
+  @override
+  Future<void> chooseGameServers(String serverId, List<String> ids) => _ask(
+    'PUT',
+    '/servers/$serverId/game-servers/choices',
+    body: {'ids': ids},
+  );
+
+  @override
+  Future<void> restartGameServer(String serverId, String id) => _ask(
+    'POST',
+    '/servers/$serverId/game-servers/${Uri.encodeComponent(id)}/restart',
+  );
 
   @override
   Future<List<PlannedEvent>> plannedEvents(String serverId) => readAnswers(

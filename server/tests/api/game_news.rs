@@ -534,6 +534,8 @@ async fn a_post_is_nothing_that_a_person_wrote(db: PgPool) {
     h.choose(&h.channel, true).await;
     let id = text(&h.posts(&h.ann, &h.channel).await[0]["id"]);
     h.ann.put(&format!("/messages/{id}/pin"), Value::Null).await.ok(409);
+    h.ann.put(&format!("/messages/{id}/quote"), Value::Null).await.ok(409);
+    assert_eq!(h.posts(&h.ann, &h.channel).await[0]["quotable"], false);
     h.ann.put(&format!("/messages/{id}/decision"), json!({ "line": "Yes" })).await.ok(409);
     let task = json!({ "title": "Install it", "message_id": id });
     h.ann.post(&format!("/channels/{}/tasks", h.channel), task).await.ok(409);

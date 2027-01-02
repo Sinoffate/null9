@@ -36,7 +36,9 @@ const _serverOnly = {
   'use_join_sound',
   'poke',
   'give_badges',
+  'edit_shelf',
   'make_events',
+  'restart_game_servers',
 };
 const _seeing = 'See channels and read them';
 const _writing = 'Write messages';

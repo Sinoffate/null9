@@ -299,6 +299,30 @@ fn require_control(access: &Access, place: Uuid, role: &Role) -> Result<()> {
     access.require_always_in(place, role.always)
 }
 
+/// Whether someone holds a role in this place, or in a group that it follows, that never lets
+/// them see it.
+pub async fn hide(db: &mut PgConnection, place: Place) -> Result<bool> {
+    let (channel_id, group_id) = place.ids();
+    let hides = sqlx::query_scalar(
+        "WITH around AS (
+             SELECT group_id AS id FROM channels WHERE id = $1 AND follows_group
+             UNION ALL SELECT $2)
+         SELECT EXISTS (
+             SELECT FROM place_roles p JOIN roles r ON r.id = p.role_id
+             WHERE r.never & $3 <> 0 AND (p.channel_id = $1 OR p.group_id IN (
+                 SELECT id FROM around
+                 UNION ALL
+                 SELECT g.parent_id FROM channel_groups g JOIN around a ON a.id = g.id
+                 WHERE g.follows_parent)))",
+    )
+    .bind(channel_id)
+    .bind(group_id)
+    .bind(Permissions::VIEW_CHANNEL)
+    .fetch_one(db)
+    .await?;
+    Ok(hides)
+}
+
 /// Checks that this person has `changed` in every place where someone holds the role only
 /// there. Otherwise changing a role would open a channel that is closed to them.
 pub async fn require_everywhere_held(

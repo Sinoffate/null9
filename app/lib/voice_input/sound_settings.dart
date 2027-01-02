@@ -29,7 +29,13 @@ class SoundSettings extends StatefulWidget {
     this.appSounds,
     this.usesButton = false,
     this.hasSigns = false,
+    this.timerSound,
+    this.onTimerSound,
   });
+
+  /// Whether the end of a timer makes a sound. Null where there are no timers.
+  final bool? timerSound;
+  final ValueChanged<bool>? onTimerSound;
 
   final VoiceSettings settings;
   final ValueChanged<VoiceSettings> onChanged;
@@ -465,6 +471,26 @@ class _SoundSettingsState extends State<SoundSettings> {
               speakerId: settings.speakerId,
             ),
           ],
+        ],
+        if (widget.timerSound case final playsTimer?) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play a sound when a timer ends'),
+            subtitle: const Text(
+              'Only you hear it. It also plays between the rounds of a timer, '
+              'and not while you are deafened.',
+            ),
+            value: playsTimer,
+            onChanged: widget.onTimerSound,
+          ),
+          if (widget.sounds case final player? when playsTimer)
+            ToneSettings(
+              groups: ToneSettings.timer,
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.speakerId,
+            ),
         ],
         Text('Join sounds that people chose', style: text.titleSmall),
         Text(

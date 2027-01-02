@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../badges/badge_parts.dart';
 import '../badges/badges_page.dart';
+import '../game_servers/game_server_words.dart' show gameServersIcon;
+import '../game_servers/game_servers_page.dart';
 import '../gifs/emoji_and_gifs_page.dart';
+import '../game_news/game_news_page.dart';
+import '../game_news/news_post.dart' show newsIcon;
 import '../health/health_page.dart';
 import '../own_login/accounts_page.dart';
 import '../reports/reports_page.dart';
@@ -45,6 +49,13 @@ const _headings = <(String, List<(String, IconData, ServerPlace)>)>[
     [
       ('Reports', Icons.flag_outlined, ReportsPlace()),
       ('Log', Icons.history, LogPlace()),
+    ],
+  ),
+  (
+    'Connections',
+    [
+      ('Game servers', gameServersIcon, GameServersPlace()),
+      ('Game news', newsIcon, GameNewsPlace()),
     ],
   ),
   (
@@ -199,10 +210,12 @@ class ServerSettingsView extends StatelessWidget {
               BadgesPlace() => BadgesPage(session: session),
               ReportsPlace() => ReportsPage(session: session),
               LogPlace() => LogView(session: session),
+              GameNewsPlace() => GameNewsPage(session: session),
               HealthPlace(:final showsWeek) => HealthPage(
                 session: session,
                 showsWeek: showsWeek,
               ),
+              GameServersPlace() => GameServersPage(session: session),
               AccountsPlace() => AccountsPage(session: session),
               UpdatesPlace() => ServerUpdatesPage(session: session),
             },

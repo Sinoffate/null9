@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/ai/models.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/channel_copy/copied_files.dart';
 import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
@@ -62,6 +64,7 @@ void main() {
       nonce: 'n$seq',
       createdAt: day,
       replyCount: replies,
+      kind: MessageKind.celebration,
       celebration: const Celebration(
         month: 12,
         day: 30,
@@ -85,6 +88,65 @@ void main() {
     }
     expect(pages['2026-12.html'], contains('Copies leave out whose'));
     expect(pages['threads.html'], contains('Copies leave out whose'));
+  });
+
+  test('leaves them out too when it cannot read who they are', () {
+    final page = pagesOf(
+      content(
+        messages: [
+          messageAt(
+            1,
+            day,
+            author: 'nullHybrid',
+            body: 'Celebrating today: Vee, "The coast".',
+            kind: MessageKind.celebration,
+          ),
+        ],
+      ),
+    )['2026-12.html']!;
+    expect(page, isNot(contains('Vee')));
+    expect(page, contains('Copies leave out whose'));
+  });
+
+  test('nobody can look like the AI, and its words stay plain', () {
+    final page = pagesOf(
+      content(
+        messages: [
+          messageAt(1, day, replies: 1, author: 'AI'),
+          messageAt(
+            3,
+            day,
+            author: 'Null9',
+            body: 'Mako allowed the AI here.',
+            kind: MessageKind.aiNews,
+          ),
+        ],
+        replies: {
+          'm1': [
+            messageAt(
+              2,
+              day,
+              root: 'm1',
+              author: 'AI',
+              body: 'An AI answered. Update Null9 to read it.',
+              kind: MessageKind.aiAnswer,
+              aiAnswer: const AiAnswer(
+                text: '**At** eight.',
+                questionId: 'm1',
+                askedByName: 'Ann',
+              ),
+            ),
+          ],
+        },
+      ),
+    )['2026-12.html']!;
+    expect(page, contains('Answer of the AI, asked by Ann'));
+    expect(page, contains('**At** eight.'));
+    expect(page, contains('A program wrote this. It can be wrong.'));
+    expect(page, isNot(contains('Update Null9')));
+    expect(RegExp('<strong[^>]*>AI<').allMatches(page), hasLength(1));
+    expect(page, contains('Mako allowed the AI here.'));
+    expect(page, isNot(contains('<strong dir="auto">Null9')));
   });
 
   test('one page for each month, and lists of what is in it', () {
@@ -241,6 +303,27 @@ void main() {
     );
     expect(month, contains('still open, until 3 January 2027, 09:00.'));
     expect(month, isNot(contains('Zoe')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('shows news of a game as it is, without formatting', () {
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: '**Big** [one](https://example.com) <b>',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    final pages = pagesOf(
+      content(
+        messages: [messageAt(1, day, body: 'News about a game', news: news)],
+      ),
+    );
+    final month = pages['2026-12.html']!;
+    expect(
+      month,
+      contains('Rust: **Big** [one](https://example.com) &lt;b&gt;'),
+    );
+    expect(month, isNot(contains('News about a game')));
     pages.values.forEach(expectHarmless);
   });
 

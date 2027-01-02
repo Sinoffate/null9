@@ -796,6 +796,7 @@ const REFUSED: &[&str] = &[
     "PATCH /game-news/{game}",
     "POST /messages/{message}/ask",
     "PUT /messages/{message}/decision",
+    "PUT /messages/{message}/quote",
     "POST /messages/{message}/previews",
     "PUT /messages/{message}/vote",
     "POST /messages/{message}/poll/end",
@@ -820,10 +821,14 @@ const STILL_WORKS: &[&str] = &[
     "DELETE /files/{file}/words",
     "DELETE /tasks/{task}",
     "DELETE /decisions/{decision}",
+    "DELETE /quotes/{quote}",
     "DELETE /incidents/{incident}/entries/{entry}",
     // Managing the channel itself.
     "PATCH /channels/{channel}",
     "DELETE /channels/{channel}",
+    "PUT /channels/{channel}/background",
+    "DELETE /channels/{channel}/background",
+    "PUT /channels/{channel}/background/picture",
     "POST /channels/{channel}/overrides/copy",
     "PUT /channels/{channel}/overrides/{role}",
     "PUT /channels/{channel}/overrides/members/{user}",
@@ -835,6 +840,7 @@ const STILL_WORKS: &[&str] = &[
     // The channel has to learn of every copy that someone saves.
     "POST /channels/{channel}/copy",
     // Only for the person, who sees or hears of it alone.
+    "POST /channels/{channel}/shared",
     "PUT /channels/{channel}/read",
     "PUT /channels/{channel}/notifications",
     "PUT /channels/{channel}/notifications/mute",
@@ -847,6 +853,8 @@ const STILL_WORKS: &[&str] = &[
     "PUT /files/{file}/words",
     // Only for private messages.
     "POST /files/{file}/have",
+    // Only for what was said out loud, which is in no channel.
+    "PUT /quotes/{quote}/answer",
     // Whether it is over.
     "POST /incidents/{incident}/end",
     "POST /incidents/{incident}/open-again",
@@ -1121,6 +1129,7 @@ async fn a_closed_channel_refuses_every_way_to_write_from_everyone(db: PgPool) {
                 format!("/messages/{message}/decision"),
                 json!({ "line": "y" }),
             ),
+            ("PUT /messages/{message}/quote", format!("/messages/{message}/quote"), Value::Null),
             (
                 "POST /messages/{message}/previews",
                 format!("/messages/{message}/previews"),

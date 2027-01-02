@@ -147,7 +147,9 @@ class PermissionGroup {
       _camera,
       _guests,
       makeEvents,
+      restartGameServers,
       giveBadges,
+      editShelf,
       _copies,
       handleReports,
     }.contains(parts.first.name)) {
@@ -205,8 +207,12 @@ class PermissionGroup {
 const _new = {'record_calls', 'use_join_sound'};
 const _poke = 'poke';
 const giveBadges = 'give_badges';
+
+/// Lets someone change the game shelf, and read all that is on it.
+const editShelf = 'edit_shelf';
 const _guests = 'invite_guests';
 const makeEvents = 'make_events';
+const restartGameServers = 'restart_game_servers';
 const _camera = 'use_camera';
 const _copies = 'save_copies';
 
@@ -461,6 +467,17 @@ const _groups = [
       alsoFor: 'make create game night calendar',
     ),
   ]),
+  PermissionGroup._(_people, 'Edit the game shelf', [
+    PermissionInfo._(
+      editShelf,
+      _Reach.serverOnly,
+      'Edit the game shelf',
+      detail:
+          'Also read everything on it, with all addresses and passwords, '
+          'whoever it is for',
+      alsoFor: 'games servers how to join mods',
+    ),
+  ]),
   PermissionGroup._(_people, 'Invite people', [
     PermissionInfo._(
       'create_invites',
@@ -516,6 +533,15 @@ const _groups = [
       _Reach.serverOnly,
       'Read the log',
       alsoFor: 'audit history view',
+    ),
+  ]),
+  PermissionGroup._(_server, 'Restart game servers', [
+    PermissionInfo._(
+      restartGameServers,
+      _Reach.serverOnly,
+      'Restart game servers',
+      detail: 'They can end a running game for everyone in it',
+      alsoFor: 'reboot',
     ),
   ]),
   PermissionGroup._(_server, 'Handle reports', [

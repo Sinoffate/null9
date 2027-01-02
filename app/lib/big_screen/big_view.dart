@@ -22,6 +22,8 @@ import '../state/call_volumes.dart';
 import '../state/streams.dart';
 import '../theme/palette.dart';
 import 'big_notices.dart';
+import '../updates/update_checks.dart';
+import 'big_field.dart';
 import 'big_parts.dart';
 import 'big_screen.dart';
 import 'big_shell.dart';
@@ -36,6 +38,9 @@ import 'ready_answers.dart';
 sealed class BigPage {
   /// Remembers what was selected on it.
   final scope = FocusScopeNode();
+
+  @mustCallSuper
+  void dispose() => scope.dispose();
 
   /// Whether it is a card over the page before it.
   bool get isCard => true;
@@ -71,6 +76,20 @@ class SayPage extends BigPage {
   SayPage(this.streamId);
 
   final String streamId;
+}
+
+/// Typing into the chat of a stream, with the keyboard of a TV.
+class WritePage extends BigPage {
+  WritePage(this.streamId);
+
+  final String streamId;
+  final text = TextEditingController();
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
 }
 
 class MorePage extends BigPage {}
@@ -137,7 +156,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
       ..removeListener(_onScreen)
       ..hide(this);
     for (final page in _pages) {
-      page.scope.dispose();
+      page.dispose();
     }
     super.dispose();
   }
@@ -157,7 +176,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     for (final page in _pages.where(isGone).toList()) {
       _pages.remove(page);
       // It is still on screen until the next frame.
-      WidgetsBinding.instance.addPostFrameCallback((_) => page.scope.dispose());
+      WidgetsBinding.instance.addPostFrameCallback((_) => page.dispose());
     }
   }
 
@@ -198,7 +217,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     if (share == null) {
       final next = _watching.state.value.watched.lastOrNull;
       if (next == null) {
-        _drop((one) => one is WatchPage || one is SayPage);
+        _drop((one) => one is WatchPage || one is SayPage || one is WritePage);
       } else {
         page.shareId = next.id;
       }
@@ -255,7 +274,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     _watching.prefer(share);
     if (_watchPage case final page?) {
       page.shareId = share.id;
-      setState(() => _drop((one) => one is SayPage));
+      setState(() => _drop((one) => one is SayPage || one is WritePage));
       return;
     }
     _open(WatchPage(share.id));
@@ -302,8 +321,11 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
   bool get isAsking => _notices.current != null || _screen.isPadGone;
 
   @override
+  bool get canGoBack => _pages.length > 1 || isAsking;
+
+  @override
   String? get backHint => switch (_page) {
-    ChannelsPage() => 'More',
+    ChannelsPage() => _host.settings.isTv ? 'TV menu' : 'More',
     CallPage() => 'All channels',
     _ => null,
   };
@@ -363,7 +385,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
       child: child,
     );
     final lowest = _pages.lastIndexWhere((page) => !page.isCard);
-    return Stack(
+    final pages = Stack(
       fit: StackFit.expand,
       children: [
         for (final (index, page) in _pages.indexed)
@@ -402,6 +424,14 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
         ),
       ],
     );
+    if (!_host.settings.isTv) return pages;
+    return PopScope(
+      canPop: !canGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _screen.stepBack();
+      },
+      child: pages,
+    );
   }
 
   Widget _draw(BigPage page) => switch (page) {
@@ -410,6 +440,7 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
     PersonPage(:final personId) => _person(personId),
     final WatchPage page => _picture(page),
     SayPage(:final streamId) => _say(streamId),
+    final WritePage page => _write(page),
     MorePage() => _more(),
     ServersPage() => _servers(),
     StartPage() => BigCard(
@@ -994,6 +1025,51 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
             minHeight: 60,
             onSelect: stream == null ? null : () => unawaited(answer(words)),
           ),
+        if (_host.settings.isTv && stream != null)
+          BigRow(
+            name: 'Write…',
+            icon: Icons.edit_outlined,
+            hint: 'Type',
+            minHeight: 60,
+            onSelect: () => _open(WritePage(streamId)),
+          ),
+      ],
+    );
+  }
+
+  Widget _write(WritePage page) {
+    final stream = _host.session.streams.find(page.streamId);
+    Future<void> send() async {
+      final words = page.text.text.trim();
+      if (words.isEmpty || stream == null) return;
+      final problem = await say(_host.session, stream, words);
+      if (!mounted) return;
+      _sayProblem = problem;
+      if (problem != null) return setState(() {});
+      _watchKey.currentState?.tell('You wrote "$words"');
+      setState(() => _drop((one) => one is SayPage || one == page));
+      _screen.tell();
+    }
+
+    return BigCard(
+      title: 'Write',
+      isAtTop: true,
+      children: [
+        BigField(
+          label:
+              'It goes into the chat of the stream. Your server can read that.',
+          controller: page.text,
+          writesAtOnce: true,
+          onDone: () => unawaited(send()),
+        ),
+        if (_sayProblem case final problem?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              problem,
+              style: TextStyle(fontSize: 22, color: context.palette.danger),
+            ),
+          ),
       ],
     );
   }
@@ -1040,14 +1116,23 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
             setState(() {});
           },
         ),
-        BigRow(
-          name: 'Close Null9',
-          about: call == null ? null : 'This also leaves ${call.name}',
-          icon: Icons.logout,
-          onSelect: () => unawaited(
-            ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+        if (settings.isTv)
+          BigRow(
+            name: 'Sign out',
+            about: 'You are ${session.account.displayName}',
+            icon: Icons.logout,
+            onSelect: _host.signOut,
+          )
+        else
+          BigRow(
+            name: 'Close Null9',
+            about: call == null ? null : 'This also leaves ${call.name}',
+            icon: Icons.logout,
+            onSelect: () => unawaited(
+              ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+            ),
           ),
-        ),
+        if (settings.isTv) const _Version(),
       ],
     );
   }
@@ -1073,6 +1158,27 @@ class _BigScreenViewState extends State<BigScreenView> implements BigView {
       ],
     );
   }
+}
+
+/// Which Null9 this is.
+class _Version extends StatefulWidget {
+  const _Version();
+
+  @override
+  State<_Version> createState() => _VersionState();
+}
+
+class _VersionState extends State<_Version> {
+  final _notes = loadPatchNotes();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _notes,
+    builder: (context, notes) => Text(
+      'Null9 ${notes.data?.first.version ?? ''}',
+      style: TextStyle(fontSize: 20, color: context.palette.muted),
+    ),
+  );
 }
 
 class _Live extends StatelessWidget {

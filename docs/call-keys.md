@@ -383,7 +383,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | App | Not for OBS: show a preview of at most this size, or stop that |
+| App | Not for OBS: cover the screen with [a color and a picture](../app/share_part/README.md#the-pause-card), or show it again. The picture's pixels come right after the message |
 | Share part | Did what the message with this number asked |
+| Share part | The screen is covered, and no picture of it should wait for the encoder any more. Packets from before can still wait to be sent, or be on their way |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 1920 by 1080, and then its pixels. Up to 30 a second, and fewer if the app is slow |
@@ -409,11 +411,18 @@ The checks in the app do not cover this connection, so the share part does its o
   not.
 - It checks which codec is really in use. For pictures that the media library encodes, it allows
   VP8 and H.264 only. For pictures that a graphics card or OBS encoded, it allows only the format
-  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs, no
-  dynacast, and no more than one version of the picture.
+  that they have: H.264, or H.265 or AV1 from a graphics card. It has no backup codecs and no
+  dynacast.
+- **The picture goes out once, or in exactly two sizes.** Two only if the app asks for that, and a
+  graphics card encodes both as H.264. They have one key and one encryptor, as with a
+  [camera](#cameras): the nonce has the number of the stream, and each size is a stream of its own.
+  The program stops if there are more. The small size runs all the time, whether someone watches
+  it or not. If the program stops it, because there is no room for it, it stays away until the next
+  connection, which has a new encryptor and new streams. The media server can't stop or start it.
 - One connection never carries two formats. When the format changes, the share part goes to the
   slot without a key, and the connection ends. The next one begins with every check.
-- H.264 stays the usual one. The app can ask for AV1. It can't ask for H.265 yet, and
+- H.264 stays the usual one. The app can ask for AV1, and then asks for a fifth less data, and for
+  24 Mbps at most instead of 40. It can't ask for H.265 yet, and
   `deploy/livekit.yaml` leaves that out. If the media server does not take one of them, the share
   part goes on with H.264.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
@@ -464,8 +473,10 @@ With real media, next to the tests for the Flutter kit:
 
 ## AV1 only for shares
 
-AV1 is decoded inside the app, so only the picture of a share that someone chose to watch may
-reach that decoder, never a camera. The app takes care of it before anything is decoded:
+On Windows, a program of its own decodes AV1 on the graphics card where that works, as [the README
+of hw_watch](../app/native/hw_watch/README.md) says. Everywhere else, AV1 is decoded inside the app.
+So only the picture of a share that someone chose to watch may reach a decoder of AV1, never a
+camera. The app takes care of it before anything is decoded:
 
 - The server's offer names the track in each of its parts. The app leaves AV1 only in a part that
   names the share it asked for. In every other part, and in what the app itself sends, there is

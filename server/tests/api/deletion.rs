@@ -9,6 +9,7 @@ use time::{Date, Month};
 use uuid::Uuid;
 
 use crate::{
+    backgrounds::set_picture,
     boards,
     certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
@@ -49,6 +50,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("boards.opened_by", "emptied"),
     ("call_limits.set_by", "emptied"),
     ("call_limits.user_id", "goes with the row"),
+    ("channel_backgrounds.set_by", "goes with the row, and the picture with it"),
     ("celebrated_people.user_id", "goes with the row, and the message if it was about nobody else"),
     ("celebration_days.user_id", "goes with the row"),
     ("celebration_days.words", "goes with the row"),
@@ -91,6 +93,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("friends.high", "goes with the row"),
     ("friends.low", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
+    ("game_server_restarts.user_id", "emptied"),
     ("incident_entries.added_by", "emptied"),
     ("incident_entries.person_id", "emptied"),
     ("incident_entries.words", "emptied"),
@@ -132,11 +135,20 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("picture_words.words", "goes with the picture"),
     ("pins.pinned_by", "emptied"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("daily_messages.author_id", "goes with the row"),
+    ("daily_messages.body", "goes with the row"),
+    ("daily_messages.heading", "goes with the row"),
     ("poll_answers.text", "goes with their poll"),
     ("poll_votes.user_id", "goes with the row"),
     ("emoji.added_by", "goes with the row, and the picture with it"),
     ("gifs.added_by", "goes with the row, and the picture with it"),
     ("gifs.name", "goes with the row"),
+    ("quote_questions.asked_by", "goes with the row"),
+    ("quote_questions.body", "goes with the row"),
+    ("quote_questions.user_id", "goes with the row"),
+    ("quotes.body", "goes with the row, when it is about them"),
+    ("quotes.saved_by", "emptied"),
+    ("quotes.user_id", "goes with the row"),
     ("recovery_codes.user_id", "goes with the row"),
     ("planned_events.called_off_by", "emptied"),
     ("planned_events.made_by", "goes with the row, and the event for everyone"),
@@ -235,6 +247,7 @@ const OTHERS: &str = "
     board_shapes: board_id id position size removed_at
     boards: id channel_id grid is_open kept last_position created_at opened_at
     call_groups: channel_id state
+    channel_backgrounds: id channel_id scene image
     call_limits: server_id channel_id kind created_at
     celebrated_people: message_id place server_id day_id years
     celebration_days: id server_id month day
@@ -259,6 +272,7 @@ const OTHERS: &str = "
     counters: id channel_id name number
     conversation_people: conversation_id place accepted declined sent_unasked read level
     conversations: id kind last_number last_message
+    daily_messages: server_id id created_at ends_at
     decisions: id channel_id seq message_id is_copied marked_at replaced_by
     deletions: id server_id hours channel_id messages files created_at
     direct_devices: session_id state device_key
@@ -284,6 +298,7 @@ const OTHERS: &str = "
     free_times: message_id starts_at half_hours ends_at event_id
     friend_requests: created_at declined withdrawn
     friends: since
+    game_server_restarts: game_id server_id asked_at
     game_servers: server_id game_id
     guest_passes: id code_hash server_id channel_id may_speak max_uses uses created_at expires_at
         alone_since
@@ -309,8 +324,8 @@ const OTHERS: &str = "
         report_id role_name place_name deletion_id
     log_messages: log_id message_id
     member_roles: server_id role_id
-    members: server_id joined_at joined_seq notify notify_muted join_sound_off banner_off
-        celebrates_years
+    members: server_id joined_at joined_seq notify notify_muted join_sound_off quotable banner_off
+        welcome_due seen_daily_message celebrates_years
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at saved_copy
         emoji kind
@@ -329,8 +344,11 @@ const OTHERS: &str = "
     poll_votes: message_id position created_at
     polls: message_id several ends_at
     reactions: message_id emoji created_at custom_id
+    quote_questions: id server_id said_at asked_at
+    quotes: id server_id message_id said_at saved_at seen
     read_markers: channel_id seq
     recovery_codes: code_hash
+    refused_quotes: message_id
     removed_files: id
     report_files: report_id file_id position size kept
     report_openings: report_id opened_at what
@@ -384,6 +402,8 @@ const OTHERS: &str = "
         accepts_pokes event_reminders who_may_write connect_directly name_effect frame
     videos: message_id youtube_id viewers_control playing position_ms moved_at revision
     wall: file_id for_good put_at stays_off seen
+    welcome: server_id is_on words
+    welcome_channels: server_id channel_id position
 ";
 
 fn others() -> Vec<String> {
@@ -470,6 +490,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let here = format!("/channels/{channel}/members/{}/roles/{role}", zan.id);
     ann.put(&here, Value::Null).await.ok(204);
     emoji::add(zan, id, "wave").await;
+    set_picture(zan, channel, banner()).await.ok(204);
+    let daily = json!({ "heading": "Zanzibar's day", "text": "zanzibar says hi" });
+    zan.put(&format!("/servers/{id}/daily-message"), daily).await.ok(204);
     let waves = gifs::add(zan, id, "Zanzibar waves").await;
     let sent = text(&gifs::choose(ann, channel, &waves).await.ok(201)["id"]);
     ann.post_message(channel, json!({ "file_ids": [sent] })).await.ok(201);
@@ -555,6 +578,21 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.post(&format!("/channels/{channel}/counters"), json!({ "name": "x" })).await.ok(201);
     zan.put(&format!("/channels/{voice}/picks/me"), Value::Null).await.ok(200);
     picks::choose(zan, &voice, "Zanzibar's film").await.ok(200);
+    // What they said, by hand and from a message, and what they saved about someone else.
+    let quotes = format!("/servers/{id}/quotes");
+    let typed = json!({ "user_id": zan.id, "body": "I am Zanzibar" });
+    zan.post(&quotes, typed.clone()).await.ok(201);
+    ann.post(&quotes, typed).await.ok(201);
+    ann.put(&format!("/messages/{root}/quote"), Value::Null).await.ok(200);
+    zan.put(&format!("/messages/{theirs}/quote"), Value::Null).await.ok(200);
+    let typed = json!({ "user_id": ann.id, "body": "typed" });
+    let question = zan.post(&quotes, typed.clone()).await.ok(201)["question_id"].clone();
+    zan.post(&quotes, typed).await.ok(201);
+    sqlx::query("UPDATE quote_questions SET asked_at = asked_at - interval '10 seconds'")
+        .execute(&server.db)
+        .await
+        .unwrap();
+    ann.put(&format!("/quotes/{}/answer", text(&question)), json!({ "yes": true })).await.ok(204);
     zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
     let level = json!({ "level": "all" });
     zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
@@ -694,6 +732,12 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     .execute(&server.db)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO game_server_restarts VALUES ('island', $1, $2)")
+        .bind(id.parse::<Uuid>().unwrap())
+        .bind(zan.id.parse::<Uuid>().unwrap())
+        .execute(&server.db)
+        .await
+        .unwrap();
     let eve = server.join(ann, id, "eve").await;
     let fay = server.join(ann, id, "fay").await;
     zan.put(&format!("/me/friends/{}", eve.id), Value::Null).await.ok(204);
@@ -853,6 +897,14 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
     assert_eq!((on_wall.len(), on_wall[0].0), (1, None));
     ann.delete(&format!("/messages/{}", on_wall[0].1)).await.ok(204);
     wait_until_empty(&server.files).await;
+    let page = ann.get(&format!("/servers/{id}/quotes")).await.ok(200);
+    let quotes = page["quotes"].as_array().unwrap();
+    let left: Vec<&Value> = quotes.iter().map(|quote| &quote["body"]).collect();
+    assert_eq!(left, ["typed", "a thread"]);
+    for quote in quotes {
+        assert_eq!(quote["saved_by"], json!(Uuid::nil()));
+        assert_eq!(quote["saved_by_name"], "Deleted account");
+    }
 
     // Theirs is gone, and the one that they called off stays that way.
     let events = ann.get(&format!("/servers/{id}/events")).await.ok(200);

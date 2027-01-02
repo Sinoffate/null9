@@ -264,6 +264,7 @@ async fn a_question_in_a_channel_is_all_that_the_model_gets(db: PgPool) {
 
     assert_eq!(answer["thread_root_id"], sent["id"]);
     assert_eq!(answer["author_id"], "00000000-0000-0000-0000-000000000000");
+    assert_eq!(answer["quotable"], false);
     assert_eq!(answer["author_username"], "");
     // For apps that don't know the kind.
     assert_eq!(answer["body"], "An AI answered. Update Null9 to read it.");

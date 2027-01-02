@@ -551,8 +551,8 @@ it is safer than your main one. Whoever misuses its token then gets little.
 If a program such as [Ollama](https://ollama.com/) runs a model on a machine of yours, people can write
 `@ai` and a question in a channel, and the answer comes in a thread. It is off until you connect a
 model here, and then until someone who may manage the server allows it in a channel.
-[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app does not
-have the screens for it yet.
+[Asking your own AI](own-ai.md) says what the model gets, and what it never gets. The app only shows
+it to people who chose "Try what comes after 0.5.0".
 
 1. Install Ollama on the machine that runs Null9, and load a model that fits its memory, such as with
    `ollama pull <model>`.
@@ -600,8 +600,8 @@ Steam,** at `api.steampowered.com`. It is off until you turn it on. Add this to 
 NULL9_GAME_NEWS=on
 ```
 
-- Someone who may manage the server then chooses the games and a channel for each. The app does not have
-  the screens for it yet.
+- Someone who may manage the server then chooses the games and a channel for each, under "Game news" in the
+  server's settings. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
 - **Steam sees** the internet address of your server and which games it asks about, at most every 30
   minutes for each. It sees nothing about people. Without a chosen game, it is never asked.
 - It needs no account and no key. The log says at each start that it is on.
@@ -610,15 +610,16 @@ NULL9_GAME_NEWS=on
 ### Show your game servers
 
 If your group plays on game servers of its own, Null9 can tell whether each one runs, how many people
-play and which map it is on. **The app part is not built yet.** It is off until you turn it on.
+play and which map it is on. People you trust can also restart them from the app.
+It is off until you turn it on. So far, only test versions of the app show it.
 
 1. In `deploy/`, run `./game-servers.sh on`. The first time, it only makes `game-servers.conf` with an
    example.
 2. Write your game servers into that file, as below.
 3. Run `./game-servers.sh on` again. It asks each one and shows what it answers. Members can't see
    anything yet.
-4. Choose in the app which of them a server shows. That takes an account that can create servers and
-   may manage that server.
+4. In the app, open "Server settings" and then "Game servers", and choose which of them that server shows. That takes an account
+   that can create servers and may manage that server. People then see "Game servers" above the channels.
 
 ```ini
 [friends-world]
@@ -626,11 +627,17 @@ name = Friends' world
 game = Minecraft
 ask = minecraft this-machine:25565
 join = play.example.org:25565
+container = minecraft
 
 [island]
 name = The island
 ask = valve this-machine:28017
 show-names = yes
+
+[factory]
+name = Factory
+game = Factorio
+container = factorio
 ```
 
 | Line | Meaning |
@@ -638,7 +645,8 @@ show-names = yes
 | `[friends-world]` | A short name of your choice: small letters, digits and hyphens. Keep it, because Null9 remembers what you chose by this name |
 | `name` | What people see |
 | `game` | Which game it is, for people to see. Can be left out |
-| `ask` | `minecraft` for Minecraft Java, or `valve` for most games on Steam. Then the address and port to ask. `this-machine` stands for the machine that Null9 runs on. `127.0.0.1` does not work |
+| `ask` | `minecraft` for Minecraft Java, or `valve` for most games on Steam. Then the address and port to ask. `this-machine` stands for the machine that Null9 runs on. `127.0.0.1` does not work. Can be left out if there is a `container` |
+| `container` | The name of its Docker container, as `docker ps` shows it. It lets people [restart it from the app](#restart-them-from-the-app). Leave it out if they should not |
 | `join` | Where people join. Every member of that Null9 server sees it, so leave it out if they should not |
 | `show-names` | `yes` shows the names of who plays. `no` unless you change it, because some of them may not use Null9 |
 | `show-count` | `no` hides how many play, for a game that always says 0 |
@@ -649,7 +657,7 @@ show-names = yes
 | Rust | `valve`, the port of `server.queryport` | |
 | Killing Floor 2 | `valve`, the query port, normally 27015 | |
 | Valheim | `valve`, the game's port and 1 more, normally 2457 | Only with `-public 1`, which also puts it in the public list. With crossplay it always says 0 |
-| Factorio, Terraria | | Can't be asked this way |
+| Factorio, Terraria | | Can't be asked this way. With a `container`, Null9 shows whether it runs |
 
 - **Tried so far,** on 30 December 2026: a real Minecraft Java server, version 1.7.9, with nobody, with two
   people and stopped. Null9 said the same as the server each time. The games with `valve` were only
@@ -659,6 +667,24 @@ show-names = yes
 - Run `on` again after a change to the file, and after an update of Null9. `off` stops it.
 - A program of its own asks them twice a minute. It has no control over Docker, and nothing about
   who played is kept. The [security model](security-model.md#game-servers) has more.
+
+#### Restart them from the app
+
+Each game server with a `container` line can be restarted from the app. Without such a line, this part
+does not run at all.
+
+- **Who can:** the owner and administrators of a Null9 server that shows it. They can give others the
+  permission to restart game servers. The server's log says who did it.
+- **The game gets two minutes to save** when Docker tells it to stop. If yours needs longer, set
+  `stop_grace_period` in its compose file, or `--stop-timeout` with `docker run`. Up to ten minutes count.
+  Try once whether your game really saves then: some don't.
+- Each one can be restarted once in 10 minutes, and only while it runs. One that you stopped stays stopped.
+- **Only the containers in your list.** The name has to be exactly the same. A new container with that name counts
+  too, so that it still works after you update the game. The list changes only when you run
+  `./game-servers.sh on`; nobody can change it from the app.
+- **The program that does this has full control of the machine,** because Docker gives nothing less. It has no
+  network, and the Null9 server can only ask it to restart something in your list. To see what it did, run
+  `docker logs null9-game-servers-restart-1`.
 
 ### Set the clock
 
@@ -1109,6 +1135,8 @@ minutes. Don't send it to anyone.
   the address to send people back to with the public name of the spare, such as `https://spare.example.org/api/v1/own-login/back`. Without that,
   nobody can sign in with it after a takeover. If the service takes only one address for back-channel logout, change that one after a takeover.
   Until then, someone who is removed there is out within an hour and not at once.
+- **[Game servers](#show-your-game-servers) are off after a takeover.** To show them again, copy `deploy/game-servers.conf` to the same place on the
+  spare, correct the addresses if they differ from there, and run `./game-servers.sh on`. Containers on the old machine can't be restarted from there.
 - **If you turned on [news of games](#post-news-of-games),** copy the line `NULL9_GAME_NEWS=on` to `deploy/settings.env` on
   the spare yourself too. Until a takeover, the spare asks Steam nothing. The same goes for the line `NULL9_TIME_ZONE` if you
   [set the clock](#set-the-clock).

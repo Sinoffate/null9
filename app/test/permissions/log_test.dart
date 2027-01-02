@@ -101,6 +101,16 @@ void main() {
       entry('message_pinned', user: 'tess', channel: 'netcode'):
           'pinned a message by Tess in netcode',
       entry('channel_copied', channel: 'netcode'): 'saved a copy of netcode',
+      entry('shelf_game_added', details: {'name': 'Factorio'}):
+          'put Factorio on the game shelf',
+      entry(
+        'shelf_section_updated',
+        details: {
+          'game': 'Factorio',
+          'title': 'How to join',
+          ...change('roles', ['Lead'], null),
+        },
+      ): 'changed who can read How to join of Factorio on the game shelf',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
@@ -250,6 +260,27 @@ void main() {
       entry('banner_allowed', user: 'tess'): 'allowed the banner of Tess again',
       entry('tournament_deleted', user: 'tess', channel: 'netcode'):
           'deleted a tournament by Tess in netcode',
+      entry(
+        'game_news_added',
+        channel: 'netcode',
+        details: {'app_id': 1, 'name': 'Rust', 'only_updates': true},
+      ): 'chose Rust for game news in netcode',
+      entry(
+        'game_news_changed',
+        channel: 'netcode',
+        details: {
+          'app_id': 1,
+          ...change('name', 'Rust', 'Rust 2'),
+          'moved': true,
+        },
+      ): 'changed the game news of Rust 2 in netcode',
+      entry('game_news_changed', channel: 'netcode', details: {'app_id': 1}):
+          'changed the news of a game in netcode',
+      entry(
+        'game_news_removed',
+        channel: 'netcode',
+        details: {'app_id': 1, 'name': 'Rust'},
+      ): 'took Rust off the game news in netcode',
       entry('sound_pack_removed', user: 'tess'):
           'took out a sound pack that Tess shared',
       entry('member_joined', by: 'mako', user: 'tess'):

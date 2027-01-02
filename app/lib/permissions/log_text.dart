@@ -46,6 +46,9 @@ const logActions = {
   'board_deleted': 'Whiteboards deleted',
   'tournament_deleted': 'Tournaments deleted',
   'sound_pack_removed': 'Sound packs taken out',
+  'game_news_added': 'Games chosen for news',
+  'game_news_changed': 'Game news changed',
+  'game_news_removed': 'Games taken off the news',
   'emoji_added': 'Emoji added',
   'emoji_renamed': 'Emoji renamed',
   'emoji_removed': 'Emoji removed',
@@ -56,6 +59,15 @@ const logActions = {
   'badge_created': 'Badges made',
   'badge_updated': 'Badges changed',
   'badge_deleted': 'Badges deleted',
+  'shelf_game_added': 'Games put on the shelf',
+  'shelf_game_updated': 'Games on the shelf changed',
+  'shelf_game_deleted': 'Games taken off the shelf',
+  'shelf_game_restored': 'Games brought back to the shelf',
+  'shelf_section_added': 'Sections of games added',
+  'shelf_section_updated': 'Sections of games changed',
+  'shelf_section_deleted': 'Sections of games deleted',
+  'shelf_section_restored': 'Sections of games brought back',
+  'shelf_section_reverted': 'Sections of games back to an older text',
   'gif_added': 'GIFs added',
   'gif_renamed': 'GIFs renamed',
   'gif_removed': 'GIFs removed',
@@ -81,6 +93,8 @@ const logActions = {
   'event_changed': 'Events changed',
   'event_called_off': 'Events called off',
   'event_post_removed': 'Events taken out of a text channel',
+  'game_servers_chosen': 'Game servers shown',
+  'game_server_restarted': 'Game servers restarted',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -111,6 +125,8 @@ String logText(Session session, LogEntry entry) {
       text('name') ??
       (entry.roleId == null ? 'a role' : logRoleName(session, entry));
   final badge = [?text('emoji'), ?text('name')].join(' ');
+  final game = text('game') ?? 'a game';
+  final section = text('title') ?? 'a section';
   final place =
       entry.placeName ??
       session.channelOf(entry.channelId)?.name ??
@@ -194,11 +210,46 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the badge $from to $to',
       null => 'changed the emoji of a badge',
     },
+    'shelf_game_added' => 'put ${text('name') ?? 'a game'} on the game shelf',
+    'shelf_game_deleted' =>
+      'took ${text('name') ?? 'a game'} off the game shelf',
+    'shelf_game_restored' =>
+      'brought ${text('name') ?? 'a game'} back to the game shelf',
+    'shelf_game_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed $from on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can see $game on the game shelf',
+      null => 'changed the picture of $game on the game shelf',
+    },
+    'shelf_section_added' => 'added $section to $game on the game shelf',
+    'shelf_section_deleted' => 'deleted $section from $game on the game shelf',
+    'shelf_section_restored' =>
+      'brought $section back to $game on the game shelf',
+    'shelf_section_reverted' =>
+      'left $section on the game shelf with an older text, because whoever '
+          'wrote the newest one deleted their account',
+    'shelf_section_updated' => switch (_change(details, 'title')) {
+      (final from, final to) =>
+        'renamed $from of $game on the game shelf to $to',
+      null when details.containsKey('roles') =>
+        'changed who can read $section of $game on the game shelf',
+      null when details.containsKey('reordered') =>
+        'moved $section of $game on the game shelf',
+      null => 'changed $section of $game on the game shelf',
+    },
     'board_cleared' => 'cleared the whiteboard of $whom in $place',
     'board_deleted' => 'deleted the whiteboard of $whom in $place',
     'theme_removed' => 'took out a theme that $whom shared',
     'tournament_deleted' => 'deleted a tournament by $whom in $place',
     'sound_pack_removed' => 'took out a sound pack that $whom shared',
+    'game_news_added' =>
+      'chose ${text('name') ?? 'a game'} for game news in $place',
+    'game_news_changed' => switch (_change(details, 'name')) {
+      (_, final name) => 'changed the game news of $name in $place',
+      null => 'changed the news of a game in $place',
+    },
+    'game_news_removed' =>
+      'took ${text('name') ?? 'a game'} off the game news in $place',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role$onlyIn',
@@ -228,6 +279,12 @@ String logText(Session session, LogEntry entry) {
     },
     'event_changed' => 'changed an event by $whom in $place',
     'event_called_off' => 'called off an event by $whom in $place',
+    'game_servers_chosen' => 'chose which game servers the server shows',
+    'game_server_restarted' =>
+      'restarted ${switch (text('game_server')) {
+        final id? => session.gameServers.find(session.serverId, id)?.name ?? 'the game server $id',
+        null => 'a game server',
+      }}',
     'event_post_removed' =>
       'took an event by $whom in $place out of a text channel',
     'group_created' => 'made the group ${text('name') ?? place}',

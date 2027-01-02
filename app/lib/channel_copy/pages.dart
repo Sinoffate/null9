@@ -1,3 +1,4 @@
+import '../ai/models.dart';
 import '../api/models.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/image_check.dart';
@@ -413,7 +414,11 @@ class _Pages {
       '${dayInWords(at, withYear: true)}, ${_time(at)}';
 
   Html _head(Message message, String when) => Html.tag(Tag.div, [
-    Html.tag(Tag.strong, [_text(message.authorName)], isTyped: true),
+    // Anyone can call themselves "AI", so only an answer has these words, and no name.
+    if (message.kind.isPost)
+      Html.tag(Tag.strong, [_text(message.authorName)], isTyped: true)
+    else if (message.aiAnswer case final answer?)
+      _quiet('Answer of the AI, asked by ${answer.askedByName ?? 'someone'}'),
     _quiet(
       '  $when${message.isEdited && !message.isDeleted ? '  edited' : ''}'
       '${message.isPinned ? '  pinned' : ''}'
@@ -433,12 +438,22 @@ class _Pages {
   List<Html> _body(Message message) => [
     if (message.isDeleted)
       Html.tag(Tag.p, [_quiet('This message was deleted.')])
+    else if (message.aiAnswer case final answer?)
+      Html.tag(Tag.div, [
+        Html.tag(Tag.p, [_text(answer.text)], isTyped: true),
+        Html.tag(Tag.p, [_quiet('A program wrote this. It can be wrong.')]),
+      ], className: 'box')
+    else if (!message.kind.isPost)
+      Html.tag(Tag.p, [_quiet(message.body)], isTyped: true)
     else if (message.isSavedCopy)
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
-    else if (message.celebration != null)
+    else if (message.kind == MessageKind.celebration)
       Html.tag(Tag.p, [_quiet(_celebrated)])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+    else if (message.news case final news?)
+      // A stranger wrote it, so none of it means anything.
+      Html.tag(Tag.p, [_text(news.words)], isTyped: true)
     else if (message.form case final form?)
       _form(message, form)
     else ...[
@@ -624,7 +639,7 @@ class _Pages {
   static String _firstLine(Message message) {
     if (message.isDeleted) return 'A deleted message';
     if (message.isStream) return 'Stream: ${streamTitle(message)}';
-    if (message.celebration != null) return _celebrated;
+    if (message.kind == MessageKind.celebration) return _celebrated;
     final line = message.words
         .split('\n')
         .firstWhere((one) => one.trim().isNotEmpty, orElse: () => 'A file');

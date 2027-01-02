@@ -16,6 +16,7 @@ import '../call_signs/knock_parts.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
+import '../game_shelf/shelf_words.dart' show gamesIcon;
 import '../notifications/mutes.dart';
 import '../notifications/notification_settings.dart';
 import '../permissions/call_moderation.dart';
@@ -56,6 +57,8 @@ import 'spacers.dart';
 import 'temporary_channel.dart';
 import 'trust_sign.dart';
 import 'watch_parts.dart';
+import '../game_servers/game_server_watch.dart';
+import '../game_servers/game_server_words.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -148,7 +151,7 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of streams.
   final VoidCallback onStreams;
 
-  /// Opens the games in common with the people of this person's call.
+  /// Opens the page "Games".
   final VoidCallback onGames;
 
   /// The same with the people in the call of a channel.
@@ -814,6 +817,11 @@ class _ChannelListState extends State<ChannelList> {
         : channel.id == firstToWrite?.id
         ? TourStop.write
         : null;
+    // The channels of teams stand a little to the right, below the one that was split.
+    String? splitNameOf(Channel channel) => switch (channel.temporary) {
+      Temporary(splitFrom: _?) => session.teams.around(channel)?.channel.name,
+      _ => null,
+    };
     Widget newChannelRow(
       Channel channel,
       Group? group, {
@@ -827,67 +835,71 @@ class _ChannelListState extends State<ChannelList> {
           ? Place.channel(channel.id)
           : null,
       isLast: isLast,
-      child: Column(
-        key: _callKey(channel.id),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TourTarget(
-            stop: tourStopOf(channel),
-            child: ListenableBuilder(
-              // It is about this person's own call, and changes with everything in it.
-              listenable: Listenable.merge([
-                if (channel.id == session.callChannel?.id) widget.recordings,
-              ]),
-              builder: (_, _) => _ChannelRow(
-                focusNode: _focusOf(Place.channel(channel.id)),
-                channel: channel,
-                people: session.callers(channel.id).length,
-                isRecorded:
-                    session
-                        .callers(channel.id)
-                        .values
-                        .any((caller) => caller.isRecording) ||
-                    channel.id == session.callChannel?.id &&
-                        widget.recordings.isRecorded,
-                // Whoever is there sees the message itself.
-                hasVoiceDraft:
-                    !isSelected(channel) && session.hasVoiceDraft(channel.id),
-                isMuted: switch (muteOf(channel)) {
-                  Mute.channel || Mute.server => true,
-                  Mute.none || null => false,
-                },
-                isSelected: isSelected(channel),
-                isInCall: channel.id == session.callChannel?.id,
-                isJoining: session.isJoining(channel),
-                joins: session.canJoin(channel),
-                moves: session.callChannel != null,
-                onTap: () => widget.onSelected(channel),
-                onShown: () => widget.onShown(channel),
-                onBeside: opensBeside(channel)
-                    ? () => widget.onBeside?.call(channel)
-                    : null,
-                actions: channelActions(channel, group),
-                deleter: channel.may('delete_channels')
-                    ? deleter(Place.channel(channel.id), channel.name)
-                    : null,
+      child: Padding(
+        padding: EdgeInsets.only(left: splitNameOf(channel) == null ? 0 : 18),
+        child: Column(
+          key: _callKey(channel.id),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TourTarget(
+              stop: tourStopOf(channel),
+              child: ListenableBuilder(
+                // It is about this person's own call, and changes with everything in it.
+                listenable: Listenable.merge([
+                  if (channel.id == session.callChannel?.id) widget.recordings,
+                ]),
+                builder: (_, _) => _ChannelRow(
+                  focusNode: _focusOf(Place.channel(channel.id)),
+                  channel: channel,
+                  people: session.callers(channel.id).length,
+                  splitName: splitNameOf(channel),
+                  isRecorded:
+                      session
+                          .callers(channel.id)
+                          .values
+                          .any((caller) => caller.isRecording) ||
+                      channel.id == session.callChannel?.id &&
+                          widget.recordings.isRecorded,
+                  // Whoever is there sees the message itself.
+                  hasVoiceDraft:
+                      !isSelected(channel) && session.hasVoiceDraft(channel.id),
+                  isMuted: switch (muteOf(channel)) {
+                    Mute.channel || Mute.server => true,
+                    Mute.none || null => false,
+                  },
+                  isSelected: isSelected(channel),
+                  isInCall: channel.id == session.callChannel?.id,
+                  isJoining: session.isJoining(channel),
+                  joins: session.canJoin(channel),
+                  moves: session.callChannel != null,
+                  onTap: () => widget.onSelected(channel),
+                  onShown: () => widget.onShown(channel),
+                  onBeside: opensBeside(channel)
+                      ? () => widget.onBeside?.call(channel)
+                      : null,
+                  actions: channelActions(channel, group),
+                  deleter: channel.may('delete_channels')
+                      ? deleter(Place.channel(channel.id), channel.name)
+                      : null,
+                ),
               ),
             ),
-          ),
-          for (final (id, name, caller) in _callersOf(channel))
-            ListenableBuilder(
-              // An open menu stays with its person when others come and go.
-              key: ValueKey(id),
-              listenable: Listenable.merge([
-                session.codeChecks,
-                session.talking,
-                session.connections,
-                widget.recordings,
-                widget.whispers,
-              ]),
-              builder: (context, _) =>
-                  _callerRow(context, channel, id, name, caller),
-            ),
-        ],
+            for (final (id, name, caller) in _callersOf(channel))
+              ListenableBuilder(
+                // An open menu stays with its person when others come and go.
+                key: ValueKey(id),
+                listenable: Listenable.merge([
+                  session.codeChecks,
+                  session.talking,
+                  session.connections,
+                  widget.recordings,
+                  widget.whispers,
+                ]),
+                builder: (context, _) =>
+                    _callerRow(context, channel, id, name, caller),
+              ),
+          ],
+        ),
       ),
     );
 
@@ -1166,15 +1178,6 @@ class _ChannelListState extends State<ChannelList> {
               : null,
           onTap: widget.onThreads,
         ),
-        if (session.comparesGames)
-          ListButton(
-            icon: Icons.videogame_asset_outlined,
-            text: 'Games in common',
-            isBold: widget.isInGames,
-            isSelected: widget.isInGames,
-            colour: widget.isInGames ? palette.listText : palette.listMuted,
-            onTap: widget.onGames,
-          ),
         if (session.hasEventsPage)
           EventClock(
             events: session.events,
@@ -1202,6 +1205,45 @@ class _ChannelListState extends State<ChannelList> {
                         ),
                       ),
                 onTap: widget.onEvents,
+              );
+            },
+          ),
+        if (session.triesLater || session.gamesPage != null)
+          GameServerWatch(
+            all: session.gameServers,
+            serverId: server.id,
+            every: const Duration(minutes: 2),
+            builder: (context) {
+              final title = session.gamesPage;
+              if (title == null) return const SizedBox.shrink();
+              final all = session.gameServers;
+              final playing = switch (all.of(server.id)) {
+                final panel?
+                    when session.hasGameServers &&
+                        !isOldNews(panel, all.clockOf(server.id)) =>
+                  playingText(panel.gameServers),
+                _ => null,
+              };
+              return ListButton(
+                icon: gamesIcon,
+                text: title,
+                label: [
+                  title,
+                  if (playing != null) '$playing on the game servers',
+                ].join(', '),
+                isBold: widget.isInGames,
+                isSelected: widget.isInGames,
+                colour: widget.isInGames ? palette.listText : palette.listMuted,
+                trailing: playing == null
+                    ? null
+                    : Text(
+                        playing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.listMuted,
+                        ),
+                      ),
+                onTap: widget.onGames,
               );
             },
           ),
@@ -1403,6 +1445,7 @@ class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
     required this.people,
+    required this.splitName,
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
@@ -1423,6 +1466,9 @@ class _ChannelRow extends StatelessWidget {
 
   /// How many are in its call.
   final int people;
+
+  /// The name of the channel that was split, if this belongs to one of its teams.
+  final String? splitName;
   final bool isSelected;
   final bool isInCall;
 
@@ -1455,6 +1501,7 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     final temporary = channel.temporary;
+    final isTeam = splitName != null;
     Widget status(String text) =>
         Text(text, style: TextStyle(fontSize: 13, color: palette.listMuted));
     return ListButton(
@@ -1465,13 +1512,15 @@ class _ChannelRow extends StatelessWidget {
       ),
       text: channel.name,
       mayCut: true,
-      sign: temporary != null
+      sign: temporary != null && !isTeam
           ? TemporarySign(temporary, people: people)
           : isJoining || isInCall
           ? status(isJoining ? 'Joining…' : "You're here")
           : null,
       label: [
-        if (temporary == null)
+        if (splitName case final first?)
+          '${channel.name}, a team of $first'
+        else if (temporary == null)
           '${channel.name}, $kind channel'
         else ...[
           '${channel.name}, temporary $kind channel',
@@ -1489,7 +1538,7 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? CountBadge(channel.mentions)
-          : isJoining && temporary != null
+          : isJoining && temporary != null && !isTeam
           ? status('Joining…')
           : isRecorded
           ? RecordingMark(colour: palette.listDanger)
@@ -1751,6 +1800,8 @@ class _CallerRow extends StatelessWidget {
         for (final words in signWords(hand: hand, breakMinutes: breakMinutes))
           words.toLowerCase(),
         if (caller.isSharing) 'sharing a screen',
+        if (session.triesLater && caller.terminals.isNotEmpty)
+          'showing a terminal',
         ?switch (closed) {
           Closed.everything when caller.isMuted =>
             'muted by a moderator and deafened',

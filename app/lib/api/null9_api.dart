@@ -2,17 +2,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../badges/badge_api.dart';
+import '../ai/ai_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
 import '../celebrations/celebration_api.dart';
+import '../game_shelf/shelf_api.dart';
 import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
+import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../guests/models.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -24,10 +28,12 @@ import '../reports/report_api.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
+import '../timer/call_timer.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -43,7 +49,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// The days that people want celebrated.
   CelebrationApi get celebrations;
+  ShelfApi get shelf;
   TournamentApi get tournaments;
+  GameNewsApi get gameNews;
 
   /// Telling moderators that something is wrong.
   ReportApi get reports;
@@ -52,6 +60,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Private messages.
   DirectApi get direct;
+
+  /// The AI of the host.
+  AiApi get ai;
 
   /// What a guest may ask, with [token] for the one that they got for their pass.
   GuestApi get guests;
@@ -446,6 +457,7 @@ abstract interface class Null9Api implements FileSource {
     required String body,
     required String nonce,
     String? threadRootId,
+    bool asksAi,
     List<String> fileIds,
     NewPoll? poll,
     FilledIn? form,
@@ -508,6 +520,19 @@ abstract interface class Null9Api implements FileSource {
 
   /// What is pinned in a channel, the newest pin first.
   Future<List<Pin>> pins(String channelId);
+
+  /// The files and links of a channel, the newest first. [name] is a part of the name of a
+  /// file or of the text around a link, and [before] the `next` of the page before.
+  Future<SharedPage> sharedIn(
+    String channelId, {
+    SharedKind? kind,
+    String? authorId,
+    String name = '',
+    String? before,
+  });
+
+  /// Everyone whose files and links are in a channel, by name.
+  Future<List<SharedBy>> sharedBy(String channelId);
 
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
@@ -582,6 +607,20 @@ abstract interface class Null9Api implements FileSource {
 
   Future<CallGrant> joinCall(String channelId);
 
+  /// Moves people of the call in a channel into teams, each in a channel of its own. Answers
+  /// what came of each of them.
+  Future<Map<String, MoveResult>> splitCall(String channelId, List<Team> teams);
+
+  /// Brings back everyone from the teams of a channel.
+  Future<Map<String, MoveResult>> endTeams(String channelId);
+
+  /// Says whether this person moves too, after being asked.
+  Future<void> answerTeams(String channelId, {required bool go});
+
+  /// Shows [teams] to everyone in the call, and moves nobody.
+  Future<void> showTeams(String channelId, List<Team> teams);
+  Future<void> hideTeams(String channelId);
+
   /// Asks for the attention of someone who is online, with an optional [message].
   Future<void> poke(String serverId, String userId, {String message = ''});
   Future<void> setAcceptsPokes(bool on);
@@ -600,6 +639,20 @@ abstract interface class Null9Api implements FileSource {
   Future<void> removeEventPost(String eventId);
   Future<PlannedEvent> answerEvent(String eventId, {required bool isComing});
   Future<PlannedEvent> setEventReminder(String eventId, {required bool on});
+
+  /// What a server shows of the group's game servers. Older servers answer that there is
+  /// nothing.
+  Future<GameServerPanel> gameServers(String serverId);
+
+  /// Everything in the host's list, or null where the host has not turned that on. Only for
+  /// people who run the installation and may manage the server.
+  Future<List<GameServerChoice>?> gameServerChoices(String serverId);
+
+  /// Replaces what the server shows.
+  Future<void> chooseGameServers(String serverId, List<String> ids);
+
+  /// Asks for a restart, which begins within seconds.
+  Future<void> restartGameServer(String serverId, String id);
 
   /// For the reminders of all events.
   Future<void> setEventReminders(bool on);
@@ -671,6 +724,13 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// The time by the server's clock, in milliseconds since 1970.
+  Future<int> serverTime();
+
+  /// Starts a timer for everyone in a call that this device is in.
+  Future<void> startTimer(String channelId, TimerPlan plan);
+  Future<void> stopTimer(String channelId);
 
   /// Asks the people in a call to let this person in. They read [message].
   Future<void> knock(String channelId, {String message = ''});
@@ -867,6 +927,7 @@ class ApiException implements Exception {
     this.secondStep,
     this.waitSeconds,
     this.fields = const {},
+    this.code,
   });
 
   static const notNull9 = ApiException(
@@ -894,6 +955,9 @@ class ApiException implements Exception {
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.
   final Map<String, String> fields;
+
+  /// The server's own word for the reason, if it gave one.
+  final String? code;
 
   /// Whether the server no longer accepts the session, whatever the reason.
   bool get isSignedOut => problem.endsSession;
