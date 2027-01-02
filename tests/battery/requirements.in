@@ -1,2 +1,0 @@
-# Only work.py needs this, to talk into the microphone of an emulator.
-grpcio

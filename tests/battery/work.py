@@ -4,42 +4,35 @@ An emulator has no battery worth the name. But it counts what empties one: work 
 how often a thread wakes up, packets, and pictures drawn that nobody sees."""
 
 import argparse
-import array
 import contextlib
 import http.server
 import json
 import os
 import queue
-import random
 import statistics
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "networks"), str(HERE.parent / "media")]
 
 import moves  # noqa: E402
-from callbench import downloads  # noqa: E402
 from systems import Phone, environment_for, run  # noqa: E402
 
 import load  # noqa: E402
-from microphone import Microphone  # noqa: E402
 
 APP = "io.github.sinoffate.null9"
 
-# What each scene needs. The others talk in every call, or nobody would stay in it for long.
+# What each scene needs. The phone is always muted: the microphone of an emulator hears nothing.
 SCENES = {
     "not in a call": {},
     "muted, nobody talks": {"call": True},
     "muted": {"call": True, "heard": True},
-    "talking": {"call": True, "heard": True, "talks": True},
     "muted, with a stream": {"call": True, "heard": True, "stream": True},
-    "talking, with a stream": {"call": True, "heard": True, "talks": True, "stream": True},
     "muted, screen on": {"call": True, "heard": True, "screen": True},
     "muted, with a stream, screen on":
         {"call": True, "heard": True, "stream": True, "screen": True},
@@ -134,23 +127,12 @@ class Device:
             ["adb", "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout)
 
 
-def words():
-    """Speech for the phone's microphone, and the noise of a quiet room at about -60 dB."""
-    with wave.open(str(downloads.fetch(*moves.SPEECH))) as file:
-        channels, sound = file.getnchannels(), file.readframes(file.getnframes())
-    # Backwards, because the app would take the words of the other person for an echo.
-    samples = array.array("h", sound)[::channels][::-1]
-    noise = random.Random(1)
-    room = array.array("h", (round(noise.gauss(0, 33)) for _ in range(48000 * 5)))
-    return samples.tobytes(), room.tobytes()
-
-
 class Stage:
     """Changes only what differs between two scenes."""
 
-    def __init__(self, phone, other, device, microphone, people, stream):
+    def __init__(self, phone, other, device, people, stream):
         self.phone, self.other, self.device = phone, other, device
-        self.microphone, self.people, self.stream = microphone, people, stream
+        self.people, self.stream = people, stream
         self.now = {}
 
     def set(self, scene):
@@ -164,12 +146,10 @@ class Stage:
             self.phone.tell("leave")
         if scene.get("call") and not before.get("call"):
             self.phone.tell("join")
+            self.phone.tell("mute")
         self.other.tell("unmute" if scene.get("heard") else "mute")
-        if scene.get("call"):
-            self.phone.tell("unmute" if scene.get("talks") else "mute")
         if scene.get("stream") and not before.get("stream"):
             self.phone.tell("watch", stream=self.stream, talker=self.people["talker"])
-        self.microphone.talks = bool(scene.get("talks"))
         self.now = scene
         time.sleep(3)
 
@@ -186,27 +166,27 @@ class Stage:
         # In the other order, so that asking the app is not in the numbers of the phone.
         read_after, said_after = self.device.read(), self.phone.tell("count")
         passed = read_after["seconds"] - read["seconds"]
-        check(scene, said_after["state"])
-        return {
-            **load.between(read, read_after, number),
-            **{what: (said_after[what] - said[what]) / passed for what in
-               ("frames", "pictures", "voice packets heard", "voice packets sent")},
-            "state": said_after["state"],
-        }
+        counts = {what: (said_after[what] - said[what]) / passed for what in
+                  ("frames", "pictures", "voice packets heard", "voice packets sent")}
+        check(scene, said_after["state"], counts["voice packets heard"])
+        return {**load.between(read, read_after, number), **counts, "state": said_after["state"]}
 
 
-def check(scene, state):
+def check(scene, state, heard):
     """A number is worth nothing if the phone did something else."""
     call = bool(scene.get("call"))
     wanted = {
         "private": call,
-        "muted": call and not scene.get("talks"),
+        "muted": call,
         "watching": "watching" if scene.get("stream") else None,
     }
     wrong = {what: state[what] for what, value in wanted.items()
              if what in state and state[what] != value and (what != "muted" or call)}
     if wrong:
         raise RuntimeError(f"The phone was not in the scene: {state}")
+    # Someone who talks sends 50 packets in each second, and silence about 5.
+    if (heard > 25) != bool(scene.get("heard")):
+        raise RuntimeError(f"The phone heard {heard:.0f} packets of voice in each second")
 
 
 def middle(results, what):
@@ -268,21 +248,18 @@ def main():
             needs_stream = any(one.get("stream") for one in scenes.values())
             stream = other.tell("stream", width=width, height=height,
                                 kbps=options.kbps) if needs_stream else None
-            microphone = Microphone(*words())
             phone = Program("the phone", 9100, {**plan, **people})
             device = Device()
             device.start(9100)
             ends.callback(lambda: run("adb", "shell", "dumpsys battery reset", check=False))
             phone.begins()
-            stage = Stage(phone, other, device, microphone, people, stream)
+            stage = Stage(phone, other, device, people, stream)
             for number in range(options.rounds):
                 # Backwards every other time, so that a slow change hits all alike.
                 order = list(scenes.items())
                 for name, scene in order[::-1] if number % 2 else order:
                     picture = options.save / f"{name}.png" if options.save and not number else None
                     result = stage.measure(scene, options.seconds, options.settle, picture)
-                    if microphone.problem:
-                        raise RuntimeError(f"The microphone: {microphone.problem}")
                     results[name].append(result)
                     print(json.dumps({"round": number + 1, "scene": name, **{
                         what: value for what, value in result.items()
