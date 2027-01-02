@@ -111,7 +111,7 @@ void main() {
       'the app connects',
       () => app.session?.liveStatus.value.isConnected ?? false,
     );
-    await tap(find.text('talk').first);
+    await tap(find.text('talk'));
     await until('the call is private', () => calls.watching.serverKey != null);
     await other.join();
 

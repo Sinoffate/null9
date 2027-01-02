@@ -73,6 +73,10 @@ without the switch "Try what comes after 0.5.0", which
 - **Control Null9 from scripts and button boxes.** On a computer, turn on "Programs on this computer" under "Control pad"
   in the settings, and give each program a key. It can then mute you, join a channel or play a sound, and you choose what
   each one may do. It does not protect you from a bad program.
+- **Show the others a terminal.** On Windows and Linux, the share window has a tab "Terminal", and there is
+  the command `/terminal`. The others read it as text that stays sharp and that they can copy, also on
+  Android, but nobody else can type in it. Only you see it at first. Null9 asks before the call sees
+  anything, and you can pause it at any time.
 
 ## Streams
 
