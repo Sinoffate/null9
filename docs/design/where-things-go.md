@@ -61,7 +61,7 @@ picture. The sign for streamer mode is there only while it is on.
 | Quick switcher | "Search", Ctrl+K, and "Jump to a channel or person" on the empty search page |
 | Catch up | The tray |
 | Your own tasks, saved messages, reminders, drafts and scheduled messages | Tabs in Catch up |
-| Host an evening, move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
+| Host an evening, make a server (also a ready-made one), move in from Discord or TeamSpeak | "Add a server". Moving into a server that exists is on its "Server" page |
 | Sign in with your own login | The form for joining a server |
 | Welcome page and message of the day, to read again | The menu of the server's tab |
 | Theme for this server | The menu of the server's tab, which leads to "Look" |
@@ -90,7 +90,7 @@ these, in this order:
   are listed there too, with a mark. Their home is the Streams page.
 - **The page remembers** which tab was open last. Links, search and commands lead to a tab directly.
 - **Shared saves** are in the entry of their game on the shelf. So are its notes, its mods, the choice
-  to post its updates in a channel (patch day), the journal of a campaign, and a map with pins.
+  to post its updates in a channel (patch day), the journal of a campaign, and a [map with pins](mods-maps-and-seasons-screens.md#pins-on-a-games-map).
 - **People can hide a line** for themselves, with "Arrange the app". It is then still in "Search".
   "Moderation" and "Direct messages" can't be hidden, because they say what waits for the person.
 - **"Something broke"** is also on the page of game servers, beside a server that doesn't answer.
@@ -146,9 +146,9 @@ Android it is a page. Without this, a text channel would have up to eight button
 | Files | Always in a text channel. Files, links and voice messages |
 | Tasks | Once there is one |
 | Decisions | Once there is one |
-| Counters | Once there is one, also in a voice channel. Goals are in it too, and it is called "Goals" or "Counters and goals" by what is there |
+| Counters | Once there is one, also in a voice channel. [Goals](evenings-and-goals-screens.md#goal-of-the-week) are in it too, and it is called "Goals" or "Counters and goals" by what is there |
 | Notes | Once there is one, from step 6 |
-| Costs | In a text channel, only for people on a list of [shared costs](../plans/mods-maps-and-seasons.md#who-paid-for-what). Nothing tells the others that there is one |
+| Costs | In a text channel, only for people on a list of [shared costs](mods-maps-and-seasons-screens.md#shared-costs). Nothing tells the others that there is one |
 | Boards | In a voice channel, once one was kept |
 
 - A voice channel without anything kept has no such button.
@@ -158,7 +158,7 @@ Android it is a page. Without this, a text channel would have up to eight button
 - **The channel of something that broke** has "Timeline" as its first tab, and no counters.
 - The panel opens on the tab that was used last in this channel.
 - **With more than 5 tabs,** Pins, Files, Tasks and Decisions stay, and the rest is behind "More". If one of those was
-  used last, it is open, and "More" has its name. "Timeline" stays first, and what no longer fits goes into "More" too.
+  used last, it is open, and "More" has its name, or the name stands above the content if it has no room. "Timeline" stays first, and what no longer fits goes into "More" too.
 
 ## The plus in the message box
 
@@ -166,7 +166,7 @@ The box has at most four buttons: the plus, emoji, a voice message and "Send". G
 emoji, and [stickers](sticker-screens.md) another. In the plus, with a line between the groups:
 
 1. Add files, Take a screenshot
-2. Make a poll, Ask for players, Find a time or a game, Give away a key
+2. Make a poll, Ask for players, Find a time or a game, [Give away a key](mods-maps-and-seasons-screens.md#give-away-a-spare-key)
 3. Add a time, Hide as a spoiler
 4. Keep in this channel: a group with Add a task, Add a counter, Set a goal and Write down a cost
 5. Something broke…
@@ -254,9 +254,9 @@ the call panel.
 
 - **A new thing to do in a call** goes here, and nowhere else. All three groups are full now, so the next one joins an entry that exists.
 - **"Direct the streams"** is for the one who [directs](fourth-calls-and-streams-screens.md#director). Following is in the row of signs, and then above the picture.
-- **"Ready check"** has the choice to compare mods. The mods of a game on the shelf lead there too.
-- **"Split into teams"** has "Waiting list" as its second tab.
-- **"Your evenings"** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
+- **"Ready check"** has the choice to [compare mods](mods-maps-and-seasons-screens.md#same-mods), on its card. The mods of a game on the shelf lead there too.
+- **"Split into teams"** has ["Waiting list"](evenings-and-goals-screens.md#waiting-list-for-a-full-team) as its second tab.
+- **["Your evenings"](evenings-and-goals-screens.md#one-press-for-game-night)** is a line above the groups, once someone saved one. "Save this as an evening…" is at the bottom.
 - **"Spin a wheel"** has "Who picks next" as its second tab. **"Small games"** has a line each for four in a row, the quiz with
   both ways to play it, and bingo.
 - **Someone who streams without a call** has the same button beside the preview of their own stream, with only prediction,
@@ -286,7 +286,7 @@ It stays in view while the pages scroll, and is also there before signing in. "S
 | **You** | Account, Profile, Status, Direct messages, Verified people, Short commands | Direct messages: who may write to you, blocked people, your devices, connecting directly. Profile: name effects, frame, banner, your days to celebrate, badges, and who may quote you or show you in recaps and stats. Account: a copy of your data, the reports you sent, tying it to the host's own login |
 | **Talking** | Voice and sound, Soundboard, Whispers | Even voices, microphone alerts, voice effects, sound packs, a device for each kind of sound, the button on a headset, [a ringing phone](fifth-calls-and-streams-screens.md#after-a-phone-call), car mode, and "Find out why it sounds bad" for when there is no call |
 | **Playing and streaming** | Games, Streams, Streamer mode, Overlay, Control pad | Games is today's "Activity", with your games and the settings for each game. Streams: apps that cover your screen. Control pad: [programs on this computer](fourth-calls-and-streams-screens.md#programs-on-this-computer), with a link from "Hotkeys" |
-| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the colors for color-blind eyes, the backdrop with the seasons, a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, [what to try in this version](help-and-reports-screens.md#what-to-try-in-this-version) with its dot beside "Updates", and a second way to telling us what went wrong |
+| **The app** | Look, Notifications, Hotkeys, Files, Start and window, Updates | Files: reading the words in pictures. Look: easier reading with the [colors of signs](mods-maps-and-seasons-screens.md#signs-without-color), the backdrop with the [seasons](mods-maps-and-seasons-screens.md#seasons), a theme for each server, interfaces, big screen, arranging the app (on a phone also the call buttons for one thumb), day and night themes, the language, what others may show you (backgrounds, pets, effects). Notifications: quiet hours, read messages to me, whom you follow, the widget. Start and window: [where Null9 starts](fourth-calls-and-streams-screens.md#where-null9-starts). On a phone it is "Start". Updates: patch notes, feature list, debug log, [what to try in this version](help-and-reports-screens.md#what-to-try-in-this-version) with its dot beside "Updates", and a second way to telling us what went wrong |
 
 The only new pages are "Profile", "Direct messages", "Short commands", "Overlay" and "Control pad". "Extensions" gets one under "The app" when they come.
 

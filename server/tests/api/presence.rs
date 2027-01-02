@@ -158,7 +158,9 @@ impl Media {
     ) -> Result<Json<Value>, StatusCode> {
         let mut rooms = self.0.lock().unwrap();
         let rooms = rooms.as_mut().ok_or(StatusCode::BAD_GATEWAY)?;
-        let people = rooms[body["room"].as_str().unwrap()].as_array_mut().unwrap();
+        // The room can be gone by now.
+        let room = rooms.get_mut(body["room"].as_str().unwrap()).and_then(Value::as_array_mut);
+        let people = room.ok_or(StatusCode::NOT_FOUND)?;
         let at = people.iter().position(|p| p["identity"] == body["identity"]);
         change(people, at.ok_or(StatusCode::NOT_FOUND)?);
         Ok(Json(json!({})))

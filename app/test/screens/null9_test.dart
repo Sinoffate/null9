@@ -3033,6 +3033,35 @@ void main() {
       expect(find.text('1 message for needle'), findsOneWidget);
     });
 
+    _testDesktop('says which picture a search found by its words', (
+      tester,
+    ) async {
+      const shot = SharedFile(
+        id: 'f1',
+        name: 'shot.png',
+        size: 1200,
+        hasWords: true,
+      );
+      final sent = api.post('netcode', 'Look', files: [shot]);
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      api.words['f1'] = 'Error 1204';
+      await open(tester);
+      await search(tester, '1204');
+      expect(message('Look'), findsOneWidget);
+      expect(find.text('Found in a picture'), findsOneWidget);
+      // The same picture, found by what the message says.
+      await search(tester, 'Look');
+      expect(sent.body, 'Look');
+      expect(find.text('Found in a picture'), findsNothing);
+      await search(tester, '1205');
+      expect(
+        find.text('Pictures are found only by words that a device could read.'),
+        findsOneWidget,
+      );
+    });
+
     _testDesktop('shows files in search and in followed threads', (
       tester,
     ) async {

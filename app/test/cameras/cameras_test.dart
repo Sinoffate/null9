@@ -1,3 +1,4 @@
+import 'package:camera_background/camera_background.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -371,6 +372,192 @@ void main() {
       await tapOn(tester, close);
       expect(find.textContaining('Your camera stopped.'), findsNothing);
     });
+  });
+
+  group('What is behind the person', () {
+    setUp(() {
+      it.settings.triesLater = true;
+      cameras().hasBackgrounds = true;
+    });
+    Finder chip(String words) => find.widgetWithText(ChoiceChip, words);
+    bool isChosen(WidgetTester tester, String words) =>
+        tester.widget<ChoiceChip>(chip(words)).selected;
+
+    testDesktop('is for those who try what comes after 0.5.0', (tester) async {
+      it.settings.triesLater = false;
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      expect(chip('Blurred'), findsNothing);
+      expect(cameras().last!.behind, Behind.asItIs);
+    });
+
+    testDesktop('stays hidden for those who stopped trying that', (
+      tester,
+    ) async {
+      it.settings
+        ..behindMe = BehindMe.blurred
+        ..triesLater = false;
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      expect(isChosen(tester, 'Blurred'), isTrue);
+      expect(cameras().last!.behind, Behind.blurred);
+    });
+
+    testDesktop('is their room until they choose something else', (
+      tester,
+    ) async {
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      expect(isChosen(tester, 'As it is'), isTrue);
+      expect(find.text('Everyone in the call sees your room.'), findsOneWidget);
+      expect(cameras().last!.behind, Behind.asItIs);
+
+      // What it can't do stands there before anyone sees them.
+      await tapOn(tester, chip('Blurred'));
+      expect(find.textContaining('can still show clearly'), findsOneWidget);
+      expect(find.textContaining('parts of your room'), findsOneWidget);
+      expect(cameras().last!.behind, Behind.blurred);
+
+      await tapOn(tester, chip('One color'));
+      expect(find.textContaining('Hides the most.'), findsOneWidget);
+      expect(find.textContaining('parts of your room'), findsOneWidget);
+      expect(cameras().last!.behind, const Behind.color(0x1F5A5E));
+      await tapOn(tester, _tip('Plum'));
+      expect(cameras().last!.behind, const Behind.color(0x6A3D5C));
+      // All in the same camera.
+      expect(cameras().done, ['open one normal']);
+
+      await tapOn(tester, button('Turn on camera'));
+      expect(cameras().behind, const Behind.color(0x6A3D5C));
+      await tapOn(tester, button('Stop camera'));
+
+      // It is remembered, the color too.
+      await tapOn(tester, button('Camera'));
+      expect(isChosen(tester, 'One color'), isTrue);
+      expect(cameras().last!.behind, const Behind.color(0x6A3D5C));
+      await tapOn(tester, chip('Blurred'));
+      await tapOn(tester, chip('One color'));
+      expect(cameras().last!.behind, const Behind.color(0x6A3D5C));
+    });
+
+    testDesktop('keeps them unseen until it runs', (tester) async {
+      await join(tester);
+      it.settings.behindMe = BehindMe.blurred;
+      cameras().opening = BackgroundState.starting;
+      await tester.tap(button('Camera'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final state = cameras().last!.background!;
+      expect(find.text('Starting the blur'), findsOneWidget);
+      expect(find.text('Nobody sees you yet.'), findsOneWidget);
+      expect(isEnabled(tester, 'Turn on camera'), isFalse);
+
+      state.value = BackgroundState.tooSlow;
+      await tester.pumpAndSettle();
+      expect(find.text('This computer is too slow for it'), findsOneWidget);
+      expect(isEnabled(tester, 'Turn on camera'), isFalse);
+      // The camera itself works.
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('No picture from this camera'), findsNothing);
+      await tester.tap(button('Try again'));
+      await tester.pump();
+      expect(cameras().done.last, 'preview again');
+
+      state.value = BackgroundState.stopped;
+      await tester.pumpAndSettle();
+      expect(find.text('The blur has stopped'), findsOneWidget);
+      expect(isEnabled(tester, 'Turn on camera'), isFalse);
+
+      state.value = BackgroundState.runs;
+      await tester.pumpAndSettle();
+      expect(isEnabled(tester, 'Turn on camera'), isTrue);
+    });
+
+    testDesktop('changes during the call once they say so', (tester) async {
+      await join(tester);
+      it.settings.behindMe = BehindMe.blurred;
+      await tapOn(tester, button('Camera'));
+      await tapOn(tester, button('Turn on camera'));
+      cameras().done.clear();
+
+      Future<void> change() async {
+        await tapOn(tester, find.byTooltip('Options for your camera'));
+        await tapOn(tester, find.text('Change camera'));
+      }
+
+      await change();
+      expect(cameras().done, ['look at one normal']);
+      await tapOn(tester, chip('As it is'));
+      expect(cameras().behind, Behind.blurred);
+      await tapOn(tester, button('Cancel'));
+      // Nobody saw it, so it isn't what the next camera begins with.
+      expect(it.settings.behindMe, BehindMe.blurred);
+
+      await change();
+      expect(isChosen(tester, 'Blurred'), isTrue);
+      await tapOn(tester, chip('One color'));
+      await tapOn(tester, button('Use it'));
+      expect(cameras().behind, const Behind.color(0x1F5A5E));
+      expect(it.settings.behindMe, BehindMe.oneColour);
+    });
+
+    testDesktop('opens the camera anew when a look at it ends with the call', (
+      tester,
+    ) async {
+      await join(tester);
+      await tapOn(tester, button('Camera'));
+      await tapOn(tester, button('Turn on camera'));
+      await tapOn(tester, find.byTooltip('Options for your camera'));
+      await tapOn(tester, find.text('Change camera'));
+      cameras().done.clear();
+      await cameras().turnOff();
+      await tester.pumpAndSettle();
+      expect(cameras().done, ['off', 'close', 'open one normal']);
+      expect(button('Turn on camera'), findsOneWidget);
+    });
+
+    testDesktop('is said in the call when nobody sees them', (tester) async {
+      await join(tester);
+      it.settings.behindMe = BehindMe.blurred;
+      await tapOn(tester, button('Camera'));
+      await tapOn(tester, button('Turn on camera'));
+      expect(find.text('Others see you'), findsOneWidget);
+
+      cameras().background = BackgroundState.tooSlow;
+      await tester.pumpAndSettle();
+      expect(find.text('Others see you'), findsNothing);
+      // In the panel and on their own tile.
+      expect(find.text('Nobody sees you right now'), findsNWidgets(2));
+      expect(find.text("The blur can't keep up"), findsOneWidget);
+      expect(button('Stop camera'), findsOneWidget);
+      await tapOn(tester, button('Change it'));
+      expect(window, findsOneWidget);
+      await tapOn(tester, button('Cancel'));
+
+      cameras().background = BackgroundState.stopped;
+      await tester.pumpAndSettle();
+      expect(find.text('The blur has stopped'), findsOneWidget);
+      expect(button('Change it'), findsOneWidget);
+      await tester.tap(button('Try again'));
+      await tester.pump();
+      expect(cameras().done.last, 'again');
+      expect(find.text('The blur has stopped'), findsNothing);
+      expect(find.text('Others see you'), findsNothing);
+
+      cameras().background = BackgroundState.runs;
+      await tester.pumpAndSettle();
+      expect(find.text('Others see you'), findsOneWidget);
+      expect(find.text('Nobody sees you right now'), findsNothing);
+    });
+  });
+
+  testWidgets('A phone has no choice of what is behind the person', (
+    tester,
+  ) async {
+    await join(tester, size: const Size(390, 844));
+    await tapOn(tester, button('Camera'));
+    expect(window, findsOneWidget);
+    expect(find.text('Behind you'), findsNothing);
   });
 
   group('The cameras of others', () {

@@ -35,6 +35,8 @@ before opening a server to the public.
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, who may write to them, and whether their devices may connect directly to someone else's | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Which pictures they put on the photo wall of a server, and when. Everyone who can see the channel of the picture can see it | Someone takes it off, its message is deleted, or their account is deleted. The picture then stays without their name |
+| That a picture of theirs has to stay off the wall, or that they were told that it is up. It does not say who took it off | Its message or their account is deleted |
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
@@ -56,6 +58,7 @@ before opening a server to the public.
 | Memberships, roles and notification settings | Leaving that server |
 | How they set up the app, such as its look and which channel groups they closed, so that [all their devices are alike](security-model.md#settings-on-all-devices). Only they can see it | Their account is deleted. Turning it off on a device leaves what is there |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
+| What they ticked off in the list of what they missed | 30 days after the tick. Sooner if the message or their account is deleted, or if they stop following the thread. "All seen" is also forgotten when they leave the server |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | That they are the [stand-in](stepping-in.md) of a server's owner or were asked to be, or that they picked one: who, how long to wait, how far it is, and how many hours the server ran since the owner was last there. Never a date or time. Only the owner can see the count | Either of them ends it or leaves the server, nobody answers for 14 days, the server gets another owner, or either account is deleted |
 | That they owned a server before or after someone else, if a stand-in stepped in or the host gave it away. Everyone on that server can see it | 30 days in which the server ran, the server gets another owner, or either account is deleted. If a stand-in stepped in, it also goes when the old owner leaves |
