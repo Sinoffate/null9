@@ -32,7 +32,9 @@ use crate::{
     direct::{self, News},
     error::{Error, Result},
     events::{self, Personal, Wake},
-    health, keys,
+    health,
+    home_network::{self, Place},
+    keys,
     messages::Message,
     own_login::ties::HOURS_WITHOUT,
     planned, pokes, predictions,
@@ -83,7 +85,13 @@ enum FromApp {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ToApp {
     /// Live updates have started, from these event numbers.
-    Ready { cursors: HashMap<Uuid, i64> },
+    Ready {
+        cursors: HashMap<Uuid, i64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        home_network: Option<Place>,
+    },
+    /// Where this server stands in its home network now, or `None` for an app to forget it.
+    HomeNetwork { at: Option<Place> },
     /// Too much was missed. Load the server again, then carry on from `seq`.
     Resync { server_id: Uuid, seq: i64 },
     Event {
@@ -302,6 +310,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     let mut tables = app.tables.subscribe();
     let mut counters = app.counters.subscribe();
     let mut warnings = app.health.warnings.subscribe();
+    let mut home_network = app.home_network.subscribe();
     let mut knocks = app.knock_news.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
@@ -388,6 +397,10 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 Ok(()) = warnings.changed() => {
                     feed.update_warnings().await?;
+                }
+                Ok(()) = home_network.changed() => {
+                    let at = feed.home_network().await?;
+                    feed.wire.send(&ToApp::HomeNetwork { at }).await?;
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(LEFT),
@@ -554,7 +567,8 @@ impl Feed {
             };
             self.cursors.insert(server_id, from);
         }
-        self.wire.send(&ToApp::Ready { cursors: self.cursors.clone() }).await?;
+        let home_network = self.home_network().await?;
+        self.wire.send(&ToApp::Ready { cursors: self.cursors.clone(), home_network }).await?;
         for message in resync {
             self.wire.send(&message).await?;
         }
@@ -636,6 +650,11 @@ impl Feed {
             Some(message) => self.wire.send(&message).await,
             None => Ok(()),
         }
+    }
+
+    async fn home_network(&self) -> Result<Option<Place>, End> {
+        let mut db = self.app.db.acquire().await?;
+        Ok(home_network::seen_by(&mut db, self.wire.caller.user_id).await?)
     }
 
     async fn update_warnings(&mut self) -> Result<(), End> {

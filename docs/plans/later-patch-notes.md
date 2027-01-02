@@ -181,6 +181,9 @@ without the switch "Try what comes after 0.5.0", which
 - "Health" in the server's settings shows how the machine does now and how it did in the last 7 days.
 - The same page shows how the nightly backups do. The app tells you when a backup or its weekly test fails, and
   when there was no good backup for 3 days.
+- **Your server can go on without internet.** If your line is down, people in the same network keep their calls, shared
+  screens and chat, on Windows and Linux. Turn it on under "Health" in the server's settings while there is internet.
+  When the server doesn't answer, press "I'm at home".
 - An update from the app first tries the new version on a copy of your database. If it does not
   start there, nobody is sent away. Update by hand and turn the update helper on once more to get this.
 - People can sign in with the login that your group has for everything. Set it up on the machine, as

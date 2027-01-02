@@ -34,6 +34,7 @@ import '../files/text_files.dart';
 import '../files/text_page.dart';
 import '../friends/friends_view.dart';
 import '../headset/headset_buttons.dart';
+import '../home_network/home_notes.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../interfaces/app_interface.dart';
@@ -1663,12 +1664,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              AtHomeNote(session: _session),
               if (_session.liveStatus.value
                   case LiveStatus(isConnected: false, :final retryAt?)
                   when _session.problem == null)
                 Padding(
                   padding: context.palette.notice,
-                  child: _OfflineNote(session: _session, retryAt: retryAt),
+                  child: LookAtHome(
+                    session: _session,
+                    otherwise: _OfflineNote(
+                      session: _session,
+                      retryAt: retryAt,
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -1688,11 +1696,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(28),
-          child: Note(
-            text: problem.message,
-            action: OutlinedButton(
-              onPressed: session.tryNow,
-              child: const Text('Try again'),
+          child: LookAtHome(
+            session: session,
+            isAway: const {
+              ApiProblem.offline,
+              ApiProblem.notNull9,
+            }.contains(problem.problem),
+            otherwise: Note(
+              text: problem.message,
+              action: OutlinedButton(
+                onPressed: session.tryNow,
+                child: const Text('Try again'),
+              ),
             ),
           ),
         ),

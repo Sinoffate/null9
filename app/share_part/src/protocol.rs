@@ -4,6 +4,7 @@
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
 use std::fmt;
+use std::net::SocketAddr;
 use std::num::NonZeroU32;
 
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -46,6 +47,9 @@ pub enum Command {
         track: String,
         #[serde(default)]
         sound: Option<String>,
+        /// Where it stands in the home network, while its name does not answer.
+        #[serde(default)]
+        home: Option<SocketAddr>,
     },
     /// Put a key in a slot, and the one for the sound in the slot next to it.
     Key {

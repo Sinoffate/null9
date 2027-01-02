@@ -198,6 +198,7 @@ This is step 2 of the plan, and gets its own trial and review. Its conditions:
 - **Whoever controls any one of the machines** can read all that the server can, and take over. More machines mean more places to look after.
 - **A dishonest host** of the main or a spare, as today.
 - **Two at once for a short time,** as described, when the host says that the main is off and it isn't.
+- **A home without internet.** The main could [go on there](security-model.md#without-the-internet) while the spare takes over for the people outside. So the two can't be on together: the main turns that off within seconds once it has a spare.
 - **A former host within the hour.** If the line between the machines is cut and someone loses the right to host just then, they can still press the button on the spare for up to an hour. The main tells whoever took the right away that it is "Not on the spare yet".
 - **A stolen spare** and its keys. The main takes only the new `spare-key` at once. An app that has not reached the main since still takes the old one, and if the main is silent for 30 seconds, it can be led to the stolen machine, because that address was in its list.
 - **Mistakes and harmful changes** are copied within seconds. A spare is no backup, and the guide keeps asking for one.

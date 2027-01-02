@@ -11,6 +11,8 @@ import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
+import '../home_network/home_place.dart';
+import '../home_network/home_ways.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import 'models.dart';
@@ -42,10 +44,12 @@ Future<LiveSocket> connectQuiet(
 }) => _connect(address.liveNotifications(withStreams: withStreams), token);
 
 Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
+  final client = HttpClient()..connectionFactory = homeWays.connect;
   try {
     final socket = await WebSocket.connect(
       '$at',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
+      customClient: client,
     ).timeout(const Duration(seconds: 15));
     socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
@@ -76,6 +80,8 @@ Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   } on TimeoutException {
     debugLog.add(const LiveRefused(RequestProblem.tookTooLong));
     throw ApiException.offline;
+  } finally {
+    client.close();
   }
 }
 
@@ -103,7 +109,11 @@ sealed class LiveUpdate {
 
   /// Null for a kind that this version of the app does not know.
   static LiveUpdate? read(Json json) => switch (json['type']) {
-    'ready' => LiveReady((json['cursors'] as Json).cast<String, int>()),
+    'ready' => LiveReady(
+      (json['cursors'] as Json).cast<String, int>(),
+      home: _homeIn(json['home_network']),
+    ),
+    'home_network' => LiveHomeNetwork(_homeIn(json['at'])),
     'event' => LiveEvent(
       serverId: json['server_id'] as String,
       seq: json['seq'] as int,
@@ -260,6 +270,15 @@ sealed class LiveUpdate {
     _ => null,
   };
 
+  /// Null also for an address that this version of the app would not go to.
+  static HomePlace? _homeIn(Object? json) {
+    try {
+      return json == null ? null : HomePlace.fromJson(json as Json);
+    } on FormatException {
+      return null;
+    }
+  }
+
   static LiveCallModeration _moderated(Json json, CallModeration what) =>
       LiveCallModeration(
         what,
@@ -374,8 +393,17 @@ class LiveHealth extends LiveUpdate {
 }
 
 class LiveReady extends LiveUpdate {
-  const LiveReady(this.cursors);
+  const LiveReady(this.cursors, {this.home});
   final Map<String, int> cursors;
+
+  /// Where the server stands in its home network. Null if it doesn't work there.
+  final HomePlace? home;
+}
+
+/// The same has changed.
+class LiveHomeNetwork extends LiveUpdate {
+  const LiveHomeNetwork(this.home);
+  final HomePlace? home;
 }
 
 class LiveEvent extends LiveUpdate {

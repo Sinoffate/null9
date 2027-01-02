@@ -66,6 +66,7 @@ mod gif;
 mod gifs;
 mod guests;
 pub mod health;
+mod home_network;
 mod home_screen;
 mod invites;
 mod join_sounds;
@@ -207,6 +208,8 @@ pub struct Shared {
     own_login: own_login::OwnLogin,
     guests: guests::Guests,
     health: health::Health,
+    /// Changes with the address in the home network.
+    home_network: watch::Sender<()>,
     started: Instant,
 }
 
@@ -248,6 +251,7 @@ impl App {
             certificates: certificates::Certificates::new(config.domain.as_deref()),
             own_login: own_login::OwnLogin::new(config.own_login.clone()),
             health: health::Health::default(),
+            home_network: watch::Sender::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -325,6 +329,7 @@ pub async fn serve(
     background.spawn(picks::watch(app.clone()));
     background.spawn(stand_ins::tell_what_started_anew(app.clone()));
     background.spawn(stand_ins::watch(app.clone()));
+    background.spawn(home_network::watch(app.clone()));
     if let Some(store) = &app.files {
         store.prepare().await?;
         background.spawn(files::remove_deleted(app.db.clone(), Arc::clone(store)));
@@ -378,6 +383,7 @@ fn router(app: App) -> Router {
         .route("/version/update", post(updates::start))
         .route("/health", get(health::show))
         .route("/health/history", get(health::history))
+        .route("/home-network", get(home_network::show).put(home_network::set))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))

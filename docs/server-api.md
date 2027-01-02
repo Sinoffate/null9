@@ -196,6 +196,25 @@ A problem is one of these words. A newer server can have more.
 | `no_answer` | The server's own check did not answer |
 | `other` | Anything else |
 
+### At home without internet
+
+A host can let the server [work in its home network](self-hosting.md#let-it-work-without-internet) while the
+internet is gone. Both need an account with `is_admin`, and everyone else gets `403`:
+
+| Request | What it does |
+| --- | --- |
+| `GET /home-network` | `{ "at": { "address": "192.168.1.20", "port": 443 }, "has_spare": false }`. `at` is `null` while it is off, as at first |
+| `PUT /home-network` with `at` | Turns it on, changes it, or with `null` turns it off. Answers the same |
+
+- **The address** must be one that leads nowhere from outside: a private or link-local one, one of Tailscale's, or a
+  unique local one in IPv6. Any other one is a `400`, and so is a port of 0.
+- **Not together with a [spare](#several-machines).** `PUT` with an address then answers `409` with the code
+  `has_spare`, and a server that gets a spare turns this off by itself within seconds.
+- **The app learns it** from `home_network` in `ready`, which is missing while it is off, and from
+  the live update of the same name. An account that is in no server and can't host learns nothing.
+- **It is only a hint where to ask.** The app connects there with TLS as always, for the server's name and never for
+  the address, and goes there only after a press. [The security model](security-model.md#without-the-internet) has the rules for apps.
+
 ### Several machines
 
 A host can keep a copy on a [second machine](self-hosting.md#keep-a-copy-on-a-second-machine), which can take the
@@ -3822,7 +3841,8 @@ start from now. The server then sends:
 
 | `type` | Meaning | What the app does |
 | --- | --- | --- |
-| `ready` | Updates have started, from `cursors` | Show that it is connected |
+| `ready` | Updates have started, from `cursors`. With `home_network`, the server also works [at home without internet](#at-home-without-internet) | Show that it is connected. Keep the address on this device, or forget it if there is none |
+| `home_network` | Where the server stands at home is `at` now, or `null` if it no longer works there | Keep or forget it |
 | `event` | Something changed in `server_id` | See below, then store `seq` |
 | `resync` | Too much was missed, or an account was deleted | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |

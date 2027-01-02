@@ -20,6 +20,8 @@ import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../direct/direct_messages.dart';
 import '../headset/headset_buttons.dart';
+import '../home_network/at_home.dart';
+import '../home_network/home_ways.dart';
 import '../phone_call/making_way.dart';
 import '../hotkeys/hotkeys.dart';
 import '../own_login/browser_trip.dart';
@@ -73,6 +75,7 @@ class AppModel extends ChangeNotifier {
     this.makeDirect,
     this.eraseDirect,
     this.loginBrowser,
+    this.homeWays,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
     DebugLog? log,
@@ -161,6 +164,9 @@ class AppModel extends ChangeNotifier {
 
   /// The way to the login services of servers. Null in an app without one.
   final LoginBrowser? loginBrowser;
+
+  /// The ways to servers in this network. Null for those of the whole app.
+  final HomeWays? homeWays;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -372,6 +378,7 @@ class AppModel extends ChangeNotifier {
       asksAboutLists: isNewSignIn,
       isTied: isTied,
       loginBrowser: loginBrowser,
+      homeWays: homeWays,
       // Only accounts that are tied get a new one.
       onNewToken: (token) async {
         final session = this.session;
@@ -500,6 +507,7 @@ class AppModel extends ChangeNotifier {
     // Before the end of the session ends a stream, which would be counted.
     streamLog.close();
     // Before anything that can fail.
+    settings.setHomePlace(closing.signedInId, null);
     if (isByPerson) _forgetForms(closing);
     final directEnd = _closeDirect(closing, erases: isByPerson);
     try {

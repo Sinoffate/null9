@@ -24,6 +24,7 @@ mod friends;
 mod gifs;
 mod guests;
 mod health;
+mod home_network;
 mod inner_groups;
 mod invites;
 mod join_sounds;

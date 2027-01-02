@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../debug_log/call_entries.dart';
 import '../debug_log/debug_log.dart';
+import '../home_network/home_ways.dart';
 import 'media_keys.dart';
 import 'share_preview.dart';
 import 'share_support.dart';
@@ -325,6 +326,7 @@ class SharePart implements KeyHolder {
   }) => _say({
     'connect': {
       'address': address,
+      'home': ?homeWays.placeOf(Uri.parse(address))?.toString(),
       'token': token,
       'track': track,
       'sound': ?sound,

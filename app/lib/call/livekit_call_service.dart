@@ -128,7 +128,7 @@ class LiveKitCallService implements CallService {
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
     }
-    if (Platform.isLinux &&
+    if ((Platform.isLinux || Platform.isWindows) &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
         ConnectivityPlatform.instance,
