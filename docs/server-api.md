@@ -3059,6 +3059,8 @@ such a channel the answer is `403`.
 - **For 7 days** a cleared file still takes up space, and `DELETE` on the clearing brings its files back. After that,
   the answer is `410`. The server looks every hour for files whose time is over, and then takes them off
   the disk.
+- **Undoing follows rank too.** `cleared` only has the caller's own clearings, and those of people who rank below them in the
+  server. For any other, `DELETE` answers `410`. Each is one sum, never split by channel.
 - **For the host,** `GET /space` has the `size` of everything on the disk, the `most` that it may be, and `files` and `size` for
   each of the `servers`, for `private` messages with their locked backups, and for what is `cleared`. It has no names of files,
   channels or people. `size` can be more than the rest together, because files that a [report](#reports) keeps only count

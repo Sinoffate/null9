@@ -234,6 +234,15 @@ async fn nobody_clears_files_of_people_they_do_not_rank_above(db: PgPool) {
     assert_eq!(space(moderator, &id).await["files"], 6);
     let done = clear(moderator, &id, &files, &files).await;
     assert_eq!((&done["files"], &done["size"]), (&json!(3), &json!(1000)));
+    // Only whoever cleared them and people above that see it, and can undo it.
+    let back = format!("/servers/{id}/space/clearings/{}", text(&done["id"]));
+    assert_eq!(space(equal, &id).await["cleared"], json!([]));
+    equal.delete(&back).await.ok(410);
+    for who in [moderator, top, &ann] {
+        assert_eq!(space(who, &id).await["cleared"][0]["files"], 3);
+    }
+    top.delete(&back).await.ok(200);
+    clear(moderator, &id, &files, &files).await;
     assert_eq!(old(top, &id, all.clone()).await, ["600.zip", "400.zip"]);
     assert_eq!(old(&ann, &id, all.clone()).await, ["600.zip", "400.zip", "100.zip"]);
 
@@ -242,7 +251,9 @@ async fn nobody_clears_files_of_people_they_do_not_rank_above(db: PgPool) {
     ann.put(&here, Value::Null).await.ok(204);
     send(low, &channel, "700.zip", 700).await;
     assert!(old(moderator, &id, all.clone()).await.is_empty());
-    assert_eq!(clear(&ann, &id, &files, &files).await["files"], 3);
+    let done = clear(&ann, &id, &files, &files).await;
+    assert_eq!(done["files"], 3);
+    top.delete(&format!("/servers/{id}/space/clearings/{}", text(&done["id"]))).await.ok(410);
 }
 
 #[sqlx::test]

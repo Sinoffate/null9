@@ -152,6 +152,19 @@ async fn clearable(
     Ok(pairs.into_iter().unzip())
 }
 
+/// Which of these people's clearings the caller may see and undo: their own, and those of people
+/// below them in the server. Whoever left ranks like someone without roles.
+async fn undoable(db: &mut PgConnection, access: &Access, by: &[Uuid]) -> Result<Vec<Uuid>> {
+    let members = Access::find_all(db, access.server_id, by).await?;
+    let may = |person: &Uuid| {
+        *person == access.user_id
+            || members.get(person).map_or(access.require_above(0).is_ok(), |member| {
+                !member.is_owner && access.require_above(member.highest_role).is_ok()
+            })
+    };
+    Ok(by.iter().copied().filter(may).collect())
+}
+
 /// Checks that this account may clear this many more files today. Lock the server first.
 async fn require_allowance(db: &mut PgConnection, access: &Access, files: usize) -> Result<()> {
     let recent: i64 = sqlx::query_scalar(
@@ -224,7 +237,7 @@ pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Js
     .bind(&ids)
     .fetch_all(&mut *db)
     .await?;
-    let cleared = sqlx::query_as(concat!(
+    let mut cleared: Vec<Cleared> = sqlx::query_as(concat!(
         "SELECT c.id, coalesce(c.cleared_by, '00000000-0000-0000-0000-000000000000') AS cleared_by,
              coalesce(u.display_name, 'Deleted account') AS cleared_by_name,
              c.cleared_at, c.cleared_at + ",
@@ -241,6 +254,9 @@ pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Js
     .bind(id)
     .fetch_all(&mut *db)
     .await?;
+    let by: Vec<Uuid> = cleared.iter().map(|clearing| clearing.cleared_by).collect();
+    let by = undoable(&mut db, &access, &by).await?;
+    cleared.retain(|clearing| by.contains(&clearing.cleared_by));
     let total = channels.iter().fold(Total::default(), |all, channel| Total {
         files: all.files + channel.total.files,
         size: all.size + channel.total.size,
@@ -408,7 +424,8 @@ pub async fn clear(
     Ok(Json(Done { id: Some(id), total }))
 }
 
-/// Brings back what one clearing took, in the channels where the person may delete messages.
+/// Brings back what one clearing took, in the channels where the person may delete messages. Nobody
+/// undoes what someone who ranks above them did.
 pub async fn bring_back(
     app: State,
     caller: Caller,
@@ -417,6 +434,18 @@ pub async fn bring_back(
     app.limits.reaction(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let (access, channels) = lock(&mut tx, server_id, caller).await?;
+    let by: Option<Uuid> = sqlx::query_scalar(
+        "SELECT coalesce(cleared_by, '00000000-0000-0000-0000-000000000000')
+         FROM clearings WHERE id = $1 AND server_id = $2",
+    )
+    .bind(id)
+    .bind(server_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    // The same answer for one that they may not undo, as it is not on their list either.
+    if undoable(&mut tx, &access, by.as_slice()).await?.is_empty() {
+        return Err(Error::Gone("These files can't be brought back any more."));
+    }
     let changed: Vec<Changed> = sqlx::query_as(
         "UPDATE files SET clearing_id = NULL, cleared_at = NULL
          WHERE clearing_id = $1 AND gone_at IS NULL AND channel_id = ANY($2)
