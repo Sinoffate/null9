@@ -240,6 +240,7 @@ void main() {
       connect: (_, _, {required withStreams}) => throw UnimplementedError(),
       onNotices: (_, _) {},
       onEvents: (_) {},
+      onVotes: (_) {},
       onTurnedOff: () {},
     );
     addTearDown(choices.dispose);

@@ -21,6 +21,7 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../game_servers/game_server.dart';
 import '../free_times/free_times.dart';
+import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news_api.dart';
 import '../health/machine_health.dart';
@@ -1338,6 +1339,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     List<String> fileIds = const [],
     NewPoll? poll,
     List<AskedDay>? freeTimes,
+    NewGameVote? gameVote,
     FilledIn? form,
     bool asksAi = false,
   }) => readAnswer(
@@ -1355,6 +1357,7 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
           'free_times': {
             'days': [for (final day in freeTimes) day.toJson()],
           },
+        'game_vote': ?gameVote?.toJson(),
         if (form case (:final id, :final version, :final answers))
           'form': {
             'id': id,
@@ -1447,6 +1450,46 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<Message> endPoll(String messageId) => readAnswer(
     _ask('POST', '/messages/$messageId/poll/end'),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> voteOnGames(String messageId, VoteChoice choice) =>
+      readAnswer(
+        _ask(
+          'PUT',
+          '/messages/$messageId/game-vote',
+          body: {
+            'games': choice.games.toList(),
+            'times': choice.times.toList(),
+          },
+        ),
+        Message.fromJson,
+      );
+
+  @override
+  Future<GameVote> gameVote(String messageId) => readAnswer(
+    _ask('GET', '/messages/$messageId/game-vote'),
+    GameVote.fromJson,
+  );
+
+  @override
+  Future<Message> endGameVote(String messageId) => readAnswer(
+    _ask('POST', '/messages/$messageId/game-vote/end'),
+    Message.fromJson,
+  );
+
+  @override
+  Future<Message> decideGameVote(
+    String messageId, {
+    required int? game,
+    required int? time,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/messages/$messageId/game-vote/decide',
+      body: {'game': ?game, 'time': ?time},
+    ),
     Message.fromJson,
   );
 
