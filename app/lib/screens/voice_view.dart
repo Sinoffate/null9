@@ -29,6 +29,7 @@ import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../tabletop/call_table.dart';
 import '../tabletop/table_parts.dart';
+import '../teams/team_notes.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../ui/device_picker.dart';
@@ -137,6 +138,8 @@ class _Join extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
+              if (SplitStrip.isShown(session, channel))
+                SplitStrip(session: session, channel: channel),
               if (session.server?.timedOutUntil case final until?)
                 TimeoutNote(until: until)
               else if (channel.isTakenOut)
@@ -578,6 +581,8 @@ class _InCallState extends State<_InCall> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 12,
                 children: [
+                  if (SplitStrip.isShown(session, channel))
+                    SplitStrip(session: session, channel: channel),
                   if (state.isForMusic) const _ForMusic(),
                   if (isJoining)
                     const CallMessage(

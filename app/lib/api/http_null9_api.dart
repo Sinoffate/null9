@@ -38,6 +38,7 @@ import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
 import '../tasks/task_api.dart';
+import '../teams/team_models.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -1704,6 +1705,47 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<CallGrant> joinCall(String channelId) =>
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+
+  @override
+  Future<Map<String, MoveResult>> splitCall(
+    String channelId,
+    List<Team> teams,
+  ) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams',
+      body: {
+        'teams': [for (final team in teams) team.target],
+      },
+    ),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<Map<String, MoveResult>> endTeams(String channelId) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/teams/end',
+    ).then((people) => {'people': people}),
+    (json) => MoveResult.readAll(json['people'] as List),
+  );
+
+  @override
+  Future<void> answerTeams(String channelId, {required bool go}) =>
+      _ask('POST', '/channels/$channelId/teams/answer', body: {'go': go});
+
+  @override
+  Future<void> showTeams(String channelId, List<Team> teams) => _ask(
+    'PUT',
+    '/channels/$channelId/teams/shown',
+    body: {
+      'teams': [for (final team in teams) team.shown],
+    },
+  );
+
+  @override
+  Future<void> hideTeams(String channelId) =>
+      _ask('DELETE', '/channels/$channelId/teams/shown');
 
   @override
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>

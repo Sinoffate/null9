@@ -155,6 +155,11 @@ without the switch "Try what comes after 0.5.0", which
 
 ## Game nights
 
+- **Split a call into teams.** Open "Activities" in a call, or "More" on a phone, and shuffle people
+  into 2 to 8 teams, or put them where you want them. Everyone moves to their team's own channel,
+  and "Bring everyone back" ends it. This needs the permission to move people.
+- Show the teams to everyone in the call without moving anyone. Anyone in the call can do that.
+- Whoever is sharing or streaming is asked before they are moved, and everyone arrives muted.
 - **Plan events.** "Events", below "Threads", shows what people on a server plan to do together,
   in your own time zone. Say "I'm coming" with one press, and take it back with another.
 - Null9 reminds you 15 minutes before an event that you come to, and tells you when it gets a new
