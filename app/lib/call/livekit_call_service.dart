@@ -51,6 +51,7 @@ import 'phone_call.dart';
 import 'phone_screen.dart';
 import 'received_cameras.dart';
 import 'received_shares.dart';
+import 'resting_looks.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
 import 'placed_tracks.dart';
@@ -133,10 +134,10 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
-      // It can also start behind a dark screen.
-      _onLifecycle(WidgetsBinding.instance.lifecycleState);
-      AppLifecycleListener(onStateChange: _onLifecycle);
     }
+    // It can also start behind a dark screen, or beside the clock.
+    _onLifecycle(WidgetsBinding.instance.lifecycleState);
+    AppLifecycleListener(onStateChange: _onLifecycle);
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -145,8 +146,11 @@ class LiveKitCallService implements CallService {
     }
   }
 
-  void _onLifecycle(AppLifecycleState? state) =>
-      watching.isOffScreen = _isOffScreen = isOffScreen(state);
+  void _onLifecycle(AppLifecycleState? state) {
+    watching.isOffScreen = isOffScreen(state);
+    // On a computer, the overlay in a game still shows who is talking.
+    _isOffScreen = shareSupport.isPhone && isOffScreen(state);
+  }
 
   /// Whether this is a phone that shows nothing of the app now.
   bool _isOffScreen = false;
@@ -2775,21 +2779,21 @@ class LiveKitCallService implements CallService {
   /// seconds. That is work for the whole phone.
   static const _restingLooks = 13;
 
-  /// Whether nothing needs to know at once who is talking: nobody sees it, and no sound
-  /// depends on it.
-  bool get _mayLookLess =>
-      _isOffScreen &&
-      !_followsVoices &&
-      !_even.isOn &&
-      _openMicrophone == null &&
-      _sounds?.position == null &&
-      (_keys?.whispers.heard.isEmpty ?? true) &&
-      !(_room?.remoteParticipants.values.any(
-            (person) => person.audioTrackPublications.any(
-              (publication) => _isPriority(_ownerOf(person, publication)),
-            ),
-          ) ??
-          false);
+  bool get _mayLookLess => mayLookLess(
+    isOffScreen: _isOffScreen,
+    followsVoices: _followsVoices,
+    hasEvenVoices: _even.isOn,
+    hasOpenMicrophone: _openMicrophone != null,
+    isPlayingSound: _sounds?.position != null,
+    hearsWhisper: _keys?.whispers.heard.isNotEmpty ?? false,
+    hasPrioritySpeaker: () =>
+        _room?.remoteParticipants.values.any(
+          (person) => person.audioTrackPublications.any(
+            (publication) => _isPriority(_ownerOf(person, publication)),
+          ),
+        ) ??
+        false,
+  );
 
   Future<void> _lookWhoIsTalking() async {
     final room = _room;

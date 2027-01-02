@@ -246,8 +246,8 @@ first.
   secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
-  LiveKit. While a phone shows nothing of the app, the service lets pictures rest and asks less often who
-  is talking. Something that isn't drawn but needs to know that at once calls `setFollowsVoices`.
+  LiveKit. While nothing of the app can be seen, the service lets pictures rest. On a phone it then also asks
+  less often who is talking. Something that isn't drawn but needs to know that at once calls `setFollowsVoices`.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
@@ -685,7 +685,9 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
 manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
-Windows after every change of the Flutter version.
+Windows after every change of the Flutter version. Run `integration_test/hidden_window_test.dart`
+then too. It minimizes and hides real windows and needs nothing else. It finds out whether the
+app knows that nobody can see it, because pictures rest then.
 
 The runners remember where the app's window was (`window_memory` in `linux/runner` and
 `windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.

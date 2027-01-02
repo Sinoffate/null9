@@ -247,6 +247,7 @@ void main() {
   late List<_MediaTrack> opened;
   late _Background background;
   var hasBackgrounds = false;
+  var stopsOffScreen = true;
   var isConnected = true;
   var people = ['me', 'ann', 'ben'];
 
@@ -270,7 +271,10 @@ void main() {
           MockStreamHandler.inline(onListen: (_, _) {}),
         );
         isConnected = true;
-        addTearDown(() => hasBackgrounds = false);
+        addTearDown(() {
+          hasBackgrounds = false;
+          stopsOffScreen = true;
+        });
         people = ['me', 'ann', 'ben'];
         room = _Room();
         encryption = _Encryption();
@@ -289,7 +293,7 @@ void main() {
             );
           },
           hasBackgrounds: hasBackgrounds,
-          stopsOffScreen: true,
+          stopsOffScreen: stopsOffScreen,
         );
         unawaited(cameras.useCall(call()));
         await body(tester);
@@ -636,6 +640,18 @@ void main() {
       await tester.pump();
       expect(opened.every((track) => track.isStopped), isTrue);
       await preview.close();
+    });
+
+    group('on a computer', () {
+      setUp(() => stopsOffScreen = false);
+
+      testCameras('stays on while the window is minimized', (tester) async {
+        await turnOn(tester);
+        final ann = _Theirs();
+        room.add('ann', ann);
+        cameras.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        expect((cameras.isOn, cameras.mayOpen(ann)), (true, false));
+      });
     });
 
     testCameras('is off in the next call', (tester) async {

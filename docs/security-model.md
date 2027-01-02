@@ -1025,10 +1025,11 @@ person chooses that, and only during a call.
 ## Pictures that nobody can see
 
 A viewer's app doesn't ask for a picture that is off the screen: scrolled out of sight, on another page,
-or on a phone with its screen off or another app in front.
+on a phone with its screen off or another app in front, or in a minimized window on a computer.
 
 - **The media server can tell when someone stops looking,** and when they look again. So it can guess when a phone
-  lies dark. If nobody else watches, the app of the person who shares may notice it too. Nobody is told.
+  lies dark or a window is minimized. If nobody else watches, the app of the person who shares may notice it
+  too. Nobody is told.
 - **The keys, the group and the list of viewers stay as they are.** Someone who doesn't look still counts as a
   viewer, and their sound goes on.
 - **The checks of the encryption go on** as often as before, also in the dark.
