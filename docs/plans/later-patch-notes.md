@@ -275,3 +275,9 @@ without the switch "Try what comes after 0.5.0", which
 - **Place people around you.** On Windows and Linux, you can hear each person in a call from their own
   side. Open the menu of the speaker, turn it on, and drag people to where you want them. It is meant for
   headphones. Only your device knows where you put them.
+
+## Finding things again
+
+- Find the files and links of a channel. The button with the pin opens "Kept here", and its new tab
+  "Files" lists them, the newest first. You can look for one kind, one person or a name, and go to
+  the message. "Make wider" gives the list more room. A link opens only when you press it.

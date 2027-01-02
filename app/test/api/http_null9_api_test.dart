@@ -917,6 +917,50 @@ void main() {
     );
   });
 
+  test('lists the files and links of a channel, and who shared them', () async {
+    answer = (request, _) => reply(request, 200, {
+      'entries': [
+        {
+          'message': _message,
+          'file_ids': ['f1'],
+          'links': true,
+        },
+      ],
+      'next': 'm1',
+    });
+    final page = await api.sharedIn(
+      'c1',
+      kind: SharedKind.voiceMessages,
+      authorId: 'u2',
+      name: 'route',
+      before: 'm9',
+    );
+    expect(
+      (requests.last.$1, requests.last.$2),
+      ('POST', '/api/v1/channels/c1/shared'),
+    );
+    expect(requests.last.$3, {
+      'kind': 'voice_messages',
+      'author_id': 'u2',
+      'name': 'route',
+      'before': 'm9',
+    });
+    final entry = page.entries.single;
+    expect((entry.message.id, entry.hasLinks, page.next), ('m1', true, 'm1'));
+    expect(entry.fileIds, {'f1'});
+    await api.sharedIn('c1');
+    expect(requests.last.$3, isEmpty);
+
+    answer = (request, _) => reply(request, 200, {
+      'people': [
+        {'user_id': 'u2', 'username': 'ben', 'name': 'Ben'},
+      ],
+    });
+    final [ben] = await api.sharedBy('c1');
+    expect(requests.last.$2, '/api/v1/channels/c1/shared/people');
+    expect((ben.id, ben.name), ('u2', 'Ben'));
+  });
+
   group('the emoji of a server', () {
     const raid = {
       'id': 'e1',
