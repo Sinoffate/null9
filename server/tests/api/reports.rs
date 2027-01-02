@@ -18,7 +18,7 @@ use crate::{
     common::{Client, Live, PASSWORD, TestServer, text},
     emoji,
     files::{on_disk, wait_until_empty},
-    free_times, gifs,
+    free_times, gifs, giveaways,
 };
 
 /// Ann owns the server. Mia and Mo may handle reports, and Mia ranks above Mo. Bob, Cy and Dan are
@@ -492,6 +492,22 @@ async fn showing_again_brings_back_what_nobody_can_edit(db: PgPool) {
     assert_eq!(reported, "Finish the last dungeon");
     assert_eq!((&gone["body"], &gone["free_times"]), (&json!(""), &Value::Null));
     assert_eq!((&shown["body"], &shown["free_times"]), (&sent["body"], &sent["free_times"]));
+
+    // Who entered is gone, as with a poll.
+    let given = giveaways::give(&s.dan, &s.channel, 1).await;
+    let sent = s.dan.get(&format!("/messages/{given}")).await.ok(200);
+    giveaways::enter(&s.bob, &given, true).await.ok(200);
+    let (reported, gone, shown) = hide_and_show(&given).await;
+    assert_eq!(reported, "Lethal Company");
+    assert_eq!((&gone["body"], gone.get("giveaway")), (&json!(""), None));
+    assert_eq!((&shown["body"], &shown["giveaway"]), (&sent["body"], &sent["giveaway"]));
+    // Once it was drawn, nobody knows any more who won.
+    let given = giveaways::give(&s.dan, &s.channel, 1).await;
+    giveaways::enter(&s.bob, &given, true).await.ok(200);
+    giveaways::act(&s.dan, &given, "draw", Value::Null).await.ok(200);
+    let (_, _, shown) = hide_and_show(&given).await;
+    assert_eq!(shown["giveaway"]["state"], "ended");
+    assert_eq!(shown["giveaway"]["winners"], json!([]));
 
     let poll = json!({ "answers": ["Yes", "No"], "several": true, "minutes": 60 });
     let sent = s.dan.post_message(&s.channel, json!({ "body": "Raid?", "poll": poll })).await;

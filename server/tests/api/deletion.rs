@@ -13,7 +13,7 @@ use crate::{
     direct::{self, Device, accept},
     emoji,
     files::wait_until_empty,
-    free_times, gifs,
+    free_times, gifs, giveaways,
     keys::Phone,
     looks::banner,
     picks,
@@ -70,6 +70,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("given_badges.reason", "goes with the badge given to them. What they wrote for others stays"),
     ("given_badges.user_id", "goes with the row"),
     ("free_time_answers.user_id", "goes with the row"),
+    ("giveaway_entries.user_id", "goes with the row"),
+    ("giveaway_winners.user_id", "goes with the row"),
     ("friend_requests.from_id", "goes with the row"),
     ("friend_requests.to_id", "goes with the row"),
     ("friends.high", "goes with the row"),
@@ -220,7 +222,10 @@ const OTHERS: &str = "
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at conversation_id sent_direct
         gif_id in_backup
-    hidden_messages: message_id report_id emoji free_times wall
+    giveaway_entries: message_id server_id
+    giveaway_winners: message_id won_at passed seen got
+    giveaways: message_id keys by_hand ends_at state
+    hidden_messages: message_id report_id emoji free_times giveaway wall
     forms: id channel_id name fields version
     file_waits: file_id session_id
     free_time_answers: message_id server_id marks version answered_at
@@ -428,6 +433,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
         let question = free_times::ask(maker, channel).await;
         let marks = json!(["2222", "0000"]);
         free_times::answer(voter, &question, marks, &Value::Null).await.ok(200);
+        let given = giveaways::give(maker, channel, 1).await;
+        giveaways::enter(voter, &given, true).await.ok(200);
+        giveaways::act(maker, &given, "draw", Value::Null).await.ok(200);
     }
     let form = json!({ "name": "Report", "fields": [{ "kind": "line", "name": "What" }] });
     let form = ann.post(&format!("/channels/{channel}/forms"), form).await.ok(201);
@@ -673,7 +681,7 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     let ask = format!("ask zanzibar, <@{}>", zan.id);
-    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon"]);
+    assert_eq!(kept, ["a thread", &ask, "a poll", "Finish the last dungeon", "Lethal Company"]);
     // Their poll went with its votes, and their vote went from the other one.
     let left: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT (SELECT count(*) FROM poll_answers), (SELECT count(*) FROM poll_votes)
@@ -690,6 +698,15 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .await
             .unwrap();
     assert_eq!(left, [0]);
+    // And for the two keys. Theirs went, and they neither entered nor won the other one.
+    let left: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM giveaway_entries), (SELECT count(*) FROM giveaway_winners)
+         FROM giveaways",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, [(0, 0)]);
     // Ann's picture is still on the wall. Hers is the only file left, so it goes last.
     let on_wall: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(
         "SELECT w.put_by, f.message_id FROM wall w JOIN files f ON f.id = w.file_id",

@@ -10,7 +10,9 @@ use std::{
 use flutter_rust_bridge::frb;
 use null9_call_keys::{Call, Identity, direct::Kind};
 use null9_messages as library;
-use null9_messages::{Content, Error, Event, Messages, Shown, Standing, State, Wait, What};
+use null9_messages::{
+    Content, DeviceKey, Error, Event, Messages, Shown, Standing, State, Wait, What,
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -82,6 +84,10 @@ fn texts(ids: Vec<Uuid>) -> Vec<String> {
 
 fn device(text: &str) -> Answer<Identity> {
     text.parse().map_err(|_| MessageError::Refused)
+}
+
+fn device_keys(keys: Vec<Vec<u8>>) -> Vec<DeviceKey> {
+    keys.into_iter().map(DeviceKey).collect()
 }
 
 /// Dart has no unsigned numbers.
@@ -397,6 +403,39 @@ pub struct KnownFile {
     pub file: SealedFile,
 }
 
+/// A game key that someone gives away.
+pub struct GivenKey {
+    /// The message in the channel that gave it away.
+    pub giveaway_id: String,
+    pub game: String,
+    /// The name of that channel, as the giver saw it.
+    pub channel: String,
+    /// Null in everything that the giver's own devices keep.
+    pub key: Option<String>,
+}
+
+impl GivenKey {
+    fn read(self) -> Answer<library::Prize> {
+        Ok(library::Prize {
+            giveaway: id(&self.giveaway_id)?,
+            game: self.game,
+            channel: self.channel,
+            key: self.key,
+        })
+    }
+}
+
+impl From<library::Prize> for GivenKey {
+    fn from(prize: library::Prize) -> Self {
+        Self {
+            giveaway_id: prize.giveaway.to_string(),
+            game: prize.game,
+            channel: prize.channel,
+            key: prize.key,
+        }
+    }
+}
+
 /// What someone wrote.
 pub struct WrittenText {
     pub body: Option<String>,
@@ -404,6 +443,8 @@ pub struct WrittenText {
     pub files: Vec<SealedFile>,
     /// Set for a voice message.
     pub voice_ms: Option<i64>,
+    /// Set if the message brought a game key. Only `give` writes one.
+    pub given: Option<GivenKey>,
 }
 
 impl WrittenText {
@@ -414,6 +455,7 @@ impl WrittenText {
             files: self.files.into_iter().map(SealedFile::read).collect::<Answer<_>>()?,
             voice: self.voice_ms.is_some(),
             length_ms: self.voice_ms.map(number).transpose()?,
+            prize: self.given.map(GivenKey::read).transpose()?,
         })
     }
 }
@@ -425,6 +467,7 @@ impl From<library::Text> for WrittenText {
             reply_to: text.reply_to.map(|id| id.to_string()),
             files: text.files.into_iter().map(SealedFile::from).collect(),
             voice_ms: text.voice.then(|| signed(text.length_ms.unwrap_or(0))),
+            given: text.prize.map(GivenKey::from),
         }
     }
 }
@@ -883,6 +926,44 @@ impl MessageStore {
         let (conversation, message) = (id(&conversation)?, id(&message)?);
         let content = Content::Text(text.read()?);
         Ok(self.library()?.write_as(conversation, message, &content, now)?)
+    }
+
+    /// Sends a game key to the other person of a pair. `message` is its id, a new UUID, and
+    /// `agreed` are the keys of those devices that the giver wants to send it to without
+    /// having compared codes. Where another one is, it waits in `outgoing` as refused.
+    pub fn give(
+        &mut self,
+        conversation: String,
+        message: String,
+        given: GivenKey,
+        agreed: Vec<Vec<u8>>,
+        now: i64,
+    ) -> Answer<()> {
+        let (conversation, message) = (id(&conversation)?, id(&message)?);
+        let (given, agreed) = (given.read()?, device_keys(agreed));
+        Ok(self.library()?.give(conversation, message, &given, &agreed, now)?)
+    }
+
+    /// Sends one that was held back, also to these devices.
+    pub fn give_anyway(
+        &mut self,
+        conversation: String,
+        message: String,
+        agreed: Vec<Vec<u8>>,
+    ) -> Answer<()> {
+        let (conversation, message) = (id(&conversation)?, id(&message)?);
+        Ok(self.library()?.give_anyway(conversation, message, &device_keys(agreed))?)
+    }
+
+    /// Whether the winner's app said that it has the key of this message.
+    pub fn has_got(&self, conversation: String, message: String) -> Answer<bool> {
+        Ok(self.library()?.has_got(id(&conversation)?, id(&message)?)?)
+    }
+
+    /// Tells the givers of all keys that came here that they did. Answers whether there is
+    /// something new to send.
+    pub fn say_got(&mut self, conversation: String, now: i64) -> Answer<bool> {
+        Ok(self.library()?.say_got(id(&conversation)?, now)? > 0)
     }
 
     pub fn write_edit(

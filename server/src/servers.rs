@@ -141,6 +141,8 @@ pub struct Details {
     has_forms: bool,
     /// The same for messages that ask when people are free.
     has_free_times: bool,
+    /// The same for messages that give away a key.
+    has_giveaways: bool,
     /// The same, for tasks.
     has_tasks: bool,
     /// The same, for messages that are marked as decisions.
@@ -316,6 +318,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
+        has_giveaways: true,
         has_tasks: true,
         has_decisions: true,
         has_dice: true,

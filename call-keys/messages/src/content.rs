@@ -18,6 +18,8 @@ const MAX_MESSAGE: usize = 40_000;
 const MAX_TEXT: usize = 8_000;
 const MAX_NAME: usize = 100;
 const MAX_FILES: usize = 10;
+/// Longest game key. Some shops give a whole address.
+const MAX_KEY: usize = 200;
 
 /// Standard base64 with padding, as everywhere in the interface.
 pub fn base64(bytes: &[u8]) -> String {
@@ -72,6 +74,29 @@ pub struct Text {
     pub voice: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_ms: Option<u64>,
+    /// Made by [`crate::Messages::give`] only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prize: Option<Prize>,
+}
+
+/// A game key that the other person won. Not `Debug`, so that no log can hold it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prize {
+    /// The message in the channel that gave it away.
+    pub giveaway: Uuid,
+    pub game: String,
+    /// The name of that channel, as the giver sees it.
+    pub channel: String,
+    /// `None` once it is in the history of whoever gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+impl Prize {
+    /// What an app shows that doesn't know prizes, and what everyone finds in a search.
+    pub(crate) fn without_it(&self) -> String {
+        format!("You won a key for {}. Update Null9 to see it.", self.game)
+    }
 }
 
 /// Not `Debug`, so that no log can hold it.
@@ -90,6 +115,11 @@ pub enum Content {
         of: Uuid,
         emoji: String,
         on: bool,
+    },
+    /// The app of whoever won has the key that came with this message. Made by
+    /// [`crate::Messages::say_got`] only.
+    Got {
+        of: Uuid,
     },
     Name {
         name: String,
@@ -146,7 +176,9 @@ impl Content {
 
     /// Whether only a call of its own may write it, because that one checks more.
     pub(crate) fn has_own_call(&self) -> bool {
-        self.is_about_devices() || matches!(self, Self::History { .. } | Self::Backup { .. })
+        self.is_about_devices()
+            || matches!(self, Self::History { .. } | Self::Backup { .. } | Self::Got { .. })
+            || matches!(self, Self::Text(Text { prize: Some(_), .. }))
     }
 
     /// How the history sorts it, and the message that it is about.
@@ -156,6 +188,7 @@ impl Content {
             Self::Edit { of, .. } => ("edit", Some(*of)),
             Self::Delete { of } => ("delete", Some(*of)),
             Self::React { of, .. } => ("react", Some(*of)),
+            Self::Got { of } => ("got", Some(*of)),
             Self::Name { .. } => ("name", None),
             Self::History { .. } => ("history", None),
             Self::Backup { .. } => ("backup", None),
@@ -177,6 +210,11 @@ impl Content {
             Self::Text(text) => {
                 text.body.as_ref().is_none_or(|body| fits(body, MAX_TEXT))
                     && text.files.len() <= MAX_FILES
+                    && text.prize.as_ref().is_none_or(|prize| {
+                        fits(&prize.game, MAX_NAME)
+                            && fits(&prize.channel, MAX_NAME)
+                            && prize.key.as_ref().is_none_or(|key| fits(key, MAX_KEY))
+                    })
             }
             Self::Edit { body, .. } => fits(body, MAX_TEXT),
             Self::Name { name } => fits(name, MAX_NAME),
@@ -251,6 +289,13 @@ pub(crate) fn open(text: &[u8]) -> Opened {
     // Only a time, and nothing longer.
     let said_at = outside.sent_at.filter(|time| time.len() <= 40);
     Opened { id: Some(outside.id), count, quiet, said_at, content }
+}
+
+/// The same message without the key that it gives away, or `None` if it has none.
+pub(crate) fn without_prize(text: &[u8]) -> Option<Vec<u8>> {
+    let mut all: Value = serde_json::from_slice(text).ok()?;
+    all.get_mut("prize")?.as_object_mut()?.remove("key")?;
+    Some(all.to_string().into_bytes())
 }
 
 /// Milliseconds since 1970 as `2026-12-30T08:00:00Z`.

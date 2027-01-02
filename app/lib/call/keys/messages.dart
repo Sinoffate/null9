@@ -8,8 +8,8 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `server`, `signed`, `texts`, `typed_code`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `device_keys`, `device`, `id`, `ids`, `kind`, `library`, `number`, `offered`, `read`, `read`, `read`, `read`, `server`, `signed`, `texts`, `typed_code`, `write`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Whether this can be the code of a locked backup. Only opening one shows if it is right.
 bool canBeBackupCode({required String typed}) =>
@@ -145,9 +145,30 @@ abstract class MessageStore implements RustOpaqueInterface {
 
   Future<void> forgetOldPackages({required PlatformInt64 now});
 
+  /// Sends a game key to the other person of a pair. `message` is its id, a new UUID, and
+  /// `agreed` are the keys of those devices that the giver wants to send it to without
+  /// having compared codes. Where another one is, it waits in `outgoing` as refused.
+  Future<void> give({
+    required String conversation,
+    required String message,
+    required GivenKey given,
+    required List<Uint8List> agreed,
+    required PlatformInt64 now,
+  });
+
+  /// Sends one that was held back, also to these devices.
+  Future<void> giveAnyway({
+    required String conversation,
+    required String message,
+    required List<Uint8List> agreed,
+  });
+
   /// Whether this device can add to the locked backup. Not after a device was revoked,
   /// until there is a new code.
   Future<bool> hasBackup({required String own});
+
+  /// Whether the winner's app said that it has the key of this message.
+  Future<bool> hasGot({required String conversation, required String message});
 
   /// Whether someone left or was taken out, and nobody has added them since. Then only the
   /// person may add them again, whatever the server says.
@@ -248,6 +269,13 @@ abstract class MessageStore implements RustOpaqueInterface {
     required List<int> deviceKey,
     required PlatformInt64 now,
     required bool evenIfBehind,
+  });
+
+  /// Tells the givers of all keys that came here that they did. Answers whether there is
+  /// something new to send.
+  Future<bool> sayGot({
+    required String conversation,
+    required PlatformInt64 now,
   });
 
   /// `ids` are those that the server gave to the parts of the draft, in the same order. The
@@ -524,6 +552,40 @@ class FoundMessage {
           runtimeType == other.runtimeType &&
           conversationId == other.conversationId &&
           message == other.message;
+}
+
+/// A game key that someone gives away.
+class GivenKey {
+  /// The message in the channel that gave it away.
+  final String giveawayId;
+  final String game;
+
+  /// The name of that channel, as the giver saw it.
+  final String channel;
+
+  /// Null in everything that the giver's own devices keep.
+  final String? key;
+
+  const GivenKey({
+    required this.giveawayId,
+    required this.game,
+    required this.channel,
+    this.key,
+  });
+
+  @override
+  int get hashCode =>
+      giveawayId.hashCode ^ game.hashCode ^ channel.hashCode ^ key.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GivenKey &&
+          runtimeType == other.runtimeType &&
+          giveawayId == other.giveawayId &&
+          game == other.game &&
+          channel == other.channel &&
+          key == other.key;
 }
 
 /// A copy of the history that waits for this device.
@@ -1333,16 +1395,24 @@ class WrittenText {
   /// Set for a voice message.
   final PlatformInt64? voiceMs;
 
+  /// Set if the message brought a game key. Only `give` writes one.
+  final GivenKey? given;
+
   const WrittenText({
     this.body,
     this.replyTo,
     required this.files,
     this.voiceMs,
+    this.given,
   });
 
   @override
   int get hashCode =>
-      body.hashCode ^ replyTo.hashCode ^ files.hashCode ^ voiceMs.hashCode;
+      body.hashCode ^
+      replyTo.hashCode ^
+      files.hashCode ^
+      voiceMs.hashCode ^
+      given.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1352,5 +1422,6 @@ class WrittenText {
           body == other.body &&
           replyTo == other.replyTo &&
           files == other.files &&
-          voiceMs == other.voiceMs;
+          voiceMs == other.voiceMs &&
+          given == other.given;
 }

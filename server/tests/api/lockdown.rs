@@ -2,7 +2,7 @@
 
 use crate::{
     common::{Client, PASSWORD, Reply, TestServer, text},
-    free_times, planned, themes,
+    free_times, giveaways, planned, themes,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -253,6 +253,24 @@ async fn only_moderators_say_when_they_are_free_while_it_is_read_only(db: PgPool
     free_times::answer(&mod_, &question, evenings, &Value::Null).await.ok(200);
     // Like a vote, an answer can be taken back.
     bob.put(&path, own).await.ok(200);
+}
+
+#[sqlx::test]
+async fn only_moderators_enter_a_giveaway_while_it_is_read_only(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let mod_ = server.join(&ann, &id, "mod").await;
+    ann.give_role(&id, &mod_, json!(["manage_messages"])).await;
+    let given = giveaways::give(&ann, &channel, 1).await;
+    giveaways::enter(&bob, &given, true).await.ok(200);
+
+    start(&ann, &id, true).await.ok(201);
+    refused(giveaways::enter(&cat, &given, true).await, "read_only");
+    giveaways::enter(&mod_, &given, true).await.ok(200);
+    giveaways::enter(&bob, &given, false).await.ok(200);
 }
 
 /// Everyone who sees the channel sees what a planned stream is called.

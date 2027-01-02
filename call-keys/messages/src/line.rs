@@ -467,6 +467,7 @@ impl Change<'_> {
         }
         self.keep(conversation, entry, Some(self.me), &Kept::new(content.as_bytes(), &opened))?;
         self.db.execute("DELETE FROM outbox WHERE nonce = ?1", [nonce])?;
+        self.forget_agreed(id)?;
         Ok(id)
     }
 

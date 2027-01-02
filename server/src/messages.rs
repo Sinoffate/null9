@@ -20,6 +20,7 @@ use crate::{
     files::{self, File},
     forms,
     free_times::{self, FreeTimes},
+    giveaways::{self, Giveaway},
     log::Entry,
     overrides::Place,
     permissions::Permissions,
@@ -81,6 +82,12 @@ pub struct Message {
     /// The same for a question about when people are free.
     #[sqlx(skip)]
     pub free_times: Option<FreeTimes>,
+    #[serde(skip)]
+    pub has_giveaway: bool,
+    /// The same for keys that someone gives away. Never the keys, which this server doesn't know.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub giveaway: Option<Giveaway>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -98,7 +105,10 @@ pub struct Message {
 impl Message {
     /// Whether it says something that depends on who gets it.
     pub fn is_personal(&self) -> bool {
-        !self.reactions.is_empty() || self.poll.is_some() || self.free_times.is_some()
+        !self.reactions.is_empty()
+            || self.poll.is_some()
+            || self.free_times.is_some()
+            || self.giveaway.is_some()
     }
 
     /// Turns a copy that people share into the one for this person.
@@ -109,6 +119,9 @@ impl Message {
         }
         if let Some(question) = &mut self.free_times {
             question.seen_by(viewer);
+        }
+        if let Some(giveaway) = &mut self.giveaway {
+            giveaway.seen_by(viewer);
         }
     }
 }
@@ -147,6 +160,7 @@ macro_rules! select_messages {
                      WHERE d.message_id = m.id) AS decision,
                  EXISTS (SELECT FROM polls po WHERE po.message_id = m.id) AS has_poll,
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
+                 EXISTS (SELECT FROM giveaways g WHERE g.message_id = m.id) AS has_giveaway,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
@@ -205,6 +219,8 @@ pub struct Create {
     form: Option<forms::Sent>,
     /// The same, with the body as what it is for.
     free_times: Option<free_times::Create>,
+    /// The same, with the body as the name of the game.
+    giveaway: Option<giveaways::Create>,
 }
 
 #[derive(Deserialize)]
@@ -318,7 +334,8 @@ async fn load_page(
 async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Option<Uuid>) -> Result<()> {
     reactions::fill(db, messages, viewer).await?;
     polls::fill(db, messages, viewer).await?;
-    free_times::fill(db, messages, viewer).await
+    free_times::fill(db, messages, viewer).await?;
+    giveaways::fill(db, messages, viewer).await
 }
 
 /// `viewer` is the person who gets to see them. See `fill` for None.
@@ -374,7 +391,7 @@ pub async fn create(
     let form = body.form.take();
     if form.is_some() {
         let has_more = !body.body.is_empty() || !body.file_ids.is_empty();
-        let asks = body.poll.is_some() || body.free_times.is_some();
+        let asks = body.poll.is_some() || body.free_times.is_some() || body.giveaway.is_some();
         if has_more || asks || body.roll.is_some() || body.thread_root_id.is_some() {
             return invalid("A form is a message of its own, outside of threads.");
         }
@@ -393,6 +410,13 @@ pub async fn create(
             return invalid("A message that asks when people are free holds no poll and no files.");
         }
         body.body.clone_from(&question.title);
+    }
+    let giveaway = body.giveaway.take().map(|given| given.check(&body.body)).transpose()?;
+    if let Some(giveaway) = &giveaway {
+        if poll.is_some() || question.is_some() || !body.file_ids.is_empty() {
+            return invalid("A message that gives something away holds nothing else.");
+        }
+        body.body.clone_from(&giveaway.game);
     }
     let roll = match &body.roll {
         None => None,
@@ -510,6 +534,9 @@ pub async fn create(
     if let Some(question) = &question {
         question.add(&mut tx, id).await?;
     }
+    if let Some(giveaway) = &giveaway {
+        giveaway.add(&mut tx, id).await?;
+    }
     let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
@@ -543,6 +570,7 @@ pub async fn update(
     polls::refuse_edit(&message)?;
     forms::refuse_edit(&message)?;
     free_times::refuse_edit(&message)?;
+    giveaways::refuse_edit(&message)?;
     if message.roll.is_some() {
         return Err(Error::Forbidden("Nobody can change what the dice showed."));
     }
@@ -581,8 +609,8 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text, form, files, reactions, pin, poll and question about free times at once, and
-/// what tasks and decisions copied from it. An empty record stays so that threads hold together
+/// Erases the text, form, files, reactions, pin, poll, question about free times and what it gave
+/// away at once, and what tasks and decisions copied from it. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -648,6 +676,7 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     pins::remove(db, message.id).await?;
     polls::remove(db, message.id).await?;
     free_times::remove(db, message.id).await?;
+    giveaways::remove(db, server_id, message).await?;
     for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
         events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
     }

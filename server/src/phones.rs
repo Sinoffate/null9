@@ -29,6 +29,7 @@ use crate::{
     error::Result,
     events::{self, Personal, Wake},
     extract::Query,
+    giveaways,
     health::{self, Warning},
     home_screen::{self, Questions},
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
@@ -78,6 +79,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What the person won and was not told of. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    won: Vec<giveaways::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
@@ -325,7 +329,11 @@ impl Phone {
             Personal::ThreadFollowed { .. }
             | Personal::EventNews
             | Personal::TaskGiven { .. }
+            | Personal::GiveawayWon { .. }
             | Personal::StandInsChanged { .. } => true,
+            Personal::GiveawayOver { message_id } => {
+                self.shown.won.iter().any(|notice| notice.is_about(message_id))
+            }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -346,6 +354,7 @@ impl Phone {
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
             | Personal::BadgesChanged { .. }
+            | Personal::GiveawaysChanged { .. }
             | Personal::SettingsChanged => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
@@ -382,6 +391,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            won: giveaways::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],

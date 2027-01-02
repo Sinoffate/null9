@@ -25,6 +25,7 @@ mod line;
 mod news;
 mod outbox;
 mod packages;
+mod prizes;
 mod ranges;
 mod sealed_file;
 mod store;
@@ -44,7 +45,7 @@ use uuid::Uuid;
 
 pub use backup::{BackupDraft, BackupPart, BackupPlan, DraftPart, SealedIndex, TakenBack};
 pub use backup_code::{BackupCode, BackupKey};
-pub use content::{Content, DeviceKey, File, Text, base64};
+pub use content::{Content, DeviceKey, File, Prize, Text, base64};
 pub use conversation::State;
 pub use copies::{Copy, Packed};
 pub use error::{Error, Result};
@@ -311,6 +312,44 @@ impl Messages {
     /// Drops a message that waits. Fails with [`Error::OnItsWay`] if the server may have it.
     pub fn discard(&mut self, conversation: Uuid, message: Uuid) -> Result<()> {
         self.change(|change| change.discard(conversation, message))
+    }
+
+    /// Sends a game key to the other person of a pair, as the message `id`. `agreed` are those
+    /// of their devices that the giver wants to send it to without having compared codes. A
+    /// device that is neither verified nor agreed to holds the key back whenever that is
+    /// found out, and then it waits in [`Messages::outgoing`] as refused.
+    ///
+    /// Keep the key elsewhere until [`Messages::has_got`]. The history here never has it.
+    pub fn give(
+        &mut self,
+        conversation: Uuid,
+        id: Uuid,
+        prize: &Prize,
+        agreed: &[DeviceKey],
+        now: i64,
+    ) -> Result<()> {
+        self.change(|change| change.give(conversation, id, prize, agreed, now))
+    }
+
+    /// The giver agreed to send a key that was held back to these devices too.
+    pub fn give_anyway(
+        &mut self,
+        conversation: Uuid,
+        id: Uuid,
+        agreed: &[DeviceKey],
+    ) -> Result<()> {
+        self.change(|change| change.give_anyway(conversation, id, agreed))
+    }
+
+    /// Whether the app of whoever won said that it has the key of this message.
+    pub fn has_got(&self, conversation: Uuid, id: Uuid) -> Result<bool> {
+        self.store.look(|change| change.has_got(conversation, id))
+    }
+
+    /// Tells the giver of every key that came here that it did, and returns how many were
+    /// new. Not while the conversation is still a request, because an answer accepts it.
+    pub fn say_got(&mut self, conversation: Uuid, now: i64) -> Result<usize> {
+        self.change(|change| change.say_got(conversation, now))
     }
 
     /// The newest entries of a conversation, or those before the number `before`, oldest
@@ -641,6 +680,7 @@ impl Messages {
             ("outbox", "plan"),
             ("word_content", "c0"),
             ("word_data", "block"),
+            ("note", "text"),
         ];
         places.iter().any(|(table, column)| {
             let question = format!(

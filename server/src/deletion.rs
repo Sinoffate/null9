@@ -329,6 +329,7 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
         "DELETE FROM pins WHERE message_id = ANY($1)",
         "DELETE FROM polls WHERE message_id = ANY($1)",
         "DELETE FROM free_times WHERE message_id = ANY($1)",
+        "DELETE FROM giveaways WHERE message_id = ANY($1)",
     ] {
         sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
     }
@@ -343,6 +344,11 @@ async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool>
             "DELETE FROM poll_votes v USING messages m, channels c
              WHERE v.user_id = $1 AND m.id = v.message_id AND c.id = m.channel_id
                  AND c.server_id = $2",
+            // Before anyone could still draw them. With the server locked, the cards follow.
+            "DELETE FROM giveaway_winners w USING messages m, channels c
+             WHERE w.user_id = $1 AND m.id = w.message_id AND c.id = m.channel_id
+                 AND c.server_id = $2",
+            "DELETE FROM giveaway_entries WHERE user_id = $1 AND server_id = $2",
             "DELETE FROM tournaments t USING channels c
              WHERE t.made_by = $1 AND c.id = t.channel_id AND c.server_id = $2",
             "DELETE FROM planned_events WHERE made_by = $1 AND server_id = $2",
