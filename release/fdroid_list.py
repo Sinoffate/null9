@@ -146,8 +146,10 @@ def write_index(repo, releases, folder, now):
         },
         "packages": {PACKAGE: {
             "metadata": {
-                "name": {"en-US": "Null9 (test version)"},
-                "summary": {"en-US": "Voice, screen sharing and text chat"},
+                # The name that the app has on the phone. With another one, Android 14 and newer
+                # refuse what the person just allowed, and F-Droid asks a second time.
+                "name": {"en-US": "Null9"},
+                "summary": {"en-US": "Test versions of voice, screen sharing and text chat"},
                 "description": {"en-US": WARNING},
                 "added": min(version["added"] for version in versions.values()),
                 "lastUpdated": newest["added"],
