@@ -126,7 +126,7 @@ class BigSide extends StatelessWidget {
           )
         else
           const Flexible(
-            child: FittedBox(fit: BoxFit.scaleDown, child: _Clock()),
+            child: FittedBox(fit: BoxFit.scaleDown, child: BigClock()),
           ),
         more,
       ],
@@ -188,6 +188,7 @@ class BigSide extends StatelessWidget {
     if (channel.isTakenOut || !channel.may('connect')) {
       return 'Ask someone who manages the server to let you in.';
     }
+    if (screen.settings.isTv) return 'On a TV you only listen.';
     if (channel.isMutedHere || !channel.may('speak')) {
       return 'You only listen here. ${host.session.muteReason(channel)}.';
     }
@@ -468,14 +469,15 @@ class _Caller extends StatelessWidget {
 }
 
 /// The time, which a program that fills the screen hides otherwise.
-class _Clock extends StatefulWidget {
-  const _Clock();
+/// The time, as the device writes it.
+class BigClock extends StatefulWidget {
+  const BigClock({super.key});
 
   @override
-  State<_Clock> createState() => _ClockState();
+  State<BigClock> createState() => _BigClockState();
 }
 
-class _ClockState extends State<_Clock> {
+class _BigClockState extends State<BigClock> {
   late final Timer _tick;
 
   @override

@@ -32,6 +32,11 @@ ModList? readTerrariaMods(
   var isAll = true;
   for (final place in workshop) {
     final found = findModFiles(place, '.tmod');
+    if (found == null) {
+      // Whoever has no mods from there has no such folder.
+      isAll = isAll && !Directory(place).existsSync();
+      continue;
+    }
     places.addAll(found.files);
     isAll = isAll && found.isAll;
   }

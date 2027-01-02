@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/ai/models.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/game_news/game_news.dart';
 import 'package:null9/channel_copy/copied_files.dart';
 import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
@@ -245,6 +246,27 @@ void main() {
     );
     expect(month, contains('still open, until 3 January 2027, 09:00.'));
     expect(month, isNot(contains('Zoe')));
+    pages.values.forEach(expectHarmless);
+  });
+
+  test('shows news of a game as it is, without formatting', () {
+    const news = GamePost(
+      appId: 1,
+      name: 'Rust',
+      title: '**Big** [one](https://example.com) <b>',
+      link: 'https://store.steampowered.com/news/app/1',
+    );
+    final pages = pagesOf(
+      content(
+        messages: [messageAt(1, day, body: 'News about a game', news: news)],
+      ),
+    );
+    final month = pages['2026-12.html']!;
+    expect(
+      month,
+      contains('Rust: **Big** [one](https://example.com) &lt;b&gt;'),
+    );
+    expect(month, isNot(contains('News about a game')));
     pages.values.forEach(expectHarmless);
   });
 

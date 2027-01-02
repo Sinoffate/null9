@@ -1,4 +1,3 @@
-import '../../ai/models.dart';
 import '../../api/models.dart';
 import '../../files/file_list.dart' show mayBePicture;
 import '../../message_body/markup.dart';
@@ -13,7 +12,7 @@ Message? newestIn(List<Message> messages) => messages.reversed
           !message.isDeleted &&
           !message.isSavedCopy &&
           // A headline has the name of whoever said it.
-          message.kind == MessageKind.person &&
+          message.kind.isPost &&
           headlineOf(message, _asIs) != '',
     )
     .firstOrNull;
@@ -29,7 +28,10 @@ String headlineOf(
   String Function(String id) nameOf, {
   String Function(DateTime moment)? timeInWords,
 }) {
-  final words = message.words.trim().isEmpty
+  final words = message.news != null
+      // A stranger wrote it, so none of it means anything.
+      ? message.words
+      : message.words.trim().isEmpty
       ? message.files.map((file) => file.name).join(', ')
       : _wordsOf(
           parseMessage(message.words, hasMoments: timeInWords != null),

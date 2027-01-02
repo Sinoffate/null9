@@ -15,7 +15,7 @@ void main() {
     expect(MessageKind.read(null), MessageKind.person);
     expect(MessageKind.read('ai_answer'), MessageKind.aiAnswer);
     expect(MessageKind.read('ai_host_off'), MessageKind.aiNews);
-    expect(MessageKind.read('game_news'), MessageKind.server);
+    expect(MessageKind.read('game_news'), MessageKind.gameNews);
     expect(MessageKind.read('something new'), MessageKind.server);
   });
 }

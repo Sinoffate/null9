@@ -29,7 +29,7 @@ env:
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
   # Our build of it. The hashes below are those in app/native/webrtc/built.json.
-  WEBRTC_RELEASE: webrtc-m150.7871.10-5
+  WEBRTC_RELEASE: webrtc-m150.7871.10-6
   # Where the build hooks and the parts next to the app compile their Rust.
   COMPILED: |
     call-keys/target
@@ -45,7 +45,8 @@ jobs:
   # Says which of the jobs below a pull request needs. Releases and test versions need them all.
   changes:
     name: What changed
-    runs-on: ubuntu-24.04
+    # Not ubuntu-24.04, where short jobs wait behind all the long ones.
+    runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       bridge: ${{ steps.compare.outputs.bridge }}
@@ -137,13 +138,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: b0d742a2922e85bb6e10f9f79d4dc15fa5389224f505fa11445896624d483554
+            webrtc_sha256: 9fd4b56e08cca71834899d44f26b06af01226ce0dbf85fcb407e5d53aabcaa15
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: 82fe078e42af81b6e4d3cec629c2ae2fb98c22f8c768a271309c41e53f42f4ae
+            webrtc_sha256: e297231f45d8f38930147ada6bbd2635b8d2d64679310f7435236a7bc846f4a9
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
@@ -187,7 +188,7 @@ jobs:
         if: matrix.name != 'Android'
         id: compiled
         env:
-          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
+          KEY: compiled-${{ matrix.os }}-${{ hashFiles('call-keys/**', 'app/hook/**', 'app/packages/*/hook/**', 'app/packages/*/rust/**', 'app/packages/*/native/**', 'app/native/**', 'app/share_part/**', 'app/words_part/**', 'app/terminal_part/picture/**', 'app/pubspec.lock', '.github/workflows/app-builds.yml') }}
         run: echo "key=$KEY" | tee -a "$GITHUB_OUTPUT"
       - name: Take the Rust that main compiled
         if: matrix.name != 'Android' && github.event_name == 'pull_request'
@@ -205,6 +206,7 @@ jobs:
         if: matrix.name != 'Android'
         run: |
           find call-keys app/packages/*/rust app/packages/*/native app/native app/share_part app/words_part \
+            app/terminal_part/picture \
             -name target -prune -o -exec touch -h -d 2020-01-01T00:00:00Z {} +
       - name: Check and test
         if: matrix.name == 'Linux'
@@ -212,7 +214,8 @@ jobs:
         run: |
           dart format --output=none --set-exit-if-changed .
           flutter analyze
-          flutter test
+          # By itself it uses only half of the cores.
+          flutter test --concurrency="$(nproc)"
       - name: Test where the window goes
         if: matrix.name == 'Linux'
         run: |
@@ -352,6 +355,11 @@ jobs:
             export CC=clang-21 CXX=clang++-21
           fi
           cargo build --release --locked
+      # The build puts it next to the app too.
+      - name: Build the terminal part
+        if: matrix.name != 'Android'
+        working-directory: app/terminal_part
+        run: cargo build --release --locked
       # The build puts it next to the app, too.
       - name: Build the words part
         if: matrix.name != 'Android'
@@ -418,6 +426,7 @@ jobs:
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
           test -x app/build/linux/x64/release/bundle/null9-words
+          test -x app/build/linux/x64/release/bundle/null9-terminal
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
           # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
@@ -432,7 +441,7 @@ jobs:
           # This machine has more than most, such as Java. So each library must come from the
           # archive or the system's own folder, not from a folder that only exists here.
           cd "$RUNNER_TEMP/unpacked/null9"
-          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words lib/*.so > "$RUNNER_TEMP/libraries"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share null9-words null9-terminal lib/*.so > "$RUNNER_TEMP/libraries"
           if grep '=>' "$RUNNER_TEMP/libraries" |
               grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
             echo "::error::Other computers may not have these libraries."
@@ -459,6 +468,7 @@ jobs:
         run: |
           app=app/build/windows/x64/runner/Release
           test -f "$app/null9-share.exe"
+          test -f "$app/null9-terminal.exe"
           test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)

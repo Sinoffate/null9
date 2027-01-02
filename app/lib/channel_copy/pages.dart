@@ -1,4 +1,3 @@
-import '../ai/models.dart';
 import '../api/models.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/image_check.dart';
@@ -415,7 +414,7 @@ class _Pages {
 
   Html _head(Message message, String when) => Html.tag(Tag.div, [
     // Anyone can call themselves "AI", so only an answer has these words, and no name.
-    if (message.kind == MessageKind.person)
+    if (message.kind.isPost)
       Html.tag(Tag.strong, [_text(message.authorName)], isTyped: true)
     else if (message.aiAnswer case final answer?)
       _quiet('Answer of the AI, asked by ${answer.askedByName ?? 'someone'}'),
@@ -438,12 +437,15 @@ class _Pages {
         Html.tag(Tag.p, [_text(answer.text)], isTyped: true),
         Html.tag(Tag.p, [_quiet('A program wrote this. It can be wrong.')]),
       ], className: 'box')
-    else if (message.kind != MessageKind.person)
+    else if (!message.kind.isPost)
       Html.tag(Tag.p, [_quiet(message.body)], isTyped: true)
     else if (message.isSavedCopy)
       Html.tag(Tag.p, [_quiet('saved a copy of this channel')])
     else if (message.isStream)
       Html.tag(Tag.p, [_text('Stream: ${streamTitle(message)}')], isTyped: true)
+    else if (message.news case final news?)
+      // A stranger wrote it, so none of it means anything.
+      Html.tag(Tag.p, [_text(news.words)], isTyped: true)
     else if (message.form case final form?)
       _form(message, form)
     else ...[

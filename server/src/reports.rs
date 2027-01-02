@@ -625,8 +625,9 @@ async fn handlers(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Handler>
 ///
 /// Left out are those for the host, those about the person themselves or someone who ranks at or
 /// above them, and those from channels that they can't see. A deleted channel counts as seen if
-/// everyone could see it, as in the log. For the rank, the higher of what the
-/// reported person has now and had then counts, so that they can't leave to be judged by friends.
+/// everyone could see it and they may see channels at all, as in the log. For the rank, the higher
+/// of what the reported person has now and had then counts, so that they can't leave to be judged
+/// by friends.
 pub async fn readable(
     db: &mut PgConnection,
     access: &Access,
@@ -643,7 +644,8 @@ pub async fn readable(
              AND $4 > coalesce((SELECT max(o.position) FROM roles o WHERE o.id = r.rank_role_id
                  OR o.id IN (SELECT h.role_id FROM member_roles h
                      WHERE h.server_id = r.server_id AND h.user_id = r.user_id)), 0)
-             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6) OR r.was_open)",
+             AND ($5 OR r.channel_id IS NULL OR r.channel_id = ANY($6)
+                 OR r.was_open AND $7)",
     )
     .bind(access.server_id)
     .bind(one)
@@ -651,6 +653,7 @@ pub async fn readable(
     .bind(access.highest_role)
     .bind(access.server.contains(Permissions::ADMINISTRATOR))
     .bind(channels)
+    .bind(access.server.contains(Permissions::VIEW_CHANNEL))
     .fetch_all(db)
     .await?;
     Ok(ids)

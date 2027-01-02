@@ -167,6 +167,8 @@ class _TimelineViewState extends State<TimelineView>
       _session.hasTasks(widget.channel),
       _session.tasks.of(widget.channel.id),
       _session.shortCommands == null,
+      _session.showsGameNews,
+      _session.mayOpen(const GameNewsPlace()),
     );
   }
 
@@ -500,7 +502,7 @@ class _TimelineViewState extends State<TimelineView>
       message: message,
       isInThread: isInThread,
       follows: follows,
-      mayReact: isPerson && widget.channel.may('add_reactions'),
+      mayReact: message.kind.isPost && widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('remove_reactions'),
       mayStopAi: widget.channel.may('manage_messages'),
       onReact: (emoji, {required reacted, customId}) => unawaited(
@@ -544,6 +546,13 @@ class _TimelineViewState extends State<TimelineView>
               setPinned(context, _session, message, pinned: !message.isPinned),
             )
           : null,
+      onChangeNews: message.news == null
+          ? null
+          : switch (ServerNavigation.maybeOf(context)) {
+              final open? when _session.mayOpen(const GameNewsPlace()) =>
+                () => open(const GameNewsPlace()),
+              _ => null,
+            },
       onDecide:
           isPerson &&
               DecisionsScope.of(context) != null &&
@@ -591,7 +600,8 @@ class _TimelineViewState extends State<TimelineView>
           !message.isSavedCopy &&
               (isMine ||
                   askedIt ||
-                  (isPerson || message.kind == MessageKind.aiAnswer) &&
+                  (message.kind.isPost ||
+                          message.kind == MessageKind.aiAnswer) &&
                       widget.channel.may('manage_messages'))
           ? () => _delete(message)
           : null,

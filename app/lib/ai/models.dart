@@ -12,14 +12,21 @@ enum MessageKind {
   /// The server says where people can ask the AI, or no longer can.
   aiNews,
 
+  /// News of a game, which the server posts. See [Message.news].
+  gameNews,
+
   /// The server itself says something else. Also any kind that this version of the app does
   /// not know, so that nobody takes it for a person's message.
   server;
+
+  /// Whether it looks like a message, with a name above it that means what it says.
+  bool get isPost => this == person || this == gameNews;
 
   static MessageKind read(Object? kind) => switch (kind) {
     null => person,
     'ai_answer' => aiAnswer,
     'ai_allowed' || 'ai_turned_off' || 'ai_host_off' || 'ai_host_on' => aiNews,
+    'game_news' => gameNews,
     _ => server,
   };
 }

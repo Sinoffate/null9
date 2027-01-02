@@ -49,6 +49,15 @@ class PadSign extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isThere(screen, button)) return const SizedBox.shrink();
+    if (screen.hasRemote) {
+      return _frame(
+        child: Icon(
+          button == PadButton.select ? Icons.circle : Icons.undo,
+          size: size * (button == PadButton.select ? 0.35 : 0.6),
+          color: colour,
+        ),
+      );
+    }
     if (screen.device != BigDevice.pad) {
       return _frame(
         width: null,

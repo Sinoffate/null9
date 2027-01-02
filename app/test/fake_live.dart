@@ -83,8 +83,12 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'author_name': message.authorName,
   'thread_root_id': message.threadRootId,
   'body': message.body,
-  if (message.kind != MessageKind.person)
-    'kind': message.kind == MessageKind.aiAnswer ? 'ai_answer' : 'ai_allowed',
+  'kind': ?switch (message.kind) {
+    MessageKind.person => null,
+    MessageKind.aiAnswer => 'ai_answer',
+    MessageKind.aiNews || MessageKind.server => 'ai_allowed',
+    MessageKind.gameNews => 'game_news',
+  },
   if (message.aiAnswer case final answer?)
     'ai_answer': {
       'text': answer.text,
@@ -163,6 +167,13 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
       'marked_by': mark.markedBy,
       'marked_by_name': mark.markedByName,
       'replaced_by': mark.replacedBy,
+    },
+  if (message.news case final news?)
+    'game_news': {
+      'app_id': news.appId,
+      'name': news.name,
+      'title': news.title,
+      'link': news.link,
     },
   if (message.poll case final poll?)
     'poll': {

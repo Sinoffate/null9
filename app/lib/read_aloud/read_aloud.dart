@@ -177,10 +177,12 @@ class ReadAloud extends ChangeNotifier {
         number: message.seq,
         authorId: message.authorId,
         author: spokenName(message.authorName),
-        body: spokenText(
-          readMoments(message.words, isLocal: _session!.triesLater),
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        body: message.news != null
+            ? spokenPlain(message.words)
+            : spokenText(
+                readMoments(message.words, isLocal: _session!.triesLater),
+                (id) => _session?.nameOf(id, serverId: arrival.serverId),
+              ),
         files: message.files.length,
         at: message.createdAt,
       ),

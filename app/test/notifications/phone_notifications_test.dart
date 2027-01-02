@@ -228,6 +228,18 @@ void main() {
       'for @Ann',
     ]);
     expect(system.visible.values.last.title, 'Ben · #releases · Home');
+    await show([
+      {
+        ..._notice(1003, body: 'News about a game: x'),
+        'game_news': {
+          'app_id': 1,
+          'name': 'Rust',
+          'title': 'For <@ann>',
+          'link': 'x',
+        },
+      },
+    ]);
+    expect(system.visible.values.single.body, 'Rust: For <@ann>');
     await show([_notice(1002, body: '')]);
     expect(system.visible.values.single.body, 'Sent a file');
     await show([]);

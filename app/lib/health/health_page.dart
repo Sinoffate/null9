@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ai/ai_health.dart';
 import '../api/null9_api.dart';
+import '../game_news/game_news.dart';
+import '../game_news/news_host_card.dart';
 import '../permissions/navigation.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
@@ -45,6 +47,9 @@ class _HealthPageState extends State<HealthPage> {
   List<HealthRow>? _rows;
   DateTime? _rowsAt;
   ApiException? _problem;
+
+  /// It holds for the whole machine, so it is the same on every server.
+  NewsGames? get _news => widget.session.gameNews.of(widget.session.serverId);
 
   @override
   void initState() {
@@ -160,6 +165,7 @@ class _HealthPageState extends State<HealthPage> {
       _grid(_cards(health)),
       AiHealth(session: widget.session),
       if (health.knowsBackups) ..._backups(context, health),
+      if (_news case final news?) NewsHostCard(isOn: news.isOn),
       if (isPhone)
         OutlinedButton(
           onPressed: () =>

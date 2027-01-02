@@ -10,6 +10,7 @@ import '../api/null9_api.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
+import '../game_news/game_news.dart';
 import '../state/session.dart';
 import '../tasks/task_news.dart';
 import 'direct_notice.dart';
@@ -242,7 +243,10 @@ ArrivedMessage _notice(Json json) {
       isStream: isStream,
       kind: json['is_ai_answer'] == true
           ? MessageKind.aiAnswer
+          : json['game_news'] != null
+          ? MessageKind.gameNews
           : MessageKind.person,
+      news: GamePost.read(json['game_news']),
     ),
     isMention: rootId == null && !isStream,
     isFollowedThread: rootId != null,
