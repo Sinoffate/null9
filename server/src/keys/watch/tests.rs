@@ -152,7 +152,7 @@ impl World {
         let name = reference(&package);
         self.apps.insert(device, app);
         let line = self.line(device);
-        let package = (package, Formats::default());
+        let package = (package, Formats::default(), true);
         self.watching.ask(line, device, group, package, self.limit, self.now)?;
         self.deliver();
         Ok(name)
@@ -938,4 +938,126 @@ fn a_terminal_ends_for_whoever_may_not_watch_or_share_it() {
         assert_eq!(drain(&mut feeds[1].1), (vec![], goes_on), "{case}");
         assert_eq!(drain(&mut own), (vec![], goes_on), "{case}");
     }
+}
+
+fn pointing(message: u8) -> WatchSay {
+    WatchSay::WatchPointing { message: vec![message].into() }
+}
+
+impl World {
+    fn let_point(
+        &mut self,
+        sharer: Device,
+        group: Uuid,
+        who: Option<Device>,
+        message: u8,
+    ) -> Result<(), Code> {
+        let (line, who) = (self.lines[&sharer], who.map(|who| who.to_string()));
+        let message = Some(vec![message].into());
+        let done = self.watching.let_point(line, sharer, group, who.as_deref(), message);
+        self.deliver();
+        done
+    }
+
+    fn point(&mut self, device: Device, group: Uuid, message: Vec<u8>) -> Result<(), Code> {
+        let line = self.lines[&device];
+        let done = self.watching.point(line, device, group, message.into());
+        self.deliver();
+        done
+    }
+}
+
+#[test]
+fn only_dots_of_the_chosen_viewer_are_passed_on() {
+    let (mut world, sharer, group) = World::new();
+    let [bob, cas, dee] = [someone(), someone(), someone()];
+    world.watch(sharer, group, &[bob, cas]);
+    world.ask(dee, group);
+    for device in [sharer, bob, cas] {
+        world.hear(device);
+    }
+
+    world.point(bob, group, vec![1]).unwrap();
+    assert!(world.heard.is_empty(), "nobody may point yet");
+
+    world.let_point(sharer, group, Some(bob), 2).unwrap();
+    assert_eq!(world.hear(bob), [pointing(2)]);
+    assert_eq!(world.hear(cas), [pointing(2)]);
+    assert!(world.heard.is_empty(), "neither the sharer nor someone who waits hears it");
+
+    world.point(bob, group, vec![3]).unwrap();
+    world.point(cas, group, vec![4]).unwrap();
+    assert_eq!(world.hear(sharer), [pointing(3)]);
+    assert_eq!(world.hear(cas), [pointing(3)]);
+    assert!(world.heard.is_empty());
+
+    // Passing it on ends it for the first.
+    world.let_point(sharer, group, Some(cas), 5).unwrap();
+    world.hear(bob);
+    world.hear(cas);
+    world.point(bob, group, vec![6]).unwrap();
+    assert!(world.heard.is_empty());
+
+    world.let_point(sharer, group, None, 7).unwrap();
+    world.hear(bob);
+    world.hear(cas);
+    world.point(cas, group, vec![8]).unwrap();
+    assert!(world.heard.is_empty());
+}
+
+#[test]
+fn only_the_sharer_chooses_and_only_someone_who_watches() {
+    let (mut world, sharer, group) = World::new();
+    let [bob, dee] = [someone(), someone()];
+    world.watch(sharer, group, &[bob]);
+    world.ask(dee, group);
+    world.hear(sharer);
+    world.hear(bob);
+    assert_eq!(world.let_point(bob, group, Some(bob), 1), Err(Code::Stale));
+    world.let_point(sharer, group, Some(bob), 1).unwrap();
+    world.hear(bob);
+    for nobody in [sharer, dee, someone()] {
+        assert_eq!(world.let_point(sharer, group, Some(nobody), 1), Err(Code::Stale));
+        // The one before is over too.
+        world.point(bob, group, vec![1]).unwrap();
+        assert!(world.heard.is_empty());
+    }
+}
+
+#[test]
+fn pointing_ends_with_watching_and_does_not_come_back() {
+    let (mut world, sharer, group) = World::new();
+    let bob = someone();
+    world.watch(sharer, group, &[bob]);
+    world.let_point(sharer, group, Some(bob), 1).unwrap();
+    world.watching.leave(world.lines[&bob], bob, group, world.now).unwrap();
+    assert_eq!(world.watching.groups[&group].pointer, None);
+    world.ask(bob, group);
+    world.hear(sharer);
+    world.hear(bob);
+    world.point(bob, group, vec![1]).unwrap();
+    assert!(world.heard.is_empty());
+}
+
+#[test]
+fn a_message_about_pointing_is_small() {
+    let (mut world, sharer, group) = World::new();
+    let bob = someone();
+    world.watch(sharer, group, &[bob]);
+    world.let_point(sharer, group, Some(bob), 1).unwrap();
+    world.hear(bob);
+    world.hear(sharer);
+    assert_eq!(world.point(bob, group, vec![0; MAX_POINTING + 1]), Err(Code::TooLarge));
+    assert!(world.heard.is_empty());
+}
+
+#[test]
+fn nobody_points_at_a_terminal() {
+    let (mut world, sharer, group, feeds) = World::with_terminal(1);
+    let bob = feeds[0].0;
+    world.hear(sharer);
+    world.hear(bob);
+    assert_eq!(world.let_point(sharer, group, Some(bob), 1), Err(Code::Stale));
+    world.point(bob, group, vec![1]).unwrap();
+    assert!(world.heard.is_empty());
 }

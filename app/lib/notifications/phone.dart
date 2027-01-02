@@ -18,9 +18,11 @@ abstract interface class Phone {
   /// Call once. [onWake] is for when the phone woke the app to look at its connection:
   /// it is on a new network, or the time given to [wakeIn] is over. The phone sleeps again
   /// once it completes. [onStopped] is for when the phone stopped what [hold] began.
+  /// [onStopListening] is for "Stop" in the notification about the sound of a share.
   void listen({
     required Future<void> Function({required bool isNewNetwork}) onWake,
     required void Function() onStopped,
+    required void Function() onStopListening,
   });
 
   /// Keeps the app running without a screen, also after the phone restarts. Answers
@@ -62,12 +64,15 @@ class AndroidPhone implements Phone, SystemNotices {
   void listen({
     required Future<void> Function({required bool isNewNetwork}) onWake,
     required void Function() onStopped,
+    required void Function() onStopListening,
   }) => _background.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'wake':
         await onWake(isNewNetwork: call.arguments as bool);
       case 'stopped':
         onStopped();
+      case 'stopListening':
+        onStopListening();
     }
   });
 

@@ -132,9 +132,9 @@ class _Encryption extends Fake implements CallEncryption {
   }
 
   @override
-  void stopReceiving(String name) => opened.remove(name);
-  @override
   bool isReceiving(String name, {String? sender}) => opened.contains(name);
+  @override
+  void stopReceiving(String name) => opened.remove(name);
   @override
   bool isWorkingOn(TrackPublication publication) =>
       working.contains(publication.track);
@@ -162,6 +162,8 @@ class _Watch extends Fake implements Watch {
   final _Group group = _Group();
   @override
   final WatchDevice sharer = _Device();
+  @override
+  bool isPictureClosed = false;
   @override
   bool mayReceive = true;
   @override
@@ -207,6 +209,31 @@ void main() {
     shares.update([watch]);
     shares.update([watch]);
     expect(share.asked, 1);
+  });
+
+  test('a closed picture is not received, and opens with new keys', () {
+    final share = arrive();
+    shares.update([watch]);
+    final first = share.track = _Picture();
+    encryption.working.add(first);
+    expect(shares.trackOf(watch), first);
+
+    watch.isPictureClosed = true;
+    shares.update([watch]);
+    expect(share.subscribed, isFalse);
+    expect(shares.trackOf(watch), isNull);
+    expect(encryption.opened, isEmpty);
+    // The media server may send it all the same.
+    share.track = _Picture();
+    shares.update([watch]);
+    expect(share.subscribed, isFalse);
+    expect(share.asked, 1);
+
+    watch.isPictureClosed = false;
+    shares.update([watch]);
+    expect(share.asked, 2);
+    expect(encryption.opened, ['watch:g']);
+    expect(watch.group.given, 2);
   });
 
   test('a picture comes as large as it is shown', () {

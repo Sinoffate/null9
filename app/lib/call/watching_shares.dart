@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
     show RemoteTrack, VideoTrack;
 
+import '../pointing/screen_dot.dart';
 import '../terminal/terminal_socket.dart';
 import '../terminal/terminals.dart';
 import 'call_access.dart';
@@ -43,7 +45,8 @@ class WatchingShares implements Watching, WatchHost {
     this._loadLibrary = loadCallKeyLibrary,
     this._makeAgreement = _realAgreement,
     this._count = _countPackets,
-  });
+    ScreenDot? screenDot,
+  }) : _screenDot = screenDot ?? ScreenDot();
 
   static WatchAgreement _realAgreement(
     WatchHost host,
@@ -252,8 +255,11 @@ class WatchingShares implements Watching, WatchHost {
         ..._opened.where((one) => one.id == _preferred),
         ..._opened.where((one) => one.id != _preferred),
       ])
+        // Sound alone is too little to help the voice.
         if (one.watch case final watch?
-            when watch.group != null && !watch.isResting)
+            when watch.group != null &&
+                !watch.isResting &&
+                !watch.isPictureClosed)
           watch,
     ];
     final first = open
@@ -401,7 +407,14 @@ class WatchingShares implements Watching, WatchHost {
     String channelId, {
     StreamPlace? stream,
     String? streamId,
-  }) => _agreement?.share(channelId, stream: stream, streamId: streamId);
+  }) {
+    final shared = _agreement?.share(
+      channelId,
+      stream: stream,
+      streamId: streamId,
+    );
+    return shared?..restPointing(rests: _pointingRests);
+  }
 
   bool get isSharing => shared != null;
 
@@ -413,6 +426,7 @@ class WatchingShares implements Watching, WatchHost {
       await _server?.askToSpeak(channelId);
 
   /// The name of this device. Null before [prepare].
+  @override
   String? get identity => _identity;
 
   // What the agreement asks
@@ -572,6 +586,83 @@ class WatchingShares implements Watching, WatchHost {
   void takeOut(String userId) => _agreement?.shared?.takeOut(userId);
 
   @override
+  void letPoint(ShareDevice? viewer) =>
+      _agreement?.shared?.letPoint(viewer?.identity);
+
+  /// Nobody can point at our share while it is covered.
+  void restPointing({required bool rests}) {
+    _pointingRests = rests;
+    _agreement?.shared?.restPointing(rests: rests);
+  }
+
+  /// Also holds for a share that has no group yet.
+  bool _pointingRests = false;
+
+  final ScreenDot _screenDot;
+  SharedPlace? _sharedPlace;
+  bool _isDotOnScreen = false;
+
+  /// The dot that [_onOwnDot] listens to.
+  ValueListenable<PointedDot?>? _followed;
+
+  /// What of this computer's screen is shared next. Null if it can't have the dot on it.
+  set sharedPlace(SharedPlace? place) {
+    _sharedPlace = ScreenDot.isSupported ? place : null;
+    _isDotOnScreen = _sharedPlace != null;
+    _dotArea = PointedDot.everything;
+  }
+
+  /// Which part of that place viewers see. Null while nobody knows.
+  set dotArea(Rect? area) {
+    if (area == _dotArea) return;
+    _dotArea = area;
+    unawaited(_onOwnDot());
+  }
+
+  Rect? _dotArea = PointedDot.everything;
+
+  void _followOwnDot() {
+    final dot = _agreement?.shared?.dot;
+    if (dot == _followed) return;
+    _followed?.removeListener(_onOwnDot);
+    _followed = dot?..addListener(_onOwnDot);
+    unawaited(_onOwnDot());
+  }
+
+  Future<void> _onOwnDot() async {
+    final place = _sharedPlace;
+    if (place == null) return;
+    final pointer = state.value.own?.pointer;
+    final dot = _followed?.value;
+    if (dot == null || pointer == null) return _screenDot.hide();
+    final area = _dotArea;
+    if (area == null) unawaited(_screenDot.hide());
+    final isShown =
+        area != null &&
+        await _screenDot.show(place, dot.within(area), pointer.name);
+    // The preview has it meanwhile. A window can be out of sight for a moment only.
+    if (place != _sharedPlace || area != _dotArea) return;
+    if (isShown == _isDotOnScreen) return;
+    _isDotOnScreen = isShown;
+    _show();
+  }
+
+  static final _noDot = ValueNotifier<PointedDot?>(null);
+  @override
+  ValueListenable<PointedDot?> get ownDot => _agreement?.shared?.dot ?? _noDot;
+  @override
+  ValueListenable<PointedDot?> dotOf(WatchedShare share) =>
+      _find(share)?.watch?.dot ?? _noDot;
+  @override
+  void startPointing(WatchedShare share) =>
+      _find(share)?.watch?.startPointing();
+  @override
+  void stopPointing(WatchedShare share) => _find(share)?.watch?.stopPointing();
+  @override
+  void point(WatchedShare share, PointedDot spot) =>
+      _find(share)?.watch?.point(spot);
+
+  @override
   String? personCode(ShareDevice device) {
     bool has(Iterable<WatchDevice> devices) => devices.any(
       (one) =>
@@ -606,6 +697,24 @@ class WatchingShares implements Watching, WatchHost {
       child: wholePicture(track),
     );
   }
+
+  @override
+  void closePicture(WatchedShare share) => _setPictureClosed(share, true);
+
+  @override
+  void openPicture(WatchedShare share) => _setPictureClosed(share, false);
+
+  void _setPictureClosed(WatchedShare share, bool isClosed) {
+    final watch = _find(share)?.watch;
+    if (watch == null || watch.isPictureClosed == isClosed) return;
+    watch.isPictureClosed = isClosed;
+    _connections();
+    _show();
+  }
+
+  @override
+  void stopListening() =>
+      state.value.watched.where((one) => one.isOnlySound).forEach(close);
 
   // It looks for the track each time, because the picture can move to another connection.
   @override
@@ -749,6 +858,7 @@ class WatchingShares implements Watching, WatchHost {
   // What the app shows
 
   void _show() {
+    _followOwnDot();
     final server = _server;
     _opened.forEach(_lookAtPlaces);
     _lookAtPictures();
@@ -758,6 +868,8 @@ class WatchingShares implements Watching, WatchHost {
     }
     final shared = _agreement?.shared;
     final waiting = _waiting;
+    ShareDevice? describe(WatchDevice? device) =>
+        device == null ? null : _describe(server, shared!.channelId, device);
     state.value = WatchState(
       own: shared == null
           ? null
@@ -775,6 +887,13 @@ class WatchingShares implements Watching, WatchHost {
               takingOut: {
                 for (final one in shared.viewers)
                   if (shared.isTakingOut(one.userId)) one.userId,
+              },
+              pointer: describe(shared.pointer),
+              lostPointer: describe(shared.lostPointer),
+              isDotOnScreen: _isDotOnScreen,
+              canPoint: {
+                for (final one in shared.viewers)
+                  if (shared.canPoint(one.identity)) one.identity,
               },
             ),
       watched: [
@@ -818,6 +937,12 @@ class WatchingShares implements Watching, WatchHost {
       volume: _volumes[one.userId] ?? 1,
       volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
+      pointer: switch (watch?.pointer) {
+        final pointer? => _describe(server, one.channelId, pointer),
+        null => null,
+      },
+      turn: watch?.turn ?? PointingTurn.none,
+      isPictureClosed: watch?.isPictureClosed ?? false,
       hasTwoSizes:
           watch != null && (_receiverOf(watch)?.hasTwoSizes(watch) ?? false),
       choice: _choices[one.userId] ?? PictureChoice.automatic,
@@ -871,6 +996,9 @@ class _TerminalHost implements TerminalHost {
   String? keyInCall(String identity) => _shares.keyInCall(identity);
   @override
   CallDevice newDevice() => _shares.newDevice();
+  // Nobody points at a terminal.
+  @override
+  String? get identity => null;
   // A terminal has no picture.
   @override
   Set<ShareFormat> get playableFormats => const {};

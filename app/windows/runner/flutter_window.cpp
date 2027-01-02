@@ -100,6 +100,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine(), GetHandle());
   headset_buttons_ = std::make_unique<HeadsetButtons>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  screen_dot_ =
+      std::make_unique<ScreenDot>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   youtube_ = std::make_unique<YoutubeWindow>(
       flutter_controller_->engine()->messenger(), GetHandle(),
@@ -124,6 +126,7 @@ void FlutterWindow::OnDestroy() {
   tray_.Stop();
   youtube_ = nullptr;
   headset_buttons_ = nullptr;
+  screen_dot_ = nullptr;
   links_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;

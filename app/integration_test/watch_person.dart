@@ -50,6 +50,15 @@ Future<num> countOf(RemoteTrack? track, String name) async {
       0;
 }
 
+/// How much has come in over the whole connection that [track] belongs to.
+Future<num> allBytes(RemoteTrack track) async {
+  final reports = await track.receiver?.getStats() ?? const [];
+  return reports
+      .where((report) => report.type == 'transport')
+      .map((report) => report.values['bytesReceived'] as num)
+      .single;
+}
+
 /// Subscribes to everything of one kind in a room, as a changed app could, and gives the
 /// first such track.
 Future<RemoteTrack> force(Room room, TrackType kind) async {
@@ -260,6 +269,29 @@ class WatchPerson {
     );
     watching.watch(channel, sharer.id);
     await sees(sharer);
+  }
+
+  /// [sharer] lets this person point, and they start.
+  Future<void> pointsFor(WatchPerson sharer) async {
+    final me = sharer.own!.viewers.where((one) => one.userId == id).single;
+    sharer.watching.letPoint(me);
+    await until(
+      'they may point',
+      () => watched.turn == PointingTurn.offered,
+      describe,
+    );
+    watching.startPointing(watched);
+    expect(await dotArrives(sharer), isTrue);
+  }
+
+  /// Whether a dot of this person comes to [sharer], who keeps theirs for 3 seconds.
+  Future<bool> dotArrives(WatchPerson sharer) async {
+    for (var i = 0; i < 20; i++) {
+      watching.point(watched, const PointedDot(0.5, 0.5));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (sharer.watching.ownDot.value != null) return true;
+    }
+    return false;
   }
 
   Future<void> sees(WatchPerson sharer) async {

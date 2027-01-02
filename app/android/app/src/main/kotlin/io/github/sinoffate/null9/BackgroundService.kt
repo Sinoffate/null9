@@ -20,10 +20,10 @@ import android.os.Looper
 /**
  * Keeps the app running without a screen. Android shows a lasting notification meanwhile.
  *
- * There are three reasons for it, alone or together, each with service types of its own. For
+ * There are four reasons for it, alone or together, each with service types of its own. For
  * notifications, it stays connected. For a call, it keeps the sound and the microphone, which
- * would go silent otherwise once the screen is off or another app is in front. For a share, it
- * captures the screen.
+ * would go silent otherwise once the screen is off or another app is in front. The same goes for
+ * the sound of a stream whose picture is closed. For a share, it captures the screen.
  *
  * Android only gives a service the microphone while the app is in front. A single app that is
  * shared comes in front as soon as the person has chosen it. So during a call, the service
@@ -37,11 +37,12 @@ class BackgroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP_SHARE) AppEngine.share?.onPersonStops()
+        if (intent?.action == STOP_LISTENING) AppEngine.background?.stopListening()
         // Even if it is not wanted any more: Android ends an app that was asked to and does not.
         val runs = show()
         answerShare(runs && share != Share.NONE)
         val isWanted = isHeld(this)
-        if (!runs || !(isWanted || share != Share.NONE || call != Call.NONE)) {
+        if (!runs || !(isWanted || share != Share.NONE || playsSound)) {
             answer(runs)
             stopSelf()
             return START_NOT_STICKY
@@ -94,7 +95,7 @@ class BackgroundService : Service() {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         // So that someone who only listens hears on.
-        if (Build.VERSION.SDK_INT >= 29 && call != Call.NONE) {
+        if (Build.VERSION.SDK_INT >= 29 && playsSound) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         }
         // Android has no type for this before 14, and wants none.
@@ -106,7 +107,7 @@ class BackgroundService : Service() {
 
     /** One of the reasons to run is over. */
     private fun onLessWanted() {
-        if (isHeld || share != Share.NONE || call != Call.NONE) {
+        if (isHeld || share != Share.NONE || playsSound) {
             show()
         } else {
             stopSelf()
@@ -151,7 +152,7 @@ class BackgroundService : Service() {
         // People can hide the one for the connection, and should still see that they share.
         val (id, name) = when {
             share != Share.NONE -> SHARE_CHANNEL to R.string.share
-            call != Call.NONE -> CALL_CHANNEL to R.string.call
+            playsSound -> CALL_CHANNEL to R.string.call
             else -> CHANNEL to R.string.connection
         }
         val builder = if (Build.VERSION.SDK_INT >= 26) {
@@ -169,12 +170,18 @@ class BackgroundService : Service() {
                 Notification.Action.Builder(
                     null,
                     getString(R.string.share_stop),
-                    PendingIntent.getService(
-                        this,
-                        0,
-                        Intent(this, BackgroundService::class.java).setAction(STOP_SHARE),
-                        PendingIntent.FLAG_IMMUTABLE,
-                    ),
+                    tellMe(STOP_SHARE),
+                ).build(),
+            )
+        }
+        if (isListening) {
+            // Beside a call or a share, "Stop" alone could mean those.
+            val isAlone = share == Share.NONE && call == Call.NONE
+            builder.addAction(
+                Notification.Action.Builder(
+                    null,
+                    getString(if (isAlone) R.string.listening_stop else R.string.listening_stop_sound),
+                    tellMe(STOP_LISTENING),
                 ).build(),
             )
         }
@@ -193,7 +200,11 @@ class BackgroundService : Service() {
         val (title, text) = when (share) {
             // No names, because everyone can read it on the locked phone.
             Share.NONE -> when (call) {
-                Call.NONE -> R.string.connection_title to R.string.connection_text
+                Call.NONE -> if (isListening) {
+                    R.string.listening_title to R.string.listening_text
+                } else {
+                    R.string.connection_title to R.string.connection_text
+                }
                 Call.OPEN -> R.string.call_title to R.string.call_open
                 Call.MUTED -> R.string.call_title to R.string.call_muted
                 Call.PHONE_BUSY -> R.string.call_title to R.string.call_phone_busy
@@ -213,6 +224,13 @@ class BackgroundService : Service() {
             .build()
     }
 
+    private fun tellMe(what: String): PendingIntent = PendingIntent.getService(
+        this,
+        0,
+        Intent(this, BackgroundService::class.java).setAction(what),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
     /** Whether the person is in a call, or lets those who watch hear them. */
     enum class Call { NONE, OPEN, MUTED, PHONE_BUSY, MUTED_BY_PHONE, VIEWERS }
 
@@ -226,6 +244,7 @@ class BackgroundService : Service() {
         private const val CALL_CHANNEL = "call"
         private const val SHARE_CHANNEL = "share"
         private const val STOP_SHARE = "io.github.sinoffate.null9.STOP_SHARE"
+        private const val STOP_LISTENING = "io.github.sinoffate.null9.STOP_LISTENING"
         private const val FILE = "background"
         private const val WANTED = "notifications"
 
@@ -239,6 +258,10 @@ class BackgroundService : Service() {
         private var share = Share.NONE
 
         private var call = Call.NONE
+
+        /** Whether the person hears a stream without its picture. */
+        private var isListening = false
+        private val playsSound get() = call != Call.NONE || isListening
 
         private var waiting = mutableListOf<(Boolean) -> Unit>()
         private var waitingToShare: ((Boolean) -> Unit)? = null
@@ -284,6 +307,19 @@ class BackgroundService : Service() {
                 // microphone, and another one from the background could cost it that.
                 before == Call.NONE -> start(context)
                 else -> service?.renew()
+            }
+        }
+
+        /** Runs the service for the sound of a stream, in a call or not. */
+        fun setListening(context: Context, now: Boolean) {
+            if (isListening == now) return
+            isListening = now
+            val service = running
+            when {
+                !now -> service?.onLessWanted()
+                // The person has Null9 in front, where they closed the picture.
+                service == null -> start(context)
+                else -> service.show()
             }
         }
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/pointing/dot_over.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/stream_details/detail_parts.dart';
@@ -190,13 +193,18 @@ void main() {
     double volume = 1,
     double volumeBefore = 1,
     bool isPaused = false,
+    bool isPictureClosed = false,
     bool isPausedBySharer = false,
     bool hasTwoSizes = false,
     int id = 1,
     String user = 'mako',
     String name = 'Mako',
     List<ShareDevice>? viewers,
+    PointingTurn turn = PointingTurn.none,
+    ShareDevice? pointer,
   }) => WatchedShare(
+    turn: turn,
+    pointer: pointer,
     id: id,
     channelId: 'workshop',
     userId: user,
@@ -213,6 +221,7 @@ void main() {
     volumeBefore: volumeBefore,
     isPausedBySharer: isPausedBySharer,
     isPaused: isPaused,
+    isPictureClosed: isPictureClosed,
     hasTwoSizes: hasTwoSizes,
   );
 
@@ -337,6 +346,141 @@ void main() {
       expect(watching().asked.last, 'volume 1 0.2');
       handle.dispose();
     });
+
+    WatchedShare onlySound({
+      int id = 1,
+      String name = 'Mako',
+      bool hasSound = true,
+      WatchPhase phase = WatchPhase.watching,
+    }) => share(
+      id: id,
+      name: name,
+      phase: phase,
+      hasPicture: false,
+      hasSound: hasSound,
+      isPictureClosed: true,
+    );
+
+    /// As someone who tries what comes after 0.5.0.
+    void tryLater() => app.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+
+    _testDesktop('closes the picture, and opens it again', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share(hasSound: true));
+      expect(find.byTooltip('Only the sound'), findsNothing);
+      tryLater();
+      await show(tester, [share()]);
+      expect(find.byTooltip('Only the sound'), findsNothing);
+      await show(tester, [share(hasSound: true)]);
+      await tapOn(tester, find.byTooltip('Only the sound'));
+      expect(watching().asked.last, 'close picture 1');
+
+      await show(tester, [onlySound()]);
+      expect(find.text('picture 1'), findsNothing);
+      expect(find.text('Only the sound'), findsOneWidget);
+      expect(find.text("Listening to Mako's screen"), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(find.textContaining('only what is shared'), findsOneWidget);
+      // One in the line, and one in the panel. None is above it.
+      expect(volumeOf('Mako'), findsNWidgets(2));
+      expect(find.byTooltip('Full screen'), findsNothing);
+      // They are still on the list.
+      expect(find.text('Viewers, 3'), findsOneWidget);
+      await tapOn(
+        tester,
+        find.bySemanticsLabel("Show the picture of Mako's screen"),
+      );
+      expect(watching().asked.last, 'open picture 1');
+      await tapOn(tester, find.bySemanticsLabel("Stop watching Mako's screen"));
+      expect(watching().asked.last, 'close 1');
+
+      // The sound goes on while the picture comes back, and there is a way back from there.
+      await show(tester, [share(hasPicture: false, hasSound: true)]);
+      expect(find.text('Opening the picture'), findsNWidgets(2));
+      await tapOn(tester, button('Only the sound'));
+      expect(watching().asked.last, 'close picture 1');
+
+      await show(tester, [onlySound(hasSound: false)]);
+      expect(find.text('No sound right now'), findsNWidgets(2));
+      // The end and a question need the whole place.
+      await show(tester, [onlySound(phase: WatchPhase.asking)]);
+      expect(find.text('Is this Mako?'), findsOneWidget);
+      handle.dispose();
+    });
+
+    _testDesktop('listens while they read, and goes back to the picture', (
+      tester,
+    ) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, onlySound());
+      await tapOn(tester, find.text('netcode').first);
+      expect(find.text('Only the sound'), findsNothing);
+      await tapOn(tester, button('Show the picture'));
+      expect(watching().asked.last, 'open picture 1');
+      await show(tester, [share(hasSound: true)]);
+      expect(find.text('picture 1'), findsOneWidget);
+
+      // In a call, the panel is smaller.
+      await join(tester);
+      await show(tester, [onlySound()]);
+      await tapOn(tester, find.byTooltip('Show the picture'));
+      expect(watching().asked.last, 'open picture 1');
+      await tapOn(tester, find.byTooltip('Stop listening'));
+      expect(watching().asked.last, 'close 1');
+    });
+
+    _testDesktop('hears one of several without its picture', (tester) async {
+      await open(tester);
+      await present(tester);
+      final tess = share(id: 2, user: 'tess', name: 'Tess', hasSound: true);
+      await watch(tester, share());
+      await show(tester, [onlySound(), tess]);
+      await tapOn(tester, find.text('Watching 2 screens'));
+      expect(find.text('Shared screens'), findsOneWidget);
+      expect(find.text('picture 2'), findsOneWidget);
+      expect(find.text('picture 1'), findsNothing);
+      expect(find.text('Only the sound'), findsOneWidget);
+      expect(button('Show the picture'), findsOneWidget);
+      // Small beside another one, a press makes it large.
+      await tapOn(tester, find.byTooltip("Make Tess's screen large"));
+      expect(find.text('Only the sound'), findsOneWidget);
+      await tapOn(tester, find.text("Mako's screen"));
+      expect(button('Show the picture'), findsOneWidget);
+    });
+
+    _testDesktop('closes its own window with the picture', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await present(tester);
+      await watch(tester, share(hasSound: true));
+      await tapOn(tester, find.byTooltip('Open in its own window'));
+      expect(system.opened, isNotEmpty);
+      await show(tester, [onlySound()]);
+      expect(system.opened, isEmpty);
+      expect(button('Show the picture'), findsWidgets);
+    });
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets('hears only the sound on a phone with text at $text', (
+        tester,
+      ) async {
+        await open(tester, size: _phone, text: text);
+        await present(tester);
+        await show(tester, [onlySound()]);
+        await tapOn(tester, find.text("Listening to Mako's screen"));
+        expect(find.text('Only the sound'), findsOneWidget);
+        // The viewers get the room of the picture.
+        expect(
+          tester.getTopLeft(find.text('Viewers, 3')).dy,
+          lessThan(300 * text),
+        );
+      });
+    }
 
     _testDesktop('keeps watching while they read, and finds the way back', (
       tester,
@@ -684,12 +828,203 @@ void main() {
     }
   });
 
+  group('pointing', () {
+    final ann = _device('ann'), tess = _device('tess', isInCall: true);
+
+    /// A picture of 1600 by 900.
+    Widget picture(WatchedShare share) => const Center(
+      child: AspectRatio(aspectRatio: 16 / 9, child: Texture(textureId: 7)),
+    );
+
+    for (final (size, text) in [(_desktop, 1.0), (_desktop, 2.0)]) {
+      _testDesktop('goes to the right place with text of size $text', (
+        tester,
+      ) async {
+        await open(tester, size: size, text: text);
+        await present(tester);
+        watching().picture = picture;
+        await watch(tester, share(turn: PointingTurn.offered, pointer: ann));
+        expect(find.text('Mako lets you point'), findsOneWidget);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(find.byType(Texture).first));
+        expect(watching().points, isEmpty);
+        await tapOn(tester, button('Start pointing'));
+        expect(watching().asked.last, 'start pointing 1');
+
+        await show(tester, [share(turn: PointingTurn.on, pointer: ann)]);
+        // Large text leaves room only for the small sign.
+        expect(
+          find.text(text > 1 ? 'You point' : "You point on Mako's screen"),
+          findsOneWidget,
+        );
+        final at = tester.getRect(find.byType(Texture).first);
+        expect(at.width / at.height, closeTo(16 / 9, 0.01));
+        await mouse.moveTo(at.topLeft + Offset(at.width / 4, at.height * 0.7));
+        expect(watching().points.last.x, closeTo(0.25, 0.001));
+        expect(watching().points.last.y, closeTo(0.7, 0.001));
+        expect(watching().points.last.isPressed, isFalse);
+        await mouse.down(at.center);
+        await mouse.up();
+        expect(watching().points.last.isPressed, isTrue);
+        final count = watching().points.length;
+        // Beside the picture, nothing is sent.
+        await mouse.moveTo(at.topLeft - const Offset(3, 3));
+        expect(watching().points, hasLength(count));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(watching().points, hasLength(count + 2));
+        expect(watching().points.last.isPressed, isTrue);
+        await tapOn(tester, button(text > 1 ? 'Stop' : 'Stop pointing'));
+        expect(watching().asked.last, 'stop pointing 1');
+        await mouse.removePointer();
+      });
+    }
+
+    testWidgets('a finger has the dot above it, and reaches the lower edge', (
+      tester,
+    ) async {
+      await open(tester, size: _phone);
+      await present(tester);
+      watching().picture = picture;
+      await watch(tester, share(turn: PointingTurn.on, pointer: ann));
+      final at = tester.getRect(find.byType(Texture).first);
+      final finger = await tester.startGesture(
+        at.bottomCenter.translate(0, -1),
+      );
+      expect(watching().points.last.y, closeTo(1, 0.02));
+      await finger.moveTo(at.topCenter.translate(0, 60));
+      // 56 above it, but less where the picture is low.
+      final lift = math.min(56, (at.height - 60) / 2);
+      expect(watching().points.last.y * at.height, closeTo(60 - lift, 1));
+      expect(watching().points.last.isPressed, isFalse);
+      await finger.up();
+      expect(tester.takeException(), isNull);
+      await tester.pump(DotOnShare.staysFor);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets(
+        'has room in full screen on a narrow phone with text of size $text',
+        (tester) async {
+          await open(tester, size: const Size(360, 760), text: text);
+          await present(tester);
+          watching().picture = picture;
+          WatchedShare now(PointingTurn turn) =>
+              share(hasSound: true, turn: turn, pointer: ann);
+          await watch(tester, now(PointingTurn.offered));
+          await tester.ensureVisible(find.byTooltip('Full screen'));
+          await tapOn(tester, find.byTooltip('Full screen'));
+          final leave = find.byTooltip('Leave full screen');
+          void expectRoom() {
+            expect(tester.takeException(), isNull);
+            expect(tester.getRect(leave).right, lessThanOrEqualTo(360));
+          }
+
+          expectRoom();
+          await tapOn(
+            tester,
+            find.byTooltip('Mako lets you point. Start pointing'),
+          );
+          expect(watching().asked.last, 'start pointing 1');
+          await show(tester, [now(PointingTurn.resting)]);
+          expectRoom();
+          expect(find.byTooltip('Pointing waits'), findsOneWidget);
+          await show(tester, [now(PointingTurn.on)]);
+          expectRoom();
+          // Nothing lies over the place where they point.
+          expect(
+            tester.getRect(find.byType(DotOver).last).top,
+            greaterThanOrEqualTo(tester.getRect(leave).bottom),
+          );
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await tapOn(tester, find.byTooltip('Stop pointing'));
+          expect(watching().asked.last, 'stop pointing 1');
+          await tapOn(tester, leave);
+          expect(leave, findsNothing);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
+
+    _testDesktop('does not take the keyboard from someone who writes', (
+      tester,
+    ) async {
+      final field = FocusNode();
+      addTearDown(field.dispose);
+      Future<void> pump({required bool points}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TextField(focusNode: field),
+                Expanded(
+                  child: DotOver(
+                    dot: watching().ownDot,
+                    name: 'You',
+                    isResting: !points,
+                    onPoint: points ? (_) {} : null,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await pump(points: true);
+      await tester.pump();
+      expect(field.hasFocus, isFalse);
+      await pump(points: false);
+      field.requestFocus();
+      await tester.pump();
+      await pump(points: true);
+      await tester.pump();
+      expect(field.hasFocus, isTrue);
+    });
+
+    _testDesktop('nobody else can send anything', (tester) async {
+      await open(tester);
+      await present(tester);
+      watching().picture = picture;
+      await watch(tester, share(pointer: tess));
+      watching().dotOf(share()).show(const PointedDot(0.5, 0.5));
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(find.byType(Texture).first));
+      await tester.pump(const Duration(seconds: 1));
+      expect(watching().points, isEmpty);
+      for (final (turn, text) in [
+        (PointingTurn.resting, 'You can point again when Mako goes on'),
+        (PointingTurn.ended, 'Mako ended the pointing'),
+        (PointingTurn.passedOn, 'Mako lets Tess point now'),
+      ]) {
+        await show(tester, [share(turn: turn, pointer: tess)]);
+        expect(find.text(text), findsOneWidget);
+        await tester.tapAt(tester.getCenter(find.byType(Texture).first));
+        // Two quick ones would fill the screen.
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(watching().points, isEmpty);
+      await tapOn(tester, find.byTooltip('Close'));
+      expect(watching().asked.last, 'stop pointing 1');
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
   group('someone who shares', () {
     OwnShareState own({
       List<ShareDevice> viewers = const [],
       List<ShareDevice> questions = const [],
       Set<String> takingOut = const {},
+      ShareDevice? pointer,
+      ShareDevice? lostPointer,
+      bool isDotOnScreen = false,
     }) => OwnShareState(
+      pointer: pointer,
+      lostPointer: lostPointer,
+      isDotOnScreen: isDotOnScreen,
+      canPoint: const {'tess:1'},
       channelId: 'workshop',
       viewers: viewers,
       questions: questions,
@@ -707,6 +1042,78 @@ void main() {
         ],
       );
       await show(tester, [], own: state);
+    }
+
+    _testDesktop('lets one of them point, and ends it', (tester) async {
+      await open(tester);
+      final tess = _device('tess', isInCall: true);
+      final viewers = [tess, _device('dax')];
+      await start(tester, own(viewers: viewers));
+      await tapOn(tester, button('2 viewers'));
+      expect(button('Let them point'), findsNWidgets(2));
+      // Dax has an older app.
+      expect(find.textContaining('Needs a newer Null9'), findsOneWidget);
+      await tapOn(tester, button('Let them point').last);
+      expect(watching().asked, isEmpty);
+      await tapOn(tester, button('Let them point').first);
+      expect(watching().asked, ['let point tess:1']);
+      await show(
+        tester,
+        [],
+        own: own(viewers: viewers, pointer: tess),
+      );
+      expect(find.textContaining('May point on your screen'), findsOneWidget);
+      await tapOn(tester, button('End it').last);
+      expect(watching().asked.last, 'let point null');
+      await tapOn(tester, find.byTooltip('Close'));
+
+      expect(find.text('Tess may point'), findsOneWidget);
+      watching().ownDot.show(const PointedDot(0.5, 0.5));
+      await tester.pump();
+      expect(find.text('Tess points'), findsOneWidget);
+      expect(find.text('Only the viewers see the dot here.'), findsOneWidget);
+      await tapOn(tester, button('End it'));
+      expect(watching().asked.last, 'let point null');
+      await show(tester, [], own: own(lostPointer: tess));
+      expect(
+        find.text("Tess stopped watching and can't point now"),
+        findsOneWidget,
+      );
+      watching().ownDot.clear();
+    });
+
+    for (final isOnScreen in [false, true]) {
+      _testDesktop(
+        'gets the preview for the dot unless it is on the screen: $isOnScreen',
+        (tester) async {
+          calls.preview = const Text('preview');
+          await open(tester);
+          final tess = _device('tess');
+          final state = own(
+            viewers: [tess],
+            pointer: tess,
+            isDotOnScreen: isOnScreen,
+          );
+          await start(tester, state);
+          expect(find.text('preview'), findsNothing);
+          watching().ownDot.show(const PointedDot(0.5, 0.5));
+          await tester.pumpAndSettle();
+          final seen = isOnScreen ? findsNothing : findsOneWidget;
+          expect(find.text('preview'), seen);
+          // It stays between two dots, and until it is hidden.
+          watching().ownDot.clear();
+          await tester.pumpAndSettle();
+          expect(find.text('preview'), seen);
+          expect(find.text('Only the viewers see the dot here.'), findsNothing);
+          if (isOnScreen) return;
+          await tapOn(tester, find.byTooltip('Hide preview'));
+          watching().ownDot.show(const PointedDot(0.5, 0.5));
+          await tester.pumpAndSettle();
+          expect(find.text('preview'), findsNothing);
+          await show(tester, [], own: own(viewers: [tess]));
+          watching().ownDot.clear();
+        },
+      );
     }
 
     _testDesktop('always sees how many watch, and who', (tester) async {

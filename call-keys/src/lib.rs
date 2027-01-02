@@ -12,10 +12,12 @@ pub mod codes;
 mod device;
 pub mod direct;
 mod group;
+mod pointing;
 pub mod rules;
 mod whisper;
 
 pub use device::Device;
 pub use group::{Commit, Group, Opened, Outcome, Person, Welcome};
+pub use pointing::{MAX_POINTING, Pointer, Pointing, Spot};
 pub use rules::{Call, Error, Identity, MAX_KEY_PACKAGE, MAX_MESSAGE, read_key_package};
 pub use whisper::{Listening, Offer, Whispering};

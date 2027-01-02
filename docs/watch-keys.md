@@ -26,7 +26,8 @@ call join it too when they open the share. Only the share is encrypted with its 
 
 It is a whisper group with other people in it. It uses the same library, cipher suite and
 rules: the sharer creates the group, is its first member, and is the only one who makes
-commits or sends anything.
+commits or sends media. A viewer whom the sharer lets [point](#pointing) sends the places of
+a dot, and nothing else.
 
 **The viewers list is the group's member list, and never what a server says.** Whoever can
 decrypt the picture is therefore on it.
@@ -228,6 +229,44 @@ We looked at two other ways. **Mixing the microphone into the sound of the share
 new key, but everyone in the call would hear the person twice. **The key of the call** would open
 every voice in it.
 
+## Pointing
+
+The person who shares can let one viewer show places on the picture with a dot
+([#1098](https://github.com/Sinoffate/null9/issues/1098)). It is only drawn. Nothing on the
+computer is pressed, moved or opened, and no message could ask for that.
+
+- **Messages are MLS application messages in the watch group.** So each one is encrypted for
+  those who watch, and signed by the device that sends it. The rules are in
+  `call-keys/src/pointing.rs`. There are only two kinds: the sharer says who may point, and that
+  viewer says where the dot is. Anything else, or of another length, is refused.
+- **Only the sharer decides.** Each app shows a dot only if it comes from the device that the
+  sharer named in this epoch. The server also passes on only the dots of that device, but nobody
+  relies on it.
+- **One viewer at a time, anew in each share.** It is off at first and never remembered. Only
+  someone in the viewers list can be chosen, whose app says that it can point.
+- **Nothing is sent until the viewer presses "Start pointing",** and then only places inside the
+  picture, at most 20 in a second. All places have the same length.
+- **Permission holds for one epoch.** After each change of the group the sharer says it again,
+  and every 5 seconds besides. A viewer who has not heard it for 15 seconds stops, so a server
+  that keeps back the end of it gains nothing for longer. While a change is under way
+  nobody can say anything, which is a moment in which the dot stands still.
+- **One press ends it.** The sharer's app shows nothing more at once, and tells the server, which
+  stops passing dots on. The others hear it encrypted, at the latest with the next epoch. It also
+  ends with the share, when the viewer leaves or is taken out, and when the sharer's app has to
+  start a new group.
+- **The viewer can give it back.** The sharer's app then tells everyone that nobody points.
+- **While the picture is covered,** nobody can point, from the moment the person asks for the pause
+  card until they take it away. The same holds while an app from their list covers the screen, or that check failed. The choice stays, and the viewer can go on afterwards.
+- **The dot goes away by itself** 3 seconds after it last moved.
+
+**Where the sharer sees it.** On Windows 10 version 2004 or newer, the dot lies on the real
+screen, in a window that lets every click through and that Windows leaves out of anything that
+records the screen. So viewers don't see it twice. Older versions of Windows can't leave it out, and under
+Wayland no app can place such a window. There, under X11, and whenever that window can't be seen, it is in the
+preview of the person's own share, which opens for it. While the picture is
+[enlarged](../app/share_part/README.md#the-zoom), the app doesn't know which part of the screen viewers see, so the dot is
+only in the preview then. A preview of the whole screen with a frame shows no dot meanwhile.
+
 ## The connection
 
 Someone who is not in the call connects to the channel's room as
@@ -249,6 +288,10 @@ Someone who is not in the call connects to the channel's room as
   suffers. They come back one by one. The one that the person made large is the last to
   pause. The first one of their own call never does, because it shares the connection of the
   voice, but others in that call do. A paused one keeps its place in the group.
+- Someone who wants only the sound keeps their place in the group and its keys. Their app
+  unsubscribes from the picture, so the media server stops sending it, and forgets the key of
+  the picture until they want it back. Such a share doesn't pause for the voice of a call: the
+  sound alone is too little to help it.
 - Without a call there is no voice to go by. Then the app looks at how many packets of the
   pictures get lost, and pauses in the same way. One picture always stays.
 - A picture that is nowhere on the screen for 5 seconds is not sent to that viewer until it is
@@ -366,6 +409,9 @@ H.265 at once.
 | Server | `watch_everyone_ready` | To the sharer: everyone who watched before is ready |
 | Sharer | `watch_sending` | The picture uses the new key. The server passes it to the new viewers |
 | Anyone in it | `watch_leave`, `watch_resume` | As for whispers |
+| Sharer | `watch_let_point` | Only this viewer may point, or nobody, with the encrypted word for the others |
+| Viewer | `watch_point` | Where the dot is, encrypted |
+| Server | `watch_pointing` | One of these two, passed on |
 
 - `presence` gains the ids of the watch groups of each person who shares, so that an app
   knows what to ask for. It says nothing about who watches.
@@ -381,6 +427,8 @@ H.265 at once.
 - **A changed app that watches** can also get the encrypted packets of the voices from the
   media server. It has no key for them. It can see who is talking and how loudly, because
   LiveKit tells everyone in a room. Our app neither asks for this nor shows it.
+- **Whoever runs the server** can also see who may point, and when they do. It can hold a dot
+  back, but not read, move or make one.
 - **People in the call who don't open the share** don't see who watches it.
 - **The media server** sees which of the open shares stand on a viewer's screen right now,
   because it sends only those.
@@ -391,6 +439,8 @@ H.265 at once.
   Null9 server writes none of it down.
 - **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
   they talk, as for a voice in a call.
+- **The media server** sees who has closed the picture and only listens. The app of the person who
+  shares isn't told.
 - **A viewer** can record the picture or pass it on.
 - **Withheld removals, replays and faking by a viewer who also controls the media server**
   work as described in call keys. Someone who was not really removed stays on the list.
@@ -430,6 +480,10 @@ With real media, and with a changed server for the first four:
 15. An app from before shows nobody new and no problem while that voice is on.
 16. The media connection of a viewer is rebuilt, in the call and outside it. The picture comes
     back each time.
+17. A viewer closes the picture and opens it again, in the call and outside it. No picture arrives
+    meanwhile, the sound has no gap, the picture is back within 2 seconds, and the list stays.
+18. Of three people who watch or share, one may point. Only their dot appears, for both others, and
+    none while the picture is covered or after it ended. The time until it appears is measured.
 
 ### What was measured
 
@@ -447,6 +501,11 @@ every app, with a 1080p screen, on 27 December 2026. Each line is one run.
 - There was one key frame for each time that someone came, and none when they left.
 - Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
   opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
+
+Pointing was measured with `integration_test/watch_agreement_test.dart` on 2 January 2027, with both
+servers and all apps on one Linux computer. In two times 40 places, a dot reached the sharer and another
+viewer after 3 ms in the middle and 5 ms at most. An app sends a place every 50 ms at most, and
+the way through the internet comes on top.
 
 The voice of the sharer was measured with `integration_test/viewer_voice_test.dart` on Linux on
 28 December 2026, with a tone in the microphone and two others in the shared program. The

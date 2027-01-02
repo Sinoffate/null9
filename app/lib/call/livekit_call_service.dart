@@ -135,6 +135,9 @@ class LiveKitCallService implements CallService {
       });
       state.addListener(tellPhone);
       viewerVoice.state.addListener(tellPhone);
+      this.watching.state.addListener(
+        () => PhoneCall.tellListening(this.watching.state.value.isListening),
+      );
     }
     // It can also start behind a dark screen, or beside the clock.
     _onLifecycle(WidgetsBinding.instance.lifecycleState);
@@ -1808,7 +1811,8 @@ class LiveKitCallService implements CallService {
       throw const CallException('You are streaming already. Stop that first.');
     }
     _isShareHeld = false;
-    _cover = null;
+    watching.sharedPlace = placeOf(source);
+    _setCover(null);
     _shareFrameRate = frameRate;
     _shareWidth = width;
     _shareHeight = height;
@@ -2031,10 +2035,20 @@ class LiveKitCallService implements CallService {
         : separate.isStream || separate.height == null) {
       return;
     }
-    _cover = cover;
+    _setCover(cover);
     separate?.cover(cover);
     _refresh();
   }
+
+  void _setCover(Cover? cover) {
+    _cover = cover;
+    _restPointing();
+  }
+
+  /// Nobody points at a picture that viewers don't see.
+  void _restPointing() => watching.restPointing(
+    rests: _cover != null || (_separateShare?.check.isHiding ?? false),
+  );
 
   @override
   void zoom({required bool isOn}) {
@@ -2147,7 +2161,7 @@ class LiveKitCallService implements CallService {
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return false;
-    _cover = null;
+    _setCover(null);
     _shareNotice = null;
     _streamHadSound = _maySendShareSound;
     try {
@@ -3054,6 +3068,10 @@ class LiveKitCallService implements CallService {
     cameras.refresh();
     final room = _room;
     if (room == null) return;
+    if (_separateShare case final share?) {
+      watching.dotArea = share.area;
+      _restPointing();
+    }
     // Opening or closing the microphone can change it.
     if (_sound.isForMusic) unawaited(_applyBitrate());
     final keys = _keys;

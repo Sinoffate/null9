@@ -95,6 +95,9 @@ class ScreenCheck {
   bool get isOpen => _kind == 1;
   bool get isFailed => _kind == 3;
 
+  /// Whether nothing of the screen goes out because of it.
+  bool get isHiding => isOpen || isFailed;
+
   @override
   bool operator ==(Object other) =>
       other is ScreenCheck && other._kind == _kind && other.app == app;

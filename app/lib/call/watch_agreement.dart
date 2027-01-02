@@ -11,6 +11,7 @@ import 'keys/terminals.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
 import 'picture_sizes.dart';
+import 'pointing.dart';
 import 'share_support.dart';
 
 /// What the app can say about a device that shares or watches.
@@ -33,6 +34,9 @@ enum WatchTrust {
 
 /// What watching needs from the rest of the app.
 abstract interface class WatchHost {
+  /// The name of our own device.
+  String? get identity;
+
   /// The key of this Null9 server, while we are in the group of a call there. Null
   /// without a call, or while we have no keys for it.
   List<int>? get serverKey;
@@ -198,6 +202,12 @@ const _tryAgainAfter = Duration(seconds: 5);
 /// The server lets go of a device that has not come back by then.
 const _resumeWithin = Duration(seconds: 30);
 
+/// The sharer says this often who may point, because a message can get lost.
+const _sayPointerEvery = Duration(seconds: 5);
+
+/// So a viewer who hears nothing for this long may not point any more.
+const _pointerLasts = Duration(seconds: 15);
+
 /// A stream that this device started. Its share needs no call.
 typedef StreamPlace = ({
   /// The id of the message that its chat hangs from.
@@ -288,6 +298,30 @@ class SharedWatch {
           format,
     };
   }
+
+  /// The devices whose app can point.
+  final _canPoint = <String>{};
+
+  /// The only viewer who may point at the picture now.
+  WatchDevice? get pointer => _pointer;
+  WatchDevice? _pointer;
+
+  /// Who stopped watching while they might point. It doesn't come back by itself.
+  WatchDevice? get lostPointer => _lostPointer;
+  WatchDevice? _lostPointer;
+
+  /// Where they point.
+  final dot = DotOnShare();
+
+  /// Nobody can point while the picture is covered.
+  bool _pointingRests = false;
+
+  /// Someone may have to hear that they can't point any more.
+  bool _hasPointed = false;
+
+  /// The group is about to change, and nobody can say anything in it until then.
+  bool _isChanging = false;
+  Timer? _saying;
 
   /// What the person said about a device and its key.
   final _answers = <(String, String), bool>{};
@@ -381,10 +415,77 @@ class SharedWatch {
       _offers.remove(identity);
       _keys?.withdraw(device: identity);
     }
+    if (_pointer?.userId == userId) letPoint(null);
     _checkViewers();
     // Sending stops before the server hears of it.
     _all._onChanged();
     _tell('watch_take_out', {'user_id': userId});
+  }
+
+  bool canPoint(String identity) => _canPoint.contains(identity);
+
+  /// Lets this viewer point at the picture, and nobody else. Null for nobody at all.
+  void letPoint(String? identity) {
+    if (_end != null) return;
+    _lostPointer = null;
+    _pointer = _viewers
+        .where(
+          (one) =>
+              one.identity == identity &&
+              canPoint(one.identity) &&
+              !_takenOut.contains(one.userId),
+        )
+        .firstOrNull;
+    dot.clear();
+    _sayPointer();
+    _all._onChanged();
+  }
+
+  /// Nobody can point while the picture is covered. Whoever may goes on after that.
+  void restPointing({required bool rests}) {
+    if (rests == _pointingRests) return;
+    _pointingRests = rests;
+    dot.clear();
+    if (_pointer != null) _sayPointer();
+  }
+
+  void _sayPointer() {
+    _saying?.cancel();
+    final keys = _keys;
+    if (keys == null || !_isStarted) return;
+    _hasPointed = true;
+    final who = _pointer?.identity;
+    Uint8List? message;
+    try {
+      message = keys.letPoint(who: who, rests: _pointingRests);
+    } on CallKeyError {
+      // The next commit brings it. Until then nobody may, neither here nor for the server.
+    }
+    _tell('watch_let_point', {
+      'device': message == null || _pointingRests ? null : who,
+      'message': message == null ? null : base64Encode(message),
+    });
+    if (who != null) _sayAgainLater();
+  }
+
+  void _sayAgainLater() => _saying = Timer(
+    _sayPointerEvery,
+    () => _isChanging ? _sayAgainLater() : _sayPointer(),
+  );
+
+  void _pointed(SpeakerGroup keys, Map<String, Object?> message) {
+    final HeardPointing heard;
+    try {
+      heard = keys.hear(message: message.bytes('message'));
+    } on CallKeyError {
+      return; // It came too late.
+    }
+    if (_pointer == null || !heard.isDot) return;
+    if (heard.spot case final spot?) {
+      dot.show(spot.dot);
+    } else {
+      letPoint(null);
+    }
   }
 
   /// The media library uses the key of [epoch] for the picture from now on.
@@ -447,7 +548,12 @@ class SharedWatch {
     _removal?.cancel();
     _removal = null;
     _resume?.cancel();
-    _isStarted = _isResuming = false;
+    _saying?.cancel();
+    dot.clear();
+    _lostPointer = _pointer ?? _lostPointer;
+    _pointer = null;
+    _canPoint.clear();
+    _isStarted = _isResuming = _isChanging = _hasPointed = false;
     _urgent = _told = null;
     _viewers = const [];
     _offers.clear();
@@ -544,6 +650,9 @@ class SharedWatch {
         _all._onChanged();
       case 'watch_resumed':
         _resume?.cancel();
+        if (_hasPointed) _sayPointer();
+      case 'watch_pointing':
+        _pointed(keys, message);
       case 'watch_offer':
         _offered(keys, message);
       case 'watch_offer_ended':
@@ -589,6 +698,9 @@ class SharedWatch {
     // offer after a lost connection, and then has to hear the answer again.
     _offers[identity] = _Offer(base64Encode(offer.deviceKey), offer.reference);
     _formats[identity] = ShareFormat.named(message['formats']);
+    message['points'] == true
+        ? _canPoint.add(identity)
+        : _canPoint.remove(identity);
     _judge();
     _all._onChanged();
   }
@@ -636,6 +748,7 @@ class SharedWatch {
       return;
     }
     _isResuming = false;
+    _isChanging = message.list('proposals').isNotEmpty;
     _urgent = message['taken_out'] == true ? epoch : null;
     _all._onChanged();
     if (message['commit_now'] != true) return;
@@ -660,7 +773,10 @@ class SharedWatch {
     final group = _group!.._use(keys.epoch());
     if (_urgent == epoch) group._everyoneHas(keys.epoch());
     _urgent = null;
+    _isChanging = false;
     _checkViewers();
+    // It holds for one epoch only.
+    if (_hasPointed) _sayPointer();
     _offers.removeWhere(
       (identity, offer) =>
           offer.isLetIn &&
@@ -678,6 +794,19 @@ class SharedWatch {
       for (final member in _keys?.members().skip(1) ?? const <CallMember>[])
         _all._describe(member.identity, base64Encode(member.deviceKey)),
     ];
+    if (_pointer case final pointer?) {
+      _pointer = _viewers
+          .where(
+            (one) =>
+                one.identity == pointer.identity &&
+                one.deviceKey == pointer.deviceKey,
+          )
+          .firstOrNull;
+      if (_pointer == null) {
+        _lostPointer = pointer;
+        dot.clear();
+      }
+    }
     if (_viewers.any(_mustGo)) {
       // So the server can't keep them in.
       _removal ??= Timer(_removeWithin, _startAgain);
@@ -716,6 +845,10 @@ class SharedWatch {
     final id = _group?.groupId;
     if (id != null) _all._tell(id, type, more);
   }
+}
+
+extension on PointerSpot {
+  PointedDot get dot => PointedDot(x, y, isPressed: pressed);
 }
 
 class _Offer {
@@ -841,6 +974,10 @@ class Watch {
   /// Whether we hear the sharer in a call, so that their voice must not come in twice.
   bool isHeardInCall = false;
 
+  /// Whether the person wants only the sound, so that the picture must not come in. Nobody
+  /// else is told.
+  bool isPictureClosed = false;
+
   /// How large its picture stands on the screen, in its pixels. Null while it is nowhere,
   /// and before it first came.
   Size? shownSize;
@@ -861,6 +998,38 @@ class Watch {
       _sharer?.trust == WatchTrust.warned &&
       !_accepted.contains(_sharer?.deviceKey);
 
+  /// Who may point at the picture now.
+  WatchDevice? get pointer =>
+      _viewers.where((one) => one.identity == _pointer).firstOrNull;
+  String? _pointer;
+  bool _pointingRests = false;
+
+  /// What we can do with pointing.
+  PointingTurn get turn => switch (_turn) {
+    PointingTurn.on when _pointingRests => PointingTurn.resting,
+    // There is no picture to start on.
+    PointingTurn.offered when _pointingRests => PointingTurn.none,
+    _ => _turn,
+  };
+  PointingTurn _turn = PointingTurn.none;
+
+  /// Where they point, or we do.
+  final dot = DotOnShare();
+
+  /// How long the line about the end of our pointing stays.
+  static const _saysEndFor = Duration(seconds: 10);
+
+  /// How often we say where our dot is, at most. The server lets no more through.
+  static const _pointEvery = Duration(milliseconds: 50);
+
+  /// We gave the pointing back, and the sharer has not said yet that they know.
+  bool _isGivenBack = false;
+  Timer? _givingBack;
+  Timer? _pointerEnds;
+  Timer? _turnEnds;
+  Timer? _pacing;
+  PointedDot? _next;
+
   bool _wasIn = false;
 
   /// The group was lost, and we don't know yet where to go on.
@@ -879,6 +1048,106 @@ class Watch {
   void accept() {
     if (_sharer case final sharer?) _accepted.add(sharer.deviceKey);
     _all._onChanged();
+  }
+
+  /// From now on, [point] sends something.
+  void startPointing() {
+    if (_turn != PointingTurn.offered) return;
+    _turn = PointingTurn.on;
+    _all._onChanged();
+  }
+
+  /// Gives the pointing back, or puts away the line about its end.
+  void stopPointing() {
+    final mayPoint = _turn == PointingTurn.on || _turn == PointingTurn.offered;
+    _turnEnds?.cancel();
+    _turn = PointingTurn.none;
+    if (mayPoint) {
+      dot.clear();
+      _pointer = _next = null;
+      _isGivenBack = true;
+      _giveBack();
+    }
+    _all._onChanged();
+  }
+
+  /// Our mouse is here. Does nothing unless we may point and have started.
+  void point(PointedDot spot) {
+    if (turn != PointingTurn.on || _keys == null) return;
+    dot.show(spot);
+    final isPressed = spot.isPressed || (_next?.isPressed ?? false);
+    _next = PointedDot(spot.x, spot.y, isPressed: isPressed);
+    if (!(_pacing?.isActive ?? false)) _sendNext();
+  }
+
+  void _sendNext() {
+    final next = _next;
+    if (next == null) return;
+    _next = null;
+    _pacing = Timer(_pointEvery, _sendNext);
+    _sendPoint(PointerSpot(x: next.x, y: next.y, pressed: next.isPressed));
+  }
+
+  bool _sendPoint(PointerSpot? spot) {
+    final Uint8List message;
+    try {
+      message = _keys!.point(spot: spot);
+    } on CallKeyError {
+      return false; // The sharer has not said it again yet for a new epoch.
+    }
+    _all._tell(_groupId, 'watch_point', {'message': base64Encode(message)});
+    return true;
+  }
+
+  void _giveBack() {
+    if (_keys == null || (_givingBack?.isActive ?? false)) return;
+    // The sharer may still say the old thing for a moment.
+    if (_sendPoint(null)) _givingBack = Timer(_pointerLasts ~/ 5, () {});
+  }
+
+  void _pointed(ListenerGroup keys, Map<String, Object?> message) {
+    final HeardPointing heard;
+    try {
+      heard = keys.hear(message: message.bytes('message'));
+    } on CallKeyError {
+      return; // It came too late.
+    }
+    if (!heard.isDot) return _mayPoint(heard.who, rests: heard.rests);
+    // The keys still allow it until the next epoch, when the sharer was not heard for long.
+    if (_pointer == null || _pointingRests) return;
+    if (heard.spot case final spot?) {
+      dot.show(spot.dot);
+    } else {
+      dot.clear();
+    }
+  }
+
+  void _mayPoint(String? who, {bool rests = false}) {
+    _pointerEnds?.cancel();
+    if (who != null) _pointerEnds = Timer(_pointerLasts, () => _mayPoint(null));
+    final before = (_pointer, _pointingRests, _turn);
+    final isMe = who != null && who == _all._host.identity;
+    if (isMe && _isGivenBack) return _giveBack();
+    _isGivenBack = false;
+    if (who != _pointer || rests) {
+      dot.clear();
+      _next = null;
+    }
+    _pointer = who;
+    _pointingRests = rests;
+    final mightPoint =
+        _turn == PointingTurn.on || _turn == PointingTurn.offered;
+    if (isMe && !mightPoint) {
+      _turnEnds?.cancel();
+      _turn = PointingTurn.offered;
+    } else if (!isMe && mightPoint) {
+      _turn = who == null ? PointingTurn.ended : PointingTurn.passedOn;
+      _turnEnds = Timer(_saysEndFor, () {
+        _turn = PointingTurn.none;
+        _all._onChanged();
+      });
+    }
+    if (before != (_pointer, _pointingRests, _turn)) _all._onChanged();
   }
 
   /// Opens a message of a terminal. Null while nothing of it may be shown. The library checks
@@ -933,15 +1202,28 @@ class Watch {
     final formats = _askedFor = _all._host.playableFormats.difference(_stopped);
     _all._tell(_groupId, 'watch_ask', {
       'key_package': base64Encode(package),
+      if (!_all._isForTerminals) 'points': true,
       if (formats.isNotEmpty)
         'formats': [for (final format in formats) format.name],
     });
   }
 
   void _drop() {
-    for (final timer in [_again, _receives, _resume]) {
+    for (final timer in [
+      _again,
+      _receives,
+      _resume,
+      _givingBack,
+      _pointerEnds,
+      _turnEnds,
+      _pacing,
+    ]) {
       timer?.cancel();
     }
+    dot.clear();
+    _pointer = _next = null;
+    _pointingRests = _isGivenBack = false;
+    _turn = PointingTurn.none;
     _isLooking = _hasPicture = false;
     _sharer = null;
     _viewers = const [];
@@ -1029,6 +1311,8 @@ class Watch {
         _all._onChanged();
       case 'watch_resumed':
         _resume?.cancel();
+      case 'watch_pointing':
+        if (_keys case final keys?) _pointed(keys, message);
       case 'watch_ended':
         switch (message['reason']) {
           case 'gone':

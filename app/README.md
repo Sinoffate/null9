@@ -67,6 +67,8 @@ computer.
 - `BackgroundService.kt` keeps running during a share, with the notification that Android
   wants. It holds the microphone too, or the person would go silent as soon as they opened
   the app that they want to show.
+- The same service keeps the sound of a stream going while its picture is closed, also with the
+  screen off. Its notification then has a button that stops the sound.
 - The share ends when the screen turns off. Newer versions of Android do that by themselves,
   and on older ones the app does, so that nobody shares from a pocket.
 - The sound of other apps is not shared. Android needs a second recorder for that, and lets
@@ -582,7 +584,7 @@ with `null9-server create-admin ann` first.
 - `key_agreement_test.dart` only agrees on call keys, and needs no media server.
 - `watch_agreement_test.dart` agrees on the keys of shares, for people in the call and outside
   it. It needs the media server of `private_call_test.dart`, but no sound. All of it signs up
-  18 people, and a Null9 server allows 20 at once and then one a minute.
+  21 people, and a Null9 server allows 20 at once and then one a minute, so one test waits.
 - `allowed_codecs_test.dart` checks that the media library offers and accepts only what calls
   encrypt. It needs no server.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,

@@ -137,6 +137,10 @@ without the switch "Try what comes after 0.5.0", which
   whole screen and a window of one of them is open on it, viewers see the pause card. Your picture comes back about a second after it is
   gone, and a sign on your screen tells you meanwhile. It can't hide everything, such as your mail in a browser, and the
   settings say what. To be sure, share a single window.
+- **Let a friend point at your screen.** While you share, open the list of viewers and press "Let them point" beside
+  one of them. Their mouse or finger then shows as a dot with their name, and everyone who watches sees it. It only
+  points: nothing on your computer is pressed or moved. On Windows the dot also lies on your real screen. Elsewhere you
+  see it in the preview of your share. "End it" stops it at once, and each new share starts without it.
 - **How your stream went.** After a stream, a line in the call panel leads to a page with its length, how many
   watched, and when your connection or your computer was too slow. It names no viewers, and only you can see it. The last
   ten stay on your device until you delete them or sign out. Streams from OBS have no
@@ -153,6 +157,10 @@ without the switch "Try what comes after 0.5.0", which
   also if that is early. Others see that you want to watch.
 - **Streamer mode holds this back too.** You can turn it on there, and it then never says who it is.
 - Hearing of streams and planning them need an update of the server.
+- **Only the sound.** Close the picture of a stream or a shared screen and go on listening, with the
+  new button beside the volume. It saves data, and "Show the picture" brings it back. You stay one of the
+  viewers, and nobody is told. On a phone the sound goes on with the screen off, and its notification
+  has a button that stops it.
 - **Reactions on streams.** Press the new button at a stream that you watch and pick an emoji, also one of the server's
   own. It floats up over the picture for everyone who watches. Whoever streams sees it in the panel of
   their stream and over their preview. You can turn reactions off for yourself. The person who runs

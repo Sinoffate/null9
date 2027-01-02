@@ -73,6 +73,8 @@ class TerminalPerson implements TerminalHost {
 
   final TestPerson server;
   final String me;
+  @override
+  String? get identity => null;
   late final CallDevice device = CallDevice(identity: me);
   late final Terminals terminals = Terminals(
     this,

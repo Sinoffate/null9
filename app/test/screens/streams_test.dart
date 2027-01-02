@@ -188,20 +188,24 @@ void main() {
   Future<void> openList(WidgetTester tester) =>
       tapOn(tester, find.text('Streams').first);
 
-  WatchedShare share({WatchPhase phase = WatchPhase.watching, WatchEnd? end}) =>
-      WatchedShare(
-        id: 1,
-        channelId: 'workshop',
-        userId: 'mako',
-        streamId: 'hills',
-        name: 'Mako',
-        phase: phase,
-        end: end,
-        sharer: _device('mako'),
-        viewers: [_device('dax'), _device('ann')],
-        hasPicture: phase == WatchPhase.watching,
-        isPaused: false,
-      );
+  WatchedShare share({
+    WatchPhase phase = WatchPhase.watching,
+    WatchEnd? end,
+    bool isPictureClosed = false,
+  }) => WatchedShare(
+    id: 1,
+    channelId: 'workshop',
+    userId: 'mako',
+    streamId: 'hills',
+    name: 'Mako',
+    phase: phase,
+    end: end,
+    sharer: _device('mako'),
+    viewers: [_device('dax'), _device('ann')],
+    hasPicture: phase == WatchPhase.watching && !isPictureClosed,
+    hasSound: isPictureClosed,
+    isPictureClosed: isPictureClosed,
+  );
 
   Future<void> show(
     WidgetTester tester,
@@ -276,6 +280,42 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final size in const [_phone, _desktop]) {
+    testWidgets('only the sound leaves the chat at $size', (tester) async {
+      api.posted.addAll([
+        stream('hills', 102),
+        reply('r1', 103, 'hills', 'Nice corner'),
+      ]);
+      await open(tester, size: size);
+      await present(tester, ['hills']);
+      await openList(tester);
+      await tapOn(tester, button('Watch'));
+      await show(tester, [share()]);
+      final before = tester.getTopLeft(find.byType(StreamSide));
+      await show(tester, [share(isPictureClosed: true)]);
+      expect(find.text('Only the sound'), findsOneWidget);
+      expect(find.text('Nice corner'), findsOneWidget);
+      if (size == _phone) {
+        // The chat has the room of the picture.
+        expect(
+          tester.getTopLeft(find.byType(StreamSide)).dy,
+          lessThan(before.dy - 50),
+        );
+      }
+      await tapOn(tester, button('Show the picture').first);
+      expect(calls.watching.asked.last, 'open picture 1');
+      // The end takes the whole place again.
+      await show(tester, [
+        share(
+          phase: WatchPhase.ended,
+          end: WatchEnd.stopped,
+          isPictureClosed: true,
+        ),
+      ]);
+      expect(find.text('Only the sound'), findsNothing);
+    });
+  }
 
   _testDesktop('several at once, with the chat of the large one', (
     tester,
@@ -896,6 +936,8 @@ void main() {
       await tester.pumpAndSettle();
       await tapOn(tester, button('Watch'));
       await show(tester, [share()]);
+      await show(tester, [share(isPictureClosed: true)]);
+      expect(find.text('Only the sound'), findsOneWidget);
     });
   }
 }

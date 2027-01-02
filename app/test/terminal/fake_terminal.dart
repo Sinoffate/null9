@@ -176,6 +176,8 @@ class FakeTerminalSocket implements TerminalSocket {
 class FakeTerminalHost implements TerminalHost {
   @override
   String? callChannelId = 'here';
+  @override
+  String? get identity => null;
   final terminals = <String, List<String>>{};
   final inCall = <String, String>{};
   final sent = <Map<String, Object?>>[];

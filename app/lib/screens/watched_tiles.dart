@@ -3,11 +3,13 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/watching.dart';
+import '../pointing/pointing_notice.dart';
 import '../state/session.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show StreamView;
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import 'only_sound.dart';
 import 'parts.dart';
 import '../state/streams.dart' show streamTitle;
 import 'watched_share_source.dart';
@@ -74,7 +76,12 @@ class WatchedTiles extends StatelessWidget {
     final isPhone = onBack != null;
     final here = <WatchedShare>[];
     final elsewhere = <(WatchedShare, WatchedShareSource)>[];
+    final onlySound = [
+      for (final share in shares)
+        if (share.isOnlySound) share,
+    ];
     for (final share in shares) {
+      if (share.isOnlySound) continue;
       final source = WatchedShareSource(session, share);
       if (windows?.isOpen(source) ?? false) {
         elsewhere.add((share, source));
@@ -145,6 +152,12 @@ class WatchedTiles extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      for (final share in onlySound)
+        Padding(
+          key: ValueKey(share.id),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: OnlySoundLine(session: session, share: share),
         ),
     ];
     const inset = EdgeInsets.fromLTRB(16, 0, 16, 16);
@@ -281,12 +294,16 @@ class _Tile extends StatelessWidget {
             ),
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: _Frame(
-              child: StreamPicture(
-                source: WatchedShareSource(session, share),
-                hasHeading: false,
-                child: _pressable(
-                  WatchedPicture(session: session, share: share),
+            child: WithPointing(
+              watching: session.calls.watching,
+              share: share,
+              child: _Frame(
+                child: StreamPicture(
+                  source: WatchedShareSource(session, share),
+                  hasHeading: false,
+                  child: _pressable(
+                    WatchedPicture(session: session, share: share),
+                  ),
                 ),
               ),
             ),

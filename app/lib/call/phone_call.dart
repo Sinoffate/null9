@@ -23,6 +23,7 @@ enum PhoneCall {
 
   static const _channel = MethodChannel('null9/background');
   static var _told = none;
+  static var _toldOfListening = false;
 
   /// Keeps the sound of a call and the microphone while other apps are in front or the
   /// screen is off, and shows a notification meanwhile. The other half is
@@ -35,6 +36,17 @@ enum PhoneCall {
         .ignore();
   }
 
+  /// The same for the sound of a share whose picture is closed, in a call or not. "Stop" in
+  /// that notification comes back through `Phone.listen`.
+  static void tellListening(bool isListening) {
+    if (isListening == _toldOfListening) return;
+    _toldOfListening = isListening;
+    _channel.invokeMethod<void>('listening', isListening).ignore();
+  }
+
   @visibleForTesting
-  static void forget() => _told = none;
+  static void forget() {
+    _told = none;
+    _toldOfListening = false;
+  }
 }

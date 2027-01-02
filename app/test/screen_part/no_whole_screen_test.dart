@@ -11,6 +11,10 @@ class _Watching extends Fake implements WatchingShares {
   bool get isSharing => false;
   @override
   Future<void> prepare() async {}
+  @override
+  set sharedPlace(Object? place) {}
+  @override
+  void restPointing({required bool rests}) {}
 }
 
 class _Server extends Fake implements StreamServer {

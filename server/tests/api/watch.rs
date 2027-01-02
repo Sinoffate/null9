@@ -542,3 +542,33 @@ async fn moving_someone_leaves_what_they_watch_alone(db: PgPool) {
     s.ann.post(&path, json!({ "channel_id": made["id"] })).await.ok(409);
     s.assert_stays(&[&anns, &bobs]).await;
 }
+
+#[sqlx::test]
+async fn a_dot_reaches_everyone_who_watches(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    s.viewer.ask(&s.sharer.group).await;
+    let offer = s.sharer.hear_of("watch_offer").await;
+    assert_eq!(offer["points"], json!(false), "an app from before can't point");
+    s.viewer.say("watch_leave", json!({})).await;
+    s.sharer.hear_of("watch_offer_ended").await;
+    s.watch().await;
+
+    // To this server, it is only bytes.
+    let (may, dot) = (base64([1, 2, 3]), base64([4, 5, 6]));
+    let bob = s.viewer.app.name.clone();
+    s.sharer.say("watch_let_point", json!({ "device": bob, "message": may })).await;
+    assert_eq!(s.viewer.hear_of("watch_pointing").await["message"], may);
+    s.viewer.say("watch_point", json!({ "message": dot })).await;
+    assert_eq!(s.sharer.hear_of("watch_pointing").await["message"], dot);
+
+    s.sharer.say("watch_let_point", json!({})).await;
+    s.sharer.say("watch_let_point", json!({ "device": "someone else" })).await;
+    let refused = s.sharer.hear_of("watch_refused").await;
+    assert_eq!((&refused["about"], &refused["code"]), (&json!("watch_let_point"), &json!("stale")));
+    s.viewer.say("watch_point", json!({ "message": dot })).await;
+    s.viewer.say("watch_let_point", json!({ "device": bob, "message": may })).await;
+    assert_eq!(s.viewer.hear_of("watch_refused").await["about"], "watch_let_point");
+    s.sharer.say("watch_let_point", json!({ "device": "someone else" })).await;
+    // So the last dot went nowhere.
+    s.sharer.hear_of("watch_refused").await;
+}

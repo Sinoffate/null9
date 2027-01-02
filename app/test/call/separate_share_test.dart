@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cover.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/pointing.dart';
 import 'package:null9/call/screen_part.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
@@ -278,6 +280,7 @@ void main() {
         expect(said().indexOf('area'), lessThan(said().indexOf('connect')));
         expect(share.framing, Framing.part);
         expect(share.size, part.size);
+        expect(share.area, const Rect.fromLTRB(0, 0, 0.5, 1));
       });
     });
 
@@ -318,6 +321,7 @@ void main() {
         expect(changes, greaterThan(before));
         expect(share.framing, Framing.lost);
         expect(share.look!.size.value, (width: 1280, height: 1024));
+        expect(share.area, isNull);
         resize(time, 1920, 1440);
         expect(share.framing, Framing.lost);
         share.cover(cover);
@@ -367,9 +371,11 @@ void main() {
         time.flushMicrotasks();
         expect(program.commands.last, {'zoom': true});
         expect(share.zooming, Zooming.on);
+        expect(share.area, isNull);
         share.zoom(isOn: false);
         time.flushMicrotasks();
         expect(share.zooming, Zooming.off);
+        expect(share.area, PointedDot.everything);
         expect(program.commands.where((command) => nameOf(command) == 'zoom'), [
           {'zoom': true},
           {'zoom': false},

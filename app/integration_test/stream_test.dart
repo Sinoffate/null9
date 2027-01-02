@@ -157,6 +157,7 @@ void main() {
         final viewer = await person();
         final made = await stream(sharer);
         await watch(viewer, sharer, made);
+        await viewer.pointsFor(sharer);
         sharer.service.streaming.cover(
           const Cover(color: CoverColor(200, 30, 90)),
         );
@@ -169,6 +170,7 @@ void main() {
           'viewers are told',
           () => viewer.watched.isPausedBySharer == !withSharePart,
         );
+        expect(await viewer.dotArrives(sharer), isFalse);
         // Voice comes and goes, and changes nothing about it.
         await join(sharer);
         expect(stateOf(sharer).covering.isDone, isTrue);
@@ -180,6 +182,7 @@ void main() {
         await until('it is back', () => !viewer.watched.isPausedBySharer);
         await viewer.sees(sharer);
         expect(stateOf(sharer).covering, Covering.off);
+        expect(await viewer.dotArrives(sharer), isTrue);
       },
       skip: withSharePart && sharePart == null,
     );

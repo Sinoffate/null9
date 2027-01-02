@@ -88,6 +88,27 @@ until the owner asked for 15 on 2027-01-01.
 - When the voice of the call suffers, pictures pause one after another, and the large one is
   the last. The rules are in [watch keys](../watch-keys.md#the-connection).
 
+## Only the sound
+
+Built for after 0.5.0 ([#1100](https://github.com/Sinoffate/null9/issues/1100)).
+
+- "Only the sound" stands beside the volume while a share has sound, also in full screen and in a
+  window of its own, which then close. Its sign is a picture with a line through it, because
+  "Deafen" has the headphones. A small picture beside a large one has no room for it.
+- The picture closes, and the sound of the share and the voice of the person who shares go on.
+- A line takes the place of the picture, with the name, the volume, "Show the picture" and
+  "Stop". The viewers or the chat get the room. With several shares, each that is only heard
+  has its own line above the others.
+- The person stays on the list of viewers, and nobody is told that the picture is closed.
+- Only "Show the picture" opens it again. Until it is there, the page says "Opening the
+  picture", and "Only the sound" goes back.
+- If the sound ends, the line says "No sound right now" and stays.
+- While the person reads something else, the panel says "Listening to Mako's screen", with the
+  volume and "Show the picture".
+- On a phone the sound goes on with the screen off or in another app. A notification says so
+  without a name, and its "Stop" ends it. In a call, the notification of the call says it, and
+  "Stop the stream's sound" there leaves the call alone. Closing Null9 ends the sound.
+
 ## Waiting, and when it does not work
 
 ![Waiting for the picture](desktop-watch-waiting.png)

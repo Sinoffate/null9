@@ -7,6 +7,7 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/terminals.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/pointing.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
@@ -85,6 +86,21 @@ class _Sharer extends Fake implements SpeakerGroup {
     return CommitResult.newEpoch;
   }
 
+  /// Who was let point, and whether it rests.
+  final said = <(String?, bool)>[];
+  bool isChanging = false;
+  HeardPointing? hears;
+  @override
+  Uint8List letPoint({String? who, required bool rests}) {
+    if (isChanging) throw CallKeyError.unusable;
+    said.add((who, rests));
+    return Uint8List(6);
+  }
+
+  @override
+  HeardPointing hear({required List<int> message}) =>
+      hears ?? (throw CallKeyError.brokenRule);
+
   @override
   void stop() => isStopped = true;
 
@@ -128,6 +144,20 @@ class _Viewer extends Fake implements ListenerGroup {
     return result;
   }
 
+  final pointed = <PointerSpot?>[];
+  bool mayPoint = true;
+  HeardPointing? hears;
+  @override
+  Uint8List point({PointerSpot? spot}) {
+    if (!mayPoint) throw CallKeyError.brokenRule;
+    pointed.add(spot);
+    return Uint8List(7);
+  }
+
+  @override
+  HeardPointing hear({required List<int> message}) =>
+      hears ?? (throw CallKeyError.brokenRule);
+
   @override
   void stop() => isStopped = true;
   @override
@@ -136,6 +166,8 @@ class _Viewer extends Fake implements ListenerGroup {
 }
 
 class _Host implements WatchHost {
+  @override
+  String? identity = 'me:1';
   final sent = <Map<String, Object?>>[];
   final inCall = <String, String>{};
   final trusted = <(String, String), WatchTrust>{};
@@ -730,6 +762,334 @@ void main() {
     });
   });
 
+  const spot = PointerSpot(x: 0.25, y: 0.75, pressed: false);
+  const dot = HeardPointing(isDot: true, rests: false, spot: spot);
+
+  group('someone who lets others point', () {
+    late SharedWatch share;
+    String id() => share.group!.groupId;
+    _Sharer keys() => groups.last;
+
+    void commit(Map<String, int> viewers) {
+      keys()
+        ..isChanging = false
+        ..next = [
+          for (final MapEntry(key: identity, value: key) in viewers.entries)
+            CallMember(
+              identity: identity,
+              deviceKey: Uint8List.fromList([key]),
+            ),
+        ];
+      receive(id(), 'watch_commit', {
+        'epoch': keys().now,
+        'commit': _bytes,
+        'proposals': <Object?>[],
+      });
+    }
+
+    void proposals() {
+      keys().isChanging = true;
+      receive(id(), 'watch_proposals', {
+        'epoch': keys().now,
+        'proposals': [_bytes],
+        'commit_now': false,
+      });
+    }
+
+    void hear(HeardPointing? heard) {
+      keys().hears = heard;
+      receive(id(), 'watch_pointing', {'message': _bytes});
+    }
+
+    List<Map<String, Object?>> told() => [
+      for (final one in host.sent)
+        if (one['type'] == 'watch_let_point') one,
+    ];
+
+    void start({bool points = true}) {
+      share = watching.share('here')!;
+      receive(id(), 'watch_started');
+      for (final (device, key) in [(_ben, 2), (_cleo, 3)]) {
+        receive(id(), 'watch_offer', {
+          'device': device,
+          'key_package': base64Encode([key, key]),
+          if (points) 'points': true,
+        });
+      }
+      commit({_ben: 2, _cleo: 3});
+      host.sent.clear();
+    }
+
+    testWatching('chooses one, and sees only what comes from the keys', (
+      tester,
+    ) async {
+      start();
+      // Nobody may at first, and nothing was said about it.
+      hear(dot);
+      expect(share.dot.value, isNull);
+      expect(keys().said, isEmpty);
+      share.letPoint(_ben);
+      expect(share.pointer!.identity, _ben);
+      expect(keys().said, [(_ben, false)]);
+      expect(told().single, {
+        'type': 'watch_let_point',
+        'group_id': id(),
+        'device': _ben,
+        'message': base64Encode(Uint8List(6)),
+      });
+      // The library refuses whoever may not.
+      hear(null);
+      expect(share.dot.value, isNull);
+      hear(dot);
+      expect((share.dot.value!.x, share.dot.value!.y), (0.25, 0.75));
+      await tester.pump(const Duration(milliseconds: 2999));
+      expect(share.dot.value, isNotNull);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(share.dot.value, isNull);
+
+      hear(dot);
+      share.letPoint(_cleo);
+      expect(share.dot.value, isNull);
+      expect(keys().said.last, (_cleo, false));
+      share.letPoint(null);
+      expect(keys().said.last, (null, false));
+      expect(told().last['device'], isNull);
+      hear(dot);
+      expect(share.dot.value, isNull);
+    });
+
+    testWatching('says it again in each epoch, and now and then', (
+      tester,
+    ) async {
+      start();
+      share.letPoint(_ben);
+      await tester.pump(const Duration(seconds: 5));
+      expect(keys().said, hasLength(2));
+      // Nothing can be said while the group changes.
+      proposals();
+      await tester.pump(const Duration(seconds: 10));
+      expect(keys().said, hasLength(2));
+      commit({_ben: 2});
+      expect(keys().said, hasLength(3));
+      expect(keys().said.last, (_ben, false));
+      // Ending it then reaches the server at once, and everyone else with the change.
+      proposals();
+      host.sent.clear();
+      share.letPoint(null);
+      expect(told().single['device'], isNull);
+      expect(told().single['message'], isNull);
+      commit({_ben: 2});
+      expect(keys().said.last, (null, false));
+      // After a lost connection too.
+      final count = keys().said.length;
+      watching.reconnected();
+      receive(id(), 'watch_resumed');
+      expect(keys().said, hasLength(count + 1));
+    });
+
+    testWatching('has nobody point while the picture is covered', (_) async {
+      start();
+      share.letPoint(_ben);
+      hear(dot);
+      share.restPointing(rests: true);
+      expect(share.dot.value, isNull);
+      expect(keys().said.last, (_ben, true));
+      // The server lets nothing through either.
+      expect(told().last['device'], isNull);
+      commit({_ben: 2});
+      expect(keys().said.last, (_ben, true));
+      share.restPointing(rests: false);
+      expect(keys().said.last, (_ben, false));
+      expect(told().last['device'], _ben);
+    });
+
+    testWatching('hears when they give it back, leave or are taken out', (
+      _,
+    ) async {
+      start();
+      share.letPoint(_ben);
+      hear(const HeardPointing(isDot: true, rests: false));
+      expect(share.pointer, isNull);
+      expect(share.lostPointer, isNull);
+      expect(keys().said.last, (null, false));
+
+      share.letPoint(_cleo);
+      commit({_ben: 2});
+      expect(share.pointer, isNull);
+      expect(share.lostPointer!.identity, _cleo);
+      // It doesn't come back with them.
+      commit({_ben: 2, _cleo: 3});
+      expect(share.pointer, isNull);
+      // The same device with another key is not the one that was chosen.
+      share.letPoint(_ben);
+      expect(share.lostPointer, isNull);
+      commit({_ben: 9, _cleo: 3});
+      expect(share.pointer, isNull);
+
+      share.letPoint(_cleo);
+      share.takeOut('cleo');
+      expect(share.pointer, isNull);
+      expect(share.lostPointer, isNull);
+      expect(told().last['device'], isNull);
+      share.letPoint(_cleo);
+      expect(share.pointer, isNull);
+    });
+
+    testWatching('can not choose an app that is too old', (_) async {
+      start(points: false);
+      expect(share.canPoint(_ben), isFalse);
+      share.letPoint(_ben);
+      expect(share.pointer, isNull);
+    });
+
+    testWatching('chooses anew in each share', (_) async {
+      start();
+      share.letPoint(_ben);
+      share.stop();
+      expect(share.pointer, isNull);
+      start();
+      expect(share.pointer, isNull);
+      expect(keys().said, isEmpty);
+    });
+  });
+
+  group('someone who may point', () {
+    late Watch watch;
+    _Viewer keys() => joined.last;
+
+    void may(String? who, {bool rests = false}) {
+      keys().hears = HeardPointing(isDot: false, who: who, rests: rests);
+      receive('g', 'watch_pointing', {'message': _bytes});
+    }
+
+    void open() {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      receive('g', 'watch_welcome', {
+        'epoch': 4,
+        'confirmation_tag': _bytes,
+        'welcome': _bytes,
+        'sharer': _ben,
+        'server_key': base64Encode(_serverKey),
+      });
+      host.sent.clear();
+    }
+
+    testWatching('sends nothing before they start', (tester) async {
+      open();
+      const here = PointedDot(0.5, 0.5);
+      watch.startPointing();
+      watch.point(here);
+      expect(watch.turn, PointingTurn.none);
+      may(_me);
+      expect(watch.turn, PointingTurn.offered);
+      expect(watch.pointer!.identity, _me);
+      watch.point(here);
+      expect(keys().pointed, isEmpty);
+      expect(host.sent, isEmpty);
+      watch.startPointing();
+      watch.point(here);
+      expect(keys().pointed.single!.x, 0.5);
+      expect(host.sent.single, {
+        'type': 'watch_point',
+        'group_id': 'g',
+        'message': base64Encode(Uint8List(7)),
+      });
+      // They see their own dot at once.
+      expect(watch.dot.value, here);
+    });
+
+    testWatching('sends 20 places a second at most, and never loses a click', (
+      tester,
+    ) async {
+      open();
+      may(_me);
+      watch.startPointing();
+      for (var i = 0; i < 100; i++) {
+        watch.point(PointedDot(i / 100, 0, isPressed: i == 41));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(keys().pointed.length, inInclusiveRange(18, 22));
+      expect(keys().pointed.last!.x, 0.99);
+      expect(keys().pointed.where((one) => one!.pressed), hasLength(1));
+    });
+
+    testWatching('waits while the picture is covered, and goes on', (_) async {
+      open();
+      may(_me);
+      watch
+        ..startPointing()
+        ..point(const PointedDot(0, 0));
+      may(_me, rests: true);
+      expect(watch.turn, PointingTurn.resting);
+      expect(watch.dot.value, isNull);
+      watch.point(const PointedDot(1, 1));
+      expect(keys().pointed, hasLength(1));
+      may(_me);
+      expect(watch.turn, PointingTurn.on);
+    });
+
+    testWatching('hears that it is over, and who is next', (tester) async {
+      open();
+      may(_me);
+      watch.startPointing();
+      may(null);
+      expect(watch.turn, PointingTurn.ended);
+      await tester.pump(const Duration(seconds: 10));
+      expect(watch.turn, PointingTurn.none);
+      may(_me);
+      // It does not go on by itself.
+      expect(watch.turn, PointingTurn.offered);
+      may(_cleo);
+      expect(watch.turn, PointingTurn.passedOn);
+      expect(watch.pointer!.identity, _cleo);
+      watch.stopPointing();
+      expect(watch.turn, PointingTurn.none);
+      expect(keys().pointed, isEmpty);
+      // Someone else's dot.
+      keys().hears = dot;
+      receive('g', 'watch_pointing', {'message': _bytes});
+      expect(watch.dot.value!.x, 0.25);
+    });
+
+    testWatching('gives it back until the sharer knows', (tester) async {
+      open();
+      may(_me);
+      watch
+        ..startPointing()
+        ..stopPointing();
+      expect(watch.turn, PointingTurn.none);
+      expect(keys().pointed, [null]);
+      // The sharer said this before they heard of it.
+      may(_me);
+      expect(watch.turn, PointingTurn.none);
+      expect(keys().pointed, [null]);
+      await tester.pump(const Duration(seconds: 5));
+      may(_me);
+      expect(keys().pointed, [null, null]);
+      may(null);
+      expect(watch.turn, PointingTurn.none);
+      may(_me);
+      expect(watch.turn, PointingTurn.offered);
+    });
+
+    testWatching('stops when the sharer is not heard any more', (tester) async {
+      open();
+      may(_me);
+      watch.startPointing();
+      await tester.pump(const Duration(seconds: 14));
+      may(_me);
+      await tester.pump(const Duration(seconds: 14));
+      expect(watch.turn, PointingTurn.on);
+      await tester.pump(const Duration(seconds: 1));
+      expect(watch.turn, PointingTurn.ended);
+      // The keys would still take one.
+      keys().hears = dot;
+      receive('g', 'watch_pointing', {'message': _bytes});
+      expect(watch.dot.value, isNull);
+    });
+  });
+
   group('someone who watches', () {
     late Watch watch;
 
@@ -763,6 +1123,7 @@ void main() {
         'type': 'watch_ask',
         'group_id': 'g',
         'key_package': base64Encode(Uint8List(3)),
+        'points': true,
       });
       welcome();
       expect(watch.phase, WatchPhase.watching);

@@ -3,6 +3,7 @@ import 'package:null9/notifications/phone.dart';
 class FakePhone implements Phone {
   late Future<void> Function({required bool isNewNetwork}) wake;
   late void Function() stop;
+  late void Function() stopListening;
   bool isHeld = false;
   bool refuses = false;
   int releases = 0;
@@ -17,9 +18,11 @@ class FakePhone implements Phone {
   void listen({
     required Future<void> Function({required bool isNewNetwork}) onWake,
     required void Function() onStopped,
+    required void Function() onStopListening,
   }) {
     wake = onWake;
     stop = onStopped;
+    stopListening = onStopListening;
   }
 
   @override

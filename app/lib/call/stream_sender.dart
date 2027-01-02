@@ -106,7 +106,8 @@ class StreamSender implements Streaming {
       maxKbps: maxKbps,
     ))..wantsSound = withSound;
     _isHeld = false;
-    _cover = null;
+    _watching.sharedPlace = placeOf(source);
+    _setCover(null);
     _refresh();
     try {
       await _watching.prepare();
@@ -678,10 +679,20 @@ class StreamSender implements Streaming {
     if (stream == null || stream.part?.height == null && stream.track == null) {
       return;
     }
-    _cover = cover;
+    _setCover(cover);
     stream.part?.cover(cover);
     _refresh();
   }
+
+  void _setCover(Cover? cover) {
+    _cover = cover;
+    _restPointing();
+  }
+
+  /// Nobody points at a picture that viewers don't see.
+  void _restPointing() => _watching.restPointing(
+    rests: _cover != null || (_now?.part?.check.isHiding ?? false),
+  );
 
   @override
   void zoom({required bool isOn}) {
@@ -715,6 +726,10 @@ class StreamSender implements Streaming {
       ?..mediaStreamTrack.enabled = isOut && !_isPaused
       ..isPaused = _isPaused;
     stream.sound?.check();
+    if (stream.part case final part?) {
+      _watching.dotArea = part.area;
+      _restPointing();
+    }
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
     final isLive = keys != null && keys.isStarted && isConnected;

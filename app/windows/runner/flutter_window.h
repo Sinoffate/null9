@@ -11,6 +11,7 @@
 #include "edge_window.h"
 #include "headset_buttons.h"
 #include "links.h"
+#include "screen_dot.h"
 #include "stream_windows.h"
 #include "tray.h"
 #include "win32_window.h"
@@ -48,6 +49,7 @@ class FlutterWindow : public Win32Window {
 
   // Must be gone before the engine is, too.
   std::unique_ptr<HeadsetButtons> headset_buttons_;
+  std::unique_ptr<ScreenDot> screen_dot_;
 
   // Where people watch videos together.
   std::unique_ptr<YoutubeWindow> youtube_;

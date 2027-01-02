@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Rect, Size;
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart' show VideoTrack;
 import 'package:null9/call/call_access.dart';
@@ -15,6 +16,7 @@ import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
+import 'package:null9/pointing/screen_dot.dart';
 import 'package:null9/terminal/terminal_socket.dart';
 
 final _bytes = base64Encode([1, 2, 3]);
@@ -62,7 +64,46 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
       CallMember(identity: identity, deviceKey: Uint8List.fromList([key])),
   ];
   @override
+  WhisperOffer offer({required String device, required List<int> keyPackage}) =>
+      WhisperOffer(reference: Uint8List(1), deviceKey: Uint8List(1));
+  @override
+  void letIn({required List<int> reference}) {}
+  @override
+  CommitResult receiveCommit({required int epoch, required List<int> commit}) =>
+      CommitResult.newEpoch;
+
+  /// Who may point, and whether they can't at the moment.
+  (String?, bool)? pointer;
+  @override
+  Uint8List letPoint({String? who, required bool rests}) {
+    pointer = (who, rests);
+    return Uint8List(6);
+  }
+
+  @override
+  HeardPointing hear({required List<int> message}) => const HeardPointing(
+    isDot: true,
+    rests: false,
+    spot: PointerSpot(x: 0.5, y: 0.5, pressed: false),
+  );
+  @override
   void stop() {}
+}
+
+/// The real screen of this device.
+class _ScreenDot extends Fake implements ScreenDot {
+  bool isInSight = true;
+  final shown = <SharedPlace>[];
+  PointedDot? dot;
+  @override
+  Future<bool> show(SharedPlace place, PointedDot dot, String name) async {
+    shown.add(place);
+    this.dot = dot;
+    return isInSight;
+  }
+
+  @override
+  Future<void> hide() async {}
 }
 
 class _Server implements WatchServer {
@@ -138,12 +179,13 @@ class _Receiver implements ShareConnection {
 
   @override
   VideoTrack? trackOf(Watch watch) =>
-      watches.contains(watch) && watch.mayReceive ? picture : null;
+      _has(watch) && !watch.isPictureClosed ? picture : null;
+  bool _has(Watch watch) => watches.contains(watch) && watch.mayReceive;
   bool isHeldBack = false;
   @override
   bool isPaused(Watch watch) => watches.contains(watch) && isHeldBack;
   @override
-  bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
+  bool hasSound(Watch watch) => _has(watch) && isLoud;
   bool isLoud = false;
 
   bool inTwoSizes = false;
@@ -187,6 +229,8 @@ class _Call implements CurrentCall {
 void main() {
   late _Server server;
   late WatchingShares watching;
+  late _Group ownGroup;
+  late _ScreenDot screen;
   late Map<String, _Receiver> alone;
   late void Function() pictureChanged;
 
@@ -201,6 +245,7 @@ void main() {
         packets = (received: 0, lost: 0);
         watching = WatchingShares(
           loadLibrary: () async {},
+          screenDot: screen = _ScreenDot(),
           count: (_) async => packets,
           connect: (channelId, _, onChanged) {
             pictureChanged = onChanged;
@@ -214,7 +259,7 @@ void main() {
               required groupId,
               required serverKey,
               required channelId,
-            }) => _Group([_me, 'cleo:1']),
+            }) => ownGroup = _Group([_me, 'cleo:1']),
             join: ({
               required device,
               required groupId,
@@ -274,6 +319,85 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  /// Shares while Cleo, whose app can point, watches.
+  Future<SharedWatch> share(WidgetTester tester) async {
+    watching.useCall(_Call('here'));
+    await watching.prepare();
+    final shared = watching.share('here')!;
+    final id = {'group_id': shared.group!.groupId};
+    say('watch_started', id);
+    say('watch_offer', {
+      ...id,
+      'device': 'cleo:1',
+      'key_package': _bytes,
+      'formats': <Object?>[],
+      'points': true,
+    });
+    say('watch_commit', {
+      ...id,
+      'epoch': 1,
+      'commit': _bytes,
+      'proposals': <Object?>[],
+    });
+    return shared;
+  }
+
+  testWatching('a share that begins covered lets nobody point yet', (
+    tester,
+  ) async {
+    watching.restPointing(rests: true);
+    final shared = await share(tester);
+    shared.letPoint('cleo:1');
+    expect(ownGroup.pointer, ('cleo:1', true));
+    watching.restPointing(rests: false);
+    expect(ownGroup.pointer, ('cleo:1', false));
+  });
+
+  testWatching('the preview has the dot while the real screen can not', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      const place = (id: 5, isWindow: true);
+      watching.sharedPlace = place;
+      final shared = await share(tester);
+      shared.letPoint('cleo:1');
+      Future<bool> point() async {
+        say('watch_pointing', {
+          'group_id': shared.group!.groupId,
+          'message': _bytes,
+        });
+        await tester.pump();
+        return watching.state.value.own!.isDotOnScreen;
+      }
+
+      expect(await point(), isTrue);
+      expect(screen.shown, [place]);
+      screen.isInSight = false;
+      shared.dot.clear();
+      expect(await point(), isFalse);
+      // The window is back.
+      screen.isInSight = true;
+      shared.dot.clear();
+      expect(await point(), isTrue);
+
+      // Viewers see only a part, and then an enlarged one.
+      watching.dotArea = const Rect.fromLTRB(0.5, 0, 1, 0.5);
+      expect(await point(), isTrue);
+      final (:x, :y) = (x: screen.dot!.x, y: screen.dot!.y);
+      final sent = shared.dot.value!;
+      expect((x, y), (0.5 + sent.x / 2, sent.y / 2));
+      final before = screen.shown.length;
+      watching.dotArea = null;
+      expect(await point(), isFalse);
+      expect(screen.shown, hasLength(before));
+      watching.dotArea = PointedDot.everything;
+      expect(await point(), isTrue);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWatching('asks for another format as soon as H.265 is off', (
@@ -377,6 +501,47 @@ void main() {
     expect((shown().volume, shown().volumeBefore), (0, 0.5));
   });
 
+  testWatching('closes the picture, and the sound goes on', (tester) async {
+    await open(tester);
+    final there = alone['here']!
+      ..picture = _Picture()
+      ..isLoud = true;
+    pictureChanged();
+    final viewers = shown().viewers;
+    server.sent.clear();
+
+    watching.closePicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+    expect((shown().isOnlySound, shown().isComplete), (true, true));
+    expect(watching.state.value.isListening, isTrue);
+    expect(there.watches.single.isPictureClosed, isTrue);
+    // We stay a viewer, and the server hears nothing.
+    expect(shown().viewers, viewers);
+    expect(server.sent, isEmpty);
+    expect(there.isClosed, isFalse);
+
+    // Also over the connection of a call.
+    final call = _Call('here');
+    call.receiver
+      ..picture = _Picture()
+      ..isLoud = true;
+    watching.useCall(call);
+    expect((shown().hasPicture, shown().hasSound), (false, true));
+
+    watching.openPicture(shown());
+    expect((shown().hasPicture, shown().hasSound), (true, true));
+    expect(watching.state.value.isListening, isFalse);
+    expect(server.sent, isEmpty);
+
+    // "Stop" in the notification of a phone.
+    watching.stopListening();
+    expect(watching.state.value.watched, hasLength(1));
+    watching.closePicture(shown());
+    watching.stopListening();
+    expect(watching.state.value.watched, isEmpty);
+    expect(server.sent, ['watch_leave']);
+  });
+
   testWatching('uses the connection of the call, and goes on after it', (
     tester,
   ) async {
@@ -465,6 +630,14 @@ void main() {
     hear(8, losing: 0);
     expect(there.watches, hasLength(1));
     expect((shown().hasPicture, shown().isPaused), (true, false));
+
+    // Without its picture there is nothing to pause, and the sound must not.
+    watching.closePicture(shown());
+    hear(4, losing: 30);
+    expect(there.watches, hasLength(1));
+    expect(shown().isPaused, isFalse);
+    hear(2, losing: 0);
+    watching.openPicture(shown());
 
     // In the same call, the connection itself puts the voice first.
     hear(2, losing: 30);
@@ -693,6 +866,29 @@ void main() {
     expect(resting(), [true, true, true]);
     watching.isOffScreen = false;
     expect(resting(), [false, true, true]);
+  });
+
+  testWatching('a closed picture does not rest, and comes back awake', (
+    tester,
+  ) async {
+    watching.isOffScreen = true;
+    await open(tester);
+    final here = alone['here']!
+      ..picture = _Picture()
+      ..isLoud = true;
+    pictureChanged();
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.resting, [true]);
+    watching.closePicture(shown());
+    expect(here.watches.single.isResting, isFalse);
+    expect((shown().isOnlySound, shown().isComplete), (true, true));
+    await tester.pump(const Duration(seconds: 6));
+    expect(here.watches.single.isResting, isFalse);
+    watching.isOffScreen = false;
+    watching.openPicture(shown());
+    watching.place(shown().id, 'tile', const Size(320, 180));
+    await tester.pump(const Duration(seconds: 6));
+    expect((shown().hasPicture, here.watches.single.isResting), (true, false));
   });
 
   testWatching('a picture that first comes off the screen rests too', (

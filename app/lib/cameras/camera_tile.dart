@@ -64,6 +64,8 @@ class CameraSource implements StreamSource {
   @override
   Widget picture() => _session.calls.cameras.pictureOf(_personId);
   @override
+  bool get isPointing => false;
+  @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
   @override
   Widget? side({required VoidCallback onClose}) => null;

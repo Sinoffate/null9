@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../pointing/dot_over.dart';
 import 'stream_source.dart';
 
 /// A stream across a whole window or screen. The controls lie over the picture and go away
@@ -33,6 +34,9 @@ class _StreamStageState extends State<StreamStage> {
   /// Whether what the stream has beside its picture is shown, such as its chat.
   late var _hasSide = !widget.isFullScreen;
   final _picture = FocusNode();
+
+  /// The picture would start again if it came into another place of the tree.
+  final _pictureKey = GlobalKey();
 
   /// How many controls someone is using.
   var _holds = 0;
@@ -129,32 +133,57 @@ class _StreamStageState extends State<StreamStage> {
               ? SystemMouseCursors.basic
               : SystemMouseCursors.none,
           onHover: (_) => _show(),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Not around the controls, whose button would then wait for a second click.
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _picture.requestFocus();
-                  _show();
-                },
-                onDoubleTap: _toggle,
-                child: ListenableBuilder(
-                  listenable: widget.source.changes,
-                  builder: (context, _) => StreamView(source: widget.source),
-                ),
+          child: ListenableBuilder(
+            listenable: widget.source.changes,
+            // Someone who points has to reach all of the picture, so nothing lies over it.
+            builder: (context, picture) => widget.source.isPointing
+                ? Column(
+                    children: [
+                      _controls(isShown: true),
+                      Expanded(child: picture!),
+                    ],
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      picture!,
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: _controls(isShown: _areControlsShown),
+                      ),
+                    ],
+                  ),
+            child: KeyedSubtree(
+              key: _pictureKey,
+              // Also while this person points, when nothing below hears of it.
+              child: Listener(
+                onPointerDown: (_) => _show(),
+                child:
+                    // Not around the controls, whose button would then wait for a second click.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _picture.requestFocus();
+                        _show();
+                      },
+                      onDoubleTap: _toggle,
+                      child: ListenableBuilder(
+                        listenable: widget.source.changes,
+                        builder: (context, _) => TakesPointing(
+                          child: StreamView(source: widget.source),
+                        ),
+                      ),
+                    ),
               ),
-              Align(alignment: Alignment.topCenter, child: _controls()),
-            ],
+            ),
           ),
         ),
       ),
     ),
   );
 
-  Widget _controls() => AnimatedOpacity(
-    opacity: _areControlsShown ? 1 : 0,
+  Widget _controls({required bool isShown}) => AnimatedOpacity(
+    opacity: isShown ? 1 : 0,
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 150),

@@ -4,6 +4,7 @@ import '../call/stream_details.dart';
 import '../call/streaming.dart';
 import '../call_activities/call_activities.dart';
 import '../predictions/prediction_places.dart';
+import '../pointing/own_pointing.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../stream_details/sending_rate.dart';
@@ -145,7 +146,11 @@ class StreamingPanel extends StatelessWidget {
                 ),
               ],
             ),
-          OwnPreview(session: session),
+          OwnPointing(
+            watching: session.calls.watching,
+            hasPreview: hasOwnPreview(session),
+            child: OwnPreview(session: session),
+          ),
           OwnReactions(session: session),
           // In a call, both stand there.
           if (!isInCall) ...[

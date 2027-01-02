@@ -246,11 +246,15 @@ class ViewerRows extends StatelessWidget {
     required this.checks,
     required this.viewers,
     this.action,
+    this.about,
   });
 
   final CodeChecks checks;
   final List<ShareDevice> viewers;
   final Widget? Function(ShareDevice device, String name)? action;
+
+  /// What else there is to say about a device.
+  final String? Function(ShareDevice device)? about;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -270,6 +274,7 @@ class ViewerRows extends StatelessWidget {
               device: device,
               name: _nameOf(device),
               button: action?.call(device, _nameOf(device)),
+              more: about?.call(device),
             ),
         ],
       );
@@ -301,12 +306,14 @@ class _Viewer extends StatelessWidget {
     required this.device,
     required this.name,
     required this.button,
+    required this.more,
   });
 
   final CodeChecks checks;
   final ShareDevice device;
   final String name;
   final Widget? button;
+  final String? more;
 
   @override
   Widget build(BuildContext context) {
@@ -343,7 +350,10 @@ class _Viewer extends StatelessWidget {
                       child: Text(
                         device.isMe
                             ? where
-                            : '$where. ${trustWords(checks, person)}',
+                            : [
+                                '$where. ${trustWords(checks, person)}',
+                                ?more,
+                              ].join('. '),
                         style: TextStyle(
                           fontSize: 14,
                           color: device.isMe

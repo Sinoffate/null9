@@ -5,6 +5,7 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ import 'package:null9/call/key_agreement.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/pointing.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/watch_agreement.dart';
 
@@ -41,6 +43,8 @@ class _Person implements WatchHost {
 
   final TestPerson server;
   final String me;
+  @override
+  String get identity => me;
   late final CallDevice device = CallDevice(identity: me);
   late final WatchAgreement watching;
   KeyAgreement? call;
@@ -330,6 +334,92 @@ void main() {
     expect(ana.share.group!.groupId, isNot(old));
     await _until('cleo can open the new one', () => cleo.canOpen(ana));
     expect(cleo.watch!.end, isNull);
+  });
+
+  test('only the chosen viewer points, and at once', () async {
+    final ana = await sharer();
+    final ben = await person(isInCall: true);
+    final cleo = await person();
+    ben.open(ana);
+    cleo.open(ana);
+    await _until(
+      'both can open it',
+      () => ben.canOpen(ana) && cleo.canOpen(ana),
+    );
+    await _until(
+      'both could point',
+      () => ana.share.canPoint(ben.me) && ana.share.canPoint(cleo.me),
+    );
+    ana.share.letPoint(cleo.me);
+    await _until(
+      'cleo may point, and ben knows',
+      () =>
+          cleo.watch!.turn == PointingTurn.offered &&
+          ben.watch!.pointer?.identity == cleo.me,
+    );
+    expect(ben.watch!.turn, PointingTurn.none);
+    cleo.watch!.startPointing();
+
+    Future<List<int>> delays(DotOnShare dot) async {
+      final took = <int>[];
+      for (var i = 0; i < 40; i++) {
+        final clock = Stopwatch()..start();
+        final seen = Completer<void>();
+        void onDot() {
+          if (dot.value case final spot? when (spot.x - i / 40).abs() < 0.001) {
+            if (!seen.isCompleted) seen.complete();
+          }
+        }
+
+        dot.addListener(onDot);
+        cleo.watch!.point(PointedDot(i / 40, 0.7));
+        await seen.future.timeout(const Duration(seconds: 5));
+        took.add(clock.elapsedMilliseconds);
+        dot.removeListener(onDot);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      return took..sort();
+    }
+
+    for (final (who, dot) in [
+      ('the one who shares', ana.share.dot),
+      ('another viewer', ben.watch!.dot),
+    ]) {
+      final took = await delays(dot);
+      // ignore: avoid_print
+      print('Dot at $who: median ${took[20]} ms, longest ${took.last} ms');
+      expect(took.last, lessThan(200));
+    }
+    expect(ana.share.dot.value!.y, closeTo(0.7, 0.001));
+
+    Future<void> nothingArrives(_Person from) async {
+      for (final dot in [ana.share.dot, ben.watch!.dot, cleo.watch!.dot]) {
+        dot.clear();
+      }
+      from.watch!.startPointing();
+      for (var i = 0; i < 5; i++) {
+        from.watch!.point(PointedDot(i / 5, 0.1));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      for (final dot in [ana.share.dot, ben.watch!.dot, cleo.watch!.dot]) {
+        expect(dot.value, isNull);
+      }
+    }
+
+    await nothingArrives(ben);
+    // As while the pause card is on.
+    ana.share.restPointing(rests: true);
+    await nothingArrives(cleo);
+    await _until('cleo knows', () => cleo.watch!.turn == PointingTurn.resting);
+    ana.share.restPointing(rests: false);
+    await _until(
+      'cleo points again',
+      () => cleo.watch!.turn == PointingTurn.on,
+    );
+    expect(await delays(ana.share.dot), hasLength(40));
+    ana.share.letPoint(null);
+    await nothingArrives(cleo);
+    await _until('it is over', () => cleo.watch!.turn == PointingTurn.ended);
   });
 
   test('the share ends for everyone', () async {

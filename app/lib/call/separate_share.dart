@@ -1,13 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show ObjectKey, Widget;
+import 'package:flutter/widgets.dart' show ObjectKey, Rect, Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
 import 'cover.dart';
 import 'media_keys.dart';
 import 'part_in_screen.dart';
+import 'pointing.dart';
 import 'screen_part.dart';
 import 'share_part.dart';
 import 'share_preview.dart';
@@ -214,6 +215,15 @@ class SeparateShare {
       _move,
     ),
     _ => null,
+  };
+
+  /// Where viewers' picture is on what was chosen, for [PointedDot.within]. Null while the app
+  /// doesn't know: an enlarged picture follows the mouse, and a lost frame is nowhere.
+  Rect? get area => switch ((_framing, _shown)) {
+    _ when zooming.isOn => null,
+    (Framing.lost, _) => null,
+    (Framing.part, final part?) => part.area,
+    _ => PointedDot.everything,
   };
 
   void _move(ScreenPart part) {

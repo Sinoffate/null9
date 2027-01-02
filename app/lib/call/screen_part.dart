@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 
@@ -54,6 +55,14 @@ class ScreenPart {
 
   /// The size of the screen that it was chosen on. On another one it counts for nothing.
   final PictureSize of;
+
+  /// Where it is on the screen, whose width and height count as 1.
+  Rect get area => Rect.fromLTRB(
+    left / of.width,
+    top / of.height,
+    right / of.width,
+    bottom / of.height,
+  );
 
   int get right => left + width;
   int get bottom => top + height;
