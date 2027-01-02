@@ -2858,6 +2858,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       openPicture: (picture, {required isYearAgo}) => setState(
         () => _openedPicture = (picture: picture, isYearAgo: isYearAgo),
       ),
+      changeGames: () => _showSettings(gamesPage),
     );
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
@@ -3400,6 +3401,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.threads => _show(_Pane.threads),
         InterfacePage.streams => _showStreams(),
         InterfacePage.memories => _showMemories(),
+        InterfacePage.stats => _showMemories(statsTab),
         InterfacePage.events => _showEvents(),
         InterfacePage.requests => _show(_Pane.requests),
         InterfacePage.settings => _openSettings(isPhone: isPhone),

@@ -22,6 +22,7 @@ import '../photo_wall/models.dart';
 import '../predictions/prediction.dart';
 import '../reports/report_api.dart';
 import '../quotes/models.dart';
+import '../stats/models.dart';
 import '../status/person_status.dart';
 import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
@@ -457,6 +458,16 @@ abstract interface class Null9Api implements FileSource {
 
   /// Chooses whether others may quote this person on a server.
   Future<void> setQuotable(String serverId, {required bool allowed});
+
+  /// What the group did together in a month, such as "2026-12". Null for someone who has not
+  /// joined in. Without a [month], it is the current one.
+  Future<GroupStats?> stats(String serverId, {String? month});
+
+  /// Joins in the stats. [terms] is the number of the text that the person saw.
+  Future<void> joinStats(String serverId, {required int terms});
+
+  /// Leaves them, and deletes what names this person.
+  Future<void> leaveStats(String serverId);
 
   /// Says that this device streams in a voice channel. The [title] may be empty. An older
   /// server tells no followers.

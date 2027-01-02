@@ -5,6 +5,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/interfaces/command_line_interface.dart';
 import 'package:null9/memories/memories.dart';
+import 'package:null9/stats/stats_view.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/command_line.dart';
@@ -275,6 +276,19 @@ void main() {
         find.byType(MemoriesView),
         hasWall ? findsOneWidget : findsNothing,
       );
+    });
+  }
+
+  for (final hasStats in [true, false]) {
+    final what = hasStats ? 'open by command' : 'have no command without them';
+    testDesktop('The stats $what', (tester) async {
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      it.api.serverList = [serverWith(hasWall: true, hasStats: hasStats)];
+      await it.open(tester);
+      await run(tester, '/stats');
+      expect(find.byType(StatsView), hasStats ? findsOneWidget : findsNothing);
     });
   }
 

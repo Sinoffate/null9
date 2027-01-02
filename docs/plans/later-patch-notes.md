@@ -280,6 +280,11 @@ without the switch "Try what comes after 0.5.0", which
 - The app tells you when someone quotes you, and you can take the quote out for good. If someone
   types what you said, it shows only after you say yes.
 - With "Others may quote me" in your account settings, you choose for each server whether you can be quoted.
+- A server has stats, also under "Memories": how many hours your group spent in calls each month, the
+  games played most, and the longest calls. They are off until you join in, and the page says first
+  what is counted. Only people who joined in see them, and nobody else sees your own hours.
+- You can leave the stats at any time. Your hours and your name on calls are deleted then. The hours of
+  games stay, without your name.
 
 ## Sound
 

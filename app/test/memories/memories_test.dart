@@ -8,7 +8,7 @@ void main() {
   MemoryTab tab(String name) => MemoryTab(
     name: name,
     icon: Icons.star_outline,
-    build: (_, _) => Text('All $name'),
+    build: (_, _, {required hasBar}) => Text('All $name'),
   );
   final photos = tab('Photos'), quotes = tab('Quotes');
 
@@ -28,6 +28,7 @@ void main() {
             links: (
               showMessage: (_) {},
               openPicture: (_, {required isYearAgo}) {},
+              changeGames: () {},
             ),
           ),
         ),

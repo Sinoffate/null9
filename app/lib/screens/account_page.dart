@@ -10,6 +10,7 @@ import '../quotes/quote_setting.dart';
 import '../reports/sent_reports_page.dart';
 import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
+import '../stats/stats_setting.dart';
 import '../state/settings.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
@@ -97,6 +98,7 @@ class _AccountPageState extends State<AccountPage> {
             const SizedBox(height: 28),
             SigningIn(session: widget.session, service: _host?.loginService),
             QuoteSetting(session: widget.session),
+            StatsSetting(session: widget.session),
             TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),

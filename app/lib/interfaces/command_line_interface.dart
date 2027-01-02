@@ -149,6 +149,7 @@ class _CommandLineViewState extends State<CommandLineView> {
         streams: opens(InterfacePage.streams),
         events: opens(InterfacePage.events),
         memories: opens(InterfacePage.memories),
+        stats: opens(InterfacePage.stats),
         people: opens(InterfacePage.people),
         decisions: switch ((_host.showDecisions, _host.textChannel)) {
           (final show?, final channel?) => () => show(channel),

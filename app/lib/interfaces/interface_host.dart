@@ -23,6 +23,9 @@ enum InterfacePage {
   /// Only if `memoryTabs` has any.
   memories,
 
+  /// A tab of them, only if the session `showsStats`.
+  stats,
+
   settings,
   serverSettings,
   people,

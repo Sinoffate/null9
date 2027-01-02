@@ -242,6 +242,7 @@ class ServerDetails extends ServerSummary {
     this.hasTasks = false,
     this.hasPermissionParts = false,
     this.hasWall = false,
+    this.hasStats = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasEvents = false,
@@ -295,6 +296,7 @@ class ServerDetails extends ServerSummary {
       hasTasks = json['has_tasks'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasWall = json['has_wall'] as bool? ?? false,
+      hasStats = json['has_stats'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
@@ -411,6 +413,9 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to have a photo wall.
   final bool hasWall;
+
+  /// Whether the server is new enough to count hours, games and long calls.
+  final bool hasStats;
 
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
@@ -535,6 +540,7 @@ class ServerDetails extends ServerSummary {
     knowsPlaceRoles: knowsPlaceRoles,
     hasPermissionParts: hasPermissionParts,
     hasWall: hasWall,
+    hasStats: hasStats,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
