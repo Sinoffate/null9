@@ -600,8 +600,8 @@ Steam,** at `api.steampowered.com`. It is off until you turn it on. Add this to 
 NULL9_GAME_NEWS=on
 ```
 
-- Someone who may manage the server then chooses the games and a channel for each. The app does not have
-  the screens for it yet.
+- Someone who may manage the server then chooses the games and a channel for each, under "Game news" in the
+  server's settings. **In the app this is still behind a switch,** "Try what comes after 0.5.0", which only test versions have.
 - **Steam sees** the internet address of your server and which games it asks about, at most every 30
   minutes for each. It sees nothing about people. Without a chosen game, it is never asked.
 - It needs no account and no key. The log says at each start that it is on.

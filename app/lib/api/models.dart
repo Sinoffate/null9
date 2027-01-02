@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../call/voice_sound.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../game_news/game_news.dart';
 import '../permissions/models.dart';
 import '../permissions/names.dart';
 import '../requests/seerr_address.dart';
@@ -238,11 +239,13 @@ class ServerDetails extends ServerSummary {
     this.hasInnerGroups = false,
     this.cameraLimits,
     this.hasTasks = false,
+    this.hasSharedList = false,
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
+    this.hasGameNews = false,
     this.limits,
     this.seerrAddress,
     this.knowsSeerr = false,
@@ -289,11 +292,13 @@ class ServerDetails extends ServerSummary {
         _ => null,
       },
       hasTasks = json['has_tasks'] as bool? ?? false,
+      hasSharedList = json['has_shared_list'] as bool? ?? false,
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
+      hasGameNews = json['has_game_news'] as bool? ?? false,
       limits = json['limits'] == null ? null : limitsIn(json['limits']),
       seerrAddress = seerrAddressIn(json['seerr_address']),
       knowsSeerr = json.containsKey('seerr_address'),
@@ -397,8 +402,14 @@ class ServerDetails extends ServerSummary {
   /// Whether the server is new enough for tasks.
   final bool hasTasks;
 
+  /// Whether the server is new enough to list the files and links of a channel.
+  final bool hasSharedList;
+
   /// Whether the server knows the parts of the broad permissions.
   final bool hasPermissionParts;
+
+  /// Whether the server is new enough to post news of games.
+  final bool hasGameNews;
 
   /// Whether the server is new enough to have tournaments.
   final bool hasTournaments;
@@ -518,12 +529,14 @@ class ServerDetails extends ServerSummary {
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasSharedList: hasSharedList,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
+    hasGameNews: hasGameNews,
     limits: limits,
     hasDice: hasDice,
   );
@@ -624,26 +637,31 @@ enum ChannelKind { text, voice }
 /// What a channel has that goes away by itself, 5 minutes after the last person leaves.
 @immutable
 class Temporary {
-  const Temporary({this.madeBy, this.maxPeople});
+  const Temporary({this.madeBy, this.maxPeople, this.splitFrom});
 
   Temporary.fromJson(Json json)
     : madeBy = json['made_by'] as String?,
-      maxPeople = json['max_people'] as int?;
+      maxPeople = json['max_people'] as int?,
+      splitFrom = json['split_from'] as String?;
 
-  /// Null once they have deleted their account.
+  /// Null once they have deleted their account, and for the channel of a team.
   final String? madeBy;
 
   /// Null without a limit.
   final int? maxPeople;
 
+  /// The channel that was split, if this belongs to one of its teams.
+  final String? splitFrom;
+
   @override
   bool operator ==(Object other) =>
       other is Temporary &&
       other.madeBy == madeBy &&
-      other.maxPeople == maxPeople;
+      other.maxPeople == maxPeople &&
+      other.splitFrom == splitFrom;
 
   @override
-  int get hashCode => Object.hash(madeBy, maxPeople);
+  int get hashCode => Object.hash(madeBy, maxPeople, splitFrom);
 
   @override
   String toString() => 'Temporary($madeBy, $maxPeople)';
@@ -886,6 +904,7 @@ class Caller {
     this.raisedHand,
     this.breakMinutes,
     this.letInBy,
+    this.terminals = const [],
   });
 
   Caller.fromJson(Json json)
@@ -905,7 +924,10 @@ class Caller {
       ],
       raisedHand = json['raised_hand'] as int?,
       breakMinutes = json['break_minutes'] as int?,
-      letInBy = json['let_in_by'] as String?;
+      letInBy = json['let_in_by'] as String?,
+      terminals = [
+        for (final id in json['terminals'] as List? ?? const []) id as String,
+      ];
 
   /// By a moderator.
   final bool isMuted;
@@ -946,6 +968,9 @@ class Caller {
   /// Who let them in after a knock. Null for who is there without that.
   final String? letInBy;
 
+  /// The same for terminals, which only those in the call can watch.
+  final List<String> terminals;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
@@ -961,7 +986,8 @@ class Caller {
       other.raisedHand == raisedHand &&
       other.breakMinutes == breakMinutes &&
       other.letInBy == letInBy &&
-      listEquals(other.watchGroups, watchGroups);
+      listEquals(other.watchGroups, watchGroups) &&
+      listEquals(other.terminals, terminals);
 
   @override
   int get hashCode => Object.hash(
@@ -978,13 +1004,14 @@ class Caller {
     raisedHand,
     breakMinutes,
     letInBy,
+    Object.hashAll(terminals),
   );
 
   @override
   String toString() =>
       'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
       '$isPriority, $isRecording, $hasCameraOn, $isCameraStopped, $watchGroups, '
-      '$raisedHand, $breakMinutes, $letInBy)';
+      '$raisedHand, $breakMinutes, $letInBy, $terminals)';
 }
 
 @immutable
@@ -1400,6 +1427,7 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.news,
   });
 
   Message.fromJson(Json json)
@@ -1462,7 +1490,8 @@ class Message {
       form = switch (json['form']) {
         final Json form => FilledForm.fromJson(form),
         _ => null,
-      };
+      },
+      news = GamePost.read(json['game_news']);
 
   final String id;
   final String channelId;
@@ -1517,8 +1546,12 @@ class Message {
   /// If there is one, [body] says the same as text, for apps that know no forms.
   final FilledForm? form;
 
+  /// If the server posted news of a game. [body] is only a text about it then, for apps that
+  /// know no such posts.
+  final GamePost? news;
+
   /// What was written, on its own.
-  String get words => poll?.question ?? freeTimes?.title ?? body;
+  String get words => news?.words ?? poll?.question ?? freeTimes?.title ?? body;
 
   /// The emoji of the server in [body]: the name of each, and the id of what it stood for
   /// when this was sent.
@@ -1566,6 +1599,7 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      news: news,
     );
   }
 }
@@ -1815,6 +1849,67 @@ class DecisionPage {
   final bool hasMore;
 }
 
+/// The kinds of things that people share in a channel.
+enum SharedKind {
+  pictures('pictures'),
+  voiceMessages('voice_messages'),
+  links('links'),
+  files('files');
+
+  const SharedKind(this.id);
+
+  /// As the server calls it.
+  final String id;
+}
+
+/// A message with files or links in it that someone asked for.
+class SharedEntry {
+  const SharedEntry(
+    this.message, {
+    required this.fileIds,
+    required this.hasLinks,
+  });
+
+  SharedEntry.fromJson(Json json)
+    : message = Message.fromJson(json['message'] as Json),
+      fileIds = {...(json['file_ids'] as List).cast<String>()},
+      hasLinks = json['links'] as bool;
+
+  final Message message;
+
+  /// Those of its files that were asked for.
+  final Set<String> fileIds;
+
+  /// Whether to look for links in its text. There may still be none.
+  final bool hasLinks;
+}
+
+class SharedPage {
+  const SharedPage(this.entries, {this.next});
+
+  SharedPage.fromJson(Json json)
+    : entries = listOf(json['entries'], SharedEntry.fromJson),
+      next = json['next'] as String?;
+
+  /// The newest first.
+  final List<SharedEntry> entries;
+
+  /// Where the next page begins. Null at the end.
+  final String? next;
+}
+
+/// Someone who shared something in a channel. They may have left the server.
+class SharedBy {
+  const SharedBy({required this.id, required this.name});
+
+  SharedBy.fromJson(Json json)
+    : id = json['user_id'] as String,
+      name = json['name'] as String;
+
+  final String id;
+  final String name;
+}
+
 class MessagePage {
   const MessagePage(
     this.messages, {
@@ -2025,13 +2120,15 @@ class CallGrant {
     required this.token,
     this.screenLimits = const ScreenLimits(),
     this.hasSigns = false,
+    this.hasTeams = false,
   });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
-      hasSigns = json['has_signs'] as bool? ?? false;
+      hasSigns = json['has_signs'] as bool? ?? false,
+      hasTeams = json['has_teams'] as bool? ?? false;
 
   final String url;
   final String token;
@@ -2039,6 +2136,9 @@ class CallGrant {
 
   /// Whether the server knows raised hands and breaks. Older ones don't.
   final bool hasSigns;
+
+  /// Whether the server can split a call into teams. Older ones can't.
+  final bool hasTeams;
 }
 
 /// Someone who knocks on the call that this device is in.

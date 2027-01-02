@@ -1184,7 +1184,8 @@ impl Wire {
 pub async fn send_frame(sink: &mut SplitSink<WebSocket, Frame>, frame: Frame) -> Result<(), End> {
     match time::timeout(PATIENCE, sink.send(frame)).await {
         Ok(Ok(())) => Ok(()),
-        _ => Err(STUCK),
+        Ok(Err(_)) => Err(LEFT),
+        Err(_) => Err(STUCK),
     }
 }
 

@@ -2,11 +2,10 @@
 
 **Status:** Proposals ([#623](https://github.com/Sinoffate/null9/issues/623)). The project owner
 agreed to the plan in [pull request 561](https://github.com/Sinoffate/null9/pull/561), but has not
-seen these screens yet. The big screen mode is built for Windows and Linux
+seen these screens yet. The big screen mode is built for Windows, Linux and Android TV
 ([#782](https://github.com/Sinoffate/null9/issues/782)), behind the switch for what comes after
-0.5.0. [What is different](#as-built) from the drawings has a list. Signing in on a TV, the other
-points under [on a TV](#on-a-tv), and the control pad are not built. Nothing was tried on a real
-Steam Deck or TV.
+0.5.0. [What is different](#as-built) from the drawings has a list. The control pad is not built.
+Nothing was tried on a real Steam Deck or TV.
 What the screens add to the plan is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) hold here too.
@@ -213,6 +212,24 @@ The code is in `app/lib/big_screen/`. These points are not as drawn, or were ope
   Windows and Linux don't count it.
 - **Steam's gaming mode** is recognized by what Steam sets for the programs that it starts. Null9 then opens in
   the big screen mode once, with the question. This still needs a try on a real Steam Deck.
+
+On a TV:
+
+- **The normal view is still there,** under "More" and below "Sign in". Since the drawings, the normal view
+  learned to work with a remote, and it has everything that the big screen leaves out. So a question like "This needs
+  the normal view" has the same answers as on a computer, and "Back" leads from that page to the big screen again.
+- **A TV starts in the big screen mode** without a question, unless "Start in big screen mode" is turned off.
+- **"Back" on the first page** is called "TV menu" in the bottom line.
+- **Signing in is for an account that exists.** An invite, a new server and a login service need the normal view.
+  A security key or smart card doesn't work there, so the page asks for a recovery code.
+- **The page says how to type** in place of where to end the TV's sign-in, because Null9 has no list of the devices
+  that are signed in yet.
+- **While a field is typed in,** only it and its name are on the page, at the top.
+- **"Sign out"** always asks first, because signing in with a remote takes long.
+- **The order of the page for "Down"** is built for signing in. Other pages are lists, where the next thing is also the
+  nearest. In the app's own questions, "Down" scrolls and left and right choose the answer.
+- **The microphone** is never asked for or opened while the big screen is chosen. Someone who chooses the normal view under
+  "More" in a call stays muted, and can unmute there.
 
 ## The control pad
 

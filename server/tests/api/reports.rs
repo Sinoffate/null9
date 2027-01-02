@@ -816,6 +816,13 @@ async fn a_report_stays_when_its_channel_is_deleted(db: PgPool) {
     let close = json!({ "outcome": "acted" });
     s.mo.post(&s.path(&format!("/{}/close", codes[2])), close.clone()).await.ok(204);
     s.mo.post(&s.path(&format!("/{}/close", codes[1])), close).await.ok(404);
+
+    // Whoever never sees channels doesn't see what was said in them either.
+    let blind = json!({ "name": "Blind", "never": ["view_channel"], "knows_parts": true });
+    let blind = s.ann.post(&format!("/servers/{}/roles", s.id), blind).await.ok(201);
+    let held = format!("/servers/{}/members/{}/roles/{}", s.id, s.mo.id, text(&blind["id"]));
+    s.ann.put(&held, serde_json::Value::Null).await.ok(204);
+    assert_eq!(s.codes(&s.mo).await.len(), 0);
 }
 
 #[sqlx::test]

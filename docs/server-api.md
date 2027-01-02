@@ -1121,7 +1121,9 @@ Of the [game shelf](#game-shelf) the log holds names and titles, never a text, a
 Entries about a channel or group that the reader cannot see are left out without a trace,
 so an app should always say that such entries are not listed. After a channel or group is
 deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
-of it. Otherwise only the owner and administrators still see them. Entries about the game shelf,
+of it, neither by an override nor by a role held there. Otherwise only the owner and administrators
+still see them. Someone whose role never lets them see channels doesn't see these entries either.
+Entries about the game shelf,
 whose `action` starts with `shelf_`, are only for people with `edit_shelf`. Their `roles` are names,
 or `null` for everyone.
 
@@ -3095,7 +3097,8 @@ one list. The most serious ones go past them, to whoever runs the machine.
   counts as well as today's, so leaving opens nothing. If the person becomes the owner, their
   open reports go to whoever runs the machine.
 - When a channel is deleted, reports from it stay with the same people if everyone could see the
-  channel. Otherwise only the owner and administrators still see them, as in the log.
+  channel, except for those whose role never lets them see channels. Otherwise only the owner and
+  administrators still see them, as in the log.
 - `readers` says beforehand who reads a report about someone, for the other reasons:
   `moderators`, only those `above` that person, or the `host`.
 - Moderators never see who reported something, or how many did. A report in the list has the

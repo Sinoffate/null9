@@ -123,6 +123,7 @@ class ShareDialog extends StatefulWidget {
     this.makesWay = false,
     this.plannedFor,
     this.startsPlanned = true,
+    this.onTerminal,
   });
 
   final CallService calls;
@@ -184,6 +185,9 @@ class ShareDialog extends StatefulWidget {
   /// What it means to tell them.
   final String aboutFollowers;
 
+  /// Opens a terminal in place of a screen or a window. Null where there is none.
+  final VoidCallback? onTerminal;
+
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
@@ -207,6 +211,7 @@ class _ShareDialogState extends State<ShareDialog> {
   late bool _tellsFollowers = widget.tellsFollowers ?? false;
   late bool _isPlanned = widget.startsPlanned;
   String? _problem;
+  bool _isTerminal = false;
 
   /// Those of the graphics card that work here.
   CardFormats _encoders = const {};
@@ -669,8 +674,59 @@ class _ShareDialogState extends State<ShareDialog> {
     final sources = _sources;
     final source = _source;
     final isStream = source == ShareSource.obs;
+    final tabs = widget.onTerminal == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: SegmentedButton<bool>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.monitor),
+                  label: Text('Screen or window'),
+                ),
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.terminal),
+                  label: Text('Terminal'),
+                ),
+              ],
+              selected: {_isTerminal},
+              onSelectionChanged: (chosen) =>
+                  setState(() => _isTerminal = chosen.single),
+            ),
+          );
+    if (_isTerminal) {
+      return AlertDialog(
+        title: const Text('Share'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [?tabs, const _AboutTerminal()],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              widget.onTerminal!();
+            },
+            icon: const Icon(Icons.terminal, size: 18),
+            label: const Text('Open a terminal'),
+          ),
+        ],
+      );
+    }
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(tabs == null ? widget.title : 'Share'),
       scrollable: true,
       content: SizedBox(
         width: 420,
@@ -679,6 +735,7 @@ class _ShareDialogState extends State<ShareDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ?widget.header,
+            ?tabs,
             if (_isPhone)
               ..._forPhone()
             else if (widget.calls.shareSupport.desktopOffers)
@@ -999,5 +1056,38 @@ class _Warning extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class _AboutTerminal extends StatelessWidget {
+  const _AboutTerminal();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final (icon, title, text) in const [
+        (
+          Icons.terminal,
+          'Null9 opens a new terminal for you',
+          "A normal one, with all your files. It can't show one that is open already.",
+        ),
+        (
+          Icons.visibility_off_outlined,
+          'Nobody sees it yet',
+          'Go to your folder and clear up first. You show it when you are ready.',
+        ),
+        (
+          Icons.people_outline,
+          'Others can read, enlarge and copy',
+          'They can never type into it.',
+        ),
+      ])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(text),
+        ),
+    ],
   );
 }

@@ -318,3 +318,19 @@ fn damaged_pictures_are_refused_or_still_a_screen() {
         read(&noise);
     }
 }
+
+#[test]
+fn a_pause_is_no_picture_and_as_long_as_a_small_one() {
+    let pause = paused();
+    assert_eq!(pause.len(), LENGTHS[0]);
+    assert_eq!(read_message(&pause), Some(Message::Paused));
+    assert_eq!(read(&pause), None);
+    let (picture, _) = write(&mut small(), &[], Lines::Newest);
+    assert_eq!(read_message(&picture), read(&picture).map(Message::Picture));
+    for wrong in [&[][..], &[2, 1], &[3], &[0]] {
+        assert_eq!(read_message(wrong), None);
+    }
+    let mut long = pause;
+    long.resize(LONGEST + 1, 0);
+    assert_eq!(read_message(&long), None);
+}
