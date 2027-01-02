@@ -218,6 +218,19 @@ pub struct Limits {
     #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
     pub height: Option<u32>,
     pub kbps: u32,
+    /// Also send the picture in a smaller size, for viewers whose connection is slow. Only what
+    /// a graphics card encodes as H.264 goes out in two sizes.
+    #[serde(default)]
+    pub light: Option<Light>,
+}
+
+/// The smaller of two sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Light {
+    /// The most lines.
+    pub height: u32,
+    pub kbps: u32,
 }
 
 impl Limits {
@@ -226,6 +239,7 @@ impl Limits {
             && self.kbps > 0
             // An encoder can't make a picture smaller than this.
             && self.height.is_none_or(|height| height >= 16)
+            && self.light.is_none_or(|light| light.height >= 16 && light.kbps > 0)
     }
 }
 
@@ -419,7 +433,7 @@ mod tests {
 
     #[test]
     fn reads_every_command() {
-        let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000 };
+        let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000, light: None };
         let [limit, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
         assert_eq!(read(&limit), Ok(Command::Limit(limits)));
         let settings = Settings {

@@ -14,6 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit::track::VideoQuality;
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -27,7 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::w;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, limits, room};
+use common::{App, FIRST, NAME, SECOND, Viewer, limits, room, two_sizes};
 
 /// A window of one color, which the viewers know.
 struct Window(isize);
@@ -281,6 +282,56 @@ async fn shows_a_moving_window_without_pauses() {
     println!("pictures in each second: {counts:?}");
     // GitHub's machine has other work too. Without a pause, it gets close to 60.
     assert!(counts.iter().sum::<u32>() > 8 * 45, "{counts:?}");
+}
+
+/// As for viewers with a slow connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_a_window_in_two_sizes() {
+    let room = room();
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let viewers = [
+        Viewer::join(&room, "a", &[(0, FIRST)]).await,
+        Viewer::join(&room, "b", &[(0, FIRST)]).await,
+    ];
+    let window = Window::open();
+    let mut app = run();
+    let mut command = start_with(json!({ "window": window.0 }), "card");
+    command["start"]["limits"] = two_sizes();
+    app.say(command);
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    for (viewer, (quality, height)) in
+        viewers.iter().zip([(VideoQuality::High, 360), (VideoQuality::Low, 180)])
+    {
+        viewer.sees_more().await;
+        viewer.wants(quality, height).await;
+    }
+    let before = viewers.each_ref().map(Viewer::right);
+    app.wait(3).await;
+    for (viewer, before) in viewers.iter().zip(before) {
+        let count = viewer.right() - before;
+        assert!(count > 60, "{count} of 90 pictures with {} lines", viewer.size.load(Relaxed));
+    }
+
+    // Both show the cover, and nothing else. The window has a U of 40.
+    app.cover_with_picture([[0, 0, 255], [255, 0, 0]], (320, 180));
+    app.wait(1).await;
+    let seen = || viewers.each_ref().map(|viewer| (viewer.right(), viewer.wrong.load(Relaxed)));
+    let before = seen();
+    app.wait(1).await;
+    for (before, after) in before.into_iter().zip(seen()) {
+        assert_eq!(after.0, before.0);
+        assert!(after.1 > before.1 + 10);
+    }
+    app.say(json!({ "cover": null }));
+    for (viewer, height) in viewers.iter().zip([360, 180]) {
+        viewer.sees_more().await;
+        assert_eq!(viewer.size.load(Relaxed), height);
+    }
+    assert_eq!(stranger.right(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
