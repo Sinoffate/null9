@@ -196,6 +196,58 @@ A problem is one of these words. A newer server can have more.
 | `no_answer` | The server's own check did not answer |
 | `other` | Anything else |
 
+### Telling the host what went wrong
+
+Anyone with an account can tell whoever runs the machine about a fault in Null9. Reports about
+people and messages are [something else](#reports).
+
+| Request | Body or query | Who |
+| --- | --- | --- |
+| `POST /problems` | See below | Everyone signed in |
+| `GET /me/problems` | | Everyone signed in |
+| `GET` or `DELETE /problems/{problem}` | | Whoever sent it, and accounts with `is_admin` |
+| `GET /problems/{problem}/pictures/{number}` | | The same. The first picture is 0 |
+| `GET /problems?before=&new=` | `new=true` leaves out those that were opened | `is_admin`, as everything below |
+| `PUT /problems/{problem}/opened` | | |
+| `PUT /problems/settings` | `is_on` | |
+
+For anyone else, a report doesn't exist: the answer is `404`. Being the owner or an administrator of a
+server makes no difference.
+
+`POST /problems` takes JSON with all of these fields, and refuses any other, so that an app can't send
+more than it showed:
+
+| Field | What it holds |
+| --- | --- |
+| `nonce` | A random UUID. Sent again after a lost answer, the first report comes back with `200` |
+| `from_me` | Whether the host may see who sent it |
+| `did`, `happened` | What the person did, and what happened instead, up to 4,000 characters and 100 lines each. Spaces at the end of a line and around the text are taken out, so the app does that before it shows the text |
+| `version`, `system` | Of the app, up to 50 and 100 characters. Can be empty |
+| `log` | Lines of the app's [debug log](debug-logs.md), up to 1.5 MB, or `null`. Kept exactly as it is |
+| `pictures` | Up to 3, in base64. PNG with 8 bits each of red, green and blue, up to 4096 pixels on a side, not interlaced, with no part but `IHDR`, `IDAT` and `IEND` |
+| `results` | How trying new things went, up to 20, or an empty list. Each has a `name` of up to 100 characters, `result`, which is `works`, `fails` or `not_tried`, and `words` of up to 1,000 characters |
+
+- `did`, `happened` or `results` has to have something in it.
+- All of it together can have 10 MB, and the request 16 MB. It can take 5 minutes. A web proxy in front of the
+  server has to let that through, as it does for files.
+- The answer is `201` with the `id`. It is `403` while the host takes no reports, and `409` after 10 in a day, or
+  when there is no space left.
+
+Everyone gets the same fields back, but with `id`, `created_at` and `sender` instead of `nonce` and `from_me`,
+`log_bytes` instead of `log` in a list, and `picture_bytes`, the size of each picture. `sender` has `id`, `username` and
+`display_name`, or is `null` if they didn't want to say. Hosts also get `is_new`, until one of them marked the report
+as opened.
+
+A list has `is_on`, whether the server takes reports, and up to 50 `problems`, the newest first. For hosts it also has
+`new`, how many were not opened yet. To get older ones, send the last `id` as `before`.
+
+Devices of accounts with `is_admin` hear of it over `/live` when something changes: `problems` has `new`, and
+`latest`, the newest report that wasn't opened, with its `id` and the `sender`'s display name or `null`. If no such message
+follows `ready`, nothing is new. The quiet connection for phones doesn't tell them yet.
+
+A report is deleted after 90 days, or when its sender or a host deletes it, or with the sender's account.
+The pictures go with it.
+
 ### Several machines
 
 A host can keep a copy on a [second machine](self-hosting.md#keep-a-copy-on-a-second-machine), which can take the
@@ -601,7 +653,7 @@ see it, in the account, the profile and the list of members:
 `403`. The answer is `409` while the person owns a server, unless it goes back to [whoever owned it before](#a-stand-in-for-the-owner), and for the last account with
 `is_admin` that has a password. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, name effect, frame, picture, banner, join sound, status, password hash, two-factor sign-in, sessions, memberships and invites go before
+- The username, display name, profile, name effect, frame, picture, banner, join sound, status, [reports of what went wrong](#telling-the-host-what-went-wrong), password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - Their answers to [events](#events) go with the memberships.
@@ -3705,6 +3757,7 @@ start from now. The server then sends:
 | `sign_in_rests` | The [login service](#when-a-session-ends-or-rests) can't confirm this sign-in, and the session rests from `at` on | Say when, and offer to sign in anew |
 | `picks_changed` | The list of who picks next in `channel_id` in `server_id` changed | Load it again if it is shown. See [Who picks next](#who-picks-next) |
 | `health` | The `warnings` about the [machine](#health-of-the-machine). Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
+| `problems` | How many [reports of what went wrong](#telling-the-host-what-went-wrong) are `new`, and the `latest` of them. Only for accounts with `is_admin` | Replace what it knew before, and show each `id` once |
 | `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `stream_reactions` | People reacted to a stream that this device watches or sends | See [Reactions to a stream](#reactions-to-a-stream) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
@@ -4048,6 +4101,8 @@ nobody else, not even the person themselves:
 | News about games from one device | 5, then 1 every 4 seconds |
 | Reports by one person | 10, then 1 every 5 minutes |
 | Reports by one person with one of the two most serious reasons, counted apart | 10, then 1 every 5 minutes |
+| Reports of what went wrong by one person | 10 in a day, and 50 MB kept at a time |
+| Reports of what went wrong on the whole machine | 500 MB kept at a time, and 8 arriving at once |
 | News about its connection from one device | 5, then 1 every 2 seconds |
 | News that nobody uses a device, from one device | 5, then 1 every 10 seconds |
 | New statuses by one person. Removing one always works | 10, then 1 every 20 seconds |

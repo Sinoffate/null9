@@ -288,6 +288,24 @@ those who should act on it.
 
 [Decision 0018](decisions/0018-reports-copy-and-serious-ones-to-the-host.md) has the reasons.
 
+## Telling the host what went wrong
+
+Someone can send the host what they did, what happened, pictures and lines of the app's debug log.
+
+- **Only hosts read it.** The server asks for an account that can host each time. The owner, administrators and
+  moderators of a server can't, and for them a report doesn't exist. Its sender can read it again and take it back.
+- **The server refuses what it doesn't know.** A field that isn't in the description, or a part of a picture that
+  could hold a place or a name of a camera, makes it refuse the whole report. What is visible in a picture, and what
+  someone writes, it can't check.
+- **Without a name** means that no answer says who it was. The server still keeps it, for taking the report back, for
+  the limit, and so that it goes with the account. Whoever can read the database can find out, and the app says so.
+- **The server's log** names the route of a request, and nothing of what is in a report. Live messages only have the
+  name of the sender, if they agreed, and no words.
+- **It ends.** A report is deleted after 90 days. One person can keep 50 MB there, and everyone together 500 MB, so that
+  nobody can fill the disk. Backups and spare servers hold them like messages: a backup keeps a deleted one until the
+  backup itself is deleted.
+- **The host can turn it off.** What is there stays until its day.
+
 ## Sound packs
 
 A sound pack holds the app's own sounds, such as those for muting and joining. People use packs

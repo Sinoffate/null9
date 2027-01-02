@@ -12,6 +12,8 @@ const MIN_MILLISECONDS: u32 = 40;
 
 /// The picture in a theme has at most this many pixels on a side.
 pub const BACKDROP: u32 = 1600;
+/// And one that someone sends to the host, such as of their screen.
+const LARGE: u32 = 4096;
 
 const START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -27,14 +29,20 @@ pub fn is_emoji(file: &[u8]) -> bool {
 
 /// The same for the picture in a theme. It has no opacity, and never moves.
 pub fn is_backdrop(file: &[u8]) -> bool {
-    check_backdrop(file).is_some()
+    check_opaque(file, BACKDROP).is_some()
 }
 
-fn check_backdrop(file: &[u8]) -> Option<()> {
+/// The same for a larger one. What a camera writes beside a picture, such as the place, is
+/// one of the parts that this refuses.
+pub fn is_plain(file: &[u8]) -> bool {
+    check_opaque(file, LARGE).is_some()
+}
+
+fn check_opaque(file: &[u8], most: u32) -> Option<()> {
     let mut rest = file.strip_prefix(START)?;
     let header = part(&mut rest)?;
     let (width, height) = (number(header.data, 0)?, number(header.data, 4)?);
-    let fits = [width, height].iter().all(|side| (1..=BACKDROP).contains(side));
+    let fits = [width, height].iter().all(|side| (1..=most).contains(side));
     // 8 bits each of red, green and blue, not interlaced.
     let is_plain = header.data.get(8..)? == [8, 2, 0, 0, 0];
     if header.kind != b"IHDR" || !fits || !is_plain {
@@ -301,6 +309,13 @@ pub mod tests {
         ] {
             assert!(!is_backdrop(&bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_picture_for_the_host_can_be_as_large_as_a_screen() {
+        assert!(is_plain(&backdrop(3840, 2160)) && is_plain(&backdrop(LARGE, LARGE)));
+        assert!(!is_plain(&backdrop(LARGE + 1, 9)) && !is_plain(&backdrop(9, 0)));
+        assert!(!is_backdrop(&backdrop(3840, 2160)));
     }
 
     #[test]

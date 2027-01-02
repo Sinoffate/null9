@@ -51,7 +51,11 @@ impl Upload {
     }
 
     pub async fn read(self) -> Result<Bytes> {
-        timeout(SLOWEST_UPLOAD, body::to_bytes(self.body, self.largest))
+        self.read_within(SLOWEST_UPLOAD).await
+    }
+
+    pub async fn read_within(self, slowest: Duration) -> Result<Bytes> {
+        timeout(slowest, body::to_bytes(self.body, self.largest))
             .await
             .map_err(|_| Error::Invalid("The upload took too long.".into()))?
             .map_err(|_| Error::Invalid("The upload was cut off.".into()))

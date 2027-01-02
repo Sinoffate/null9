@@ -56,6 +56,7 @@ mod presence;
 mod previews;
 mod priority;
 mod private_calls;
+mod problems;
 mod profiles;
 mod protection;
 mod quality;
