@@ -63,8 +63,11 @@ const _onServer = {
   'set_away_channel',
   'manage_invites',
   'poke',
+  'give_badges',
+  'invite_guests',
   'make_events',
   'pin_messages',
+  'save_copies',
   'manage_emoji',
   'use_camera',
   'turn_off_banners',
@@ -148,6 +151,7 @@ void main() {
         'manage_messages',
         'remove_reactions',
         'pin_messages',
+        'save_copies',
         'manage_channels',
         'delete_channels',
         'arrange_channels',
@@ -195,8 +199,11 @@ void main() {
           'set_away_channel',
           'manage_invites',
           'poke',
+          'give_badges',
+          'invite_guests',
           'make_events',
           'pin_messages',
+          'save_copies',
           'handle_reports',
           'manage_emoji',
           'use_camera',
@@ -287,6 +294,19 @@ void main() {
         it.api.log,
         contains('change role builder, may manage_messages, was '),
       );
+    });
+
+    testDesktop('can give badges only with the switch for later', (
+      tester,
+    ) async {
+      serve(builder: {'give_badges'});
+      await openRole(tester, 'Builder');
+      expect(row('Make and give badges'), findsNothing);
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true;
+      await tester.pumpAndSettle();
+      expect(isTicked(tester, 'Make and give badges'), isTrue);
     });
 
     testDesktop('has no box for the extras', (tester) async {

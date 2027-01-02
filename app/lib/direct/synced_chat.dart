@@ -41,9 +41,9 @@ class _Outgoing implements DirectOutgoing {
   @override
   double? progress;
 
-  /// Those that the server has already.
+  /// Those that are sealed already, and that the server has if it needs them.
   final sealed = <OutgoingFile, SealedFile>{};
-  bool get isUploaded => files.every(sealed.containsKey);
+  bool get isSealed => files.every(sealed.containsKey);
 }
 
 /// One conversation of [SyncedDirect].
@@ -321,9 +321,24 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     );
   }
 
+  SharedFile _fileOf(SealedFile file, DateTime sentAt) {
+    final loadBy = _direct.files.loadBy(file, sentAt);
+    final isOver = loadBy != null && loadBy.isBefore(DateTime.now());
+    return SharedFile(
+      id: file.id,
+      name: file.name,
+      size: file.size,
+      loadBy: loadBy,
+      // Otherwise another device may still give it to this one.
+      isGone: isOver && (isGroup || _direct.connectDirectly != true),
+    );
+  }
+
   DirectMessage readMessage(StoredMessage message) {
     final text = message.text;
-    text.files.forEach(_direct.knowFile);
+    for (final file in text.files) {
+      _direct.knowFile(file, conversation: line!.id, from: message.from);
+    }
     final at = _timeOf(message.sentAt);
     final said = DateTime.tryParse(message.saidAt ?? '')?.toLocal();
     final isOff =
@@ -335,10 +350,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       authorId: message.from.split(':').first,
       body: text.body ?? '',
       replyTo: text.replyTo,
-      files: [
-        for (final file in text.files)
-          SharedFile(id: file.id, name: file.name, size: file.size),
-      ],
+      files: [for (final file in text.files) _fileOf(file, at)],
       voiceLength: switch (text.voiceMs) {
         final ms? => Duration(milliseconds: ms),
         null => null,
@@ -478,7 +490,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
       final next = _ready.firstOrNull;
       if (next == null) break;
       // What needs no server still gets into the file.
-      if (_direct.isClosed && (line == null || !next.isUploaded)) return;
+      if (_direct.isClosed && (line == null || !next.isSealed)) return;
       next.state = OutgoingState.sending;
       try {
         await _write(next);
@@ -526,10 +538,11 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
     }
     // Another chat may have taken over what waits here.
     if (!_unwritten.contains(one)) return;
-    final id = line!.id;
+    final there = _there;
+    final id = there.id;
     for (final (place, file) in one.files.indexed) {
       if (one.sealed.containsKey(file)) continue;
-      one.sealed[file] = await _direct.uploadFile(id, file, (part) {
+      one.sealed[file] = await _direct.files.add(there, file, (part) {
         one.progress = (place + part) / one.files.length;
         _changed();
       });
@@ -763,6 +776,7 @@ class SyncedChat extends ChangeNotifier implements DirectChat {
   @override
   Future<void> emptyHere() => _direct.act(() async {
     await _direct.store.empty(conversation: _there.id);
+    _direct.run(_direct.files.look);
     await refresh();
   });
 

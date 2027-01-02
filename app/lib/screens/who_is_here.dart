@@ -4,6 +4,7 @@ import '../big_screen/pick.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
+import '../guests/guest_mark.dart';
 import '../state/code_checks.dart';
 import '../theme/palette.dart';
 import 'call_code.dart';
@@ -374,6 +375,9 @@ class _Person extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (CallPlaces.of(context).session.guestSignOf(person.userId)
+                    case final guest?)
+                  GuestMark(guest),
                 ...about,
               ],
             ),
@@ -515,6 +519,8 @@ class _Closer extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      if (checks.guestSignOf(now.userId) case final guest?)
+                        GuestMark(guest),
                       TrustLine(checks: checks, person: now),
                     ],
                   ),

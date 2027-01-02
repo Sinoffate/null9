@@ -80,7 +80,7 @@ void main() {
       ],
       'Talking': ['Voice and sound', 'Soundboard', 'Whispers'],
       'Playing and streaming': [
-        'Activity',
+        'Games',
         'Streams',
         'Streamer mode',
         'Control pad',
@@ -159,10 +159,10 @@ void main() {
         ..triesNext = true
         ..triesLater = true;
       expect(await open(tester), {
-        'Server': ['Server', 'Emoji', 'GIFs'],
+        'Server': ['Server', 'Emoji and GIFs'],
         'People': ['People', 'Roles', 'Channel permissions', 'Invites'],
         'Safety': ['Log'],
-        'This machine': ['Health', 'Updates'],
+        'This machine': ['Accounts', 'Health', 'Updates'],
       });
     });
 

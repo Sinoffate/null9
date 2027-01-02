@@ -35,6 +35,7 @@ const _serverOnly = {
   'turn_off_banners',
   'use_join_sound',
   'poke',
+  'give_badges',
   'make_events',
 };
 const _seeing = 'See channels and read them';

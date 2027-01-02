@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../badges/badges_on_profile.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
@@ -182,11 +183,13 @@ class _ProfileWindowState extends State<ProfileWindow> {
             '${[for (final role in roles) role.name].join(', ')}',
             style: muted,
           ),
+        if (session.triesLater)
+          BadgesOnProfile(session: session, userId: userId),
         if (isMe)
           Text(
             session.triesLater
-                ? 'You can change this in the settings, under Profile.'
-                : 'You can change this in the settings, under Account.',
+                ? 'You can change your profile in the settings, under Profile.'
+                : 'You can change your profile in the settings, under Account.',
             style: muted,
           ),
       ];

@@ -58,7 +58,7 @@ class BannerImage extends ImageProvider<BannerImage> {
     try {
       final read = await _unpack(await banners.load(id));
       if (read == null) throw const FormatException('Not a banner');
-      return ImageInfo(image: await drawPixels(read));
+      return ImageInfo(image: await imageOfPixels(read));
     } on Object {
       // Let the next try start over.
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));

@@ -256,6 +256,35 @@ void main() {
     expect(it.api.log, contains('change server {"seerr":null}'));
   });
 
+  testDesktop('turns previews of links off', (tester) async {
+    final it = OpenApp();
+    it.settings
+      ..isTestVersion = true
+      ..triesNext = true;
+    it.api.serverList = [serverWith(hasLinkPreviews: true)];
+    await it.openSettings(tester, 'Server');
+    await tapOn(tester, find.text('Show previews of links'));
+    it.api.serverList = [serverWith(hasLinkPreviews: false)];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"previews":false}'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  for (final (why, tries, has) in [
+    ('the switch', false, true),
+    ('the server', true, null),
+  ]) {
+    testDesktop('has no previews of links without $why', (tester) async {
+      final it = OpenApp();
+      it.settings
+        ..isTestVersion = true
+        ..triesNext = tries;
+      it.api.serverList = [serverWith(hasLinkPreviews: has)];
+      await it.openSettings(tester, 'Server');
+      expect(find.text('Show previews of links'), findsNothing);
+    });
+  }
+
   testDesktop('has no Seerr without the right, the switch or the server', (
     tester,
   ) async {

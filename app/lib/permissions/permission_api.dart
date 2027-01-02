@@ -1,7 +1,9 @@
 import 'dart:ui';
 
 import '../api/models.dart';
+import '../guests/models.dart';
 import 'models.dart';
+import 'protection.dart';
 
 /// Everything the app asks of a Null9 server about roles and permissions.
 ///
@@ -14,6 +16,7 @@ abstract interface class PermissionApi {
     String? name,
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
+    bool? hasLinkPreviews,
     (Away?,)? away,
     int? maxViewers,
     CameraLimits? cameraLimits,
@@ -34,7 +37,8 @@ abstract interface class PermissionApi {
   /// leave the colour as it is, and holds null to take it away. [limits] holds only those to
   /// change, null to take one away, and [expectedLimits] what the same ones were. [always] and
   /// [never] are for a server where roles have them, with what they were before in
-  /// [expectedAlways] and [expectedNever].
+  /// [expectedAlways] and [expectedNever]. The same goes for [ownOnly] and [givers], and like
+  /// [limits], [protection] holds only the acts to change.
   Future<void> updateRole(
     String serverId,
     String roleId, {
@@ -50,6 +54,12 @@ abstract interface class PermissionApi {
     bool? isHiddenInList,
     Map<String, int?> limits,
     Map<String, int?> expectedLimits,
+    Set<String>? ownOnly,
+    Set<String>? expectedOwnOnly,
+    Set<String>? givers,
+    Set<String>? expectedGivers,
+    Map<Act, Set<String>?> protection,
+    Map<Act, Set<String>?> expectedProtection,
   });
 
   /// What it would do if the role said this. Saves nothing.
@@ -223,6 +233,20 @@ abstract interface class PermissionApi {
     String userId, {
     required bool isTakenOut,
   });
+
+  /// The open guest passes for a voice channel. Whoever may not manage invites gets their
+  /// own.
+  Future<List<GuestPass>> guestPasses(String channelId);
+  Future<NewGuestPass> makeGuestPass(
+    String channelId, {
+    required int minutes,
+    required int maxUses,
+    required bool maySpeak,
+  });
+
+  /// Takes everyone out who came with it.
+  Future<void> endGuestPass(String channelId, String passId);
+
   Future<void> moveToCall(
     String channelId,
     String userId, {

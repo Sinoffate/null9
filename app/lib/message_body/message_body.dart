@@ -11,6 +11,7 @@ import '../files/line_link.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../times/moment_sign.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
@@ -25,6 +26,7 @@ class MessageBody extends StatefulWidget {
     required this.text,
     required this.mentionName,
     this.emoji,
+    this.hasMoments = false,
     this.openLink = openInBrowser,
   });
 
@@ -37,6 +39,9 @@ class MessageBody extends StatefulWidget {
   /// The emoji of the server that the text can hold, by name. Null where there are none.
   final Map<String, ServerEmoji>? emoji;
 
+  /// Whether times show in the time zone of this device.
+  final bool hasMoments;
+
   final OpenLink openLink;
 
   @override
@@ -47,9 +52,10 @@ Future<bool> openInBrowser(Uri address) =>
     launchUrl(address, mode: LaunchMode.externalApplication);
 
 class _MessageBodyState extends State<MessageBody> {
-  /// What is on screen, which can be less than the whole text, and the emoji it was read with.
+  /// What is on screen, which can be less than the whole text, and what it was read with.
   String? _shown;
   Set<String>? _names;
+  bool? _hadMoments;
   bool _hasLineLinks = false;
   late List<MessageBlock> _blocks;
   late final _copying = MessageCopyDelegate(
@@ -76,12 +82,15 @@ class _MessageBodyState extends State<MessageBody> {
   void _parse() {
     final text = StreamerScope.safeText(context, widget.text);
     final names = widget.emoji?.keys.toSet();
+    final hasMoments = widget.hasMoments;
     final hasLineLinks = LineLinks.of(context) != null;
     if (text == _shown &&
         setEquals(names, _names) &&
+        hasMoments == _hadMoments &&
         hasLineLinks == _hasLineLinks) {
       return;
     }
+    _hadMoments = hasMoments;
     _hasLineLinks = hasLineLinks;
     _shown = text;
     _names = names;
@@ -89,6 +98,7 @@ class _MessageBodyState extends State<MessageBody> {
       text,
       emoji: {...?names},
       hasLineLinks: hasLineLinks,
+      hasMoments: hasMoments,
     );
   }
 
@@ -303,32 +313,8 @@ class _ParagraphState extends State<_Paragraph> {
     _links.clear();
   }
 
-  Future<void> _open(MessageLink link) async {
-    if (LineLink.parse('${link.uri}') case final line?) {
-      return context.getInheritedWidgetOfExactType<LineLinks>()?.open?.call(
-        line,
-      );
-    }
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (!link.showsAddress) {
-      final open = await showDialog<bool>(
-        context: context,
-        builder: (_) => _OpenLinkDialog(link.uri),
-      );
-      if (open != true) return;
-    }
-    var opened = false;
-    try {
-      opened = await widget.openLink(link.uri);
-    } on Exception {
-      // The message below covers it.
-    }
-    if (!opened) {
-      messenger?.showSnackBar(
-        const SnackBar(content: Text('Could not open a browser.')),
-      );
-    }
-  }
+  Future<void> _open(MessageLink link) =>
+      openMessageLink(context, link, widget.openLink);
 
   @override
   Widget build(BuildContext context) {
@@ -390,6 +376,15 @@ class _ParagraphState extends State<_Paragraph> {
           continue;
         }
       }
+      if (run.moment case final moment?) {
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: MomentSign(moment),
+          ),
+        );
+        continue;
+      }
       final link = run.link;
       final focusColor = link != null && link == focused
           ? colors.link.withValues(alpha: 0.3)
@@ -440,6 +435,36 @@ class _ParagraphState extends State<_Paragraph> {
 
 /// Keeps an address in its own order when it stands in Arabic or Hebrew text.
 String _leftToRight(String address) => '\u2066$address\u2069';
+
+/// Opens [link], after a question if its text hides where it leads.
+Future<void> openMessageLink(
+  BuildContext context,
+  MessageLink link,
+  OpenLink openLink,
+) async {
+  if (LineLink.parse('${link.uri}') case final line?) {
+    return context.getInheritedWidgetOfExactType<LineLinks>()?.open?.call(line);
+  }
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (!link.showsAddress) {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (_) => _OpenLinkDialog(link.uri),
+    );
+    if (open != true) return;
+  }
+  var opened = false;
+  try {
+    opened = await openLink(link.uri);
+  } on Exception {
+    // The message below covers it.
+  }
+  if (!opened) {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Could not open a browser.')),
+    );
+  }
+}
 
 class _OpenLinkDialog extends StatelessWidget {
   const _OpenLinkDialog(this.address);

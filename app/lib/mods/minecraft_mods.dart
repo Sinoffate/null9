@@ -16,7 +16,8 @@ ModList? readMinecraftMods(
 }) => readModFolder(
   folder,
   limits: limits,
-  isMod: (name) => name.toLowerCase().endsWith('.jar'),
+  fileFor: (entry) =>
+      entry.path.toLowerCase().endsWith('.jar') ? entry.path : null,
   modsIn: (file) => _modsIn(ModZip.read(file)),
 );
 

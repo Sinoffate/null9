@@ -8,6 +8,7 @@ import 'hold_watcher.dart';
 import 'hotkey.dart';
 import 'hotkey_watcher.dart';
 import 'idle_time.dart';
+import 'light_or_dark.dart';
 import 'lock_aware_watcher.dart';
 import 'polling_held_keys.dart';
 import 'polling_hotkeys.dart';
@@ -112,6 +113,13 @@ enum KeySystem {
       return null;
     }
   }
+
+  /// Whether this system says if it is light or dark. Some Linux desktops don't, and Flutter
+  /// calls them light.
+  Future<bool> saysLightOrDark() async => switch (this) {
+    windows || none => true,
+    x11 || wayland => await desktopSaysLightOrDark(DBusClient.session),
+  };
 
   /// GNOME can lose the release of the key. See issue 74. KDE does not, and no other
   /// desktop has been tested, so they get the limit too.

@@ -11,6 +11,9 @@ enum HotkeyReach {
   /// The same, and also without a call while someone is signed in.
   signedIn,
 
+  /// The same, but without a call too, whoever is signed in.
+  always,
+
   /// Only while Null9 is in front.
   app,
 }
@@ -51,6 +54,7 @@ enum HotkeyAction implements HotkeyUse {
   typeToTalk('Type to talk', HotkeyReach.call),
   skipMessage('Skip the message that is read to me', HotkeyReach.call),
   readAloud('Read messages to me, or stop', HotkeyReach.call),
+  screenshot('Take a screenshot', HotkeyReach.always),
   soundboard('Open or close the soundboard', HotkeyReach.app),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
@@ -296,10 +300,11 @@ class HotkeyChoices {
       if (action.reach != HotkeyReach.app && !action.isHeld) action.id: hotkey,
   };
 
-  /// Those of [duringCall] that also work without a call.
+  /// Those of [duringCall] that can also work without a call.
   Map<String, Hotkey> get outsideCall => {
     for (final MapEntry(key: action, value: hotkey) in _keys.entries)
-      if (action.reach == HotkeyReach.signedIn) action.id: hotkey,
+      if (action.reach case HotkeyReach.signedIn || HotkeyReach.always)
+        action.id: hotkey,
   };
 
   /// The keys that the person holds during a call, other than to talk.

@@ -6,6 +6,7 @@ import '../big_screen/big_screen.dart';
 import '../big_screen/big_shell.dart';
 import '../big_screen/pads.dart';
 import '../files/file_settings.dart';
+import '../guests/guest_layer.dart';
 import '../interfaces/app_interface.dart';
 import '../interfaces/page_look.dart';
 import '../interfaces/scene_fonts.dart';
@@ -14,6 +15,9 @@ import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
+import '../own_login/paused_cover.dart';
+import '../picture_words/outgoing_words.dart';
+import '../picture_words/words_scope.dart';
 import '../profiles/person_picture.dart';
 import '../sound_packs/sound_packs.dart';
 import '../sounds/sound_player.dart';
@@ -21,6 +25,7 @@ import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
 import '../streamer_mode/streamer_mode.dart';
+import '../theme/day_changer.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../theme/sign_shapes.dart';
@@ -47,6 +52,7 @@ class Null9 extends StatefulWidget {
     this.asksForBigScreen = false,
     this.voiceWidgets,
     this.frame,
+    this.words,
   });
 
   final AppModel app;
@@ -72,6 +78,9 @@ class Null9 extends StatefulWidget {
   /// Null leaves the frame of the window to the system.
   final WindowFrame? frame;
 
+  /// Null reads no words in pictures.
+  final WordsReader? words;
+
   @override
   State<Null9> createState() => _Null9State();
 }
@@ -79,9 +88,17 @@ class Null9 extends StatefulWidget {
 class _Null9State extends State<Null9> {
   late final _bigScreen = BigScreen(widget.settings, pads: widget.pads)
     ..asksToStart = widget.asksForBigScreen;
+  late final _dayChanger = DayChanger(widget.settings);
+
+  @override
+  void initState() {
+    super.initState();
+    _dayChanger.start();
+  }
 
   @override
   void dispose() {
+    _dayChanger.dispose();
     _bigScreen.dispose();
     super.dispose();
   }
@@ -89,8 +106,10 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) =>
-        FileSettings(settings: widget.settings, child: _app(context)),
+    builder: (context, _) => FileSettings(
+      settings: widget.settings,
+      child: WordsScope(reader: widget.words, child: _app(context)),
+    ),
   );
 
   /// Builds everything below [context] again. What never changes, such as a title in an
@@ -110,6 +129,8 @@ class _Null9State extends State<Null9> {
     final interface = chosenInterface(settings);
     // Pages, menus and windows look like the chosen interface.
     interface?.loadFonts();
+    Widget guests(Widget child) =>
+        GuestLayer(app: app, settings: settings, links: links, child: child);
     final reading = settings.reading;
     if (reading.hasFont) unawaited(Reading.loadFont());
     if (SceneFont.standIn != reading.appFont) {
@@ -170,7 +191,7 @@ class _Null9State extends State<Null9> {
           if (session == null) {
             return UpdateQuestion(
               checks: updates,
-              child: WelcomeScreen(app: app, links: links),
+              child: guests(WelcomeScreen(app: app, links: links)),
             );
           }
           final home = SoundPackScope(
@@ -179,26 +200,32 @@ class _Null9State extends State<Null9> {
               session: session,
               player: SoundPlayer.forThisSystem(),
             ),
-            child: HomeScreen(
+            child: PausedCover(
               key: ObjectKey(session),
               app: app,
               session: session,
-              settings: settings,
-              updates: updates,
-              notifications: notifications,
-              voiceWidgets: widget.voiceWidgets,
+              child: HomeScreen(
+                app: app,
+                session: session,
+                settings: settings,
+                updates: updates,
+                notifications: notifications,
+                voiceWidgets: widget.voiceWidgets,
+              ),
             ),
           );
           return UpdateQuestion(
             checks: updates,
-            child: links == null
-                ? home
-                : InviteQuestion(
-                    key: ObjectKey(session),
-                    links: links,
-                    session: session,
-                    child: home,
-                  ),
+            child: guests(
+              links == null
+                  ? home
+                  : InviteQuestion(
+                      key: ObjectKey(session),
+                      links: links,
+                      session: session,
+                      child: home,
+                    ),
+            ),
           );
         },
       ),

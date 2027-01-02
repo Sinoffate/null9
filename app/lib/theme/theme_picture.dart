@@ -62,8 +62,12 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
   Future<ImageInfo> _load() async {
     final read = await _unpack(picture.png);
     if (read == null) throw const FormatException('Not a picture of a theme');
+    final longest = max(read.width, read.height);
     return ImageInfo(
-      image: await drawPixels(read, maxSide: isSmall ? smallSide : null),
+      image: await imageOfPixels(
+        read,
+        scale: isSmall ? min(1, smallSide / longest) : 1,
+      ),
     );
   }
 
@@ -82,10 +86,10 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
   int get hashCode => Object.hash(picture, isSmall);
 }
 
-/// What [readBackdrop] unpacked, as something to draw. No side is longer than [maxSide].
-Future<ui.Image> drawPixels(
+/// Draws what [readBackdrop] unpacked.
+Future<ui.Image> imageOfPixels(
   ({int width, int height, Uint8List pixels}) read, {
-  int? maxSide,
+  double scale = 1,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(read.pixels);
   final descriptor = ui.ImageDescriptor.raw(
@@ -94,8 +98,6 @@ Future<ui.Image> drawPixels(
     height: read.height,
     pixelFormat: ui.PixelFormat.rgba8888,
   );
-  final longest = max(read.width, read.height);
-  final scale = maxSide == null ? 1 : min(1, maxSide / longest);
   final codec = await descriptor.instantiateCodec(
     targetWidth: max(1, (read.width * scale).round()),
     targetHeight: max(1, (read.height * scale).round()),

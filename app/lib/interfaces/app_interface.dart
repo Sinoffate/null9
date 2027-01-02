@@ -39,6 +39,7 @@ class AppInterface {
     this.phone,
     this.pages,
     this.hasOwnColours = true,
+    this.dayAndNight,
     this.fonts = const [],
     this.trim,
     this.showsPages = false,
@@ -67,6 +68,10 @@ class AppInterface {
 
   /// Whether the person's theme shows only in the normal view.
   final bool hasOwnColours;
+
+  /// What it has for the day and for the night, such as "a morning and an evening paper".
+  /// It follows [Settings.followedHalf]. Null if it always looks the same.
+  final String? dayAndNight;
 
   /// What [pages] needs.
   final List<SceneFont> fonts;

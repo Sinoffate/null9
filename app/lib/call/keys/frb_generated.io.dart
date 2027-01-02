@@ -333,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  KnownFile dco_decode_known_file(dynamic raw);
+
+  @protected
   LineEntry dco_decode_line_entry(dynamic raw);
 
   @protected
@@ -364,6 +367,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryCopy> dco_decode_list_history_copy(dynamic raw);
+
+  @protected
+  List<KnownFile> dco_decode_list_known_file(dynamic raw);
 
   @protected
   List<LineEntry> dco_decode_list_line_entry(dynamic raw);
@@ -798,6 +804,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  KnownFile sse_decode_known_file(SseDeserializer deserializer);
+
+  @protected
   LineEntry sse_decode_line_entry(SseDeserializer deserializer);
 
   @protected
@@ -833,6 +842,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryCopy> sse_decode_list_history_copy(SseDeserializer deserializer);
+
+  @protected
+  List<KnownFile> sse_decode_list_known_file(SseDeserializer deserializer);
 
   @protected
   List<LineEntry> sse_decode_list_line_entry(SseDeserializer deserializer);
@@ -1346,6 +1358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_known_file(KnownFile self, SseSerializer serializer);
+
+  @protected
   void sse_encode_line_entry(LineEntry self, SseSerializer serializer);
 
   @protected
@@ -1393,6 +1408,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_history_copy(
     List<HistoryCopy> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_known_file(
+    List<KnownFile> self,
     SseSerializer serializer,
   );
 
