@@ -54,8 +54,75 @@ jobs:
           path: built
           key: battery-${{ env.TREES }}
 
-  work:
-    needs: build
+  build-slower:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "TREES=$(git rev-parse HEAD:app HEAD:server | tr -d '\n')" >> "$GITHUB_ENV"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: built
+          key: battery-slower-${{ env.TREES }}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update > /dev/null
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev libsecret-1-dev > /dev/null
+          git clone --quiet --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/webrtc.zip" https://github.com/Sinoffate/null9/releases/download/webrtc-m150.7871.10-4/libwebrtc-linux-x64-release.zip
+          echo "be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127  $RUNNER_TEMP/webrtc.zip" | sha256sum --check
+          (cd "$RUNNER_TEMP" && unzip -q webrtc.zip)
+          export FLUTTER_WEBRTC_LIBWEBRTC_DIR="$RUNNER_TEMP/linux-x64-release"
+          python3 - <<'X'
+          p = "app/lib/call/livekit_call_service.dart"; s = open(p).read()
+          a = "_looks = Timer.periodic(\n      const Duration(milliseconds: 150),"
+          assert s.count(a) == 1
+          open(p, "w").write(s.replace(a, a.replace("150", "2000")))
+          X
+          cd app
+          flutter pub get --enforce-lockfile > /dev/null
+          flutter build apk --release --target-platform android-x64 -t integration_test/battery.dart
+          mkdir ../built
+          cp build/app/outputs/flutter-apk/app-release.apk ../built/
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: built
+          key: battery-slower-${{ env.TREES }}
+
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "TREES=$(git rev-parse HEAD:app HEAD:server | tr -d '\n')" >> "$GITHUB_ENV"
+      - name: Get ready
+        run: |
+          sudo apt-get update > /dev/null
+          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb libgtk-3-0t64 libsecret-1-0 libegl1 libegl-mesa0 libgles2 libgl1 libglx-mesa0 libgl1-mesa-dri libgbm1 > /dev/null
+          (cd tests/media && python3 -m venv .venv && .venv/bin/pip install -q --require-hashes -r requirements.txt && .venv/bin/pip install -q --require-hashes -r ../battery/requirements.txt)
+          sudo chmod 666 /dev/kvm
+          mkdir -m 700 /tmp/p; echo XDG_RUNTIME_DIR=/tmp/p >> "$GITHUB_ENV"; export XDG_RUNTIME_DIR=/tmp/p
+          nohup pulseaudio --daemonize=no --exit-idle-time=-1 > /tmp/pulse.log 2>&1 &
+          sleep 3
+          for one in moves moves-voice; do pactl load-module module-null-sink sink_name=$one; done
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          image='system-images;android-35;default;x86_64'
+          yes | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
+      - name: Probe
+        run: timeout 1300 tests/media/.venv/bin/python -u .github/trial/probe.py
+  compare:
+    needs: [build, build-slower]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -68,6 +135,13 @@ jobs:
           path: built
           key: battery-${{ env.TREES }}
           fail-on-cache-miss: true
+      - run: mv built built-now
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: built
+          key: battery-slower-${{ env.TREES }}
+          fail-on-cache-miss: true
+      - run: mv built built-slower && mv built-now built
       - name: Get ready
         run: |
           sudo apt-get update > /dev/null
@@ -94,15 +168,20 @@ jobs:
           sleep 10
           $adb install built/app-release.apk
 
-      - name: Probe
-        run: |
-          sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" timeout 300 tests/media/.venv/bin/python -u .github/trial/probe.py || true
-          grep -iE "audio|mic|grpc" /tmp/emulator.log | head -40
-      - name: Use the app
+      - name: Compare
         working-directory: tests/battery
         run: |
-          (sleep 75; for i in 1 2 3; do sleep 15; $ANDROID_HOME/platform-tools/adb shell dumpsys audio | grep -iE "rec update|silenced|session:.*source" | tail -6; done) &
-          sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound \
-            DATABASE_URL='postgres://postgres:trial@%2Ftmp%2Fdb/postgres' \
-            timeout 600 ../media/.venv/bin/python -u work.py ../../built/app/null9 ../../built/null9-server \
-            --phone "$(hostname -I | cut -d' ' -f1)" --scene talking --rounds 2 --seconds 20
+          adb=$ANDROID_HOME/platform-tools/adb
+          for turn in 1-now 2-slower 3-now 4-slower; do
+            folder=../../built; [ "${turn#*-}" = now ] || folder=../../built-slower
+            $adb uninstall io.github.sinoffate.null9 || true
+            $adb install $folder/app-release.apk
+            docker exec db createdb -U postgres "t${turn%-*}"
+            echo "===== $turn"
+            $adb logcat -c
+            sudo env PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$HOME" XDG_RUNTIME_DIR=/run/null9-sound \
+              DATABASE_URL="postgres://postgres:trial@%2Ftmp%2Fdb/t${turn%-*}" \
+              timeout 1200 ../media/.venv/bin/python -u work.py ../../built/app/null9 ../../built/null9-server \
+              --phone "$(hostname -I | cut -d' ' -f1)" --scene muted --scene "muted, nobody talks" --rounds 2 --seconds 60
+            $adb logcat -d -v brief | cut -d'(' -f1 | sort | uniq -c | sort -rn | head -12
+          done
