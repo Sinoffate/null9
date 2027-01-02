@@ -552,7 +552,7 @@ done
 sleep 2
 restarts_are "a game server was restarted twice within 10 minutes"
 others > "$work/others-now"
-if ! cmp -s "$work/others" "$work/others-now"; then
+if [ "$(cat "$work/others")" != "$(cat "$work/others-now")" ]; then
     echo "FAIL: a container that is not in the list was restarted:" >&2
     cat "$work/others" "$work/others-now" >&2
     exit 1
