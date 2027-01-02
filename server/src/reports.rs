@@ -268,6 +268,12 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     if there.server_id != access.server_id || message.deleted {
         return Err(Error::NotFound);
     }
+    if message.is_talk {
+        return Err(Error::Conflict("Nobody wrote this message. Report one of the others."));
+    }
+    if message.is_closed() {
+        return Err(Error::Conflict("Open this talk first, to see what you report."));
+    }
     if message.kind.is_some() {
         return Err(Error::Conflict(
             "No person wrote that. Whoever asked the AI can delete its answer, and so can a \
@@ -277,9 +283,11 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
     // Hiding it would take away what tells the channel of the copy. It says nothing of its own.
     copies::refuse_change(&message)?;
     // Without what the server adds for older apps.
-    let text = match (message.poll, message.free_times) {
-        (Some(poll), _) => poll.written(),
-        (_, Some(question)) => question.written(),
+    let text = match (message.poll, message.free_times, message.players, message.game_vote) {
+        (Some(poll), ..) => poll.written(),
+        (_, Some(question), ..) => question.written(),
+        (_, _, Some(players), _) => players.written(),
+        (.., Some(vote)) => vote.written(),
         _ => message.body,
     };
     Ok(Target {

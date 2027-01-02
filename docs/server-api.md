@@ -611,8 +611,8 @@ see it, in the account, the profile and the list of members:
   new keys. Someone else can take the username.
 - What others typed that the person said, and what they asked others about, goes from the [quote book](#quotes) at the same time.
 - Their [days](#celebrations) go before the answer too, also from the messages about them.
-- Their answers to [events](#events) go with the memberships.
-- The server then erases messages, files, reactions, quotes from messages, what they drew on [whiteboards](#whiteboards), the titles of [tasks](#tasks) and the lines of [decisions](#decisions) that they wrote, what they typed into the timelines of [something broken](#something-broke), the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
+- Their answers to [events](#events) and their part in the [stats](#stats) go with the memberships.
+- The server then erases messages, files, reactions, quotes from messages, what they drew on [whiteboards](#whiteboards), the titles of [tasks](#tasks), the lines of [decisions](#decisions) and the titles and part names of [game clubs](#game-clubs) that they wrote, what they typed into the timelines of [something broken](#something-broke), the events they planned and the [tournaments](#tournaments) they made, a few hundred at a time. A deleted
   message that still has replies stays as an empty one. Its `author_id` is
   `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
   `author_name` is "Deleted account".
@@ -668,7 +668,7 @@ see it, in the account, the profile and the list of members:
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that the caller can share, or
 `null` when file sharing is off. `has_tournaments` is `true` on servers that know [tournaments](#tournaments). `has_permission_parts` is `true` on servers that know the
 [parts of the broad permissions](#parts-of-broad-permissions), and missing on older ones. So are
-`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
+`has_pins`, for servers with pinned messages, `has_copies`, for those that know about [saving a copy](#saving-a-copy), `has_polls`, for [polls](#polls), `has_players`, for servers where people can [ask for players](#asking-for-players), which also takes calls, `has_game_votes`, for those with [votes on a game night](#votes-on-a-game-night), `has_forms`, for [forms](#forms), `has_free_times`, for [finding a time](#finding-a-time), `has_events`, for servers with [events](#events), `has_stream_plans`, for those with [planned streams](#planned-streams), `has_tasks`, for those with [tasks](#tasks), `has_decisions`, for those with [decisions](#decisions), `has_counters`, for those with [counters](#counters), `has_clubs`, for those with [game clubs](#game-clubs), `has_picks`, for those that know [who picks next](#who-picks-next), `has_game_news`, for those that know [news of games](#news-of-games), `has_celebrations`, for those with [celebrations](#celebrations), `has_predictions`, for those with [predictions](#predictions), `has_stand_ins`, for those that know a [stand-in](#a-stand-in-for-the-owner), `has_videos`, for those where people can [watch a video together](#watching-a-video-together), `has_inner_groups`, for those with [groups in groups](#groups-in-groups), `deletes_many`, for those that can
 [delete many at once](#deleting-many-at-once), `has_stream_reactions`, for
 [reactions to a stream](#reactions-to-a-stream), and `has_shared_list`, for those with the
 [list of files and links](#files-and-links-of-a-channel). `has_incidents` is `true` on those that know [something broke](#something-broke). `has_shelf` is there for servers with a [game shelf](#game-shelf), and `has_dice` is
@@ -827,10 +827,11 @@ moderators.
   Messages, replies, edits, files, themes, new streams, whose title is a message, and
   [planned streams](#planned-streams) answer `403` with the code `read_only`. So does changing the
   [welcome page or the message of the day](#welcome-page-and-message-of-the-day). Someone who could
-  not write in a channel before can still stream there, and plan it. Votes in [polls](#polls),
+  not write in a channel before can still stream there, and plan it. Votes in [polls](#polls) and [on a game night](#votes-on-a-game-night),
   answers to [finding a time](#finding-a-time), words with a [knock](#knocking) and
   [the line on a voice channel](#the-line-on-a-voice-channel) are refused the same way for everyone but
-  moderators. Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
+  moderators. So is saying to be in for [a game](#asking-for-players), and joining, changing or finishing a part in a
+  [game club](#game-clubs). Anyone can still take a vote or an answer back. Reading, reactions, deleting one's own messages, calls, sharing a screen in them and
   streams that are running go on. So do [pokes](#pokes), which can carry words but go to one person
   who can block them, and making temporary channels and
   [events](#events), for those who may. Changing the [game shelf](#game-shelf) goes on too, because a
@@ -1064,6 +1065,7 @@ or name of a person.
 | `incident_ended`, `incident_reopened` | None |
 | `timeline_entry_removed` | None. Only when someone takes out another person's entry. `user_id` is who added it |
 | `tournament_deleted` | None. Only when someone deletes another person's tournament |
+| `club_changed`, `club_ended` | None. Only when someone does it to another person's [game club](#game-clubs) |
 | `event_changed`, `event_called_off`, `event_post_removed` | `starts_at`, as it was before. Only when someone does it to another person's [event](#events) |
 | `badge_created`, `badge_deleted` | `emoji`, `name` |
 | `badge_updated` | Changed: `emoji`, `name` |
@@ -1261,6 +1263,52 @@ server.
 - **Leaving the server** deletes the person's badges. Deleting a badge takes it from everyone, and
   `server_updated` announces that.
 - An older server answers `404` to all of this, so an app then leaves badges out.
+
+### Stats
+
+Hours together in calls, the games played most and the longest calls, for members who joined in.
+[The security model](security-model.md#stats-of-a-group) says what is stored.
+
+| Request | Body | Permission |
+| --- | --- | --- |
+| `GET /servers/{server}/stats?month=2026-12` | | |
+| `PUT /servers/{server}/stats/me` | `terms` | |
+| `DELETE /servers/{server}/stats/me` | | |
+
+```json
+{
+  "joined": true,
+  "month": "2026-12",
+  "months": ["2026-12", "2026-11"],
+  "own_minutes": 1210,
+  "hours": 120,
+  "games": [{ "name": "Hollow Hills", "hours": 60 }],
+  "calls": [{ "channel_id": "<channel id>", "month": "2026-11", "minutes": 312, "people": ["<user id>", "<user id>"] }]
+}
+```
+
+- **Someone who has not joined in** gets only `"joined": false`, whoever they are.
+- **Joining in** takes `terms`, the number of the text that the app showed about what is counted. It is 1
+  now. Any other number answers `409`. When more is counted one day, the number goes up, so that an older app can't agree to what it did not
+  show. The text has to say that the totals of games stay after leaving, that the server keeps
+  the ten longest calls of each voice channel, and that whoever runs the server could look at all of it.
+- **Leaving** deletes the person's own totals and their name on the calls at once. A new start counts from zero.
+- **`month`** can be left out for the current one. Months begin by UTC. `months` has those with a number for
+  the caller, and always the current one, the newest first. They go back a year at most.
+- **`own_minutes`** is only for the caller.
+- **`hours`** is the sum of everyone's hours, rounded to tens. 0 stands for under 10. It is `null` if fewer than three people were
+  counted. Show the same for `null` whatever the reason, because the server doesn't tell it.
+- **`games`** has up to 5, with the most hours first and then by name. Their hours are the sum of all who played, rounded in the same way. A
+  game that fewer than three people played is left out. The names are untrusted, as in
+  [what someone plays](#what-someone-plays).
+- **`calls`** has the 10 longest of all months that the caller may see, the longest first. `people` are
+  those who joined in, at least two. A call goes on through a break of up to 2 minutes. If the server starts again,
+  a new one begins. So it does when someone is counted who joined in during the call.
+- **What counts** is time with at least two people who joined in in one voice channel, but not in the [away
+  channel](#away-channel). The server looks every 10 seconds. A game counts for as long as the person shows it. A server counts up to 500
+  different games in a month, and up to 50 from one person.
+- **Nothing announces a change,** so load the page when it opens.
+- An older server answers `404` to all of this.
 
 ### Requests for films and series
 
@@ -1752,6 +1800,7 @@ the 5 minutes start again.
   more, and gets the `409`. Lowering the limit takes nobody out.
 - `channels_changed` arrives when one is made, changed or deleted.
 - A server holds up to 50 at once.
+- [Asking for players](#asking-for-players) makes one too, for whoever asked and by the same rules.
 
 ### Pets
 
@@ -1971,7 +2020,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`?, `file_ids`?, [`poll`](#polls)?, [`free_times`](#finding-a-time)?, or only a [`form`](#forms) and `nonce`. Or `body` with [`ask_ai`](#the-hosts-own-ai) | `send_messages`. With files, also `attach_files` |
+| `POST /channels/{channel}/messages` | `body` or `roll`, `nonce`, `thread_root_id`? or [`club_part_id`](#game-clubs)?, `file_ids`?, [`poll`](#polls)?, [`players`](#asking-for-players)?, [`free_times`](#finding-a-time)?, [`game_vote`](#votes-on-a-game-night)?, or only a [`form`](#forms) and `nonce`. Or `body` with [`ask_ai`](#the-hosts-own-ai) | `send_messages`. With files, also `attach_files`, and with a `game_vote`, also `make_events` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -1984,6 +2033,13 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
 | `PUT /messages/{message}/vote` | `answers` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
 | `GET /messages/{message}/votes` | | `view_channel` |
 | `POST /messages/{message}/poll/end` | | Having made the poll |
+| `PUT /messages/{message}/players` | `in` | `view_channel`. To be in, also `connect` where people will meet, and no timeout or [lockdown](#lockdown) that stops writing |
+| `POST /messages/{message}/players/start` | `channel_id`? | Having asked |
+| `POST /messages/{message}/players/take-back` | | Having asked |
+| `PUT /messages/{message}/game-vote` | `games`, `times` | `view_channel`, and no timeout or [lockdown](#lockdown) that stops writing |
+| `GET /messages/{message}/game-vote` | | `view_channel` |
+| `POST /messages/{message}/game-vote/end` | | Having made the vote |
+| `POST /messages/{message}/game-vote/decide` | `game`?, `time`? | Having made the vote, and `make_events` |
 | `POST /messages/{message}/previews` | `url`, `title`, `description`?, `picture`? in base64 | Being the author, and `send_messages` |
 | `DELETE /messages/{message}/previews/{preview}` | | Being the author, or `manage_messages` |
 | `GET /link-previews/{preview}` | | `view_channel`. Answers with the picture |
@@ -2029,6 +2085,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
   `last_reply_by` instead. To open the thread of a reply that search found, ask for the
   message in its `thread_root_id`.
+- **Talks of a game club** are threads that can be closed for a person. Their messages have
+  [`talk`](#the-talks).
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. Editing in a mention counts
   too. They can stop with `follow`, until they reply or are mentioned again. Nobody is
@@ -2078,7 +2136,8 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   `edited_at` alone and makes nothing unread.
 - **Quotes.** `quote_id` is set while the message is in the [quote book](#quotes). `quotable` is
   `false` once its author has taken it out of there, and in a
-  message that has no words of its own, such as a poll.
+  message that has no words of its own, such as a poll or a vote on a game night, or is in the
+  [talk](#the-talks) of a game club.
 - **Previews of links.** The app of whoever sends a link looks at the page, and adds what it says
   with `POST`. This server never opens a link.
   [Decision 0029](decisions/0029-the-senders-app-fetches-link-previews.md) has the rules for the app.
@@ -2096,7 +2155,7 @@ The answer to `move-in` has the ids of the new `roles`, in the same order.
   - A server keeps the newest 1,000 pictures, and the newest 200 of each person. Older previews go on without theirs.
 - **Something broke.** `in_timeline` is there, and `true`, for a message in a
   [timeline](#something-broke). `write_up` is there for one that says how it went.
-- **Deleting** erases the text, [form](#forms), files, reactions, pin, quote, previews, [poll](#polls) and [question about free times](#finding-a-time) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
+- **Deleting** erases the text, [form](#forms), files, reactions, pin, quote, previews, [poll](#polls), [question about free times](#finding-a-time), who was in for [a game](#asking-for-players) and [votes on a game night](#votes-on-a-game-night) at once, and what [tasks](#tasks) and [decisions](#decisions) copied from it.
   Its pictures go off the [wall](#photo-wall).
   If the message was [reported](#reports), the report keeps its own copy of the text and files. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
@@ -2140,6 +2199,199 @@ as unread like other text. A poll holds no files and can't be edited, which answ
   moves `ends_at`. Nobody is told when the time runs out, so apps look at `ends_at` themselves.
 - A vote and an early end arrive live as `message_updated`. They leave `edited_at` alone and make
   nothing unread.
+
+### Asking for players
+
+A message can ask who is up for a game. People say that they are in, and the server opens a voice
+channel for them. Send it like any other message, with the game as its `body` and `players`:
+
+| In `players` | |
+| --- | --- |
+| `places` | How many can play, from 2 to 25 with whoever asks |
+| `starts_at` | When, later than now and within 7 days. Left out: now |
+| `channel_id` | A voice channel that exists. Left out: a new [temporary channel](#temporary-channels) in the group of the text channel |
+
+The game has up to 100 characters on one line. It counts as unread and is searched like other text.
+Such a message holds no files and no poll, is not in a thread, and can't be edited, which answers
+`409`. One person has up to 10 open in a server. Whoever asks needs `view_channel` and `connect` in
+the voice channel. For a new one they need both in the group, with `make_temporary_channels`.
+
+A message that asks has this in `players`, and `null` stands there in any other:
+
+```json
+{
+  "game": "Deep Rock Galactic",
+  "places": 4,
+  "starts_at": null,
+  "ends_at": "2026-12-31T07:00:00Z",
+  "state": "open",
+  "started_at": null,
+  "new_channel": true,
+  "needs_channel": false,
+  "people": [{ "user_id": "<user id>", "name": "Ann" }],
+  "mine": false,
+  "may_join": true,
+  "channel_id": null
+}
+```
+
+- `starts_at` is `null` for one that is for now. `people` starts with whoever asked, and then has
+  the others in the order in which they said so. `mine` is whether the caller is in.
+- `state` is `open`, `started`, `ended` or `taken_back`. Only an open one changes. Later requests
+  answer `409`, unless they ask for what is already so.
+- **Being in.** `PUT` with `in` says it or takes it back. Repeating it changes nothing. The server
+  takes one answer after the other, so two people never both get the last place: the second one
+  gets a `409` with the code `full`. Whoever asked can't leave, only take it back.
+- **Starting.** It starts once it is full and its time has come. Whoever asked can start it before,
+  as soon as someone else is in, and can choose another `channel_id` for that. It then has the voice
+  channel in `channel_id`.
+- **Nobody is put into a call.** People get [a notice](#notices-about-players) with the channel, and
+  join it like any other. An app opens no microphone before someone presses the button.
+- **A new voice channel** is called like the game, without any mention in it. Everyone who can see the
+  group of the text channel sees that name, also those who can't see the text channel. An app should
+  say so where people ask from a channel that not everyone sees.
+- **The voice channel** is made or used with the permissions that whoever asked has when it starts.
+  If that fails, `needs_channel` is `true`: they choose another one, or the server gets it to work
+  on a later try. A chosen channel that was deleted works the same way. It is `false` again once
+  someone gives their place back.
+- **The end.** One that has not started ends 2 hours after its time, at `ends_at`, also if the server
+  was off then. An app takes it as ended from then on.
+- **Hidden channels.** `channel_id` is `null` for whoever can't see the voice channel. `may_join` is
+  whether the caller could join it, or a new one in the group. Without it they can't be in.
+- Leaving the server gives the place back, and takes back what the person asked for. A place that
+  someone gives back does not close a channel that is already open. Deleting the message leaves the
+  voice channel alone.
+- Whoever is in and can't see the message any more holds no place: the server takes them out when it
+  would be full with them.
+- A message that was hidden because of a [report](#reports) and is shown again has only whoever asked
+  in it. If they left the server meanwhile, an open one counts as taken back.
+- **Older apps** only know `body`. In such a message it is the game, the time and the places as
+  text, with a line that says to update. Show `game` instead, and never `body`.
+- Changes arrive live as `message_updated`. They leave `edited_at` alone and make nothing unread. Two
+  do not come that way. After `channels_changed`, a `channel_id` that is gone counts as `null`. After
+  `member_left`, that person is in nothing any more, also not in what has started.
+
+### Notices about players
+
+People who are in are told these things, on `/live` as a `players_notice` and on
+[the quiet connection](#the-quiet-connection-for-phones):
+
+| `kind` | When | Who is told |
+| --- | --- | --- |
+| `started` | The voice channel is open. Waits up to 15 minutes for a device, but not longer than the channel is there: a new one that nobody joins goes after 5 | Everyone who is in, also whoever asked |
+| `taken_back` | Whoever asked took it back or left the server. Waits up to a day, but goes with the message, and so with the account of whoever asked | The others who are in |
+| `time` | Its time has come, and it is not full | Whoever asked, who can start it or wait |
+| `needs_channel` | It is full, and there is no voice channel that whoever asked may open | Whoever asked |
+
+Each has `id`, `server_id`, `server_name`, `message_id`, `channel_id` and `channel_name` of the
+message, `game`, `places`, `people`, and with `started` also `voice_channel_id` and
+`voice_channel_name`, which are `null` in the others.
+
+They work as [notices about events](#notices-about-events) do: all devices with a live connection
+get one, or else the first that connects, and an app remembers the `id`. A newer one about the same
+message replaces one that was not told yet. The server checks what the person may see when it tells
+them, so nobody hears of a voice channel that is hidden from them. A muted channel or server does
+not hold them back, because the person asked for them by being in.
+
+### Votes on a game night
+
+A message can ask what to play, and when. When the vote ends, the game and the time with the most
+votes become an [event](#events). Send it like any other message, without a `body` and with
+`game_vote`:
+
+| In `game_vote` | |
+| --- | --- |
+| `games` | 1 to 10 names, each with up to 100 characters on one line |
+| `times` | 1 to 10 moments, within a year. The server cuts off parts of a second |
+| `channel_id` | The voice channel of the event, by the [rules for events](#events) |
+| `ends_at` | When the vote ends: later than now, within 14 days, and before the first time |
+
+There are at least two games or two times, and none is there twice. Such a message holds nothing
+else, is not in a thread, and can't be edited, which answers `409`. It counts as unread, and the
+games are searched like other text. Whoever sends it needs `make_events`, because it ends in an
+event. One person has up to 10 without a result in a server.
+
+A message with a vote has this in `game_vote`, and `null` stands there in any other:
+
+```json
+{
+  "games": [
+    { "name": "Valheim", "votes": 1, "mine": true, "people": [{ "user_id": "<user id>", "name": "Ann" }] },
+    { "name": "Rust", "votes": 1, "mine": false, "people": [{ "user_id": "<user id>", "name": "Bob" }] }
+  ],
+  "times": [
+    { "starts_at": "2027-01-02T19:00:00Z", "votes": 1, "mine": true, "people": [{ "user_id": "<user id>", "name": "Ann" }] }
+  ],
+  "ends_at": "2027-01-01T17:00:00Z",
+  "state": "tie",
+  "reason": null,
+  "voters": 2,
+  "tie": { "games": [0, 1], "times": [0], "until": "2027-01-02T19:00:00Z" },
+  "game": null,
+  "time": null,
+  "channel_id": "<channel id>",
+  "event_id": null
+}
+```
+
+- **Voting** works as in a poll with several choices. `PUT` replaces everything that the person chose,
+  by the places in `games` and `times`, and two empty lists take the vote back. During a timeout
+  or a [lockdown](#lockdown) that stops writing, only that works. A game or a time that is the only one has won already, and takes no votes.
+- `people` names the first 10 for each. `GET` gives the same object with all of them.
+- **The end** is at `ends_at`, also if the server was off then. From then on votes answer `409`.
+  Whoever made the vote can end it early.
+
+| `state` | |
+| --- | --- |
+| `open` | People vote |
+| `ended` | For a few seconds, until the server has counted |
+| `tie` | Whoever made the vote decides, until `until` in `tie` |
+| `won` | `game` and `time` are the places of what won, and the event is planned |
+| `no_event` | `reason` says why |
+
+| `reason` | |
+| --- | --- |
+| `no_votes` | Nobody chose a game, or nobody chose a time |
+| `too_late` | Nobody decided the tie before the first of its times, or the server was off until after the time that won |
+| `cannot_plan` | Whoever made the vote may not plan the event any more or has left, the voice channel is gone, or the server has too many events. This also happens when they have a timeout at the end of the vote. `game` and `time` still say what won, if there was no tie |
+
+- **A tie.** `tie` has the places of those with the most votes. `decide` takes a `game` and a `time`
+  from it. One that is alone in its list can be left out. If the event can't be planned at that
+  moment, the answer says why and the tie stays.
+- **The event** belongs to whoever made the vote, and is planned with the permissions that they
+  have at that moment. Nobody is put down as coming because of a vote. Changing the event does not
+  change the vote, so show the event's own title and time to whoever can see it. Deleting the
+  message leaves the event alone.
+- **Hidden channels.** `channel_id` and `event_id` are `null` for whoever can't see the voice
+  channel. They can vote, and read what won, but nothing of the event. `channel_id` is where the
+  event is now. Both are also `null` once the event is gone, a day after it is over.
+- **Older apps** only know `body`. In such a message it is the games, the times in UTC and the
+  result as text. Never show it instead of the card.
+- When someone deletes their account, their votes go, and apps get a `resync`. A tie that has nothing
+  left to decide is then counted again.
+- Votes, the result and an event that moves to another channel arrive live as `message_updated`. It
+  leaves `edited_at` alone and makes nothing unread. It does not come when the voice channel is
+  deleted, which arrives as `channels_changed`, or when the event goes a day after it is over. Take
+  a channel or an event that is not in your lists any more as gone.
+
+### Notices about votes on a game night
+
+People are told these things, on `/live` as a `game_vote_notice` and on
+[the quiet connection](#the-quiet-connection-for-phones):
+
+| `kind` | When | Who is told |
+| --- | --- | --- |
+| `won` | The event is planned. Waits up to 7 days for a device, until the event starts or the person comes to it | Everyone who voted and can see the event |
+| `tie` | There is a tie. Waits until it is too late to decide | Whoever made the vote |
+
+Whoever ended or decided the vote is not told of what they just did. Each notice has `id`,
+`server_id`, `server_name`, `message_id`, `channel_id` and `channel_name` of the message. With `tie`
+it has `decide_by`, and with `won` the event as it is now, in `event_id`, `game`, `starts_at`,
+`voice_channel_id` and `voice_channel_name`. The others are `null`.
+
+They work as [notices about events](#notices-about-events) do: all devices with a live connection
+get one, or else the first that connects, and an app remembers the `id`. The server checks what the
+person may see when it tells them. A muted channel or server does not hold them back.
 
 ### Forms
 
@@ -2300,6 +2552,8 @@ Each text channel has a short list of tasks. A task often comes from a message.
   row, or the whole of a shorter message or title. The answers of a poll count as its words too. The server compares them whenever a title is written. The
   app says so when someone makes a task. A title is also emptied when the account of whoever
   wrote it is deleted. Show something in place of an empty title.
+- **The talks of a [game club](#game-clubs)** give no tasks: the answer is `409`, because everyone sees a
+  task.
 - **History.** `GET /tasks/{task}` also has the last 100 changes in `history`, the oldest first. Each
   has `what`, `changed_by`, `changed_by_name`, `person_id`, `person_name` and `changed_at`. `what` is
   `made`, `title`, `due`, `given` (to `person_id`), `freed`, `left` (`person_id` left the server), `done` or
@@ -2328,7 +2582,7 @@ Each text channel keeps a list of what was decided. Every decision is a message 
   `replaced_by`. It is left out in every other message.
 - **Marking.** `line` is up to 200 characters on one line that say what was decided, or empty.
   The app must treat it as untrusted. It mentions nobody. Replies can be marked too, but
-  nothing in a voice channel. `PUT` answers with the decision.
+  nothing in a voice channel or in the talk of a [game club](#game-clubs). `PUT` answers with the decision.
 - **Changing.** Whoever marked a message can send `PUT` again. It sets both fields, so send the one
   that stays as well. The place in the list stays, and repeating it changes nothing. For anyone else,
   a message that is marked already answers `409`.
@@ -2554,7 +2808,7 @@ does: an empty record stays.
 - `kept`, in the last answer for a person, is how many the caller can see but may not delete.
   Nothing says that there are others in channels that the caller can't see. `kept_ids`, for a
   selection, are those that were not deleted. The post of a running stream
-  is always kept, and so are the lines that tell of [a saved copy](#saving-a-copy) or [where the AI is allowed](#where-it-is-allowed).
+  is always kept, and so are the message that starts [a talk](#the-talks) of a running game club and the lines that tell of [a saved copy](#saving-a-copy) or [where the AI is allowed](#where-it-is-allowed).
 - One account can delete 20,000 messages in a day with these, on each server. After that they answer
   `429` with the code `deletion_limit`, and `wait_seconds` in the error.
 - Everyone gets one live event for each request and channel, `messages_deleted`.
@@ -2866,7 +3120,7 @@ channel), `is_hidden`, `taken_by`, and after closing `closed_at`, `closed_by`, `
   can no longer read the report, it is free again.
 - **Hiding** takes the message away from everyone, its author and moderators too. It looks like a
   deleted one. Showing it again brings back the text, files, a
-  roll, a form, and a poll or question about free times as it was asked. Reactions, votes, answers, a pin, previews of links and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
+  roll, a form, and a poll, question about free times, [ask for players](#asking-for-players) or [vote on a game night](#votes-on-a-game-night) as it was asked. A tie then ends without an event, because its votes are gone. Reactions, votes, answers, a pin, previews of links and what tasks and decisions took from it stay gone. Its pictures are off the [wall](#photo-wall) then, and those that had to stay off still do. The author can delete
   it for good while it is hidden. If there is no room to keep its files meanwhile, hiding answers
   `409`.
 - **Passing on** is for something that turns out to be `intimate_image` or `harm_to_child`. It
@@ -3024,6 +3278,7 @@ before it sends the message. Search then finds the picture. The server never rea
   `name`. The server never opens a link.
 - The second lists the `people` whose files and links are still there, also those who have left, by name.
   Each has `user_id`, `username` and `name`.
+- What is in a [talk](#the-talks) of a game club that is closed for the caller is left out of both, except their own.
 - Nothing extra is stored. A deleted message is gone from the list, and `message_created` and
   `message_updated` tell an open list what to change. When someone can no longer see the channel,
   the answer is `404`.
@@ -3135,6 +3390,109 @@ see it. The server works out who meets whom, and stores only the entrants and th
 - **Live,** everyone who can see the channel gets `tournament_changed`, and the players of a match that
   can now be played get `match_ready`, unless they [blocked](#blocked-people) whoever made that happen. Phones with only the quiet connection hear of neither.
 - `has_tournaments` in the server's details is missing on servers that don't know them.
+
+## Game clubs
+
+A group finishes a game together, each in their own time. A club belongs to a text channel, and
+whoever can see that channel can see and join it. Each part of the game has a talk, which stays
+closed for a person until they have finished that part.
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /servers/{server}/clubs` | | Membership |
+| `POST /channels/{channel}/clubs` | `title`, `parts` | `make_events` in the server, and `send_messages` |
+| `GET /clubs/{club}` | | `view_channel` |
+| `PUT /clubs/{club}` | `version`, `title`, `parts` | Having started it, or `manage_messages`. No timeout |
+| `DELETE /clubs/{club}` | | The same. Ends it |
+| `PUT /clubs/{club}/me` | `shares` | `view_channel`. To join, also no timeout |
+| `DELETE /clubs/{club}/me` | | Nothing |
+| `PUT /club-parts/{part}/finished` | `finished` | Playing along |
+| `PUT /messages/{message}/talk` | `open` | `view_channel` |
+
+- **The list** has the clubs that go on, in every channel that the person can see, each with `id`,
+  `channel_id`, `title` and how many `people` play along.
+- **A club** has `id`, `server_id`, `channel_id`, `version`, `title`, `started_by`, `started_at`,
+  `may_change`, `people`, `steps`, `me` and `parts`. Every other answer with a body has it too.
+  `started_by` is `null` once that person deleted their account.
+- **`parts`** is a list of 1 to 30 in order, each with a `name` of up to 60 characters, which can be
+  empty. The title has up to 100. Everyone in the channel can read both from the start, so the app
+  should say that. They are empty once the account of whoever wrote them is deleted.
+- **Each part** has `finished` and `opened`, which are about the caller alone, `finished_by` and `talk`.
+- **Changing** needs the `version` that the person was looking at. An old one answers `409`. Send all
+  parts, those that stay with their `id`. A part that is missing is taken out.
+- A channel holds 10 clubs that go on.
+- `has_clubs` in the server's details is missing on servers that don't know them.
+
+### How far someone is
+
+- **Joining** with `PUT`, and `shares` left out, shares nothing. The same request changes the choice. Whoever
+  starts a club is in it, and shares nothing at first.
+- **`finished_by`** has only people who share. The server never sends others which parts someone who
+  doesn't share has finished, or that they don't share. Others get an event about it only if it moves the bar.
+- **`steps`** says how far everyone is together, from 0 to 10, always rounded down.
+- **People who don't share count in it as someone,** but only if there are at least two of them, in a
+  club of at least 4 people. Otherwise it leaves them out. `counts` in `me` tells the
+  person which it is.
+- **The bar can tell how far those people are together.** It names nobody. But whoever compares it with
+  `finished_by` can work out how much the others have finished, and `club_changed` tells when a step was
+  reached. In a small club that can be exact, and it can show that all of them are through. With exactly two such
+  people, each can work out the other's part of it. The app has to say this before someone joins, and where they choose
+  whether to share.
+- **Leaving** with `DELETE` deletes what the server knows about how far the person is. It
+  answers `204` whether or not there is such a club, also for someone who can't see the channel any more. Leaving the server or
+  deleting the account does the same, so load clubs again after `member_left`.
+- **Ending** a club deletes it for everyone. Taking a part out deletes it for that part.
+- **Nothing reminds anyone.** The server keeps no time at which someone finished a part.
+
+### The talks
+
+- **A talk is a [thread](#messages).** To write the first message, send `club_part_id` instead of
+  `thread_root_id`. The server then makes the message that starts the thread. It comes from no person:
+  its `author_id` is the nil id and its `author_name` is "Game club". It makes nothing unread, and arrives live as
+  `message_updated`, so that no app announces it. `talk` in
+  a part then has its `root_id`. `club_part_id` works for later messages too.
+- **Every message of a talk** has `talk`, with `club_id`, `club_title`, `part_id`, `closed` and
+  `mentions_you`.
+- **It holds what a thread can hold.** Forms, asking for players and votes on a game night stay outside, and answer
+  `400`. In a channel that takes only forms, people can still write in a talk.
+- **A closed one is empty.** The server takes out the text, files, emoji, dice, reactions, poll, question about
+  free times, [previews of links](#messages) and whatever a message says about [the AI](#the-hosts-own-ai). The picture of a
+  preview answers `404`. `body`
+  says that the talk is closed, so older apps show that. `part_id` is `null`. This holds wherever the message shows: in the
+  history, live, in search, pins and the list of threads. Who wrote it and when stays.
+- **Search still finds it,** but `found_in_pictures` leaves its pictures out. So someone who searches for a word
+  learns that it is in some closed talk.
+- **No task and no decision** can be made from a talk, because everyone sees those. They answer `409`. So does putting its
+  pictures on the [wall](#photo-wall).
+- **Asking [the AI](#the-hosts-own-ai)** in a closed talk answers `409`, because the answer is made from the talk. A question is
+  dropped if the talk is closed for the person by the time of the answer.
+- **The [list of files and links](#files-and-links-of-a-channel)** leaves out what is in a closed talk, and who shared
+  only there. Otherwise looking for a part of a file's name would tell what is in it.
+- **No [quote](#quotes)** comes from a talk, because everyone sees those: `quotable` is `false`, and trying answers `409`.
+- **[A saved copy](#saving-a-copy)** has no talks. The size leaves them out, and so does the app.
+- **Reporting** a message takes an open talk, and answers `409` otherwise. Whoever handles the report reads the
+  message, also if the talk is closed for them. The message that starts a talk can't be reported.
+- **It is open** for whoever finished the part, or opened it anyway. Everyone can read their own messages.
+- **Opening anyway** is `PUT /messages/{message}/talk` with the `root_id` and `open` set to `true`. It works
+  without playing along. Nobody else learns of it. `false` closes the talk again, unless the part is finished.
+- **It hides no secrets.** Anyone who can see the channel can open every talk. It only keeps people from
+  reading something by accident.
+- **While it is closed,** `replies` and `unread` in the `talk` of a part are `null`. The numbers are no secret: `reply_count`
+  of the message and the list of threads still have them.
+- **After the end,** or once the part is taken out, its talk stays as a thread. It is closed for everyone
+  until they open it, and people can go on writing there.
+- **Deleting the message that starts a talk** answers `409` while the part is in the club, and
+  [deleting many at once](#deleting-many-at-once) keeps it. Later a
+  moderator can do it, which also erases the name of the part. The title of a club that ended goes with the
+  last of these messages. Once every message of its talks is deleted, nothing is left of the club.
+
+### News about clubs
+
+- **Everyone who can see the channel** gets `club_changed` when a club starts, changes or ends, when a talk
+  gets its first message, and when something changes that they can see about its people.
+- **The person's own devices** get `club_marked` when they join, leave, share, finish a part, or open or
+  close a talk. Load the club again then, and the messages of its talks that are on the screen.
+- **Phones** get a [notice](#the-quiet-connection-for-phones) with `closed_in` for a message in a closed talk.
 
 ## Private messages
 
@@ -3448,6 +3806,8 @@ kind of message by itself, at the start and whenever it changes:
   device never reaches the phone.
 - `body` holds the first 500 characters. `names` has the people it mentions. A message
   with only files has an empty `body`.
+- `closed_in` is there if the message is in a talk of a [game club](#game-clubs) that is closed for the
+  person. It has the `club_id` and `title` of the club. `body` then says only that, and `names` is empty.
 - After losing the connection, connect again. The first message has everything, so
   remember what was shown before, and don't alert for it again.
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
@@ -3457,6 +3817,11 @@ kind of message by itself, at the start and whenever it changes:
   has the same notices as `event_notice`, also those that another device has shown already. They go
   once the event starts, and a day after it was called off. `started` goes when the stream
   ends, or when the channel is read up to its `seq`. Do not disturb holds them back.
+- `players` is there only if there is something to tell about [a game](#notices-about-players) that
+  the person is in for. It has the same notices as `players_notice`, by the same rules as `events`.
+- `game_votes` is there only if there is something to tell about
+  [a vote on a game night](#notices-about-votes-on-a-game-night). It has the same notices as
+  `game_vote_notice`, by the same rules.
 - **Streams.** With `?streams=true`, `notices` also has each running stream that the person
   [was told of](#following-someones-streams), with `is_stream` set to `true` and the title as
   `body`, which can be empty. There can be several for one channel. One goes away when the
@@ -4805,6 +5170,8 @@ a `resync` instead. The server then sends:
 | `round_changed` | The `round` in the call in `channel_id` started, changed or ended | Replace what it showed before. See [Rounds](#rounds) |
 | `prediction_changed` | The `prediction` in `channel_id` started, changed or ended | Replace what it showed before. See [Predictions](#predictions) |
 | `event_notice` | Something about an event that the person comes to | Tell them. See [Notices about events](#notices-about-events) |
+| `players_notice` | Something about a game that the person is in for | Tell them, with a button to join when it started. See [Notices about players](#notices-about-players) |
+| `game_vote_notice` | The result of a vote on a game night, or a tie that the person decides | Tell them. See [Notices about votes on a game night](#notices-about-votes-on-a-game-night) |
 | `event_reminder_changed` | Another device turned the reminder of `event_id` on or off | Load the events again |
 | `dice_rolled` | Someone in the call in `channel_id` made this `roll` | Show it. See [Dice and turns](#dice-and-turns) |
 | `table_changed` | The game master or the turns changed in the call in `channel_id` | Replace what it showed before |
@@ -4840,6 +5207,7 @@ a `resync` instead. The server then sends:
 | `task_given` | Someone gave the person the [task](#tasks) `task_id` in `channel_id` of `server_id` | Load it, and notify as for a mention |
 | `stand_ins_changed` | Something about a [stand-in](#a-stand-in-for-the-owner) in `server_id` concerns the person | Load `GET /me/stand-ins` again |
 | `task_seen` | The task `task_id` is not new to the person any more | Take the notification away |
+| `club_marked` | The person did something in the [game club](#game-clubs) `club_id` in `channel_id`, on any device | Load it again if it shows, and the messages of its talks |
 | `incident_opened` | [Something broke](#something-broke) in `server_id`, and the person should know. It is `incident_id` in `channel_id` | Load it, and notify as for a mention |
 | `incident_seen` | `incident_id` is not new to the person any more | Take the notification away |
 | `match_ready` | The person can play match `number` of `tournament_id` in `channel_id` now. See [Tournaments](#tournaments) | Tell them, as their notification settings allow |
@@ -4853,8 +5221,9 @@ a `resync` instead. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `messages_deleted` | `channel_id`, `message_ids` (up to 500), `thread_root_ids` | Show each as deleted. `thread_root_ids` are the threads that some of them were replies in: load their counts again |
-| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events) and [tournaments](#tournaments) again: the person is in none of them any more |
+| `member_joined`, `member_left` | `user_id` | Update the member list. After `member_left`, also load the [events](#events), [tournaments](#tournaments) and [game clubs](#game-clubs) again: the person is in none of them any more |
 | `tournament_changed` | `channel_id`, `tournament_id` | It was made, changed or deleted. Load it again if it shows |
+| `club_changed` | `channel_id`, `club_id` | It was made, changed or ended, or its people went on. Load the [game club](#game-clubs) again if it shows |
 | `decisions_changed` | `channel_id` | Load the [decisions](#decisions) again if those of the channel are shown |
 | `task_changed` | `channel_id`, `task_id` | Load the [task](#tasks) again if the channel's tasks are shown |
 | `incident_changed` | `channel_id`, `incident_id` | Load what [broke](#something-broke) again if the channel shows: its timeline, and who is in charge |
@@ -4993,7 +5362,8 @@ If the person turned this on, their app says over the same connection which game
   breaks them, the server shows nothing for that device. A `party` that makes no sense is left out.
 - Everyone who shares a server with the person gets it in `presence`, for as long as this device is
   connected. If several devices say something, the newest counts.
-- The server keeps this in memory only. It is never stored or logged.
+- The server keeps this in memory, and never logs it. It stores the name only for people who joined in the
+  [stats](#stats).
 - Any app can claim any game. Show it as plain text, and never where people check who someone is.
 
 ### Using no device
@@ -5258,13 +5628,15 @@ nobody else, not even the person themselves:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person, private ones too, days added for [celebrations](#celebrations), and changes to tournaments and [news of games](#news-of-games) | 20, then 2 a second |
-| Reactions, pins, pictures on the wall, decisions, votes and answers about free times by one person, together | 20, then 1 a second |
+| Reactions, pins, pictures on the wall, decisions, votes, and answers about free times and to games by one person, together | 20, then 1 a second |
 | Previews of links added by one person | 20, then 1 every 2 seconds |
 | Tasks made or changed by one person | 20, then 1 every 2 seconds |
 | Times that one person says that [something broke](#something-broke) | 3, then 1 every 10 minutes |
 | Changes to what broke by one person, with its timeline | 20, then 1 every 2 seconds |
 | Events planned or changed by one person | 10, then 1 every 20 seconds |
 | Answers to events, and reminders turned on or off, by one person | 20, then 1 every 2 seconds |
+| Game clubs started, changed or ended by one person | 10, then 1 every 20 seconds |
+| Joining and leaving game clubs, finishing parts and opening talks by one person, together | 40, then 1 a second |
 | Changes to counters by one person, to what their stream shows of them, and to the list of who picks next, together | 20, then 2 a second |
 | Badges made, changed, given, shown or hidden by one person. Taking away and giving back always work | 30, then 1 every 5 seconds |
 | Quotes saved or typed by one person, together | 10, then 1 every 20 seconds |

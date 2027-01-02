@@ -139,6 +139,7 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)
 - shutting out a [visitor](linked-servers.md), and ending a link
+- leaving the [stats of a group](security-model.md#stats-of-a-group), because otherwise the server counts that person again
 
 For all of them:
 

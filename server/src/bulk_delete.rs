@@ -19,6 +19,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    clubs,
     error::{Error, Result, invalid},
     events,
     extract::{Json, Path},
@@ -206,6 +207,8 @@ pub async fn selection(
              ON s.message_id = m.id AND s.ended_at IS NULL
          WHERE m.id = ANY($1) AND m.channel_id = $2 AND s.message_id IS NULL
              AND NOT m.saved_copy
+             -- A game club still needs the messages that start its talks.
+             AND NOT EXISTS (SELECT FROM club_parts p WHERE p.root_id = m.id AND NOT p.removed)
              -- Nobody can delete what says where the AI is allowed.
              AND m.kind IN ('message', 'ai_answer', 'game_news', 'celebration')",
     )
@@ -388,6 +391,7 @@ impl Deletion {
             self.messages += messages.len() as i32;
             self.files += files;
         }
+        clubs::tidy(db, access.server_id).await?;
         sqlx::query("UPDATE deletions SET messages = $2, files = $3 WHERE id = $1")
             .bind(self.id)
             .bind(self.messages)
