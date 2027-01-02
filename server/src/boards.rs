@@ -1286,7 +1286,7 @@ impl Viewer {
         }
         let batches = &self.app.batches;
         let batch = batches.get(&self.app.db, self.server_id, self.cursor, newest).await?;
-        if batch.only_messages_up_to(newest) {
+        if batch.only_in_channels_up_to(newest) {
             self.cursor = newest;
             return Ok(());
         }
@@ -1444,6 +1444,7 @@ mod tests {
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             own_login: None,

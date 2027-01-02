@@ -29,6 +29,8 @@ pub struct Row {
     /// Set for whatever only people who can see the channel may get, such as messages.
     pub channel_id: Option<Uuid>,
     pub subject_id: Option<Uuid>,
+    /// Instead of that, for an event about many messages.
+    pub subject_ids: Option<Vec<Uuid>>,
 }
 
 impl Row {
@@ -43,6 +45,8 @@ pub struct Batch {
     /// As they were when the batch was read, by id. Everyone shares them, so
     /// `Message::seen_by` has to follow.
     pub messages: HashMap<Uuid, Arc<Message>>,
+    /// For replies in `subject_ids`: which message started the thread.
+    pub roots: HashMap<Uuid, Uuid>,
 }
 
 impl Batch {
@@ -52,7 +56,7 @@ impl Batch {
         // events that decide who may see it.
         let mut db = db.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY").await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT seq, kind, channel_id, subject_id FROM events
+            "SELECT seq, kind, channel_id, subject_id, subject_ids FROM events
              WHERE server_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
         )
         .bind(server_id)
@@ -64,9 +68,21 @@ impl Batch {
             rows.iter().filter(|row| row.is_message()).filter_map(|row| row.subject_id).collect();
         let messages =
             if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids, None).await? };
+        let many: Vec<Uuid> = rows.iter().filter_map(|r| r.subject_ids.clone()).flatten().collect();
+        let roots: Vec<(Uuid, Uuid)> = if many.is_empty() {
+            vec![]
+        } else {
+            sqlx::query_as(
+                "SELECT id, thread_root_id FROM messages
+                 WHERE id = ANY($1) AND thread_root_id IS NOT NULL",
+            )
+            .bind(many)
+            .fetch_all(&mut *db)
+            .await?
+        };
         db.commit().await?;
         let messages = messages.into_iter().map(|m| (m.id, Arc::new(m))).collect();
-        Ok(Self { rows, messages })
+        Ok(Self { rows, messages, roots: roots.into_iter().collect() })
     }
 
     /// Whether there may be more events after these.
@@ -76,7 +92,7 @@ impl Batch {
 
     /// Whether these are all about messages or something else in a channel, and go up to event
     /// `newest`. Anything else may have changed what people can see.
-    pub fn only_messages_up_to(&self, newest: i64) -> bool {
+    pub fn only_in_channels_up_to(&self, newest: i64) -> bool {
         self.rows.last().is_some_and(|row| row.seq >= newest)
             && self.rows.iter().all(|row| row.channel_id.is_some())
     }

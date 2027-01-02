@@ -150,6 +150,11 @@ jobs:
         run: |
           c++ -std=c++14 -Wall -Wextra -Werror app/native/test/window_place_test.cpp -o "$RUNNER_TEMP/window_place_test"
           "$RUNNER_TEMP/window_place_test"
+      - name: Test how voices are placed
+        if: matrix.name == 'Linux'
+        run: |
+          c++ -std=c++14 -Wall -Wextra -Werror app/native/test/placed_voice_test.cpp -o "$RUNNER_TEMP/placed_voice_test"
+          "$RUNNER_TEMP/placed_voice_test"
       - name: Test how the command for scripts reads its arguments
         if: matrix.name == 'Linux'
         run: |
@@ -185,6 +190,17 @@ jobs:
       - name: Test the voice cleaner
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_cleaner
+        run: flutter test
+      - name: Keep the models that find a person
+        if: matrix.name != 'Android'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/camera_background/rust/effect/model
+          key: person-models-${{ hashFiles('app/packages/camera_background/rust/effect/build.rs') }}
+          enableCrossOsArchive: true
+      - name: Test what stands before the camera
+        if: matrix.name != 'Android'
+        working-directory: app/packages/camera_background
         run: flutter test
       - name: Test the reading of sound files
         if: matrix.name != 'Android'

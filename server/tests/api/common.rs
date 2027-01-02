@@ -138,6 +138,7 @@ pub fn config(files: PathBuf, max_file_bytes: i64, machine: Machine) -> Config {
         setup_code: Code::choose(SETUP_CODE),
         two_factor_key: Some([8; 32]),
         update_dir: Some(files.join("update")),
+        games_dir: Some(files.join("games")),
         domain: Some(DOMAIN.into()),
         guests: true,
         own_login: None,
@@ -447,8 +448,14 @@ impl Client {
     }
 
     pub async fn live(&self, cursors: Value) -> Live {
+        self.live_with(json!({ "cursors": cursors })).await
+    }
+
+    /// Says more than that when it connects.
+    pub async fn live_with(&self, mut hello: Value) -> Live {
         let mut live = self.open("/live").await;
-        live.say(json!({ "type": "resume", "cursors": cursors })).await;
+        hello["type"] = json!("resume");
+        live.say(hello).await;
         live
     }
 

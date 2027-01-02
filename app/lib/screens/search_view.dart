@@ -53,6 +53,7 @@ class _SearchViewState extends State<SearchView> {
   String _query = '';
   List<Message>? _found;
   bool _hasMore = false;
+  Set<String> _foundInPictures = const {};
 
   /// Whether to look in private conversations, which only this device can.
   bool _isHere = false;
@@ -81,6 +82,7 @@ class _SearchViewState extends State<SearchView> {
     _query = query;
     _found = null;
     _foundHere = null;
+    _foundInPictures = const {};
     await (_isHere ? _look() : _load());
   }
 
@@ -100,6 +102,7 @@ class _SearchViewState extends State<SearchView> {
       if (!mounted || search != _search) return;
       _found = [...?_found, ...page.messages];
       _hasMore = page.hasMore;
+      _foundInPictures = {..._foundInPictures, ...page.foundInPictures};
     } on ApiException catch (error) {
       if (!mounted || search != _search) return;
       _problem = error.message;
@@ -188,7 +191,13 @@ class _SearchViewState extends State<SearchView> {
         ),
         time: message.createdAt,
         detail: place,
-        children: [MessageContent(session: session, message: message)],
+        children: [
+          MessageContent(
+            session: session,
+            message: message,
+            foundInPictures: _foundInPictures,
+          ),
+        ],
       ),
     );
   }
@@ -256,6 +265,14 @@ class _SearchViewState extends State<SearchView> {
                   : '${found.length} messages for $_query',
               style: TextStyle(fontSize: 15, color: context.palette.muted),
             ),
+          ),
+        if (!_isHere &&
+            found != null &&
+            found.isEmpty &&
+            widget.session.triesLater)
+          Text(
+            'Pictures are found only by words that a device could read.',
+            style: TextStyle(fontSize: 14, color: context.palette.muted),
           ),
         if (_isHere)
           for (final one in _foundHere ?? const <DirectFound>[])

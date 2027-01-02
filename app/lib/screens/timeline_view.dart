@@ -26,6 +26,7 @@ import '../state/session.dart';
 import '../state/slow_wait.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
+import '../tabletop/dice.dart';
 import '../theme/palette.dart';
 import '../theme/reading.dart';
 import '../tour/tour.dart';
@@ -150,6 +151,7 @@ class _TimelineViewState extends State<TimelineView>
       // It depends on every channel and group.
       _session.mayOpen(const WhyPlace()),
       PinsScope.of(context) == null,
+      _session.triesLater,
       DecisionsScope.of(context) == null,
       _session.showsPolls,
       _session.showsLinkPreviews,
@@ -456,9 +458,11 @@ class _TimelineViewState extends State<TimelineView>
       // The votes would stand for something else then, and nothing would check a form.
       onEdit:
           isMine &&
+              !message.isSavedCopy &&
               message.poll == null &&
               message.freeTimes == null &&
-              message.form == null
+              message.form == null &&
+              message.roll == null
           ? () => _edit(message)
           : null,
       onShowFreeList:
@@ -483,13 +487,16 @@ class _TimelineViewState extends State<TimelineView>
       onDecide:
           DecisionsScope.of(context) != null &&
               mayDecide(widget.channel) &&
-              !message.isStream
+              !message.isStream &&
+              !message.isSavedCopy
           ? () => unawaited(
               askWhatWasDecided(context, _session, widget.channel, message),
             )
           : null,
       onMakeTask:
-          _session.hasTasks(widget.channel) && mayChangeTasks(widget.channel)
+          !message.isSavedCopy &&
+              _session.hasTasks(widget.channel) &&
+              mayChangeTasks(widget.channel)
           ? () => unawaited(
               makeTaskIn(context, _session, widget.channel, message: message),
             )
@@ -504,6 +511,7 @@ class _TimelineViewState extends State<TimelineView>
       onSaveCommand: switch (_session.shortCommands) {
         final commands?
             when isMine &&
+                !message.isSavedCopy &&
                 message.body.trim().isNotEmpty &&
                 message.poll == null &&
                 message.freeTimes == null &&
@@ -517,7 +525,9 @@ class _TimelineViewState extends State<TimelineView>
           ),
         _ => null,
       },
-      onDelete: isMine || widget.channel.may('manage_messages')
+      onDelete:
+          !message.isSavedCopy &&
+              (isMine || widget.channel.may('manage_messages'))
           ? () => _delete(message)
           : null,
     );
@@ -657,6 +667,12 @@ class _TimelineViewState extends State<TimelineView>
             if (startsDay) DayLine(message.createdAt),
             if (message.id == target?.id)
               FoundMessage(child: _tile(message, isInThread: _isThread))
+            else if (_session.triesLater &&
+                message.isSavedCopy &&
+                !message.isDeleted &&
+                message.replyCount == 0 &&
+                message.reactions.isEmpty)
+              SavedCopyLine(message)
             else
               _tile(
                 message,
@@ -854,6 +870,7 @@ class _TimelineViewState extends State<TimelineView>
                                   files: _timeline.draftFiles,
                                   voiceDraft: _timeline.voiceDraft,
                                   wait: _timeline.wait,
+                                  rollProblem: _timeline.rollProblem,
                                   maxFileBytes:
                                       widget.channel.may('attach_files')
                                       ? _session.server?.maxFileBytes
@@ -939,7 +956,9 @@ Set<Object> _followers(
   for (final message in sent) {
     // Every deleted account has the same id, and a marked message stands alone.
     final isAlone =
-        message.authorId == deletedAccountId || message.id == target?.id;
+        message.authorId == deletedAccountId ||
+        message.isSavedCopy ||
+        message.id == target?.id;
     if (isAlone) head = null;
     add(message, message.authorId, message.createdAt);
     if (isAlone || message.replyCount > 0) head = null;
@@ -948,6 +967,36 @@ Set<Object> _followers(
     add(message, ownId, message.createdAt);
   }
   return followers;
+}
+
+/// Tells that someone saved a copy of the channel.
+class SavedCopyLine extends StatelessWidget {
+  const SavedCopyLine(this.message, {super.key});
+
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.muted;
+    return MergeSemantics(
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(Icons.download_outlined, size: 20, color: color),
+          Flexible(
+            child: Text(
+              '${message.authorName} saved a copy of this channel',
+              style: TextStyle(fontSize: 15, color: color),
+            ),
+          ),
+          Text(
+            timeOf(context, message.createdAt),
+            style: TextStyle(fontSize: 13, color: color),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Marks the message that someone asked to see.
@@ -1058,12 +1107,41 @@ bool sendWritten(
       timeline.wait.isOn) {
     return false;
   }
+  if (rollIn(text) case final dice? when session.rollsInText) {
+    unawaited(_rollWritten(session, timeline, field, dice));
+    return true;
+  }
   field.clear();
   session.typing.stopped(timeline);
   timeline.draftFiles.value = const [];
   final body = writeMentions(text, session.members);
   unawaited(timeline.send(body, files: files, comesBack: true));
   return true;
+}
+
+/// What is written stays until the dice have fallen, so that a mistake can be put right.
+Future<void> _rollWritten(
+  Session session,
+  Timeline timeline,
+  TextEditingController field,
+  String dice,
+) async {
+  if (timeline.draftFiles.value.isNotEmpty) {
+    timeline.rollProblem.value = 'A roll has no files. Take them off first.';
+    return;
+  }
+  final written = field.text;
+  timeline.rollProblem.value = null;
+  try {
+    await timeline.roll(dice);
+  } on ApiException catch (error) {
+    timeline.rollProblem.value = error.message;
+    return;
+  }
+  // The channel may be closed by now.
+  if (timeline.draft != written) return;
+  field.clear();
+  session.typing.stopped(timeline);
 }
 
 /// How many characters [text] is over the server's limit.
@@ -1107,12 +1185,16 @@ class Composer extends StatelessWidget {
     required this.onTyped,
     required this.takesFocus,
     this.wait,
+    this.rollProblem,
   });
 
   final Session session;
 
   /// How long slow mode still lasts. Null where there is none.
   final SlowWait? wait;
+
+  /// Why the last dice were not rolled. Null where there are none.
+  final ValueNotifier<String?>? rollProblem;
 
   /// Whose people can be mentioned. Null where nobody is.
   final String? channelId;
@@ -1147,7 +1229,7 @@ class Composer extends StatelessWidget {
   /// Whether someone can write here as soon as it opens.
   final bool takesFocus;
 
-  Future<void> _addEmoji(BuildContext context, EmojiList own) async {
+  Future<void> _addEmoji(BuildContext context, EmojiList? own) async {
     final chosen = await chooseEmoji(
       context,
       title: 'Add an emoji',
@@ -1170,7 +1252,11 @@ class Composer extends StatelessWidget {
     BuildContext context,
     ValueChanged<ServerGif> send,
   ) async {
-    final gif = await chooseGif(context, session);
+    final gif = await chooseGif(
+      context,
+      session,
+      fromAnyServer: channelId == null,
+    );
     if (gif == null) return;
     send(gif);
     if (context.mounted) focusNode.requestFocus();
@@ -1189,8 +1275,10 @@ class Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, files, wait]),
+      listenable: Listenable.merge([controller, files, wait, rollProblem]),
       builder: (context, _) {
+        final channel = channelId;
+        final own = channel == null ? null : session.emojiIn(channel);
         final over = tooLong(controller.text);
         final tooMany = files.value.length > filesPerMessage;
         final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
@@ -1198,6 +1286,14 @@ class Composer extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
+            if (rollProblem?.value case final problem?) Problem(problem),
+            if (channelId == null &&
+                session.triesLater &&
+                rollIn(controller.text) != null)
+              Text(
+                'Dice only work in channels.',
+                style: TextStyle(fontSize: 14, color: palette.muted),
+              ),
             if (over > 0)
               Problem(
                 '$over characters too long to send.'
@@ -1212,6 +1308,15 @@ class Composer extends StatelessWidget {
                 files: files,
                 maxFileBytes: maxFileBytes,
                 asText: pastes.asText,
+                wordsFor: switch (channelId) {
+                  final id? =>
+                    session.server?.channels
+                            .where((channel) => channel.id == id)
+                            .firstOrNull
+                            ?.name ??
+                        'this channel',
+                  null => null,
+                },
               ),
             CallbackShortcuts(
               bindings: {
@@ -1231,7 +1336,10 @@ class Composer extends StatelessWidget {
                     controller: controller,
                     style: ReadingScope.messageStyle(context),
                     focusNode: focusNode,
-                    onChanged: onTyped,
+                    onChanged: (text) {
+                      rollProblem?.value = null;
+                      onTyped(text);
+                    },
                     autofocus: takesFocus && hasKeyboard,
                     minLines: 1,
                     maxLines: 8,
@@ -1269,14 +1377,14 @@ class Composer extends StatelessWidget {
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (channelId case final channelId?)
-                            if (session.emojiIn(channelId) case final own?)
-                              IconButton(
-                                tooltip: 'Add an emoji',
-                                color: palette.text,
-                                icon: const Icon(Icons.emoji_emotions_outlined),
-                                onPressed: () => _addEmoji(context, own),
-                              ),
+                          // The emoji of a server mean nothing in private messages.
+                          if (channelId == null || own != null)
+                            IconButton(
+                              tooltip: 'Add an emoji',
+                              color: palette.text,
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              onPressed: () => _addEmoji(context, own),
+                            ),
                           if (maxFileBytes case final max?)
                             RecordVoiceButton(
                               draft: voiceDraft,

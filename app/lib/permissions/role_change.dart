@@ -10,18 +10,22 @@ import 'parts.dart';
 import 'ranks.dart';
 
 /// Asks before a role opens every private channel to its people, or takes something from them
-/// whatever else allows it. Answers whether to go on.
+/// whatever else allows it, and before others can give more with it or can't do something to its
+/// people any more. Answers whether to go on.
 ///
 /// [attempt] is a trial run. [opensAll] says that the role now always lets them see channels,
-/// and [forbids] that it now says never about something.
+/// [forbids] that it now says never about something, and [concernsOthers] that the change may
+/// matter to people without the role.
 Future<bool> confirmRoleChange(
   BuildContext context,
   Session session, {
   required bool opensAll,
   required bool forbids,
+  required bool concernsOthers,
+  required String roleName,
   required Future<RoleEffect> Function() attempt,
 }) async {
-  if (!opensAll && !forbids) return true;
+  if (!opensAll && !forbids && !concernsOthers) return true;
   final messenger = ScaffoldMessenger.of(context);
   final RoleEffect effect;
   try {
@@ -32,7 +36,11 @@ Future<bool> confirmRoleChange(
     );
     return false;
   }
-  if (!opensAll && effect.people.every((person) => person.lost.isEmpty)) {
+  final takes = forbids && effect.people.any((one) => one.lost.isNotEmpty);
+  if (!opensAll &&
+      !takes &&
+      effect.handedOut.isEmpty &&
+      effect.stopped.isEmpty) {
     return true;
   }
   if (!context.mounted) return false;
@@ -43,6 +51,7 @@ Future<bool> confirmRoleChange(
           effect: effect,
           opensAll: opensAll,
           forbids: forbids,
+          roleName: roleName,
         ),
       ) ??
       false;
@@ -54,12 +63,22 @@ class _RoleChangeDialog extends StatelessWidget {
     required this.effect,
     required this.opensAll,
     required this.forbids,
+    required this.roleName,
   });
 
   final Session session;
   final RoleEffect effect;
   final bool opensAll;
   final bool forbids;
+  final String roleName;
+
+  String get _handedOut {
+    final by = [for (final id in effect.handedOutBy) session.roleName(id)];
+    final what = session.wordsFor(effect.handedOut, isHere: false);
+    return 'The ${by.length == 1 ? 'role' : 'roles'} ${listed(by)} can hand out '
+        '$roleName. People with ${by.length == 1 ? 'it' : 'them'} will be able '
+        'to hand out: ${what.join(', ')}.';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,8 +87,9 @@ class _RoleChangeDialog extends StatelessWidget {
         if (person.gained.contains('view_channel')) person,
     ];
     final lose = [
-      for (final person in effect.people)
-        if (person.lost.isNotEmpty) person,
+      if (forbids)
+        for (final person in effect.people)
+          if (person.lost.isNotEmpty) person,
     ];
     final opened = [
       for (final id in effect.openedChannels)
@@ -80,7 +100,9 @@ class _RoleChangeDialog extends StatelessWidget {
         : '${opened.length} private channels';
     return AlertDialog(
       title: Text(
-        !opensAll
+        !opensAll && lose.isEmpty
+            ? 'Save $roleName?'
+            : !opensAll
             ? 'Take this from ${peopleText(lose.length)}?'
             : opened.isEmpty
             ? 'Always show every channel?'
@@ -144,11 +166,24 @@ class _RoleChangeDialog extends StatelessWidget {
                 'give it back.',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
+            if (effect.handedOut.isNotEmpty)
+              Text(_handedOut, style: const TextStyle(fontSize: 16)),
+            for (final MapEntry(key: act, value: people)
+                in effect.stopped.entries)
+              AffectedPeople(
+                session: session,
+                icon: Icons.shield_outlined,
+                text:
+                    '${act.title}: ${peopleText(people.length)} can no longer do '
+                    'this to people with $roleName',
+                people: [for (final id in people) AffectedPerson(id)],
+              ),
             if (effect.hasMorePeople)
               const Text('More people are affected than are listed here.'),
             Muted(
               [
-                if (forbids) 'The owner and administrators are not affected.',
+                if (forbids || effect.stopped.isNotEmpty)
+                  'The owner and administrators are not affected.',
                 "Channels you can't see are not listed.",
               ].join(' '),
             ),

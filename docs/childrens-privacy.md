@@ -36,6 +36,8 @@ before opening a server to the public.
 | Public keys of their devices for private messages | The device is signed out. In a group, someone's app then has to make the next change |
 | Whom they have blocked, who may write to them, and whether their devices may connect directly to someone else's | They change it, or the account is deleted. The person who was blocked is never told |
 | Themes they share with a server, which can hold a picture they chose | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
+| Which pictures they put on the photo wall of a server, and when. Everyone who can see the channel of the picture can see it | Someone takes it off, its message is deleted, or their account is deleted. The picture then stays without their name |
+| That a picture of theirs has to stay off the wall, or that they were told that it is up. It does not say who took it off | Its message or their account is deleted |
 | Sound packs they share with a server | They or a moderator take them out, or their account is deleted. Leaving the server does not remove them |
 | Emoji they added to a server, which are pictures they chose | Someone with permission removes them, or their account is deleted. Leaving the server does not remove them |
 | GIFs they added to a server, which can show anything they chose | Someone with permission removes them, or their account is deleted. That also takes them out of messages, where their name then becomes "GIF". Leaving the server does not remove them |
@@ -48,6 +50,7 @@ before opening a server to the public.
 | Events and streams they planned, and to which events they come: they said yes, or had marked its time as free. Only people who can see the event's voice channel can see it | A day after the event, or their account is deleted. A yes also goes when they take it back or leave the server, and a planned stream when they leave |
 | Whose streams they want to hear of, who wants to hear of theirs, and when each was last told. Only whoever asked to be told can see it | They change it, or either account is deleted. Leaving a server does not remove it |
 | Badges that a server gave them, with what for, by whom and when, and whether they want to show them. Others see one only after the person agreed | They leave the server, someone deletes the badge, or their account is deleted. For one that they refused or lost, only that they were given it stays until then. If whoever gave it deletes their account, it stays without the name |
+| That they saved a copy of a channel, and when. Everyone who can read the channel sees it | The channel or their account is deleted |
 | Which messages they pinned, and when | The message is unpinned or deleted, or their account is deleted. The pin itself then stays without their name |
 | Which messages they marked as decisions, when, and the line they wrote about each | They or a moderator take the mark off, or the channel or their account is deleted. After their account is deleted, the decision stays without their name and line. A line with words from a message goes with that message |
 | Tasks in text channels: the titles they wrote, which ones they made or have, and the last 100 changes of each | The channel or their account is deleted. A title with words from a message goes with that message. Leaving the server only frees the tasks that they have not done |
@@ -59,16 +62,20 @@ before opening a server to the public.
 | Tournaments they made, with the title and the names of teams that they typed | They or a moderator delete it, or the channel or their account is deleted |
 | Tournaments they play in: that they are in it, for which team, and the results. Whoever can see the channel can see it, and other people can add them | They take themselves out or leave the server, the tournament goes, or their account is deleted. The results stay without them. A name that someone else typed stays too |
 | Memberships, roles and notification settings | Leaving that server |
+| How they set up the app, such as its look and which channel groups they closed, so that [all their devices are alike](security-model.md#settings-on-all-devices). Only they can see it | Their account is deleted. Turning it off on a device leaves what is there |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
+| What they ticked off in the list of what they missed | 30 days after the tick. Sooner if the message or their account is deleted, or if they stop following the thread. "All seen" is also forgotten when they leave the server |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | That they are the [stand-in](stepping-in.md) of a server's owner or were asked to be, or that they picked one: who, how long to wait, how far it is, and how many hours the server ran since the owner was last there. Never a date or time. Only the owner can see the count | Either of them ends it or leaves the server, nobody answers for 14 days, the server gets another owner, or either account is deleted |
 | That they owned a server before or after someone else, if a stand-in stepped in or the host gave it away. Everyone on that server can see it | 30 days in which the server ran, the server gets another owner, or either account is deleted. If a stand-in stepped in, it also goes when the old owner leaves |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
+| Which team they were put into when a call was split, and who asked them to move | The channel of the team is deleted, 5 minutes after the last person left the teams, or soon after everyone was brought back. It ends sooner if their account is deleted |
+| Which timer they started in a voice channel, its name, and who stopped it | A minute after it ends, 10 seconds after someone stops it, or 30 seconds after everyone left. It ends sooner if the account of the person who started it is deleted |
 | That they started a lockdown | It ends, or the account is deleted |
 | When they last wrote in a channel with slow mode | About 6 hours, or the account or channel is deleted |
 | Which temporary channels they made | The channel is deleted, 5 minutes after the last person leaves, or their account is deleted |
 | What they drew and wrote on a [whiteboard](security-model.md#whiteboards), the picture they put under it, and which boards they opened | They or a moderator take it away, or the board is deleted: 10 minutes after the call is empty, or by hand if someone kept it. Deleting their account removes it from every board |
-| The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, never what it said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
+| The log of moderation and settings. It also says when someone joined and with whose invite, when they left, and which roles they had then. For a deleted message it has the time it was sent and the number of files, and for many at once their ids and numbers. It never has what they said | 90 days. If the account is deleted sooner, the entries stay without the person and without the reasons given about them |
 | Reports that they sent, with what they wrote | The report is erased: 90 days after it was closed, or after a year if nobody closed it. If their account is deleted sooner, their name goes at once, and so do their words, except in a report to whoever runs the server |
 | Reports about them, with a copy of what was reported and a moderator's note | The same. If their account is deleted sooner, everything about them goes at once |
 | Reports to whoever runs the server, about harm to a child, intimate images or the server's owner, with copies, the username and who looked at them | One year, or the end date that the host chose. Deleting the account does **not** erase them, because the law may ask the host to keep them |
@@ -80,7 +87,10 @@ is different: it is a recording that the host keeps and can listen to, until som
 COPPA counts a recording of a child's voice as personal information. The app says who can listen
 each time someone records one. Backups hold copies of everything in the database, for as long as
 the host keeps them. [Nightly backups](self-hosting.md#back-up-every-night), if the host turned them on, are
-deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that.
+deleted after up to 4 weeks, unless the host chose another time. People's own devices keep what they saved, and a host cannot delete that. Someone
+with the permission for it can [save a copy of a whole channel](server-api.md#saving-a-copy), with the
+names, messages and files of everyone in it. The channel and the log say who did that and when. What
+someone deletes later stays in that copy, and the app says so before it saves.
 
 ## Rules for every feature
 

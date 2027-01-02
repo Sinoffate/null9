@@ -18,6 +18,7 @@ pub const TASK_CHANGED: &str = "task_changed";
 pub const INCIDENT_CHANGED: &str = "incident_changed";
 pub const DECISIONS_CHANGED: &str = "decisions_changed";
 pub const TOURNAMENT_CHANGED: &str = "tournament_changed";
+pub const MESSAGES_DELETED: &str = "messages_deleted";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +112,12 @@ pub enum Personal {
     },
     /// Someone became a friend or stopped being one, or a request came, went or was answered.
     FriendsChanged,
+    /// The person ticked off something they missed, or took that back.
+    CatchUpChanged,
+    /// Someone put a picture of theirs on the wall, or they saw that on another device.
+    WallNews,
+    /// The person changed something in the app that is the same on all of their devices.
+    SettingsChanged,
     /// Someone else gave the person a task.
     TaskGiven {
         server_id: Uuid,
@@ -177,6 +184,9 @@ pub enum Event {
     /// Roles, or who holds them, or channel permissions changed.
     AccessChanged,
     ChannelsChanged,
+    /// Like `ChannelsChanged`, for the pet of one channel. Only those who can see the channel
+    /// hear of it, because this can tell when people meet.
+    PetChanged(Uuid),
     /// Emoji were added, renamed or removed.
     EmojiChanged,
     MemberJoined(Uuid),
@@ -227,6 +237,7 @@ impl Event {
             Event::ServerUpdated => ("server_updated", None, None),
             Event::AccessChanged => ("access_changed", None, None),
             Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::PetChanged(channel) => ("channels_changed", Some(channel), None),
             Event::EmojiChanged => ("emoji_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
@@ -269,17 +280,36 @@ pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
 /// an event, so without one they would keep sending messages from channels that are now
 /// hidden.
 pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
-    let (kind, channel_id, subject_id) = event.parts();
+    record(db, server_id, event.parts(), None).await
+}
+
+/// One event for many messages of a channel that were deleted together.
+pub async fn emit_deleted(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+    messages: &[Uuid],
+) -> Result<i64> {
+    record(db, server_id, (MESSAGES_DELETED, Some(channel_id), None), Some(messages)).await
+}
+
+async fn record(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    (kind, channel_id, subject_id): (&str, Option<Uuid>, Option<Uuid>),
+    subject_ids: Option<&[Uuid]>,
+) -> Result<i64> {
     let seq: i64 = sqlx::query_scalar(
         "WITH next AS (
              UPDATE servers SET last_event = last_event + 1 WHERE id = $1 RETURNING last_event)
-         INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
-         SELECT $1, last_event, $2, $3, $4 FROM next RETURNING seq",
+         INSERT INTO events (server_id, seq, kind, channel_id, subject_id, subject_ids)
+         SELECT $1, last_event, $2, $3, $4, $5 FROM next RETURNING seq",
     )
     .bind(server_id)
     .bind(kind)
     .bind(channel_id)
     .bind(subject_id)
+    .bind(subject_ids)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(Error::NotFound)?;
@@ -438,8 +468,19 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
         // The longest that slow mode can be.
         "DELETE FROM slow_mode_writes WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM slow_mode_writes WHERE at < now() - interval '6 hours' LIMIT 5000))",
+        // Longer than `bulk_delete` counts, so that one that goes on keeps its numbers.
+        "DELETE FROM deletions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM deletions WHERE created_at < now() - interval '2 days' LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM caught_up_mentions WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_mentions WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_polls WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_polls WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_threads WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_threads WHERE at < now() - interval '30 days' LIMIT 5000))",
+        "DELETE FROM caught_up_servers WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM caught_up_servers WHERE at < now() - interval '30 days' LIMIT 5000))",
         // Closed ones as long as the log, and those that nobody closed for a year.
         "DELETE FROM reports WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM reports WHERE keep_until < now() OR NOT for_host

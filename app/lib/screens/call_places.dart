@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../guests/other_call.dart';
+import '../places/people_places.dart';
 import '../recording/recordings.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../sleep_timer/sleep_timer.dart';
+import '../tabletop/call_table.dart';
 import '../stream_log/stream_summary.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
@@ -22,6 +25,7 @@ class CallPlaces extends InheritedWidget {
     required this.recordings,
     required this.whispers,
     required this.settings,
+    this.people,
     required this.sleepTimer,
     required this.openCall,
     required this.openVerified,
@@ -29,9 +33,12 @@ class CallPlaces extends InheritedWidget {
     required this.watch,
     required this.openWatched,
     required this.openStream,
+    required this.table,
+    required this.openTable,
     required this.openEvent,
     required this.openSummary,
     required this.sheet,
+    this.guestCall,
     required super.child,
   });
 
@@ -40,6 +47,10 @@ class CallPlaces extends InheritedWidget {
   final Recordings recordings;
   final Settings settings;
   final SleepTimer sleepTimer;
+
+  /// Where this person hears the others from. Null where they can't choose it, such as for
+  /// a guest.
+  final PeoplePlaces? people;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -71,6 +82,15 @@ class CallPlaces extends InheritedWidget {
   /// What a phone opens above the call panel. A window that fills the screen has its own.
   final PhoneSheet sheet;
 
+  /// The dice and turns of the call.
+  final CallTable table;
+
+  /// Shows them.
+  final VoidCallback openTable;
+
+  /// The call that this person is in as a guest somewhere else, for the bottom of a phone.
+  final CallLine? guestCall;
+
   static CallPlaces of(BuildContext context) => maybeOf(context)!;
 
   static CallPlaces? maybeOf(BuildContext context) =>
@@ -89,8 +109,12 @@ class CallPlaces extends InheritedWidget {
     recordings: recordings,
     whispers: whispers,
     settings: settings,
+    people: people,
     sleepTimer: sleepTimer,
+    table: table,
+    guestCall: guestCall,
     openCall: () => leave(openCall),
+    openTable: () => leave(openTable),
     openSound: () => leave(openSound),
     openVerified: () => leave(openVerified),
     watch: (channelId, userId) => leave(() => watch(channelId, userId)),
@@ -350,7 +374,7 @@ class CallBarBelow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final places = CallPlaces.of(context);
-    return ListenableBuilder(
+    final bar = ListenableBuilder(
       listenable: places.session,
       builder: (_, _) => CallBar(
         session: places.session,
@@ -365,6 +389,16 @@ class CallBarBelow extends StatelessWidget {
         isLow: isLow,
         isCallOpen: false,
       ),
+    );
+    final guestCall = places.guestCall;
+    if (guestCall == null) return bar;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        bar,
+        guestCall(context, isTyping: isTyping || isLow),
+      ],
     );
   }
 }

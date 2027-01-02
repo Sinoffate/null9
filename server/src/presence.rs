@@ -22,9 +22,12 @@ use crate::{
     error::Result,
     guests, incidents, keys,
     media::{Media, Rooms},
-    priority, sound_check,
+    pets, priority, sound_check,
     talking::Talkers,
-    temporary, voice_state,
+    teams::{self, Shown, SplitNow},
+    temporary,
+    timers::{self, Timer},
+    voice_state,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -118,6 +121,15 @@ pub struct Present {
     /// Those online who use none of their devices, if they want others to know.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     idle: BTreeSet<Uuid>,
+    /// The voice channels that are split into teams.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    splits: BTreeMap<Uuid, SplitNow>,
+    /// Teams that someone shows without moving anyone. Only to those in the same call.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    shown_teams: BTreeMap<Uuid, Shown>,
+    /// By channel, and again for each team. Only to those in the same call.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    timers: BTreeMap<Uuid, Timer>,
     /// Those in `calls` who have no account, by channel. An app from before doesn't read this,
     /// and shows them as "Someone".
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -127,7 +139,17 @@ pub struct Present {
 impl Present {
     /// Without the channels that this person cannot see.
     pub fn seen_by(&self, access: &Access) -> Self {
+        let splits = self.splits.iter().filter(|(id, _)| access.can_view(**id));
+        let is_in_call =
+            |id: &Uuid| self.calls.get(id).is_some_and(|c| c.contains_key(&access.user_id));
+        let mut shown_teams = visible(&self.shown_teams, access);
+        shown_teams.retain(|id, _| is_in_call(id));
+        let mut timers = visible(&self.timers, access);
+        timers.retain(|id, _| is_in_call(id));
         Self {
+            splits: splits.map(|(id, split)| (*id, split.seen_by(*id, access))).collect(),
+            shown_teams,
+            timers,
             online: self.online.clone(),
             calls: visible(&self.calls, access),
             lines: visible(&self.lines, access),
@@ -202,6 +224,8 @@ pub async fn watch(app: App) {
     let mut rooms = Rooms::default();
     let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
+    let mut in_calls = calls::Seen::default();
+    let mut nights = pets::Nights::default();
     let mut failures = 0;
     let mut database_failed = false;
     let mut enforcing_failed = false;
@@ -220,6 +244,7 @@ pub async fn watch(app: App) {
                 }
                 Err(error) => {
                     seen.lost();
+                    in_calls.lost();
                     failures = failures.saturating_add(1);
                     if failures == FAILURES_ALLOWED {
                         tracing::warn!(?error, "the media server does not answer");
@@ -231,7 +256,9 @@ pub async fn watch(app: App) {
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
-            let done = correct(&app, media, &rooms, &mut seen, &mut removing).await;
+            let done =
+                correct(&app, media, &rooms, &mut seen, &mut in_calls, &mut nights, &mut removing)
+                    .await;
             match done {
                 Ok(()) if enforcing_failed && answered => {
                     tracing::info!("calls are in line with permissions again");
@@ -317,12 +344,14 @@ fn tell_private_calls(app: &App, calls: &Calls) {
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
 /// has to go. Then deletes the temporary channels that nobody uses any more, and the voice
-/// channels of what is over, and closes such whiteboards.
+/// channels of what is over, closes such whiteboards, and counts game nights.
 async fn correct(
     app: &App,
     media: Option<&Media>,
     rooms: &Rooms,
     seen: &mut calls::Seen,
+    in_calls: &mut calls::Seen,
+    nights: &mut pets::Nights,
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
     let devices = &rooms.in_calls;
@@ -342,12 +371,20 @@ async fn correct(
     let watching = calls::end_watching(app, media, &rooms.watching).await;
     let checks = sound_check::tidy(app, media, &rooms.sound_checks).await;
     let tidied = async {
-        calls::end_removals(app, seen, devices).await?;
-        temporary::delete_empty(app, seen, Instant::now()).await?;
-        incidents::delete_empty(app, seen, Instant::now()).await?;
-        boards::close_unused(app, seen, Instant::now()).await
+        let now = Instant::now();
+        calls::end_removals(app, seen, devices, now).await?;
+        temporary::delete_empty(app, seen, now).await?;
+        // `seen` counts a channel that is split as used, also when nobody is there.
+        in_calls.update(now, devices.iter().map(|device| device.channel_id));
+        timers::delete_old(app, in_calls, now).await?;
+        incidents::delete_empty(app, seen, now).await?;
+        boards::close_unused(app, seen, now).await
     };
-    enforced.and(whispers).and(watching).and(checks).and(tidied.await)
+    let tidied = tidied.await;
+    let in_calls = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
+    let staying = in_calls.filter(|person| !removing.contains(person));
+    pets::count_nights(app, nights, Instant::now(), staying).await;
+    enforced.and(whispers).and(watching).and(checks).and(tidied)
 }
 
 /// Everyone in a call. Those in `removing` have to go and are still on the media server.
@@ -431,6 +468,17 @@ async fn find(
     for (server, open) in boards::all_open(app).await? {
         found.entry(server).or_default().boards = open;
     }
+    let mut db = app.db.acquire().await?;
+    for (server, channel, split) in teams::find(&mut db).await? {
+        found.entry(server).or_default().splits.insert(channel, split);
+    }
+    for (server, channel, timer) in timers::find(&mut db).await? {
+        found.entry(server).or_default().timers.insert(channel, timer);
+    }
+    drop(db);
+    let mut shown_teams = app
+        .shown_teams
+        .now(|channel, user| calls.get(&channel).is_some_and(|people| people.contains_key(&user)));
     if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =
             sqlx::query_as("SELECT server_id, id FROM channels WHERE id = ANY($1)")
@@ -486,6 +534,10 @@ async fn find(
             }
             if let Some(line) = app.lines.of(channel) {
                 present.lines.insert(channel, line);
+            }
+            if let Some(mut shown) = shown_teams.remove(&channel) {
+                shown.keep_only(|user| people.contains_key(&user));
+                present.shown_teams.insert(channel, shown);
             }
             present.calls.insert(channel, people);
         }

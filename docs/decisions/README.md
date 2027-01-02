@@ -27,6 +27,7 @@ decision, and what follows from it.
 | [0017](0017-direct-connections.md) | Connect two people directly for calls, messages and files | Proposed |
 | [0018](0018-reports-copy-and-serious-ones-to-the-host.md) | Keep a copy of what is reported, and send the most serious reports only to the host | Proposed |
 | [0019](0019-plex-sign-in-for-seerr.md) | Let a person's Plex sign-in go to the group's Seerr | Proposed |
+| [0020](0020-restart-game-servers-from-the-app.md) | Restart the group's game servers from the app | Proposed |
 | [0021](0021-guests-without-an-account.md) | Keep guests apart from accounts | Proposed |
 | [0022](0022-spare-server-with-one-in-charge.md) | Follow with spare servers, and keep one in charge | Proposed |
 | [0023](0023-linked-servers-with-signed-statements.md) | Link servers with signed statements that the visitor's app carries | Proposed |

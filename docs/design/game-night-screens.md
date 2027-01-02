@@ -29,14 +29,20 @@ The rules from [main screens](main-screens.md) and
 | Ask for players | The plus in the message box, "Ask for players" | The same |
 | Game night vote | The plus, "Plan a game night", or "Start a vote" on an empty page of events | The plus, or the page of events |
 | Events | "Events" above the channels, below "Threads", with when the next one starts | The same |
-| Ready check, wheel, teams and timer | "Game night" at the bottom of a call's page | "More" on the page of the call |
+| Ready check, wheel, teams and timer | "Activities" at the bottom of a call's page | "More" on the page of the call, then "Activities" |
 
 "Events" is there for everyone. Someone who may not plan events has neither "Plan a game night"
 nor "Plan an event".
 
-![The menu "Game night" of a call](desktop-game-night-menu.png)
+![The window "Activities" of a call](desktop-activities-menu.png)
 
-- **One button for all four,** so that the row stays short when more are added.
+- **One button for all four,** so that the row stays short when more are added. They stand under
+  "For the evening". Later releases add the groups "Play" and "Together". The full list is in the map of
+  where things go, in [#675](https://github.com/Sinoffate/null9/pull/675). A group without entries is
+  not shown.
+- **On Android** "Activities" is a sheet with the same groups.
+- **On Android the call bar always stays,** below each sheet and each page that opens from a call, so
+  that mute, deafen and leave are in reach. The buttons of the page stand above it.
 - **While a ready check or a wheel is going on,** the entries for both are disabled, with "Mako's
   ready check is still open" as the reason. The server allows one of them at a time in a channel.
   Teams and the timer are separate and stay available.
@@ -261,7 +267,7 @@ For [#554](https://github.com/Sinoffate/null9/issues/554).
 - A screen reader says "Mako split the call. You are in Team 1, and muted", and in the window
   "Tess, Team 2, 1 of 2, shares a screen".
 
-![More for a call, splitting, arriving and bringing back on Android](android-teams.png)
+![Activities in a call, splitting, arriving and bringing back on Android](android-teams.png)
 
 | From | What |
 | --- | --- |
@@ -282,28 +288,33 @@ For [#555](https://github.com/Sinoffate/null9/issues/555).
   first, and then what was used last.
 - **One for each voice channel.** While one runs, "Start a timer" is disabled, with who started it.
 
-![A timer in a call](desktop-timer.png)
+![A timer in a call, opened](desktop-timer.png)
 
-- **In the call** it stands above the people, with the time left in large numbers of equal width, so
-  that nothing jumps. Beside a shared screen it stands above the screen, and never on it.
+- **In the call** it is one small sign above the people, with the ring, the time left and the round. The
+  numbers have equal width, so that nothing jumps. Counters, music and raised hands join it in the same
+  row in later releases, as the map in [#675](https://github.com/Sinoffate/null9/pull/675) says.
+- **A press on the sign** opens who started it, when all of it ends, the switch for the sound, and "Stop
+  the timer" for those who may. On Android this is a sheet above the call bar.
+- **Beside a shared screen** the row stands above the screen, and never on it.
 - **On every other page** the call panel has it as a line.
 - **People outside the call** don't see it.
 
 ![For others, in a break, at the end, with teams and without a connection](desktop-timer-states.png)
 
-- **"Stop"** is there only for the person who started it and for those who may move members. It
+- **"Stop the timer"** is there only for the person who started it and for those who may move members. It
   works at once. The others read "Mako stopped the timer".
-- **The sound at the end** is short and comes from each app, never through the call. The button
-  beside the time turns it off on this device, for all timers. It is also in the settings, with
-  the other sounds. Someone who is deafened doesn't hear it. The notification for "Time is up" comes only
+- **The sound at the end** is short and comes from each app, never through the call. The switch
+  turns it off on this device, for all timers. It is also in the settings, with the other sounds. Someone who is deafened doesn't hear it. The notification for "Time is up" comes only
   if Null9 is not in front.
 - **Rounds and breaks** have two different sounds, and the ring changes its color.
+- **At the end** the sign says "Time is up" for a minute. A press on it opens "Again", for the person who
+  started it, and "Close".
 - **No blinking and no red** at the end. With reduced motion the ring moves in steps.
 - A screen reader hears "Mako started a timer, 15 minutes", "10 seconds left" and "Time is up". It
   can read the time left at any moment, and it is never announced each second.
 - **When everyone has left the channel and its teams,** the timer ends.
 
-![Starting, in a call, on another page and at the end on Android](android-timer.png)
+![Starting, opened in a call, on another page and at the end on Android](android-timer.png)
 
 | From | What |
 | --- | --- |
@@ -324,7 +335,8 @@ For [#566](https://github.com/Sinoffate/null9/issues/566).
   12 people only those who are missing stand there, and the number.
 - **People who come later** are added and asked. Those who leave go away, and the check doesn't
   wait for them. People who only watch a share are not asked.
-- It stands above the people, as the [timer](#timer) does, which comes first if both are there. Beside
+- It stands above the people, below the row with the [timer](#timer). It is a card and not a sign,
+  because it asks for an answer and is over after 2 minutes at most. Beside
   a shared screen it is one line above the screen, with the button.
 
 ### Answering from anywhere
@@ -431,11 +443,11 @@ For [#567](https://github.com/Sinoffate/null9/issues/567).
 ## In the other interfaces
 
 They need a way in and nothing new to look at. The cards and the page of events open in the normal
-view, with the usual way back. The four entries of "Game night" join the menu "More" of a call. The time left
-and "Are you ready?" stand where an interface shows the state of the call, and "I'm ready" is one
-press away in each of them. The wheel opens in the normal view. The command line gets `/players`,
-`/events`, `/teams` and `/wheel`, and each opens its window or page. `/timer 15` and `/ready` start
-at once, and `/ready` also answers.
+view, with the usual way back. "Activities" is one list for all of them, and each interface places
+its button. The time left and "Are you ready?" stand where an interface shows the state of the call,
+and "I'm ready" is one press away in each of them. The wheel opens in the normal view. The command
+line gets `/players`, `/events`, `/teams` and `/wheel`, and each opens its window or page.
+`/timer 15` and `/ready` start at once, and `/ready` also answers.
 
 ## Beyond the plan
 

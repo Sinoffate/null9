@@ -91,6 +91,9 @@ class Timeline extends ChangeNotifier {
   String draft = '';
   final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
+  /// Why the server did not roll the dice in [draft].
+  final rollProblem = ValueNotifier<String?>(null);
+
   /// The poll that someone started to make here.
   PollDraft draftPoll = PollDraft();
 
@@ -315,6 +318,32 @@ class Timeline extends ChangeNotifier {
     return sendWaiting();
   }
 
+  /// The dice that this person asked for last, until the server has rolled them.
+  ({String dice, String nonce})? _asked;
+
+  /// Has the server roll [dice] in a message. Throws an [ApiException] if it did not. The same
+  /// dice again then ask for the same roll, because only the answer may have been lost.
+  Future<void> roll(String dice) async {
+    final asked = _asked = _asked?.dice == dice
+        ? _asked!
+        : (dice: dice, nonce: randomId());
+    try {
+      final sent = await _api.sendRoll(
+        channelId,
+        dice: dice,
+        nonce: asked.nonce,
+        threadRootId: root?.id,
+      );
+      if (_asked == asked) _asked = null;
+      if (_isDisposed) return;
+      apply(sent);
+      if (root != null) noteReply(sent);
+    } on ApiException catch (error) {
+      if (!error.isPassing && _asked == asked) _asked = null;
+      rethrow;
+    }
+  }
+
   /// Sends [draftPoll] with this [question] and starts a new one. Throws an [ApiException]
   /// if that fails, and then keeps the draft.
   Future<void> sendPoll(String question) async {
@@ -442,9 +471,40 @@ class Timeline extends ChangeNotifier {
           }),
         );
         file.isUploaded = true;
+        if (file.words case final words?) {
+          await _waitForWords(message);
+          if (words.toSend.isNotEmpty) await _giveWords(id, words.toSend);
+        }
       }
       if (message._isDiscarded) throw const _Discarded();
       _progress(message, (done += file.size) / all);
+    }
+  }
+
+  static const _wordsPatience = Duration(seconds: 3);
+
+  /// Waits until the device read the pictures of a message. It gives up on all of them
+  /// together, so that many pictures don't take longer than one.
+  Future<void> _waitForWords(PendingMessage message) async {
+    final all = [for (final file in message.files) ?file.words];
+    final patience = Timer(_wordsPatience, () {
+      for (final words in all) {
+        words.giveUp();
+      }
+    });
+    await Future.wait([for (final words in all) words.settled]);
+    patience.cancel();
+  }
+
+  /// Gives the server the words in a picture, so that a search finds it. If that fails, the
+  /// picture goes without them. A server from before this knows no words.
+  Future<void> _giveWords(String fileId, String words) async {
+    try {
+      await _api.setPictureWords(fileId, words).timeout(_wordsPatience);
+    } on ApiException {
+      return;
+    } on TimeoutException {
+      return;
     }
   }
 

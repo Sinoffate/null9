@@ -3,12 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/interfaces/app_interface.dart';
 import 'package:null9/interfaces/scene_fonts.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/own_login/models.dart';
 import 'package:null9/profiles/profile_window.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart' show CountBadge;
@@ -532,7 +534,7 @@ void main() {
   testDesktop('the visited places go with a deleted account', (tester) async {
     await open(tester);
     expect(it.settings.choicesWith('switcher.'), isNotEmpty);
-    await it.session.deleteAccount('long enough');
+    await it.session.deleteAccount(const Password('long enough'));
     await tester.pumpAndSettle();
     expect(it.app.session, isNull);
     expect(it.settings.choicesWith('switcher.'), isEmpty);
@@ -590,7 +592,7 @@ void main() {
   testDesktop('it closes when the person is signed out', (tester) async {
     await open(tester);
     await ctrlK(tester);
-    it.api.onSignedOut!();
+    it.api.onSignedOut!(ApiProblem.signedOut);
     await tester.pumpAndSettle();
     expect(it.app.session, isNull);
     expect(_box, findsNothing);

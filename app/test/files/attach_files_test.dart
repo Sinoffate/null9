@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -9,6 +10,8 @@ import 'package:null9/files/file_settings.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/screenshots/drawing.dart';
 import 'package:null9/screenshots/mark_up.dart';
+import 'package:null9/picture_words/outgoing_words.dart';
+import 'package:null9/picture_words/words_scope.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
@@ -239,5 +242,187 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  group('words in a picture', () {
+    late Completer<String> read;
+    late List<List<int>> asked;
+    setUp(() {
+      asked = [];
+      settings
+        ..isTestVersion = true
+        ..triesLater = true;
+    });
+
+    OutgoingFile file(String name) =>
+        OutgoingFile(name: name, size: 1, open: () => Stream.value([7]));
+
+    Future<void> show(WidgetTester tester, {String? place = 'netcode'}) {
+      // Here and not before, because the test has a clock of its own.
+      read = Completer();
+      return tester.pumpWidget(
+        MaterialApp(
+          theme: Palette.of(Look.standard).theme,
+          home: Scaffold(
+            body: FileSettings(
+              settings: settings,
+              child: WordsScope(
+                reader: WordsReader((file) {
+                  asked.add(file);
+                  return read.future;
+                }),
+                child: AttachedFiles(files: files, wordsFor: place),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    /// A ring turns while it reads, so nothing ever settles by itself.
+    Future<void> settle(WidgetTester tester) async {
+      for (var turn = 0; turn < 5; turn++) {
+        await tester.pump();
+      }
+    }
+
+    testWidgets('shows them, takes them out and puts them back', (
+      tester,
+    ) async {
+      final picture = file('a.png');
+      files.value = [picture, file('notes.pdf')];
+      await show(tester);
+      await settle(tester);
+      expect(find.text('Reading'), findsOneWidget);
+      expect(asked, [
+        [7],
+      ]);
+
+      read.complete('Route test\nRetry');
+      await settle(tester);
+      expect(find.text('Reading'), findsNothing);
+      expect(find.text('Words, 3'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Words in this picture, 3. a.png'),
+        findsOneWidget,
+      );
+      // It opens nothing by itself.
+      expect(find.text('Route test\nRetry'), findsNothing);
+
+      await tester.tap(find.text('Words, 3'));
+      await tester.pump();
+      expect(find.text('Words in this picture'), findsOneWidget);
+      expect(find.text('Route test\nRetry'), findsOneWidget);
+      expect(
+        find.text(
+          'With them, a search in netcode finds this picture. Your device read '
+          'them.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Take the words out'));
+      await tester.pump();
+      expect(picture.words!.toSend, '');
+      expect(find.text('Route test\nRetry'), findsNothing);
+
+      await tester.tap(find.text('Put the words back'));
+      await tester.pump();
+      expect(picture.words!.toSend, 'Route test\nRetry');
+      expect(find.text('Words, 3'), findsOneWidget);
+    });
+
+    testWidgets('has no button when there is nothing to read', (tester) async {
+      files.value = [file('a.png')];
+      await show(tester);
+      await settle(tester);
+      read.complete('');
+      await settle(tester);
+      expect(find.textContaining('Words'), findsNothing);
+      expect(find.text('Mark up'), findsOneWidget);
+      expect(find.text('Reading'), findsNothing);
+    });
+
+    testWidgets('reads a changed picture again', (tester) async {
+      files.value = [file('a.png')];
+      await show(tester);
+      await settle(tester);
+      read.complete('my password');
+      await settle(tester);
+      final covered = OutgoingFile(
+        name: 'a.png',
+        size: 1,
+        open: () => Stream.value([8]),
+      );
+      read = Completer()..complete('covered');
+      files.value = [covered];
+      await settle(tester);
+      expect(asked.last, [8]);
+      expect(covered.words!.toSend, 'covered');
+    });
+
+    testWidgets('are not read where nobody wants that', (tester) async {
+      final picture = file('a.png');
+      files.value = [picture];
+      // A private chat, whose server can't have them.
+      await show(tester, place: null);
+      expect(picture.words, isNull);
+
+      settings.triesLater = false;
+      await show(tester);
+      expect(picture.words, isNull);
+
+      settings
+        ..triesLater = true
+        ..setChoice('pictures.words', false);
+      await tester.pump();
+      expect(picture.words, isNull);
+      expect(asked, isEmpty);
+
+      settings.setChoice('pictures.words', null);
+      await tester.pump();
+      expect(picture.words, isNotNull);
+      // Turned off again before it is sent.
+      settings.setChoice('pictures.words', false);
+      await tester.pump();
+      expect(picture.words, isNull);
+    });
+
+    testWidgets('are not read in a GIF that the server has already', (
+      tester,
+    ) async {
+      final gif = OutgoingFile(
+        name: 'wave.gif',
+        size: 1,
+        gifId: 'g1',
+        open: () => Stream.value([7]),
+      );
+      files.value = [gif];
+      await show(tester);
+      await settle(tester);
+      expect(gif.words, isNull);
+      expect(asked, isEmpty);
+    });
+
+    testWidgets('have a setting where the app can read', (tester) async {
+      Future<void> page({required bool canRead}) => tester.pumpWidget(
+        MaterialApp(
+          theme: Palette.of(Look.standard).theme,
+          home: WordsScope(
+            reader: canRead ? WordsReader((_) async => '') : null,
+            child: Scaffold(body: FilesPage(settings: settings)),
+          ),
+        ),
+      );
+      const title = 'Read the words in pictures that I send';
+      await page(canRead: false);
+      expect(find.text(title), findsNothing);
+      await page(canRead: true);
+      await tester.tap(find.text(title));
+      await tester.pump();
+      expect(settings.choice<bool>('pictures.words'), isFalse);
+      settings.triesLater = false;
+      await tester.pump();
+      expect(find.text(title), findsNothing);
+    });
   });
 }

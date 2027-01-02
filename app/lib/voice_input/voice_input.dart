@@ -499,8 +499,8 @@ class VoiceInput extends ChangeNotifier {
   Future<bool> _closeForOther() async {
     if (calls.state.value.isMuted) return false;
     if (_settings.mode == VoiceMode.pushToTalk) {
-      // It opens with the next press.
-      await _applyGate();
+      // It opens with the next press, not with a key that is still held.
+      await _applyGate(afterRelease: true);
       return false;
     }
     if (_use == _Use.viewers) {

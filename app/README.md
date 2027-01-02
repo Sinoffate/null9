@@ -17,7 +17,8 @@ You need Flutter 3.50.4, its
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
 `libpulse libsecret` on Arch, and a C compiler. The first build downloads the noise model
-with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
+with `curl`, which Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`. The
+models that find a person in a picture go to `packages/camera_background/rust/effect/model/`.
 On Linux it also downloads the source of the voice Flite, into `packages/speech/rust/flite/`.
 OpenSSL is built along with the call key library, which needs Perl. On Windows, install
 [Strawberry Perl](https://strawberryperl.com) to its usual folder, `C:\Strawberry`, because the Perl of Git for Windows lacks parts. Keep the
@@ -216,6 +217,9 @@ first.
   down or kept in a `static final`, because it can change. `palette.buttonFont` is for small
   buttons that do not take the letters of the command line. A part whose size depends on its
   text asks `ReadingScope.room`, not the text scale alone.
+- `lib/own_login/` signs people in with [the host's own login service](../docs/own-login.md), through
+  the system's browser. `way_back.dart` waits for the answer, on a port that only this computer reaches.
+  Tests have a browser of their own.
 - `lib/interfaces/` has the other ways to lay out the whole app
   ([rules](../docs/design/main-screens.md#other-interfaces)). `scene_people.dart` and
   `text_channels.dart` say who and what a scene shows, so that no scene leaves out a warning.
@@ -265,6 +269,8 @@ first.
   `lib/call/call_details.dart` about the voice of a call.
 - `lib/move_in/` copies channels and roles from Discord or TeamSpeak. See
   [Moving in](../docs/moving-in.md). It must never log or keep a key.
+- `lib/ready_made/` has the lists that a new server can start with. See
+  [Ready-made servers](../docs/ready-made-servers.md).
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/whiteboard/` is a board that several people draw on. `BoardController` shows what this
@@ -282,8 +288,8 @@ first.
   screens. `AppSounds` is the section in the settings.
 - `lib/shared_saves/` unpacks a save game that someone else shared, with `unpackSave`. No screen
   uses it yet. Read the rules in the [security model](../docs/security-model.md#shared-saves) first.
-- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`.
-  Nothing uses it yet. Mods are strangers' files, so read the rules in the
+- `lib/mods/` reads which mods a game has on this computer, so far with `readMinecraftMods`
+  and `readFactorioMods`. Nothing uses it yet. Mods are strangers' files, so read the rules in the
   [security model](../docs/security-model.md#lists-of-mods) first.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
   `device_proof.dart` lets the person choose between a security key and a smart card.
@@ -309,11 +315,13 @@ first.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
-  another one. It looks every 2 seconds, because Linux does not say when devices change.
+  another one. With push to talk, that one opens with the next press, not with a key that is
+  still held. It looks every 2 seconds, because Linux does not say when devices change.
 - `lib/direct_connection/` connects to a device of someone else without the server in between, as in
   [direct connections](../docs/direct-connections.md). Starting one shows our internet
   address, so whoever does that has to check first that the person allows it. For private messages,
   `lib/direct/direct_links.dart` does that, and knows which device has which message.
+  `direct_files.dart` keeps files on the device and gives them to the others.
 - `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
   closed, so that a voice can open it again.
 - `lib/call/microphone_use.dart` lets the strong noise remover rest while no microphone is
@@ -338,6 +346,11 @@ first.
   WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/voice_effects/` makes a voice higher, lower, or like a radio or a robot. The app does
   not use it yet. Once an effect is on, a mistake in it causes silence, never the person's own voice.
+- `packages/camera_background/` blurs what is behind a person on Windows and Linux, or makes it one
+  color. `native/guard.h` stands in the media library between the camera and everything else, and
+  `rust/effect/` decides what comes out. The [rules](../docs/cameras.md#what-is-behind-a-person) say what
+  must never happen. `GatedCamera` in `lib/call/gated_tracks.dart` puts it there: open no camera in
+  another way. Run its tests from its own folder.
 - `packages/speech/` turns text into sound with the voices of Windows or the phone, and never
   over a network. Whoever asks for the sound decides where it plays. On Linux it has one voice
   of its own, Flite, which speaks only English and leaves out other alphabets. `words.rs`
@@ -551,10 +564,12 @@ with `null9-server create-admin ann` first.
 - `read_aloud_test.dart` looks for the voice that reads messages in the microphone, share and
   recording of a real call. It needs the same as `watch_share_test.dart`, `parec` and `ffmpeg`, and
   nothing else may play meanwhile.
-- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera. It
-  needs the same as `watch_share_test.dart`.
+- `cameras_test.dart` turns cameras on and off in calls, with a screen in place of the camera, and
+  looks for clear pictures of what is behind a person. It needs the same as `watch_share_test.dart`.
 - `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
   same and PulseAudio, and nothing else may play meanwhile.
+- `places_test.dart` puts people on the left and right and listens to the speaker. It needs the
+  same as `private_call_test.dart`, PulseAudio with `parec`, and `ffmpeg`.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
@@ -594,6 +609,10 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
+`placed_voice_test.dart` places a voice that the app sends to itself, on Windows or Linux. It needs
+speakers with two channels, or virtual ones, but no server. Run it after each new version of
+`flutter_webrtc` or the media library.
+
 `direct_connection_test.dart` connects two devices in one program. It needs no server and no sound, and has two
 tests of its own that cut the network, as below.
 
@@ -632,6 +651,13 @@ The runners remember where the app's window was (`window_memory` in `linux/runne
 ```sh
 c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
+```
+
+`native/placed_voice.h` moves the voice of someone to the left or right, and has one too:
+
+```sh
+c++ -std=c++14 native/test/placed_voice_test.cpp -o /tmp/placed_voice_test
+/tmp/placed_voice_test
 ```
 
 The runners flash the window on the taskbar when someone is poked (`flash` in

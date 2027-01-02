@@ -22,6 +22,7 @@ use crate::{
     order,
     overrides::{self, Override, Place},
     permissions::Permissions,
+    pets::{self, Pet},
     place_roles::{self, Settings},
     previews::{self, Trial},
     slow_mode,
@@ -111,11 +112,14 @@ pub struct Channel {
     removed: bool,
     /// Set for a channel that goes away once it has been empty for a while.
     #[sqlx(skip)]
-    temporary: Option<Temporary>,
+    pub temporary: Option<Temporary>,
     /// Set for the text channel of something broken. Left out otherwise.
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     incident: Option<Incident>,
+    /// Only a voice channel can have one.
+    #[sqlx(skip)]
+    pet: Option<Pet>,
 }
 
 #[derive(Deserialize)]
@@ -204,6 +208,8 @@ pub async fn listed(db: &mut PgConnection, access: &Access) -> Result<Listed> {
     // A group without anything to open in it is left out, and so are its spacers.
     spacers.retain(|s| s.group_id.is_none_or(|id| groups.iter().any(|g| g.id == id)));
     order::number(&mut channels, &mut spacers);
+    // Apps show them in this order, and the channels of teams are stored last.
+    channels.sort_by_key(|channel| channel.position);
     Ok(Listed { groups, channels, spacers })
 }
 
@@ -245,8 +251,10 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
     let mut incidents = incidents::among(&mut *db, access, &ids).await?;
+    let mut pets = pets::among(&mut *db, &ids).await?;
     let waits = slow_mode::waits(&mut *db, access, &ids).await?;
     for channel in &mut channels {
+        channel.pet = pets.remove(&channel.id);
         channel.slow_mode_wait = waits.get(&channel.id).copied().unwrap_or(0);
         channel.temporary = temporary.remove(&channel.id);
         channel.incident = incidents.remove(&channel.id);
@@ -489,6 +497,7 @@ pub async fn create(
         removed: false,
         temporary,
         incident: None,
+        pet: None,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }
@@ -735,6 +744,29 @@ pub async fn remove(
     log::before_deleting(db, server_id, place).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;
+    Ok(())
+}
+
+/// Makes a temporary channel in the same group as another one, with the same sound. It
+/// belongs to nobody. Whoever calls this copies the overrides that the other one has.
+pub async fn insert_like(db: &mut PgConnection, id: Uuid, other: Uuid, name: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO channels
+             (id, server_id, group_id, name, topic, position, kind, follows_group,
+              sound_mode, sound_kbps)
+         SELECT $1, server_id, group_id, $3, '', $4, kind, follows_group, sound_mode, sound_kbps
+         FROM channels WHERE id = $2",
+    )
+    .bind(id)
+    .bind(other)
+    .bind(name)
+    .bind(i32::MAX)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("INSERT INTO temporary_channels (channel_id) VALUES ($1)")
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

@@ -766,17 +766,23 @@ pub async fn fill_write_ups(
 
 /// Call when a message is emptied or shown again. In a timeline, its record stays.
 pub async fn message_changed(db: &mut PgConnection, server_id: Uuid, id: Uuid) -> Result<()> {
-    let shown: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT i.channel_id, i.id FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
-         WHERE e.message_id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?;
-    if let Some((channel, incident)) = shown {
+    for (channel, incident) in with_messages(db, &[id]).await? {
         events::emit(db, server_id, Event::IncidentChanged { channel, incident }).await?;
     }
     Ok(())
+}
+
+/// The channel and id of each incident with one of these messages in its timeline.
+pub async fn with_messages(db: &mut PgConnection, messages: &[Uuid]) -> Result<Vec<(Uuid, Uuid)>> {
+    let found = sqlx::query_as(
+        "SELECT DISTINCT i.channel_id, i.id
+         FROM incident_entries e JOIN incidents i ON i.id = e.incident_id
+         WHERE e.message_id = ANY($1)",
+    )
+    .bind(messages)
+    .fetch_all(db)
+    .await?;
+    Ok(found)
 }
 
 /// Nobody is in charge of what someone led who leaves the server.

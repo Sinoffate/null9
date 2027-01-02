@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../screenshots/mark_up_page.dart';
+import '../picture_words/attached_words.dart';
 import '../screens/menu_parts.dart';
 import '../screens/parts.dart' show hasLargeText;
 import '../theme/palette.dart';
@@ -226,12 +227,13 @@ Future<bool> _askAnyway(BuildContext context, String name) async {
 }
 
 /// The files that go with the message someone is writing.
-class AttachedFiles extends StatelessWidget {
+class AttachedFiles extends StatefulWidget {
   const AttachedFiles({
     super.key,
     required this.files,
     this.asText,
     this.maxFileBytes,
+    this.wordsFor,
   });
 
   final ValueNotifier<List<OutgoingFile>> files;
@@ -242,8 +244,20 @@ class AttachedFiles extends StatelessWidget {
   /// See [PasteChoices.asText].
   final VoidCallback? Function(OutgoingFile file)? asText;
 
-  void _replace(OutgoingFile file, OutgoingFile? by) => files.value = [
-    for (final other in files.value)
+  /// The name of the channel whose people can search for the words in pictures. Null where the
+  /// server can't have them, as in a private chat.
+  final String? wordsFor;
+
+  @override
+  State<AttachedFiles> createState() => _AttachedFilesState();
+}
+
+class _AttachedFilesState extends State<AttachedFiles> {
+  /// The picture whose words are on screen.
+  OutgoingFile? _open;
+
+  void _replace(OutgoingFile file, OutgoingFile? by) => widget.files.value = [
+    for (final other in widget.files.value)
       if (other != file) other else ?by,
   ];
 
@@ -254,12 +268,14 @@ class AttachedFiles extends StatelessWidget {
     try {
       final marked = await markUp(context, file);
       if (marked == null) return;
-      if (maxFileBytes case final most? when marked.size > most) {
+      if (widget.maxFileBytes case final most? when marked.size > most) {
         return say(
           'With what you drew, ${file.pickedName} is too large. This server takes '
           'files of up to ${sizeText(most)}.',
         );
       }
+      // The new picture has words of its own.
+      file.words?.giveUp();
       _replace(file, marked);
     } on NotAPicture {
       say('${file.pickedName} can\'t be marked up.');
@@ -268,63 +284,94 @@ class AttachedFiles extends StatelessWidget {
     }
   }
 
+  void _remove(OutgoingFile file) {
+    file.words?.giveUp();
+    _replace(file, null);
+  }
+
+  Widget _chip(OutgoingFile file) => InputChip(
+    label: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240),
+      child: Text(
+        '${file.pickedName}, ${sizeText(file.size)}',
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+    deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
+    onDeleted: () => _remove(file),
+  );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: files,
-    builder: (context, all, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        for (final file in all)
-          if (file.pastedText case final text?)
-            _PasteBox(
-              // The same object for as long as only the name changes.
-              key: ObjectKey(text),
-              file: file,
-              onName: (name) => _replace(file, pastedFile(text, name: name)),
-              onRemove: () => _replace(file, null),
-              asText: asText?.call(file),
-            ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final file in all.where(
-              (file) => file.pastedText == null,
-            )) ...[
-              InputChip(
-                key: ObjectKey(file),
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  child: Text(
-                    '${file.pickedName}, ${sizeText(file.size)}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
-                onDeleted: () => _replace(file, null),
+    valueListenable: widget.files,
+    builder: (context, all, _) {
+      final place = widget.wordsFor;
+      final triesLater = FileSettings.of(context)?.triesLater ?? false;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          for (final file in all)
+            if (file.pastedText case final text?)
+              _PasteBox(
+                // The same object for as long as only the name changes.
+                key: ObjectKey(text),
+                file: file,
+                onName: (name) => _replace(file, pastedFile(text, name: name)),
+                onRemove: () => _replace(file, null),
+                asText: widget.asText?.call(file),
               ),
-              if ((FileSettings.of(context)?.triesLater ?? false) &&
-                  canMarkUp(file))
-                TextButton.icon(
-                  icon: const Icon(Icons.draw_outlined),
-                  label: Text(
-                    'Mark up',
-                    semanticsLabel: 'Mark up ${file.pickedName}',
-                  ),
-                  onPressed: () => unawaited(_markUp(context, file)),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final file in all.where((file) => file.pastedText == null))
+                Wrap(
+                  key: ObjectKey(file),
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _chip(file),
+                    // Nobody gives the server words for a GIF that it keeps.
+                    if (place != null &&
+                        file.gifId == null &&
+                        isNamedLikePicture(name: file.name, size: file.size))
+                      AttachedWords(
+                        file: file,
+                        isOpen: _open == file,
+                        onPressed: () =>
+                            setState(() => _open = _open == file ? null : file),
+                      ),
+                    if (triesLater && canMarkUp(file))
+                      TextButton.icon(
+                        icon: const Icon(Icons.draw_outlined),
+                        label: Text(
+                          'Mark up',
+                          semanticsLabel: 'Mark up ${file.pickedName}',
+                        ),
+                        onPressed: () => unawaited(_markUp(context, file)),
+                      ),
+                  ],
                 ),
             ],
-          ],
-        ),
-        if (all.any((file) => file.isCleaned))
-          Text(
-            'Place, time and camera were taken out of your photos. They are sent '
-            'under a plain name.',
-            style: TextStyle(fontSize: 14, color: context.palette.muted),
           ),
-      ],
-    ),
+          if ((_open, _open?.words, place)
+              case (final open?, final words?, final place?)
+              when all.contains(open))
+            AttachedWordsPanel(
+              words: words,
+              place: place,
+              onTakenOut: () => setState(() => _open = null),
+            ),
+          if (all.any((file) => file.isCleaned))
+            Text(
+              'Place, time and camera were taken out of your photos. They are sent '
+              'under a plain name.',
+              style: TextStyle(fontSize: 14, color: context.palette.muted),
+            ),
+        ],
+      );
+    },
   );
 }
 

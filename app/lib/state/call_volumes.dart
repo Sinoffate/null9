@@ -26,8 +26,16 @@ extension EveryoneVolume on Settings {
 
 /// How loud each person and all soundboards are on this device, in every call.
 class CallVolumes {
-  CallVolumes(this._calls, this._settings) {
-    _calls.state.addListener(_apply);
+  /// With [state], only while the call there is the one that they are for. Those whom
+  /// [canKeep] denies are as loud as chosen until the call ends.
+  CallVolumes(
+    this._calls,
+    this._settings, {
+    ValueListenable<CallState>? state,
+    bool Function(String userId)? canKeep,
+  }) : _state = state ?? _calls.state,
+       _canKeep = canKeep ?? ((_) => true) {
+    _state.addListener(_apply);
     _settings.addListener(_onSettings);
     _apply();
     _applySoundboards();
@@ -38,6 +46,8 @@ class CallVolumes {
 
   final CallService _calls;
   final Settings _settings;
+  final ValueListenable<CallState> _state;
+  final bool Function(String userId) _canKeep;
 
   /// What was chosen and not kept yet, by user id.
   final Map<String, double> _chosen = {};
@@ -77,6 +87,7 @@ class CallVolumes {
 
   /// Keeps it for later calls too.
   void keep(String userId) {
+    if (!_canKeep(userId)) return;
     final volume = of(userId);
     _chosen.remove(userId);
     _settings.setChoice(_name(userId), volume == 1 ? null : volume);
@@ -85,7 +96,7 @@ class CallVolumes {
   /// Someone can be in the call with two devices, and can come back later.
   void _apply() {
     final everyone = _settings.everyoneVolume;
-    for (final person in _calls.state.value.people) {
+    for (final person in _state.value.people) {
       final volume = of(person.userId) * everyone;
       if (person.isMe || person.volume == volume) continue;
       unawaited(_calls.setVolume(person, volume));
@@ -107,7 +118,7 @@ class CallVolumes {
   }
 
   void dispose() {
-    _calls.state.removeListener(_apply);
+    _state.removeListener(_apply);
     _settings.removeListener(_onSettings);
   }
 }

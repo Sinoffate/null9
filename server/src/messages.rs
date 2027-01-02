@@ -11,7 +11,7 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
-    counters, decisions,
+    copies, counters, decisions,
     dice::{Dice, Outcome},
     emoji,
     error::{Error, Result, invalid, is_duplicate},
@@ -25,9 +25,10 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
-    picture_words, pins, polls,
+    picture_words, polls,
     reactions::{self, Reaction},
     slow_mode, stand_ins, streams, tasks, text, threads,
+    wall::Picture,
 };
 
 type State = axum::extract::State<App>;
@@ -63,10 +64,15 @@ pub struct Message {
     pub edited_at: Option<OffsetDateTime>,
     pub deleted: bool,
     pub files: sqlx::types::Json<Vec<File>>,
+    /// Those of its files that are on the photo wall, or were taken off it for good.
+    pub wall: sqlx::types::Json<Vec<Picture>>,
     /// Filled in separately, because they depend on who gets the message.
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub pinned: bool,
+    /// It is the line that tells of a copy that the author saved. Left out for any other.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub saved_copy: bool,
     /// Of the pages that it links to, in the order of the links. Left out without any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previews: Option<sqlx::types::Json<Vec<Preview>>>,
@@ -98,6 +104,9 @@ pub struct Message {
     /// Empty while it is running.
     #[serde(with = "time::serde::rfc3339::option")]
     pub stream_ended_at: Option<OffsetDateTime>,
+    /// For a stream that is a video that people watch together: the service that has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_from: Option<String>,
     /// The counter that apps draw over the picture. Left out without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream_counter: Option<sqlx::types::Json<counters::OnStream>>,
@@ -135,7 +144,19 @@ macro_rules! select_messages {
                          EXISTS (SELECT FROM picture_words w WHERE w.file_id = f.id))
                          ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
+                 coalesce((SELECT json_agg(json_build_object('file_id', f.id,
+                         'stays_off', w.stays_off, 'for_good', w.for_good, 'put_at', w.put_at,
+                         'put_by', CASE WHEN w.put_at IS NOT NULL THEN
+                             coalesce(w.put_by, '00000000-0000-0000-0000-000000000000') END,
+                         'put_by_name', CASE WHEN w.put_at IS NOT NULL THEN
+                             coalesce(p.display_name, 'Deleted account') END)
+                         ORDER BY f.position)
+                     FROM files f JOIN wall w ON w.file_id = f.id
+                     LEFT JOIN users p ON p.id = w.put_by
+                     WHERE f.message_id = m.id AND (w.put_at IS NOT NULL OR w.stays_off)),
+                     '[]') AS wall,
                  EXISTS (SELECT FROM pins p WHERE p.message_id = m.id) AS pinned,
+                 m.saved_copy AND m.deleted_at IS NULL AS saved_copy,
                  (SELECT json_agg(json_build_object('id', lp.id, 'url', lp.url, 'title', lp.title,
                          'description', lp.description, 'picture',
                          CASE WHEN lp.picture IS NOT NULL THEN json_build_object(
@@ -159,6 +180,7 @@ macro_rules! select_messages {
                  EXISTS (SELECT FROM free_times ft WHERE ft.message_id = m.id) AS has_free_times,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by,
                  st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at,
+                 st.video_from,
                  (SELECT json_build_object('counter_id', sc.counter_id, 'corner', sc.corner)
                      FROM stream_counters sc WHERE sc.message_id = m.id) AS stream_counter
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
@@ -555,6 +577,7 @@ pub async fn update(
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
     polls::refuse_edit(&message)?;
+    copies::refuse_change(&message)?;
     forms::refuse_edit(&message)?;
     free_times::refuse_edit(&message)?;
     if message.roll.is_some() {
@@ -609,6 +632,7 @@ pub async fn delete(
     if message.author_id != caller.user_id {
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
     }
+    copies::refuse_change(&message)?;
     if message.is_stream && message.stream_ended_at.is_none() {
         return Err(Error::Conflict("That stream is still running."));
     }
@@ -658,27 +682,68 @@ pub async fn erase(db: &mut PgConnection, server_id: Uuid, message: &Message) ->
     if deleted.rows_affected() == 0 {
         return Ok(false);
     }
-    set_mentions(db, server_id, message.id, "").await?;
-    for query in
-        ["DELETE FROM files WHERE message_id = $1", "DELETE FROM reactions WHERE message_id = $1"]
-    {
-        sqlx::query(query).bind(message.id).execute(&mut *db).await?;
-    }
-    link_previews::after_edit(db, message.id, "").await?;
-    pins::remove(db, message.id).await?;
-    polls::remove(db, message.id).await?;
-    free_times::remove(db, message.id).await?;
-    for (channel, task) in tasks::forget_messages(db, &[message.id]).await? {
-        events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
-    }
-    incidents::message_changed(db, server_id, message.id).await?;
-    if decisions::forget_messages(db, &[message.id]).await? {
-        let event = Event::DecisionsChanged { channel: message.channel_id };
-        events::emit(db, server_id, event).await?;
-    }
+    let parts = erase_parts(db, &[message.id]).await?;
+    parts.announce(db, server_id, message.channel_id).await?;
     let event = Event::MessageUpdated { channel: message.channel_id, message: message.id };
     events::emit(db, server_id, event).await?;
     Ok(true)
+}
+
+/// What went with messages that were deleted.
+pub struct Parts {
+    /// How many files there were.
+    pub files: u64,
+    /// The channel and id of each task made from one of them.
+    tasks: Vec<(Uuid, Uuid)>,
+    was_decided: bool,
+    /// The channel and id of each timeline that has one of them.
+    incidents: Vec<(Uuid, Uuid)>,
+}
+
+/// Erases everything that hangs on these messages, once they are deleted ones. It leaves what a
+/// report keeps of them.
+pub async fn erase_parts(db: &mut PgConnection, messages: &[Uuid]) -> Result<Parts> {
+    for query in [
+        "DELETE FROM mentions WHERE message_id = ANY($1)",
+        "DELETE FROM reactions WHERE message_id = ANY($1)",
+        "DELETE FROM pins WHERE message_id = ANY($1)",
+        "DELETE FROM polls WHERE message_id = ANY($1)",
+        "DELETE FROM free_times WHERE message_id = ANY($1)",
+        "DELETE FROM link_previews WHERE message_id = ANY($1)",
+    ] {
+        sqlx::query(query).bind(messages).execute(&mut *db).await?;
+    }
+    let files = sqlx::query("DELETE FROM files WHERE message_id = ANY($1)")
+        .bind(messages)
+        .execute(&mut *db)
+        .await?;
+    Ok(Parts {
+        files: files.rows_affected(),
+        tasks: tasks::forget_messages(db, messages).await?,
+        was_decided: decisions::forget_messages(db, messages).await?,
+        incidents: incidents::with_messages(db, messages).await?,
+    })
+}
+
+impl Parts {
+    /// Tells everyone about the tasks, timelines and decisions that changed with messages of this channel.
+    pub async fn announce(
+        &self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        channel: Uuid,
+    ) -> Result<()> {
+        for &(channel, task) in &self.tasks {
+            events::emit(db, server_id, Event::TaskChanged { channel, task }).await?;
+        }
+        for &(channel, incident) in &self.incidents {
+            events::emit(db, server_id, Event::IncidentChanged { channel, incident }).await?;
+        }
+        if self.was_decided {
+            events::emit(db, server_id, Event::DecisionsChanged { channel }).await?;
+        }
+        Ok(())
+    }
 }
 
 /// Marks everything up to `seq` as read. Never moves backwards, so that a slow

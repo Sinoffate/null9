@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../channel_copy/save_copy_dialog.dart';
+import '../guests/guest_mark.dart';
+import '../guests/models.dart';
+import '../guests/passes.dart';
 import '../call_signs/sign_parts.dart';
 import '../events/event_clock.dart';
 import '../events/event_words.dart';
@@ -628,11 +632,22 @@ class _ChannelListState extends State<ChannelList> {
           serverId: server.id,
           channel: (id: channel.id, name: channel.name),
         ),
+      if (session.mayInviteGuests(channel))
+        [
+          MenuAction(
+            guestIcon,
+            'Invite a guest',
+            spoken: 'Invite a guest into ${channel.name}',
+            () =>
+                unawaited(showInviteDialog(context, session, guestIn: channel)),
+          ),
+        ],
       [
         if (channel.temporary != null)
           ...temporaryChanges(context, session, channel)
         else ...[
-          if (session.mayEdit(channel))
+          if (session.mayEdit(channel) ||
+              copiesFor(context, session, channel) != null)
             MenuAction(
               Icons.settings_outlined,
               'Settings',
@@ -1215,7 +1230,8 @@ class _ChannelListState extends State<ChannelList> {
             onTap: () =>
                 showChannelDialog(context, session, onOpen: widget.onShown),
           ),
-        if (server.permissions.contains('create_invites'))
+        if (server.permissions.contains('create_invites') ||
+            session.channelsForGuests.isNotEmpty)
           ListButton(
             icon: Icons.person_add_alt,
             text: 'Invite people',
@@ -1642,6 +1658,21 @@ class _CallerRow extends StatelessWidget {
           ),
         );
 
+  /// A line of its own, so that it takes no room from the name and the signs.
+  static Widget _withMark(GuestSign? guest, Widget row) => guest == null
+      ? row
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row,
+            Padding(
+              // Below the name.
+              padding: const EdgeInsets.only(left: 37, bottom: 3),
+              child: GuestMark(guest, isOnList: true),
+            ),
+          ],
+        );
+
   /// [onOpen] opens their menu for people who can't point at anything.
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
@@ -1676,12 +1707,14 @@ class _CallerRow extends StatelessWidget {
           )
         : null;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    final guest = session.guestSignOf(id);
     final hand = session.signs.handOf(channel.id, id);
     final breakMinutes = session.signs.breakOf(channel.id, id);
     final about = Semantics(
       container: true,
       label: [
         name,
+        ?guest?.inText,
         'in ${channel.name}',
         ?whisper,
         if (isRecording) 'recording this call',
@@ -1712,145 +1745,152 @@ class _CallerRow extends StatelessWidget {
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // Beside a button, words would leave nothing of the name.
-            final isTight = box.maxWidth < 185;
-            return Row(
-              spacing: 5,
-              children: [
-                if (palette.hasLines)
-                  Icon(
-                    isTalking
-                        ? Icons.graphic_eq
-                        : Icons.subdirectory_arrow_right,
-                    size: 16,
-                    color: isTalking ? palette.listAccent : palette.listMuted,
-                  )
-                // The ring takes its room all the time, so that nothing moves.
-                else
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        width: 2,
-                        color: isTalking
-                            ? palette.listAccent
-                            : Colors.transparent,
+        child: _withMark(
+          guest,
+          LayoutBuilder(
+            builder: (context, box) {
+              // Beside a button, words would leave nothing of the name.
+              final isTight = box.maxWidth < 185;
+              return Row(
+                spacing: 5,
+                children: [
+                  if (palette.hasLines)
+                    Icon(
+                      isTalking
+                          ? Icons.graphic_eq
+                          : Icons.subdirectory_arrow_right,
+                      size: 16,
+                      color: isTalking ? palette.listAccent : palette.listMuted,
+                    )
+                  // The ring takes its room all the time, so that nothing moves.
+                  else
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          width: 2,
+                          color: isTalking
+                              ? palette.listAccent
+                              : Colors.transparent,
+                        ),
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      borderRadius: BorderRadius.circular(9),
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: PersonPicture(id: id, name: name, size: 22),
+                      ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: PersonPicture(id: id, name: name, size: 22),
-                    ),
-                  ),
-                // The name keeps some room beside a long mark.
-                Expanded(
-                  flex: 2,
-                  child: Row(
-                    spacing: 6,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          isLeaving ? '$name, not yet removed' : name,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: colour ?? palette.listMuted,
+                  // The name keeps some room beside a long mark.
+                  Expanded(
+                    flex: 2,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            isLeaving ? '$name, not yet removed' : name,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: colour ?? palette.listMuted,
+                            ),
                           ),
                         ),
-                      ),
-                      if (sign
-                          case (:final trust, :final isBlocked, :final words)?)
-                        if (trust == null && !isBlocked)
-                          // It gives way to what stands at the end of the row.
-                          Flexible(
-                            child: Text(
-                              words,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: palette.listMuted,
+                        if (sign
+                            case (
+                                  :final trust,
+                                  :final isBlocked,
+                                  :final words,
+                                )?)
+                          if (trust == null && !isBlocked)
+                            // It gives way to what stands at the end of the row.
+                            Flexible(
+                              child: Text(
+                                words,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: palette.listMuted,
+                                ),
+                              ),
+                            )
+                          else
+                            Tooltip(
+                              message: words,
+                              child: isBlocked || trust == null
+                                  ? Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 16,
+                                      color: palette.listDanger,
+                                    )
+                                  : TrustIcon(
+                                      trust,
+                                      place: SignPlace.list,
+                                      size: 16,
+                                    ),
+                            ),
+                      ],
+                    ),
+                  ),
+                  if (mark case (:final icon, :final words, :final colour)?)
+                    if (isTight)
+                      Tooltip(
+                        message: words,
+                        excludeFromSemantics: true,
+                        child: Icon(icon, size: 16, color: colour),
+                      )
+                    else
+                      Expanded(
+                        flex: 3,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          spacing: 4,
+                          children: [
+                            Icon(icon, size: 15, color: colour),
+                            Flexible(
+                              child: Text(
+                                words,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: colour),
                               ),
                             ),
-                          )
-                        else
-                          Tooltip(
-                            message: words,
-                            child: isBlocked || trust == null
-                                ? Icon(
-                                    Icons.warning_amber_rounded,
-                                    size: 16,
-                                    color: palette.listDanger,
-                                  )
-                                : TrustIcon(
-                                    trust,
-                                    place: SignPlace.list,
-                                    size: 16,
-                                  ),
-                          ),
-                    ],
-                  ),
-                ),
-                if (mark case (:final icon, :final words, :final colour)?)
-                  if (isTight)
+                          ],
+                        ),
+                      ),
+                  if (caller.hasCameraOn && session.showsCameras)
+                    ClosedSign(
+                      Icons.videocam_outlined,
+                      'Camera on',
+                      colour: palette.listMuted,
+                    ),
+                  if (badConnection case final words?)
                     Tooltip(
-                      message: words,
+                      message: 'Bad connection: $words',
                       excludeFromSemantics: true,
-                      child: Icon(icon, size: 16, color: colour),
-                    )
-                  else
-                    Expanded(
-                      flex: 3,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        spacing: 4,
-                        children: [
-                          Icon(icon, size: 15, color: colour),
-                          Flexible(
-                            child: Text(
-                              words,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, color: colour),
-                            ),
-                          ),
-                        ],
+                      child: Icon(
+                        Icons.signal_cellular_connected_no_internet_0_bar,
+                        size: 16,
+                        color: palette.listDanger,
                       ),
                     ),
-                if (caller.hasCameraOn && session.showsCameras)
-                  ClosedSign(
-                    Icons.videocam_outlined,
-                    'Camera on',
+                  ...handAndBreak(
+                    context,
+                    hand: hand,
+                    breakMinutes: breakMinutes,
+                    isOnBar: true,
+                    hasTime: !isTight && hand == null && !caller.isSharing,
+                  ),
+                  ...closedSigns(
+                    closed,
+                    isMutedByModerator: caller.isMuted,
                     colour: palette.listMuted,
+                    moderatorColour: palette.listDanger,
+                    // The name keeps some room beside a hand and a cup.
+                    isNarrow: isTight || hand != null,
                   ),
-                if (badConnection case final words?)
-                  Tooltip(
-                    message: 'Bad connection: $words',
-                    excludeFromSemantics: true,
-                    child: Icon(
-                      Icons.signal_cellular_connected_no_internet_0_bar,
-                      size: 16,
-                      color: palette.listDanger,
-                    ),
-                  ),
-                ...handAndBreak(
-                  context,
-                  hand: hand,
-                  breakMinutes: breakMinutes,
-                  isOnBar: true,
-                  hasTime: !isTight && hand == null && !caller.isSharing,
-                ),
-                ...closedSigns(
-                  closed,
-                  isMutedByModerator: caller.isMuted,
-                  colour: palette.listMuted,
-                  moderatorColour: palette.listDanger,
-                  // The name keeps some room beside a hand and a cup.
-                  isNarrow: isTight || hand != null,
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

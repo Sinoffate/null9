@@ -255,12 +255,6 @@ pub fn refuse_edit(message: &Message) -> Result<()> {
     if message.poll.is_some() { Err(NOT_CHANGED) } else { Ok(()) }
 }
 
-/// Takes the poll away from a message, with every vote.
-pub async fn remove(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM polls WHERE message_id = $1").bind(message_id).execute(db).await?;
-    Ok(())
-}
-
 /// What it takes to bring a poll back after `remove`, without the votes: those name people, and
 /// whoever deletes their account must be gone everywhere. None for a message without a poll.
 pub async fn put_away(db: &mut PgConnection, message_id: Uuid) -> Result<Option<JsonValue>> {

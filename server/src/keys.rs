@@ -791,7 +791,14 @@ async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
         let Some(Some(speaker)) = known.get(&(*server, question.speaker.user)) else { continue };
         // Like those who don't accept it, so that the speaker is not told who they are.
         let people: Vec<Uuid> = question.people.iter().copied().collect();
-        let out = protection::out_of_reach(&mut db, speaker, &people, question.channel_id).await?;
+        let out = protection::out_of_reach(
+            &mut db,
+            speaker,
+            &people,
+            protection::Act::Whisper,
+            question.channel_id,
+        )
+        .await?;
         for listener in out {
             answers.accepts.remove(&(question.group_id, listener));
         }
@@ -1196,6 +1203,7 @@ mod tests {
             setup_code: None,
             two_factor_key: None,
             update_dir: None,
+            games_dir: None,
             domain: None,
             guests: true,
             own_login: None,

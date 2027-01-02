@@ -618,6 +618,15 @@ pub fn wake_remover(app: &App) {
     }
 }
 
+/// The same from a command, which can't wake the server. Otherwise a file would stay out of place
+/// until the regular check, and a backup would miss it.
+pub async fn remove_deleted_now(app: &App) -> Result<()> {
+    match &app.files {
+        Some(store) => remove_deleted_once(&app.db, store).await,
+        None => Ok(()),
+    }
+}
+
 /// Cancels a file that has not been sent. Deleting a message removes the files in it. This
 /// server can't tell which private message is gone, so there the app deletes its files.
 pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
