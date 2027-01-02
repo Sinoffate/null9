@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../files/picture_motion.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -61,6 +62,7 @@ class PersonPicture extends StatefulWidget {
     required this.name,
     this.size = 38,
     this.isLarge = false,
+    this.motionButton,
     this.opensProfile = false,
     this.takesFocus = true,
   });
@@ -71,6 +73,9 @@ class PersonPicture extends StatefulWidget {
 
   /// Whether it is what the person came to see, so that it moves without being pointed at.
   final bool isLarge;
+
+  /// Stands on a picture that could move, to let it.
+  final Widget? motionButton;
 
   /// Whether a press shows the person's profile.
   final bool opensProfile;
@@ -102,29 +107,47 @@ class _PersonPictureState extends State<PersonPicture> {
         isPointedAt: _isPointedAt,
         isLarge: widget.isLarge,
       );
+      final provider = ProfileImage(
+        session.pictures,
+        picture,
+        isMoving: isMoving,
+        side: ProfileImage.sideFor(
+          size * MediaQuery.devicePixelRatioOf(context),
+        ),
+      );
       result = MouseRegion(
         onEnter: (_) => setState(() => _isPointedAt = true),
         onExit: (_) => setState(() => _isPointedAt = false),
         child: ClipRRect(
           borderRadius: Avatar.cornersOf(context, size),
           child: Image(
-            image: ProfileImage(
-              session.pictures,
-              picture,
-              isMoving: isMoving,
-              side: ProfileImage.sideFor(
-                size * MediaQuery.devicePixelRatioOf(context),
-              ),
-            ),
+            image: provider,
             width: size,
             height: size,
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
             gaplessPlayback: _shown == picture,
             excludeFromSemantics: true,
-            frameBuilder: (_, image, frame, _) {
+            frameBuilder: (context, image, frame, _) {
               if (frame != null) _shown = picture;
-              return _shown == picture ? image : letter;
+              if (_shown != picture) return letter;
+              final button = widget.motionButton;
+              if (button == null) return image;
+              if (isMoving) {
+                PictureMotionControl.sawFrame(
+                  context,
+                  frame,
+                  of: provider.frames,
+                );
+              }
+              return provider.frames < 2
+                  ? image
+                  : Stack(
+                      children: [
+                        image,
+                        Positioned(left: 3, bottom: 3, child: button),
+                      ],
+                    );
             },
             errorBuilder: (_, _, _) => letter,
           ),

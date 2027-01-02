@@ -111,6 +111,12 @@ class ProfileImage extends ImageProvider<ProfileImage> {
   final String _id;
   final bool isMoving;
 
+  /// How many frames each picture has that was opened, by its id.
+  static final _frames = Expando<Map<String, int>>();
+
+  /// How many frames it has, also while it is held still. Known once it was on screen.
+  int get frames => _frames[_pictures]?[_id] ?? 1;
+
   /// As in [openProfilePicture].
   final int? side;
 
@@ -135,6 +141,7 @@ class ProfileImage extends ImageProvider<ProfileImage> {
         await _pictures.load(_id),
         isMoving: isMoving,
         side: side,
+        onFrames: (frames) => (_frames[_pictures] ??= {})[_id] = frames,
       );
     } on Object {
       // Let the next try start over.
@@ -164,11 +171,13 @@ Future<ui.Codec> openProfilePicture(
   Uint8List bytes, {
   required bool isMoving,
   int? side,
+  ValueChanged<int>? onFrames,
 }) async {
   final codec = await ui.instantiateImageCodecWithSize(
     await ui.ImmutableBuffer.fromUint8List(bytes),
     getTargetSize: (width, _) =>
         ui.TargetImageSize(width: min(width, side ?? width)),
   );
+  onFrames?.call(codec.frameCount);
   return isMoving || codec.frameCount == 1 ? codec : FirstFrame(codec);
 }

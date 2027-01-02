@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../keep_light/waiting.dart';
 import '../live_alerts/live_follows.dart';
 import '../state/stream_password.dart';
 
@@ -202,9 +203,7 @@ class _StreamDialogState extends State<StreamDialog> {
                               'need step 3.',
                       ].join(' '),
                     ),
-                    const LinearProgressIndicator(
-                      semanticsLabel: 'Waiting for OBS',
-                    ),
+                    const WaitingBar(semanticsLabel: 'Waiting for OBS'),
                   ],
                   if (_problem case final problem?)
                     Text(

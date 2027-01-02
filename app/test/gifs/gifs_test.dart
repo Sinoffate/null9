@@ -202,6 +202,34 @@ void main() {
       allowMotion(tester, isAllowed: false);
     });
 
+    testDesktop('plays once after a press where Null9 is kept light', (
+      tester,
+    ) async {
+      it.settings
+        ..triesLater = true
+        ..pictureMotion = PictureMotion.always
+        ..keepsLight = true;
+      await open(tester);
+      allowMotion(tester);
+      await tester.pump();
+      expect(stream(tester).hasListeners, isFalse);
+      await tester.tap(find.byTooltip('Play it once'));
+      await tester.pump();
+      expect(stream(tester).hasListeners, isTrue);
+      final again = find.byTooltip('Play it once');
+      for (var n = 0; n < 40 && again.evaluate().isEmpty; n++) {
+        await letPicturesLoad(tester);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(again, findsOneWidget);
+      expect(stream(tester).hasListeners, isFalse);
+      // The person's own choice was only set aside.
+      it.settings.keepsLight = false;
+      await tester.pump();
+      expect(stream(tester).hasListeners, isTrue);
+      allowMotion(tester, isAllowed: false);
+    });
+
     testDesktop('has the button when it is open larger', (tester) async {
       await open(tester);
       await tester.tap(find.byType(RawImage).last);

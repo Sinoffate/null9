@@ -49,6 +49,8 @@ import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
 import '../pokes/poked_window.dart';
 import '../pokes/received_pokes.dart';
+import '../keep_light/light_offer.dart';
+import '../keep_light/slow_watch.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../sleep_timer/sleep_parts.dart';
@@ -216,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Watching get _watching => _session.calls.watching;
   Hotkeys? get _hotkeys => widget.app.hotkeys;
   late final Starter _starter = widget.app.starter;
+  late final SlowWatch _slowWatch;
 
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<EventNotice> _fromEventNotices;
@@ -301,6 +304,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _interfaceBefore = widget.settings.interface;
     widget.settings.addListener(_onSettings);
+    _slowWatch = SlowWatch(
+      widget.settings,
+      _session.calls,
+      now: widget.app.now,
+    );
     _fromNotifications = widget.notifications.opened.listen((message) {
       if (!mounted) return;
       // A dialog would cover it.
@@ -673,6 +681,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromSigns.cancel());
     widget.app.streamerMode.removeListener(_onStreamerMode);
     _starter.removeListener(_onStarter);
+    _slowWatch.dispose();
     _pokes.dispose();
     _away?.dispose();
     unawaited(_fromSleepNotice.cancel());
@@ -1650,6 +1659,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              LightOffer(
+                watch: _slowWatch,
+                isFree:
+                    widget.app.notice == null &&
+                    _session.voice.notice == null &&
+                    _session.callNotice == null &&
+                    _starter.notice == null &&
+                    _shownMatch == null &&
+                    !widget.updates.hasNews &&
+                    _session.liveStatus.value.isConnected,
+              ),
               if (_session.liveStatus.value
                   case LiveStatus(isConnected: false, :final retryAt?)
                   when _session.problem == null)

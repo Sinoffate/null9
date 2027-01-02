@@ -271,10 +271,13 @@ class OpenApp {
     if (activities.isNotEmpty) 'activities': activities,
   });
 
+  /// Whether the system asks for less motion. A ring that turns would else never let the
+  /// test go on.
+  bool movesLess = true;
+
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
-    // A ring that turns would never let the test go on.
     tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
+        FakeAccessibilityFeatures(disableAnimations: movesLess);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     tester.view
       ..physicalSize = size

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../keep_light/waiting.dart';
 import '../permissions/parts.dart' show Muted, SectionTitle, problemText;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
@@ -392,7 +393,7 @@ class _MoveInState extends State<_MoveIn> {
               ],
             },
             if (_isBusy) ...[
-              LinearProgressIndicator(
+              WaitingBar(
                 value: progress == null ? null : progress.$1 / progress.$2,
                 semanticsLabel: 'Reading the old server',
               ),

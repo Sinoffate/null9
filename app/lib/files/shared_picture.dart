@@ -25,11 +25,14 @@ class SharedPicture extends ImageProvider<SharedPicture> {
   /// The longest side to draw it with, in the screen's own pixels.
   final int maxSide;
 
-  /// Those that turned out to move, by where they came from.
-  static final _moving = Expando<Set<String>>();
+  /// How many frames those have that turned out to move, by where they came from.
+  static final _moving = Expando<Map<String, int>>();
 
   /// Whether this one moves. Known once it has been on screen.
-  bool get isMoving => _moving[api]?.contains(fileId) ?? false;
+  bool get isMoving => frames > 1;
+
+  /// How many frames it has, as far as that is known.
+  int get frames => _moving[api]?[fileId] ?? 1;
 
   @protected
   Future<Uint8List> read() => api.readFile(fileId, limit: maxImageBytes);
@@ -47,7 +50,9 @@ class SharedPicture extends ImageProvider<SharedPicture> {
   Future<ui.Codec> _load() async {
     try {
       final codec = await openPicture(await read(), maxSide: maxSide);
-      if (codec.frameCount > 1) (_moving[api] ??= {}).add(fileId);
+      if (codec.frameCount > 1) {
+        (_moving[api] ??= {})[fileId] = codec.frameCount;
+      }
       return codec;
     } on Object {
       // Let the next try start over.

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/null9_api.dart';
 import '../files/file_settings.dart';
 import '../files/file_source.dart';
+import '../keep_light/waiting.dart';
 import '../theme/palette.dart';
 import 'pack_window.dart';
 import 'sound_pack.dart';
@@ -160,7 +161,7 @@ class _PackCardState extends State<PackCard> {
       else if (_isLoading) ...[
         const SizedBox.square(
           dimension: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: WaitingRing(strokeWidth: 2),
         ),
         Text('Loading', style: muted),
       ] else ...[

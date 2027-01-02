@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../keep_light/waiting.dart';
 import '../permissions/models.dart' show Invite;
 import '../permissions/timeouts.dart' show momentText;
 import '../state/session.dart';
@@ -185,7 +186,7 @@ class _InviteCodeState extends State<InviteCode> {
     if (hasPage == null) {
       return const Padding(
         padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(child: WaitingRing()),
       );
     }
     // An older server has no page to open.

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/server_address.dart';
+import '../keep_light/waiting.dart';
 import '../screens/parts.dart';
 import '../streamer_mode/covered.dart';
 import '../two_factor/models.dart';
@@ -217,9 +218,7 @@ class _CardDialogState extends State<_CardDialog> {
                 ),
               ] else if (_isWaiting) ...[
                 Semantics(liveRegion: true, child: Text(_whatToDo)),
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Waiting for the card',
-                ),
+                const WaitingBar(semanticsLabel: 'Waiting for the card'),
               ],
               if (_problem case final problem?) Problem(problem),
               if (_problem != null && !showsPin && Platform.isLinux)

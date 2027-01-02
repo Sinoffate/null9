@@ -195,6 +195,32 @@ void main() {
       expect(it.store.saved, contains('"pictures.motion":"never"'));
     });
 
+    testDesktop('moves only after a press where Null9 is kept light', (
+      tester,
+    ) async {
+      it.settings
+        ..isTestVersion = true
+        ..triesLater = true
+        ..pictureMotion = PictureMotion.always
+        ..keepsLight = true;
+      await openWithPictures(tester);
+      moveLess(tester, false);
+      await tester.pump();
+      expect(moves(tester, pictureOf('tess', sidebar)), isFalse);
+      // The small one has no button. It plays in the profile.
+      expect(find.byTooltip('Play it once'), findsNothing);
+      await tester.tap(pictureOf('tess', sidebar));
+      await tester.pump(const Duration(seconds: 1));
+      await letPicturesLoad(tester);
+      expect(moves(tester, pictureOf('tess', window)), isFalse);
+      await tester.tap(find.byTooltip('Play it once'));
+      await tester.pump();
+      expect(moves(tester, pictureOf('tess', window)), isTrue);
+      await tester.tap(find.byTooltip('Hold still'));
+      await tester.pump();
+      expect(moves(tester, pictureOf('tess', window)), isFalse);
+    });
+
     testDesktop('stays still if the system asks for that', (tester) async {
       it.settings.pictureMotion = PictureMotion.always;
       await openWithPictures(tester);

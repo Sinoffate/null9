@@ -71,13 +71,13 @@ class StreamerMode extends ChangeNotifier {
   /// Whether nothing that another person wrote or did may pop up now.
   bool get holdsBack => _isOn && wantsHolding(_settings);
 
-  /// Also before anyone watches, because the first one may join at any moment.
-  bool get _isSharing =>
-      _calls.streaming.state.value.isOn ||
-      _calls.state.value.shares.any((share) => share.isMine);
+  /// Whether this device shares or streams. Also before anyone watches, because the first one may join at any moment.
+  static bool sharesNow(CallService calls) =>
+      calls.streaming.state.value.isOn ||
+      calls.state.value.shares.any((share) => share.isMine);
 
   bool _find() => switch (useIn(_settings)) {
-    StreamerModeUse.whileSharing => _isSharing,
+    StreamerModeUse.whileSharing => sharesNow(_calls),
     StreamerModeUse.always => true,
     StreamerModeUse.never => false,
   };

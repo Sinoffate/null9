@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../keep_light/waiting.dart';
 import '../permissions/parts.dart' show problemText;
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
@@ -491,7 +492,7 @@ class _RestoreState extends State<_Restore> {
                     onDone: _isBusy ? null : _open,
                   ),
                 if (_isBusy)
-                  LinearProgressIndicator(
+                  WaitingBar(
                     value: backup.part,
                     semanticsLabel: 'Bringing back your messages',
                     semanticsValue: switch (backup.part) {

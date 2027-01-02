@@ -9,6 +9,7 @@ import '../interfaces/scene_fonts.dart';
 import '../interfaces/scene_theme.dart';
 import '../invites/invite_links.dart';
 import '../invites/invite_question.dart';
+import '../keep_light/stillness.dart';
 import '../live_alerts/live_follows.dart';
 import '../notifications/app_notifications.dart';
 import '../profiles/person_picture.dart';
@@ -69,8 +70,13 @@ class _Null9State extends State<Null9> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) =>
-        FileSettings(settings: widget.settings, child: _app(context)),
+    builder: (context, _) => FileSettings(
+      settings: widget.settings,
+      child: Stillness(
+        isLight: widget.settings.keepsLight,
+        child: _app(context),
+      ),
+    ),
   );
 
   /// Builds everything below [context] again. What never changes, such as a title in an

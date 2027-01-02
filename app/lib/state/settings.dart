@@ -230,6 +230,23 @@ class Settings extends ChangeNotifier {
       triesLater ? CallThumb.values.asNameMap()[choice<String>(_thumb)] : null;
   set callThumb(CallThumb? thumb) => setChoice(_thumb, thumb?.name);
 
+  static const _light = 'light.on';
+  static const _noLight = 'light.refused';
+
+  /// Whether nothing in the app moves by itself, for an old computer. What the person chose
+  /// for each moving part stays as it is. It depends on the device, so the person's other
+  /// devices don't get it.
+  bool get keepsLight => triesLater && (choice<bool>(_light) ?? false);
+  set keepsLight(bool isLight) {
+    setChoice(_light, isLight ? true : null);
+    // Whoever turns it off knows it, and needs no offer.
+    if (!isLight) refuseLight();
+  }
+
+  /// Whether the app may no longer offer [keepsLight] by itself.
+  bool get refusesLight => choice<bool>(_noLight) ?? false;
+  void refuseLight() => setChoice(_noLight, true);
+
   static const _typing = 'typing.shared';
 
   /// Whether others see when this person is typing.

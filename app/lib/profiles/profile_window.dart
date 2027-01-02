@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../activity/activity_text.dart';
 import '../api/models.dart';
+import '../files/file_settings.dart';
+import '../files/picture_motion.dart';
 import '../api/null9_api.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
@@ -111,11 +113,18 @@ class _ProfileWindowState extends State<ProfileWindow> {
                     availability: status.availability,
                     size: 96,
                     back: palette.panel,
-                    child: PersonPicture(
-                      id: userId,
-                      name: name,
-                      size: 96,
-                      isLarge: true,
+                    child: PictureMotionControl(
+                      builder: (context, button) => PersonPicture(
+                        id: userId,
+                        name: name,
+                        size: 96,
+                        isLarge: true,
+                        // Otherwise it moves by itself here, if it may.
+                        motionButton:
+                            FileSettings.of(context)?.keepsLight ?? false
+                            ? button
+                            : null,
+                      ),
                     ),
                   ),
                   Expanded(

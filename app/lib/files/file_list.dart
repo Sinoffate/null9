@@ -6,6 +6,7 @@ import 'package:voice_messages/voice_messages.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../keep_light/waiting.dart';
 import '../profiles/person_picture.dart';
 import '../screens/parts.dart' show Problem;
 import '../sound_packs/pack_card.dart';
@@ -244,7 +245,7 @@ class _SaveFileButtonState extends State<SaveFileButton> {
           child: Center(
             child: SizedBox.square(
               dimension: 24,
-              child: CircularProgressIndicator(
+              child: WaitingRing(
                 value: _progress > 0 ? _progress.clamp(0, 1) : null,
                 semanticsLabel: 'Saving ${widget.file.name}',
               ),
@@ -260,7 +261,8 @@ class _SaveFileButtonState extends State<SaveFileButton> {
 
 /// It comes with the next release.
 bool _controlsMotion(BuildContext context) =>
-    ProfileScope.of(context)?.notifier?.triesNext ?? false;
+    (ProfileScope.of(context)?.notifier?.triesNext ?? false) ||
+    (FileSettings.of(context)?.keepsLight ?? false);
 
 class _Picture extends StatefulWidget {
   const _Picture({
@@ -334,6 +336,7 @@ class _PictureState extends State<_Picture> {
             ),
           );
         }
+        PictureMotionControl.sawFrame(context, frame, of: picture.frames);
         final isMoving = button != null && picture.isMoving;
         final shown = Semantics(
           label: 'Picture ${file.name}. Open larger',
@@ -520,14 +523,17 @@ class _LargePicture extends StatelessWidget {
       image: picture,
       semanticLabel: 'Picture ${file.name}',
       errorBuilder: (_, _, _) => const Text('This picture can’t be shown.'),
-      frameBuilder: (_, image, _, _) => Stack(
-        fit: StackFit.expand,
-        children: [
-          InteractiveViewer(maxScale: 8, child: Center(child: image)),
-          if (button != null && picture.isMoving)
-            Positioned(left: 12, bottom: 12, child: button),
-        ],
-      ),
+      frameBuilder: (context, image, frame, _) {
+        PictureMotionControl.sawFrame(context, frame, of: picture.frames);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            InteractiveViewer(maxScale: 8, child: Center(child: image)),
+            if (button != null && picture.isMoving)
+              Positioned(left: 12, bottom: 12, child: button),
+          ],
+        );
+      },
     );
   }
 

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/server_address.dart';
+import '../keep_light/waiting.dart';
 import '../screens/parts.dart';
 import '../two_factor/models.dart';
 import 'key_order.dart';
@@ -161,9 +162,7 @@ class _KeyDialogState extends State<_KeyDialog> {
                 ),
               ] else if (_isWaiting) ...[
                 Semantics(liveRegion: true, child: Text(_whatToDo)),
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Waiting for the key',
-                ),
+                const WaitingBar(semanticsLabel: 'Waiting for the key'),
               ],
               if (_problem case final problem?) Problem(problem),
             ],

@@ -6,6 +6,7 @@ import '../activity/activity_text.dart';
 import '../direct/direct_messages.dart';
 import '../direct/direct_parts.dart';
 import '../direct/new_chat.dart';
+import '../keep_light/waiting.dart';
 import '../permissions/names.dart';
 import '../profiles/person_picture.dart';
 import '../screens/channel_list.dart' show CountBadge, ListButton;
@@ -297,7 +298,7 @@ class _FriendsViewState extends State<FriendsView> {
                 ),
               ),
             ),
-            null => const Center(child: CircularProgressIndicator()),
+            null => const Center(child: WaitingRing()),
           },
         );
       }
