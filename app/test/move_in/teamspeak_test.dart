@@ -79,6 +79,14 @@ void main() {
         ('[fd00::1]', 'http://[fd00::1]:10080'),
         ('http://nas.local', 'http://nas.local:10080'),
         ('8.8.8.8', 'https://8.8.8.8:10443'),
+        // Names that only a home network has.
+        ('tower', 'http://tower:10080'),
+        ('Tower:9000', 'http://Tower:9000'),
+        ('nas.local', 'http://nas.local:10080'),
+        ('ts.lan', 'http://ts.lan:10080'),
+        ('ts.home.arpa', 'http://ts.home.arpa:10080'),
+        ('https://tower', 'https://tower:10443'),
+        ('ts.local.example.com', 'https://ts.local.example.com:10443'),
       ]) {
         final TeamSpeakAddress(:isEncrypted, :host, :port) =
             TeamSpeakAddress.parse(typed);
@@ -353,6 +361,75 @@ void main() {
       );
       expect(message, contains('not encrypted'));
       expect(looked, ['ts.example.com']);
+    });
+
+    test('sends no key to a short name that leads outside', () async {
+      final message = await problem(
+        reader(
+          address: 'tower',
+          lookup: (_) async => [InternetAddress('8.8.8.8')],
+        ).read(_key, choose: _only),
+      );
+      expect(message, contains('not encrypted'));
+    });
+
+    test('tries every address of a name', () async {
+      final port = Uri.parse(server.address).port;
+      final plan = await reader(
+        address: 'tower:$port',
+        // The server listens on the last one only.
+        lookup: (_) async => [
+          InternetAddress.loopbackIPv6,
+          InternetAddress('127.0.0.2'),
+          InternetAddress.loopbackIPv4,
+        ],
+      ).read(_key, choose: _only);
+      expect(plan.rows, isNotEmpty);
+      expect(server.connections, hasLength(1));
+    });
+
+    test('says that it can not find a name', () async {
+      for (final address in ['tower', 'ts.example.invalid']) {
+        final message = await problem(
+          reader(
+            address: address,
+            lookup: (_) async => throw const SocketException('no such host'),
+          ).read(_key, choose: _only),
+        );
+        expect(message, contains('can’t find'), reason: address);
+        expect(message, contains('192.168.1.5'), reason: address);
+      }
+    });
+
+    test('says how to reach a server at home without encryption', () async {
+      final port = Uri.parse(server.address).port;
+      final message = await problem(
+        reader(
+          address: 'https://localhost:$port',
+          lookup: (_) async => [InternetAddress.loopbackIPv4],
+        ).read(_key, choose: _only),
+      );
+      expect(message, contains('http://'));
+      // Only the person can choose that. The key was never sent.
+      expect(server.keys, isEmpty);
+    });
+
+    test('names a web proxy as a possible cause', () async {
+      server.instead = (request) {
+        server.send(request, 502, 'Bad gateway');
+        return true;
+      };
+      final port = Uri.parse(server.address).port;
+      final message = await problem(
+        reader(address: 'http://localhost:$port').read(_key, choose: _only),
+      );
+      expect(message, contains('unexpected'));
+      expect(message, contains('web proxy'));
+      // An IP address leads to no other machine.
+      expect(
+        await problem(reader().read(_key, choose: _only)),
+        isNot(contains('proxy')),
+      );
     });
 
     test('goes to the very address that was checked', () async {

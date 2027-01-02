@@ -55,6 +55,15 @@ turns the web query on with `query_protocols=raw,http` for TeamSpeak 3, or
 `TSSERVER_QUERY_HTTP_ENABLED=1` for the TeamSpeak 6 image. Null9 reads it through port 10080, so
 a container has to pass that port on. Keep it closed to the internet.
 
+**The address** is that of the machine that TeamSpeak runs on, best as an IP address like
+`192.168.1.5`. A name that leads to a web proxy doesn't work, because the proxy has nothing on that
+port or answers itself. A name is fine if it leads to the machine:
+
+- Names of a home network, such as `tower` or `nas.local`, and its IP addresses are asked without
+  encryption, on port 10080. Null9 first checks that the name leads to an address at home.
+- All others are asked with encryption, on port 10443. For a name like `ts.example.com` that leads to
+  a machine at home without a certificate, type `http://` in front of it.
+
 There are two ways to get a key. Both make one with `scope=manage`, because one with `scope=read`
 can't read groups. Such a key can also change the server, so end it afterwards.
 
