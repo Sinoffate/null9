@@ -20,16 +20,16 @@ void main() {
       CallNetwork.prefer(NetworkKind.mobile);
       async.elapse(const Duration(seconds: 9));
       expect(said, [
-        {'kind': 'mobile', 'giveUpAfter': 500},
+        {'kind': 'mobile', 'giveUpAfter': 500, 'checkEvery': 100},
       ]);
       CallNetwork.prefer(NetworkKind.wifi);
       async.elapse(const Duration(seconds: 9));
       expect(said.skip(1), [
-        {'kind': 'wifi', 'giveUpAfter': 500},
+        {'kind': 'wifi', 'giveUpAfter': 500, 'checkEvery': 100},
       ]);
       async.elapse(const Duration(seconds: 2));
       expect(said.skip(2), [
-        {'kind': 'wifi', 'giveUpAfter': 0},
+        {'kind': 'wifi', 'giveUpAfter': 0, 'checkEvery': 0},
       ]);
       async.elapse(const Duration(minutes: 1));
       expect(said, hasLength(3));

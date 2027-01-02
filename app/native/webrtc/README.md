@@ -11,7 +11,7 @@ the same commits and with the same scripts, but with a newer Opus and six small 
 | `av1.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Puts [two steps of ours](../av1_frames/README.md) around the encryption of AV1, which gives no picture without them |
 | `encoded_video.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Hands the app the frames of a received video as they came, for [a buffer in memory](../stream_buffer/README.md). WebRTC has this itself, for recording in a browser, and the patch only passes it on |
 | `other_device.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app tell the echo removal what it plays on another device than WebRTC, for [a second sound device](https://github.com/Sinoffate/null9/issues/887) |
-| `networks.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app say which kind of network to send over, and how soon to give up a way that no longer answers, for [changing networks in a call](../../../tests/networks/README.md) |
+| `networks.patch` | [webrtc-sdk/libwebrtc](https://github.com/webrtc-sdk/libwebrtc) | Lets the app say which kind of network to send over, how often to check the way in use, and how soon to give it up, for [changing networks in a call](../../../tests/networks/README.md) |
 | `newest_opus.patch` | [webrtc-sdk/webrtc-build](https://github.com/webrtc-sdk/webrtc-build) | Puts Opus 1.6.1 in place of the copy from March 2025 that comes with WebRTC |
 
 None of them changes WebRTC's own code, its encryption, or anything about keys. `av1.patch` changes
@@ -33,7 +33,7 @@ Only the app can start this, for one track at a time, and
 WebRTC plays, sends or records. As long as the app hands over nothing, everything passes as it did
 before. The app does it [for streams on a speaker of their own](../second_device/README.md).
 
-`networks.patch` passes on two settings that WebRTC has itself. They only choose between ways that WebRTC
+`networks.patch` passes on settings that WebRTC has itself. They only choose between ways that WebRTC
 has already checked with the same media server. As long as the app says nothing, WebRTC chooses as before.
 
 Opus comes from Chromium's `third_party/opus`, at the commit that

@@ -1,5 +1,5 @@
 diff --git a/include/rtc_peerconnection.h b/include/rtc_peerconnection.h
-index db72550..417ece7 100644
+index db72550..105941a 100644
 --- a/include/rtc_peerconnection.h
 +++ b/include/rtc_peerconnection.h
 @@ -29,6 +29,14 @@ enum RTCPeerConnectionState {
@@ -17,25 +17,28 @@ index db72550..417ece7 100644
  enum RTCSignalingState {
    RTCSignalingStateStable,
    RTCSignalingStateHaveLocalOffer,
-@@ -281,6 +289,16 @@ class RTCPeerConnection : public RefCountInterface {
+@@ -281,6 +289,19 @@ class RTCPeerConnection : public RefCountInterface {
  
    virtual RTCIceGatheringState ice_gathering_state() = 0;
  
 +  /**
-+   * @brief Sends over a network of this kind whenever one works, and gives up
-+   * a way that doesn't answer after that many milliseconds and two checks.
++   * @brief Sends over a network of this kind whenever one works, checks the
++   * way in use every `check_every_ms`, and gives it up once it has not answered
++   * two checks and `give_up_after_ms` have passed.
 +   *
-+   * With 0 it waits as long as WebRTC does by itself. Everything else about
-+   * the connection stays as it is. Returns false if the connection is closed
-+   * or didn't take it.
++   * With 0 for one of the times, it is as long as WebRTC makes it by itself.
++   * Everything else about the connection stays as it is. Returns false if the
++   * connection is closed or didn't take it.
 +   */
-+  virtual bool PreferNetwork(RTCNetworkKind kind, int give_up_after_ms) = 0;
++  virtual bool PreferNetwork(RTCNetworkKind kind,
++                             int give_up_after_ms,
++                             int check_every_ms) = 0;
 +
   protected:
    virtual ~RTCPeerConnection() {}
  };
 diff --git a/src/rtc_peerconnection_impl.cc b/src/rtc_peerconnection_impl.cc
-index 2c71473..047556f 100644
+index 2c71473..22b5e43 100644
 --- a/src/rtc_peerconnection_impl.cc
 +++ b/src/rtc_peerconnection_impl.cc
 @@ -1,6 +1,7 @@
@@ -54,12 +57,13 @@ index 2c71473..047556f 100644
  #include "rtc_data_channel_impl.h"
  #include "rtc_ice_candidate_impl.h"
  #include "rtc_media_stream_impl.h"
-@@ -673,6 +675,34 @@ void RTCPeerConnectionImpl::RestartIce() {
+@@ -673,6 +675,43 @@ void RTCPeerConnectionImpl::RestartIce() {
    }
  }
  
 +bool RTCPeerConnectionImpl::PreferNetwork(RTCNetworkKind kind,
-+                                          int give_up_after_ms) {
++                                          int give_up_after_ms,
++                                          int check_every_ms) {
 +  if (!rtc_peerconnection_.get())
 +    return false;
 +  auto config = rtc_peerconnection_->GetConfiguration();
@@ -83,6 +87,14 @@ index 2c71473..047556f 100644
 +    config.ice_unwritable_timeout = std::nullopt;
 +    config.ice_unwritable_min_checks = std::nullopt;
 +  }
++  if (check_every_ms > 0) {
++    // The first is the pause between two checks of any ways.
++    config.ice_check_interval_strong_connectivity = check_every_ms;
++    config.stable_writable_connection_ping_interval_ms = check_every_ms;
++  } else {
++    config.ice_check_interval_strong_connectivity = std::nullopt;
++    config.stable_writable_connection_ping_interval_ms = std::nullopt;
++  }
 +  return rtc_peerconnection_->SetConfiguration(config).ok();
 +}
 +
@@ -90,14 +102,16 @@ index 2c71473..047556f 100644
    RTC_LOG(LS_INFO) << __FUNCTION__;
    if (rtc_peerconnection_.get()) {
 diff --git a/src/rtc_peerconnection_impl.h b/src/rtc_peerconnection_impl.h
-index 67fb1a9..2c822de 100644
+index 67fb1a9..24eed33 100644
 --- a/src/rtc_peerconnection_impl.h
 +++ b/src/rtc_peerconnection_impl.h
-@@ -135,6 +135,8 @@ class RTCPeerConnectionImpl : public RTCPeerConnection,
+@@ -135,6 +135,10 @@ class RTCPeerConnectionImpl : public RTCPeerConnection,
    virtual void GetStats(OnStatsCollectorSuccess success,
                          OnStatsCollectorFailure failure) override;
  
-+  bool PreferNetwork(RTCNetworkKind kind, int give_up_after_ms) override;
++  bool PreferNetwork(RTCNetworkKind kind,
++                     int give_up_after_ms,
++                     int check_every_ms) override;
 +
   public:
    RTCPeerConnectionImpl(

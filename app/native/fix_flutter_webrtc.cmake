@@ -808,8 +808,9 @@ if(EXISTS "${connection_header}")
         : kind == "mobile" ? libwebrtc::kCellularNetwork
                            : libwebrtc::kAnyNetwork;
     const int give_up_after = static_cast<int>(findLongInt(params, "giveUpAfter"));
+    const int check_every = static_cast<int>(findLongInt(params, "checkEvery"));
     for (const auto& connection : peerconnections_)
-      connection.second->PreferNetwork(preferred, give_up_after);
+      connection.second->PreferNetwork(preferred, give_up_after, check_every);
     result->Success();
   } else if (method_call.method_name().compare("createPeerConnection") == 0) {
 ]])

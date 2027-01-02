@@ -310,6 +310,12 @@ Future<void> _move(Map<String, Object?> plan) async {
     () => watching.canWatchStream(attic, stream),
   );
   watching.watch(attic, talker, streamId: stream);
+  // Without a place on the screen, the picture would rest.
+  watching.place(
+    watching.state.value.watched.single.id,
+    'here',
+    const Size(640, 360),
+  );
   if (plan['whispers'] == true) {
     CallWhispers whispers() => app.service.state.value.whispers;
     await app.service.setWhisperTargets([
