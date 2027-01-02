@@ -15,6 +15,7 @@ import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import '../theme/reading.dart';
+import '../watch_together/video_view.dart';
 import 'call_bar.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
@@ -94,7 +95,11 @@ class _StreamPageState extends State<StreamPage> {
 
   @override
   void dispose() {
-    scheduleMicrotask(() => _session.leaveStream(widget.stream.id));
+    scheduleMicrotask(() {
+      _session
+        ..videos.leave(widget.stream.id)
+        ..leaveStream(widget.stream.id);
+    });
     super.dispose();
   }
 
@@ -108,6 +113,9 @@ class _StreamPageState extends State<StreamPage> {
     final session = _session;
     final watching = session.calls.watching;
     final name = stream.authorName;
+    if (stream.isVideo) {
+      return VideoView(session: session, video: stream, onList: widget.onList);
+    }
     if (stream.streamEndedAt != null) {
       final isMine = stream.authorId == session.account.id;
       return PictureMessage(

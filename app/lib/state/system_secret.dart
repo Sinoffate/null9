@@ -61,6 +61,14 @@ class SystemSecret implements SecretStore {
   SystemSecret.guest(Settings settings)
     : this(settings, const SystemKeyEntry('guest'), note: 'guest.saved');
 
+  /// Texts for a game shelf that are not saved yet.
+  SystemSecret.sectionDrafts(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('section_drafts'),
+        note: 'section_drafts.saved',
+      );
+
   final Settings _settings;
   final SystemKeyEntry _entry;
   final String _note;

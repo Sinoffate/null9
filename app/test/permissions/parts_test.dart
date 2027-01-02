@@ -64,13 +64,16 @@ const _onServer = {
   'manage_invites',
   'poke',
   'give_badges',
+  'edit_shelf',
   'invite_guests',
   'make_events',
+  'restart_game_servers',
   'pin_messages',
   'save_copies',
   'manage_emoji',
   'use_camera',
   'turn_off_banners',
+  'edit_welcome',
 };
 
 void main() {
@@ -200,13 +203,16 @@ void main() {
           'manage_invites',
           'poke',
           'give_badges',
+          'edit_shelf',
           'invite_guests',
           'make_events',
+          'restart_game_servers',
           'pin_messages',
           'save_copies',
           'handle_reports',
           'manage_emoji',
           'use_camera',
+          'edit_welcome',
         }),
       );
       expect(

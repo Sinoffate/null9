@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/ai/models.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/channel_copy/copied_files.dart';
@@ -6,6 +7,8 @@ import 'package:null9/channel_copy/pages.dart';
 import 'package:null9/files/image_check.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/free_times/free_times.dart';
+
+import 'package:null9/celebrations/celebration.dart';
 
 import '../fake_null9_api.dart' show benId;
 import 'page_check.dart';
@@ -49,6 +52,102 @@ CopyContent content({
 
 void main() {
   final day = DateTime(2026, 12, 30, 14, 2);
+
+  test('leaves out whose days were celebrated', () {
+    Message celebrated(int seq, {int replies = 0}) => Message(
+      id: 'm$seq',
+      channelId: 'c',
+      seq: seq,
+      authorId: deletedAccountId,
+      authorName: 'nullHybrid',
+      body: 'Celebrating today: Vee, "The coast".',
+      nonce: 'n$seq',
+      createdAt: day,
+      replyCount: replies,
+      kind: MessageKind.celebration,
+      celebration: const Celebration(
+        month: 12,
+        day: 30,
+        people: [
+          CelebratedPerson(userId: 'vee', name: 'Vee', words: 'The coast'),
+        ],
+      ),
+    );
+    final pages = pagesOf(
+      content(
+        messages: [celebrated(1, replies: 1)],
+        replies: {
+          'm1': [messageAt(2, day, root: 'm1', body: 'Cheers')],
+        },
+      ),
+    );
+    for (final page in pages.values) {
+      expect(page, isNot(contains('The coast')));
+      expect(page, isNot(contains('Vee')));
+      expectHarmless(page);
+    }
+    expect(pages['2026-12.html'], contains('Copies leave out whose'));
+    expect(pages['threads.html'], contains('Copies leave out whose'));
+  });
+
+  test('leaves them out too when it cannot read who they are', () {
+    final page = pagesOf(
+      content(
+        messages: [
+          messageAt(
+            1,
+            day,
+            author: 'nullHybrid',
+            body: 'Celebrating today: Vee, "The coast".',
+            kind: MessageKind.celebration,
+          ),
+        ],
+      ),
+    )['2026-12.html']!;
+    expect(page, isNot(contains('Vee')));
+    expect(page, contains('Copies leave out whose'));
+  });
+
+  test('nobody can look like the AI, and its words stay plain', () {
+    final page = pagesOf(
+      content(
+        messages: [
+          messageAt(1, day, replies: 1, author: 'AI'),
+          messageAt(
+            3,
+            day,
+            author: 'Null9',
+            body: 'Mako allowed the AI here.',
+            kind: MessageKind.aiNews,
+          ),
+        ],
+        replies: {
+          'm1': [
+            messageAt(
+              2,
+              day,
+              root: 'm1',
+              author: 'AI',
+              body: 'An AI answered. Update Null9 to read it.',
+              kind: MessageKind.aiAnswer,
+              aiAnswer: const AiAnswer(
+                text: '**At** eight.',
+                questionId: 'm1',
+                askedByName: 'Ann',
+              ),
+            ),
+          ],
+        },
+      ),
+    )['2026-12.html']!;
+    expect(page, contains('Answer of the AI, asked by Ann'));
+    expect(page, contains('**At** eight.'));
+    expect(page, contains('A program wrote this. It can be wrong.'));
+    expect(page, isNot(contains('Update Null9')));
+    expect(RegExp('<strong[^>]*>AI<').allMatches(page), hasLength(1));
+    expect(page, contains('Mako allowed the AI here.'));
+    expect(page, isNot(contains('<strong dir="auto">Null9')));
+  });
 
   test('one page for each month, and lists of what is in it', () {
     final pages = pagesOf(

@@ -60,7 +60,10 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost(): Boolean = !BackgroundService.isHeld
 
     override fun onDestroy() {
-        if (AppEngine.screen === this) AppEngine.screen = null
+        if (AppEngine.screen === this) {
+            AppEngine.youtube?.onScreenGone()
+            AppEngine.screen = null
+        }
         // The Dart code can live on, and must not wait for a screen that is gone.
         asking?.invoke()
         asking = null

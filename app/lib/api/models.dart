@@ -4,7 +4,9 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../ai/models.dart';
 import '../call/voice_sound.dart';
+import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news.dart';
@@ -244,6 +246,7 @@ class ServerDetails extends ServerSummary {
     this.hasPermissionParts = false,
     this.hasTournaments = false,
     this.hasDecisions = false,
+    this.hasShelf = false,
     this.hasEvents = false,
     this.hasStreamPlans = false,
     this.hasGameNews = false,
@@ -255,8 +258,11 @@ class ServerDetails extends ServerSummary {
     this.hasLinkPreviews,
     this.hasStreamReactions = false,
     this.hasPredictions = false,
+    this.hasVideos = false,
     this.temporaryRoleId,
     this.knowsPlaceRoles = false,
+    this.hasCelebrations = false,
+    this.ai,
   });
 
   ServerDetails.fromJson(super.json)
@@ -298,6 +304,7 @@ class ServerDetails extends ServerSummary {
       hasPermissionParts = json['has_permission_parts'] as bool? ?? false,
       hasTournaments = json['has_tournaments'] as bool? ?? false,
       hasDecisions = json['has_decisions'] as bool? ?? false,
+      hasShelf = json['has_shelf'] as bool? ?? false,
       hasEvents = json['has_events'] as bool? ?? false,
       hasStreamPlans = json['has_stream_plans'] as bool? ?? false,
       hasGameNews = json['has_game_news'] as bool? ?? false,
@@ -309,8 +316,14 @@ class ServerDetails extends ServerSummary {
       hasLinkPreviews = json['link_previews'] as bool?,
       hasStreamReactions = json['has_stream_reactions'] as bool? ?? false,
       hasPredictions = json['has_predictions'] as bool? ?? false,
+      hasVideos = json['has_videos'] as bool? ?? false,
       temporaryRoleId = json['temporary_role_id'] as String?,
       knowsPlaceRoles = json.containsKey('temporary_role_id'),
+      hasCelebrations = json['has_celebrations'] as bool? ?? false,
+      ai = switch (json['ai']) {
+        final Json ai => ServerAi.fromJson(ai),
+        _ => null,
+      },
       super.fromJson();
 
   final String? ownerId;
@@ -422,6 +435,9 @@ class ServerDetails extends ServerSummary {
   /// Whether messages can be marked as decided. An older server knows nothing of it.
   final bool hasDecisions;
 
+  /// Whether the server has a game shelf.
+  final bool hasShelf;
+
   /// Whether people can plan events there.
   final bool hasEvents;
 
@@ -465,11 +481,20 @@ class ServerDetails extends ServerSummary {
   /// Whether people can guess who wins, in calls and on streams.
   final bool hasPredictions;
 
+  /// Whether people can watch videos together there.
+  final bool hasVideos;
+
   /// The role that whoever makes a temporary channel holds in it, or null for none.
   final String? temporaryRoleId;
 
   /// Whether the server is new enough for roles that someone holds in one place only.
   final bool knowsPlaceRoles;
+
+  /// Whether people can have days celebrated.
+  final bool hasCelebrations;
+
+  /// Null if the host has connected none, or the server is too old for that.
+  final ServerAi? ai;
 
   ServerDetails withChannels(List<Channel> channels) =>
       _with(permissions: permissions, groups: groups, channels: channels);
@@ -531,15 +556,19 @@ class ServerDetails extends ServerSummary {
     hasLinkPreviews: hasLinkPreviews,
     hasStreamReactions: hasStreamReactions,
     hasPredictions: hasPredictions,
+    hasVideos: hasVideos,
     hasTasks: hasTasks,
     temporaryRoleId: temporaryRoleId,
     knowsPlaceRoles: knowsPlaceRoles,
+    hasCelebrations: hasCelebrations,
+    ai: ai,
     hasSharedList: hasSharedList,
     hasClearing: hasClearing,
     hasPermissionParts: hasPermissionParts,
     hasCounters: hasCounters,
     hasTournaments: hasTournaments,
     hasDecisions: hasDecisions,
+    hasShelf: hasShelf,
     hasEvents: hasEvents,
     hasStreamPlans: hasStreamPlans,
     hasGameNews: hasGameNews,
@@ -755,6 +784,7 @@ class Channel implements ListRow {
     this.isFormOnly = false,
     this.allowsVisitors,
     this.permissions = const {},
+    this.ai,
   }) : unreadMessages = unread;
 
   Channel.fromJson(Json json)
@@ -791,7 +821,11 @@ class Channel implements ListRow {
       forms = listOf(json['forms'] ?? const [], readFormTitle),
       isFormOnly = json['form_only'] as bool? ?? false,
       allowsVisitors = json['allows_visitors'] as bool?,
-      permissions = permissionsIn(json['permissions']);
+      permissions = permissionsIn(json['permissions']),
+      ai = switch (json['ai']) {
+        final Json ai => ChannelAi.fromJson(ai),
+        _ => null,
+      };
 
   @override
   final String id;
@@ -852,6 +886,9 @@ class Channel implements ListRow {
   final bool? allowsVisitors;
   final Set<String> permissions;
 
+  /// Null where the AI of the host is not allowed.
+  final ChannelAi? ai;
+
   bool may(String permission) => permissions.contains(permission);
 
   Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) =>
@@ -890,6 +927,7 @@ class Channel implements ListRow {
     isFormOnly: isFormOnly,
     allowsVisitors: allowsVisitors,
     permissions: permissions ?? this.permissions,
+    ai: ai,
   );
 }
 
@@ -1438,6 +1476,11 @@ class Message {
     this.emoji = const {},
     this.roll,
     this.previews = const [],
+    this.celebration,
+    this.kind = MessageKind.person,
+    this.aiAnswer,
+    this.aiState,
+    this.videoFrom,
     this.news,
   });
 
@@ -1462,6 +1505,7 @@ class Message {
       lastReplyBy = json['last_reply_by'] as String?,
       files = listOf(json['files'], SharedFile.fromJson),
       isStream = json['is_stream'] as bool? ?? false,
+      videoFrom = json['video_from'] as String?,
       streamCounter = switch (json['stream_counter']) {
         final Json counter => StreamCounter.fromJson(counter),
         _ => null,
@@ -1502,6 +1546,13 @@ class Message {
         final Json form => FilledForm.fromJson(form),
         _ => null,
       },
+      celebration = Celebration.read(json['celebration']),
+      kind = MessageKind.read(json['kind']),
+      aiAnswer = switch (json['ai_answer']) {
+        final Json answer => AiAnswer.fromJson(answer),
+        _ => null,
+      },
+      aiState = AiState.read(json['ai_question']),
       news = GamePost.read(json['game_news']);
 
   final String id;
@@ -1532,6 +1583,11 @@ class Message {
   /// Whether this says that someone streams. [body] is the title then, which can be empty,
   /// and the thread is the chat.
   final bool isStream;
+
+  /// Where the video is from, if this is one that people watch together and no stream of a
+  /// screen. [isStream] is true then as well.
+  final String? videoFrom;
+  bool get isVideo => videoFrom != null;
 
   /// Null while the stream runs, and for any other message.
   final DateTime? streamEndedAt;
@@ -1575,6 +1631,20 @@ class Message {
   /// `Session.linkPreviewsOf`, which leaves out what doesn't belong here.
   final List<LinkPreview> previews;
 
+  /// People's days, if it is the server's message about them. [authorId] is nobody's then, and
+  /// [body] says the same in a line, for apps that don't know it.
+  final Celebration? celebration;
+
+  /// Says who wrote this. Never go by [authorName], which anyone can choose.
+  final MessageKind kind;
+
+  /// What the AI wrote, for [MessageKind.aiAnswer]. [body] only says that it answered. Null
+  /// for a deleted answer.
+  final AiAnswer? aiAnswer;
+
+  /// What became of the question, if this asked the AI.
+  final AiState? aiState;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -1599,6 +1669,7 @@ class Message {
       lastReplyBy: reply.authorId,
       files: files,
       isStream: isStream,
+      videoFrom: videoFrom,
       streamEndedAt: streamEndedAt,
       streamCounter: streamCounter,
       isPinned: isPinned,
@@ -1610,6 +1681,10 @@ class Message {
       emoji: emoji,
       roll: roll,
       previews: previews,
+      celebration: celebration,
+      kind: kind,
+      aiAnswer: aiAnswer,
+      aiState: aiState,
       news: news,
     );
   }

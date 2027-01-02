@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../celebrations/channel_choice.dart';
 import '../move_in/move_in_page.dart';
 import '../message_body/message_body.dart' show openInBrowser;
 import '../requests/seerr_address.dart';
@@ -56,6 +57,7 @@ class _ServerPageState extends State<ServerPage> {
   int? _cameras;
   _Choice? _cameraHeight;
   (String?,)? _temporaryRole;
+  (String?,)? _celebrations;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -88,6 +90,7 @@ class _ServerPageState extends State<ServerPage> {
     CameraLimits? cameras,
     (String?,)? seerr,
     (String?,)? temporaryRole,
+    (String?,)? celebrations,
   }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
@@ -105,6 +108,7 @@ class _ServerPageState extends State<ServerPage> {
         hasLinkPreviews: previews,
         seerrAddress: seerr,
         temporaryRoleId: temporaryRole,
+        celebrationsChannelId: celebrations,
       ),
     );
     if (!mounted) return;
@@ -121,6 +125,7 @@ class _ServerPageState extends State<ServerPage> {
         _cameras = null;
         _cameraHeight = null;
         _temporaryRole = null;
+        _celebrations = null;
         // As the server wrote it.
         if (seerr != null) _seerr.text = _server.seerrAddress ?? '';
       }
@@ -211,6 +216,7 @@ class _ServerPageState extends State<ServerPage> {
         (isRenamed ||
             isSeerrChanged ||
             isRoleChanged ||
+            _celebrations != null ||
             isLimited ||
             isOther ||
             isAwayChanged ||
@@ -430,6 +436,16 @@ class _ServerPageState extends State<ServerPage> {
                 'are there already stay as they are.',
               ),
             ],
+            if (widget.session.triesLater &&
+                _server.hasCelebrations &&
+                may('manage_server')) ...[
+              const SectionTitle('Celebrations'),
+              CelebrationsChannel(
+                session: widget.session,
+                picked: _celebrations,
+                onPicked: (choice) => setState(() => _celebrations = choice),
+              ),
+            ],
             if (hasSeerr) ...[
               const SectionTitle('Films and series'),
               Covered(
@@ -470,6 +486,7 @@ class _ServerPageState extends State<ServerPage> {
                       previews: arePreviewsChanged ? previews : null,
                       seerr: isSeerrChanged ? (seerr,) : null,
                       temporaryRole: isRoleChanged ? (temporaryRole,) : null,
+                      celebrations: _celebrations,
                     )
                   : null,
               child: const Text('Save'),

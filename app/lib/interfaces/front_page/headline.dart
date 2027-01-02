@@ -1,3 +1,4 @@
+import '../../ai/models.dart';
 import '../../api/models.dart';
 import '../../files/file_list.dart' show mayBePicture;
 import '../../message_body/markup.dart';
@@ -11,6 +12,10 @@ Message? newestIn(List<Message> messages) => messages.reversed
       (message) =>
           !message.isDeleted &&
           !message.isSavedCopy &&
+          // Nobody says what the server writes about people's days.
+          message.kind != MessageKind.celebration &&
+          // A headline has the name of whoever said it.
+          message.kind.isPost &&
           headlineOf(message, _asIs) != '',
     )
     .firstOrNull;
