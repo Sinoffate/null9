@@ -17,6 +17,7 @@ import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/readable.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/home_network/home_place.dart';
+import 'package:null9/home_network/home_ways.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/state/session.dart';
@@ -267,7 +268,22 @@ Future<Object?> _do(_Person person, Map<String, Object?> order) async {
             person.session!.server != null,
       );
     case 'open':
-      await person.open(order);
+      try {
+        await person.open(order);
+      } on Object {
+        // What the app's own words leave out.
+        final url = Uri.parse(order['server']! as String);
+        for (var i = 0; i < 3; i++) {
+          try {
+            final task = await homeWays.connect(url, null, null);
+            (await task.socket).destroy();
+            _say({'again': 'connected'});
+          } on Object catch (error) {
+            _say({'again': '${error.runtimeType} $error'});
+          }
+        }
+        rethrow;
+      }
     case 'select':
       person.session!.selectChannel(order['channel']! as String);
     case 'join':

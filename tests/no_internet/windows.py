@@ -132,7 +132,7 @@ def main():
                     app.opening["part"] = str(options.part)
                 done = app.do("open", **app.opening)
                 if not done["worked"]:
-                    raise RuntimeError(f"{done} {app.other}")
+                    raise RuntimeError(f"{done} {app.said} {app.other}")
                 app.do("select", channel=channels["text"])
 
             def evening(label):

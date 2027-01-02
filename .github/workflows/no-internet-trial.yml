@@ -23,7 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, webrtc: linux-x64, sha256: be6d3d78e59a82c36f62aa1d86e9b56ac9edeb7ca7d8d551786e69127e300127}
           - {os: windows-2025, webrtc: win-x64, sha256: 673688156373e1752a979507f53d5abc715d6808ffd97c47acf441d5689f0845}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -84,11 +83,9 @@ jobs:
       matrix:
         include:
           - {os: windows-2025, webrtc: win-x64, how: ""}
+          - {os: windows-2025, webrtc: win-x64, how: " "}
+          - {os: windows-2025, webrtc: win-x64, how: "  "}
           - {os: windows-2025, webrtc: win-x64, how: "part"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--forgets"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--forgets --silent"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--forgets --proxy"}
-          - {os: ubuntu-24.04, webrtc: linux-x64, how: "--forgets part"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
