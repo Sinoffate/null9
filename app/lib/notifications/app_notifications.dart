@@ -19,6 +19,8 @@ import '../game_votes/vote_notices.dart';
 import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
+import '../players/game_notices.dart';
+import '../players/player_ask.dart';
 import '../read_aloud/read_aloud.dart';
 import '../screens/mentions.dart';
 import '../state/app_model.dart';
@@ -111,6 +113,7 @@ class AppNotifications {
           connect: connectQuiet,
           onNotices: _onNotices,
           onEvents: _onQuietEvents,
+          onGames: _onQuietGames,
           onVotes: _onQuietVotes,
           onTurnedOff: _onTurnedOff,
         );
@@ -162,6 +165,19 @@ class AppNotifications {
   VoteNotices? _votes;
   MatchNotices? _matches;
 
+  /// News about games that the person is in, and spots that are open for them.
+  late final games = GameNotices(
+    notifier: _notifier,
+    settings: _store.settings,
+    device: _device,
+    open: (notice, {required acts}) =>
+        _openedGames.add((notice: notice, acts: acts)),
+    isInFront: () => _isInFront() && hasRoomForCards,
+    isHeldBack: () => _app.streamerMode.holdsBack,
+    // The buttons of a phone's notification leave Null9 where it is.
+    joinsOutside: _phone == null,
+  );
+
   /// Null on a computer.
   PhoneNotifications? phone;
   Session? _session;
@@ -206,6 +222,7 @@ class AppNotifications {
   final _openedEvents = _Clicks<EventNotice>();
   final _openedVotes = _Clicks<VoteNotice>();
   final _openedMatches = _Clicks<ReadyMatch>();
+  final _openedGames = _Clicks<OpenedGame>();
 
   /// Private conversations, as long as the app shows them.
   DirectMessages? _direct;
@@ -261,6 +278,9 @@ class AppNotifications {
   /// Events whose notification was clicked.
   Stream<EventNotice> get openedEvents => _openedEvents.stream;
 
+  /// Games whose notification was clicked.
+  Stream<OpenedGame> get openedGames => _openedGames.stream;
+
   /// What the person clicked about a vote on a game night.
   Stream<VoteNotice> get openedVotes => _openedVotes.stream;
 
@@ -313,10 +333,12 @@ class AppNotifications {
     _openedEvents.forget();
     _openedVotes.forget();
     _openedMatches.forget();
+    _openedGames.forget();
     _openedTasks.forget();
     taskNews?.dispose();
     taskNews = null;
     if (_session != null) {
+      games.clearAll();
       _events?.clearAll();
       _votes?.clearAll();
       _matches?.clearAll();
@@ -348,6 +370,9 @@ class AppNotifications {
       session.reportUpdates.listen(_onReport),
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
+      session.gameNotices.listen(_onGame),
+      session.deletions.listen(games.deleted),
+      session.lostChannels.listen(games.lostChannel),
       session.voteNotices.listen(_onVote),
       session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
@@ -496,12 +521,14 @@ class AppNotifications {
     }
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
+      games.hold();
       _votes?.hold();
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
       unawaited(_notifier?.clearBadge());
     } else {
+      games.showHeld();
       _events?.showHeld();
       _votes?.showHeld();
     }
@@ -831,6 +858,7 @@ class AppNotifications {
   void _onTurnedOff() {
     _waiting.clear();
     _events!.clearAll();
+    games.clearAll();
     _votes!.clearAll();
     _waitingDirect.clear();
     _matches!.clearAll();
@@ -884,6 +912,16 @@ class AppNotifications {
     _matches!.show(match);
   }
 
+  Future<void> _onGame(GameNotice notice) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session) return;
+    if (_isInFront() || phone?.isOn != false) games.arrived(notice);
+  }
+
+  void _onQuietGames(List<GameNotice> notices) =>
+      games.replace((_session?.triesLater ?? false) ? notices : const []);
+
   void _onQuietEvents(List<EventNotice> notices) =>
       _events!.replace((_session?.triesLater ?? false) ? notices : const []);
 
@@ -917,6 +955,8 @@ class AppNotifications {
     _openedEvents.close();
     _openedVotes.close();
     _openedMatches.close();
+    _openedGames.close();
+    games.dispose();
     _healthOpened.close();
     _copiesOpened.close();
     _openedTasks.close();
@@ -925,6 +965,10 @@ class AppNotifications {
     unawaited(_openedChannels.close());
   }
 }
+
+/// A game whose notification was clicked. With [acts], it was the button to join, or to take a
+/// spot.
+typedef OpenedGame = ({GameNotice notice, bool acts});
 
 /// What the person clicked. Keeps the last one until there is a screen to open it on.
 class _Clicks<T> {

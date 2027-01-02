@@ -8,6 +8,7 @@ import '../ai/models.dart';
 import '../call/voice_sound.dart';
 import '../celebrations/celebration.dart';
 import '../free_times/free_times.dart';
+import '../players/player_ask.dart';
 import '../game_votes/game_vote.dart';
 import '../forms/channel_form.dart';
 import '../game_news/game_news.dart';
@@ -238,6 +239,8 @@ class ServerDetails extends ServerSummary {
     this.hasCopies = false,
     this.hasPolls = false,
     this.hasFreeTimes = false,
+    this.hasPlayers = false,
+    this.hasSpots = false,
     this.hasGameVotes = false,
     this.hasForms = false,
     this.hasInnerGroups = false,
@@ -294,6 +297,8 @@ class ServerDetails extends ServerSummary {
       hasCopies = json['has_copies'] as bool? ?? false,
       hasPolls = json['has_polls'] as bool? ?? false,
       hasFreeTimes = json['has_free_times'] as bool? ?? false,
+      hasPlayers = json['has_players'] as bool? ?? false,
+      hasSpots = json['has_spots'] as bool? ?? false,
       hasGameVotes = json['has_game_votes'] as bool? ?? false,
       hasForms = json['has_forms'] as bool? ?? false,
       hasInnerGroups = json['has_inner_groups'] as bool? ?? false,
@@ -407,6 +412,12 @@ class ServerDetails extends ServerSummary {
 
   /// Whether the server is new enough to ask when people are free.
   final bool hasFreeTimes;
+
+  /// Whether the server is new enough to ask for players.
+  final bool hasPlayers;
+
+  /// Whether those who play can have spots there, in events too.
+  final bool hasSpots;
 
   /// Whether people can vote on a game night.
   final bool hasGameVotes;
@@ -554,6 +565,8 @@ class ServerDetails extends ServerSummary {
     hasCopies: hasCopies,
     hasPolls: hasPolls,
     hasFreeTimes: hasFreeTimes,
+    hasPlayers: hasPlayers,
+    hasSpots: hasSpots,
     hasGameVotes: hasGameVotes,
     hasForms: hasForms,
     hasInnerGroups: hasInnerGroups,
@@ -1479,6 +1492,7 @@ class Message {
     this.decision,
     this.poll,
     this.freeTimes,
+    this.players,
     this.gameVote,
     this.form,
     this.emoji = const {},
@@ -1548,6 +1562,10 @@ class Message {
       },
       freeTimes = switch (json['free_times']) {
         final Json times => FreeTimes.fromJson(times),
+        _ => null,
+      },
+      players = switch (json['players']) {
+        final Json ask => PlayerAsk.fromJson(ask),
         _ => null,
       },
       gameVote = switch (json['game_vote']) {
@@ -1622,6 +1640,9 @@ class Message {
   /// When people are free, if it asks for that. [body] is only a text then too.
   final FreeTimes? freeTimes;
 
+  /// Who is up for a game, if it asks for that. [body] is only a text then too.
+  final PlayerAsk? players;
+
   /// What to play and when, if it is a vote on that. [body] is only a text then too.
   final GameVote? gameVote;
 
@@ -1637,6 +1658,7 @@ class Message {
       news?.words ??
       poll?.question ??
       freeTimes?.title ??
+      players?.game ??
       switch (gameVote) {
         final vote? =>
           'Game night vote: ${vote.games.map((game) => game.name).join(', ')}',
@@ -1700,6 +1722,7 @@ class Message {
       decision: decision,
       poll: poll,
       freeTimes: freeTimes,
+      players: players,
       gameVote: gameVote,
       form: form,
       emoji: emoji,

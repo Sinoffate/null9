@@ -8,6 +8,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../events/planned_event.dart';
+import '../players/player_ask.dart';
 import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
 import '../screens/mentions.dart';
@@ -32,6 +33,7 @@ class QuietConnection {
     required this._phone,
     required this._onNotices,
     required this._onEvents,
+    this._onGames,
     required this._onVotes,
     required this._onWarnings,
     required this._onSignedOut,
@@ -55,6 +57,9 @@ class QuietConnection {
 
   /// Gets all news about events that still matters.
   final void Function(List<EventNotice> notices) _onEvents;
+
+  /// The same about games that the person is in, and spots that are open for them.
+  final void Function(List<GameNotice> notices)? _onGames;
 
   /// The same for votes on a game night.
   final void Function(List<VoteNotice> notices) _onVotes;
@@ -143,6 +148,7 @@ class QuietConnection {
           if (readNotices(json) case final notices?) {
             _onNotices(notices);
             _onEvents(readEventNotices(json));
+            _onGames?.call(readGameNotices(json));
             _onVotes(readVoteNotices(json));
             _onWarnings(HealthWarning.readAll(json['warnings']));
           }
@@ -213,6 +219,14 @@ Notices? readNotices(Json json) => switch (json['notices']) {
 List<EventNotice> readEventNotices(Json json) => [
   for (final notice in (json['events'] as List? ?? const []).cast<Json>())
     ?EventNotice.read(notice),
+];
+
+/// The server leaves these out too if there are none.
+List<GameNotice> readGameNotices(Json json) => [
+  for (final notice in (json['players'] as List? ?? const []).cast<Json>())
+    ?PlayersNotice.read(notice),
+  for (final notice in (json['spots'] as List? ?? const []).cast<Json>())
+    SpotNotice.fromJson(notice),
 ];
 
 /// The same for votes on a game night.

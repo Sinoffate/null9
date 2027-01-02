@@ -12,6 +12,7 @@ import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/players/player_ask.dart';
 import 'package:null9/game_votes/game_vote.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
@@ -780,6 +781,125 @@ void main() {
           (error) => error.problem,
           'problem',
           ApiProblem.answerChanged,
+        ),
+      ),
+    );
+  });
+
+  test('asks for players, answers, and keeps sets of spots', () async {
+    const person = {'user_id': 'u2', 'name': 'Ben'};
+    const healer = (id: null, name: 'Healer', places: 2);
+    answer = (request, _) => request.uri.path.contains('spot-sets')
+        ? reply(
+            request,
+            200,
+            request.method == 'GET'
+                ? const <Json>[]
+                : {
+                    'id': 'set1',
+                    'game': 'Raid',
+                    'name': 'Usual',
+                    'spots': [
+                      {'name': 'Healer', 'places': 2},
+                    ],
+                  },
+          )
+        : reply(request, 200, {
+            ..._message,
+            'body': "Who's up for Raid? Now, 4 players.",
+            'players': {
+              'game': 'Raid',
+              'places': 4,
+              'starts_at': null,
+              'ends_at': '2027-01-05T18:30:00Z',
+              'state': 'open',
+              'started_at': null,
+              'new_channel': true,
+              'needs_channel': false,
+              'people': [person],
+              'mine': false,
+              'may_join': true,
+              'channel_id': null,
+            },
+          });
+    final sent = await api.send(
+      'c1',
+      body: 'Raid',
+      nonce: 'n1',
+      players: const NewAsk(places: 4),
+    );
+    expect(requests.last.$3, {
+      'body': 'Raid',
+      'nonce': 'n1',
+      'players': {'places': 4},
+    });
+    expect(sent.words, 'Raid');
+    expect(sent.players!.people.single.name, 'Ben');
+
+    final players = api.players;
+    Future<void> sends(
+      Future<void> sent,
+      String method,
+      String path, [
+      Object? body,
+    ]) async {
+      await sent;
+      final (did, where, what, _) = requests.last;
+      expect((did, where, '$what'), (method, '/api/v1$path', '$body'));
+    }
+
+    const message = '/messages/m1/players';
+    await sends(players.answer('m1', isIn: true), 'PUT', message, {'in': true});
+    await sends(
+      players.answer('m1', isIn: true, spotId: 'p1'),
+      'PUT',
+      message,
+      {'in': true, 'spot_id': 'p1'},
+    );
+    await sends(players.start('m1'), 'POST', '$message/start', {});
+    await sends(
+      players.start('m1', channelId: 'room'),
+      'POST',
+      '$message/start',
+      {'channel_id': 'room'},
+    );
+    await sends(players.takeBack('m1'), 'POST', '$message/take-back');
+    await sends(players.standBy('m1', isOn: true), 'PUT', '$message/stand-by', {
+      'on': true,
+    });
+    await sends(
+      players.changeSpots('m1', const [healer]),
+      'PUT',
+      '$message/spots',
+      {
+        'spots': [
+          {'name': 'Healer', 'places': 2},
+        ],
+      },
+    );
+    await sends(players.spotSets('s1'), 'GET', '/servers/s1/spot-sets');
+    await sends(
+      players.saveSet('s1', game: 'Raid', name: 'Usual', spots: const [healer]),
+      'POST',
+      '/servers/s1/spot-sets',
+      {
+        'game': 'Raid',
+        'name': 'Usual',
+        'spots': [
+          {'name': 'Healer', 'places': 2},
+        ],
+      },
+    );
+    answer = (request, _) => reply(request, 409, {
+      'error': {'code': 'spot_full', 'message': 'That spot is taken.'},
+    });
+    await expectLater(
+      players.answer('m1', isIn: true, spotId: 'p1'),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.full,
         ),
       ),
     );
@@ -2167,6 +2287,10 @@ void main() {
     await api.removeEventPost('e1');
     await api.callOffEvent('e1');
     await api.answerEvent('e1', isComing: true);
+    await api.answerEvent('e1', isComing: true, spot: ('p1',));
+    await api.answerEvent('e1', isComing: true, spot: (null,));
+    await api.standByAtEvent('e1', isOn: true, spotId: 'p1');
+    await api.standByAtEvent('e1', isOn: false);
     await api.setEventReminder('e1', on: false);
     await api.setEventReminders(false);
     const sent = {
@@ -2187,6 +2311,11 @@ void main() {
         ('DELETE', '/api/v1/events/e1/post', 'null'),
         ('DELETE', '/api/v1/events/e1', 'null'),
         ('PUT', '/api/v1/events/e1/answer', '{coming: true}'),
+        ('PUT', '/api/v1/events/e1/answer', '{coming: true, spot_id: p1}'),
+        // Null gives it back, and left out it stays.
+        ('PUT', '/api/v1/events/e1/answer', '{coming: true, spot_id: null}'),
+        ('PUT', '/api/v1/events/e1/stand-by', '{on: true, spot_id: p1}'),
+        ('PUT', '/api/v1/events/e1/stand-by', '{on: false}'),
         ('PUT', '/api/v1/events/e1/reminder', '{on: false}'),
         ('PUT', '/api/v1/me/event-reminders', '{on: false}'),
       ],

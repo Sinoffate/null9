@@ -239,6 +239,7 @@ void main() {
       device: Settings(FakeSettingsStore()),
       connect: (_, _, {required withStreams}) => throw UnimplementedError(),
       onNotices: (_, _) {},
+      onGames: (_) {},
       onEvents: (_) {},
       onVotes: (_) {},
       onTurnedOff: () {},

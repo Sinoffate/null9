@@ -10,6 +10,7 @@ import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'event_clock.dart';
 import 'event_parts.dart';
+import 'event_spots.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
 import 'stream_plans.dart';
@@ -116,9 +117,16 @@ class EventPage extends StatelessWidget {
           child: RemindButton(session, event),
         )
       else ...[
-        if (isRunning)
-          JoinEvent(session, event, onJoin: onJoin)
-        else
+        if (isRunning) JoinEvent(session, event, onJoin: onJoin),
+        if (event.spots case final spots?) ...[
+          if (isRunning) gap,
+          EventSpots(
+            session: session,
+            event: event,
+            spots: spots,
+            isOpen: !isRunning,
+          ),
+        ] else if (!isRunning)
           ComingButton(session, event),
         if (event.reminder case final reminder? when !isRunning)
           ReminderSwitch(session: session, event: event, isOn: reminder),

@@ -39,6 +39,7 @@ class LiveCards extends StatelessWidget {
     required this.onWatch,
     required this.onClose,
     required this.onRoom,
+    this.games = const [],
     required this.child,
   });
 
@@ -50,6 +51,9 @@ class LiveCards extends StatelessWidget {
 
   /// Says whether there is room for a card at all.
   final void Function(bool hasRoom) onRoom;
+
+  /// Cards about games, above those about streams.
+  final List<Widget> games;
   final Widget child;
 
   /// Below the bar at the top, which leads everywhere else.
@@ -86,26 +90,39 @@ class LiveCards extends StatelessWidget {
               child: ValueListenableBuilder(
                 valueListenable: news,
                 builder: (context, all, _) {
-                  final count = min(
-                    all.length,
-                    _countIn(room, MediaQuery.textScalerOf(context)),
-                  );
+                  final cards = [
+                    ...games,
+                    for (final one in all)
+                      LiveCard(
+                        key: ObjectKey(one),
+                        news: one,
+                        onWatch: () => onWatch(one),
+                        onClose: ({required isSeen}) =>
+                            onClose(one, isSeen: isSeen),
+                      ),
+                  ];
+                  final fits = _countIn(room, MediaQuery.textScalerOf(context));
+                  final count = min(cards.length, fits);
+                  // Someone waits for an answer to those about games, so they stay first.
+                  final shown = games.length >= count
+                      ? games.sublist(games.length - count)
+                      : [
+                          ...games,
+                          ...cards.sublist(
+                            cards.length - (count - games.length),
+                          ),
+                        ];
                   final most = (room - _gap * (count - 1)) / max(1, count);
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     spacing: _gap,
                     children: [
                       // The newest ones. Another one follows once one of them closes.
-                      for (final one in all.sublist(all.length - count))
+                      for (final card in shown)
                         ConstrainedBox(
-                          key: ObjectKey(one),
+                          key: card.key,
                           constraints: BoxConstraints(maxHeight: most),
-                          child: LiveCard(
-                            news: one,
-                            onWatch: () => onWatch(one),
-                            onClose: ({required isSeen}) =>
-                                onClose(one, isSeen: isSeen),
-                          ),
+                          child: card,
                         ),
                     ],
                   );

@@ -6,6 +6,7 @@ import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'event_clock.dart';
 import 'event_parts.dart';
+import 'event_spots.dart';
 import 'event_words.dart';
 import 'planned_event.dart';
 
@@ -88,10 +89,18 @@ class EventPost extends StatelessWidget {
                     EventPlace(session, event, style: text),
                   ],
                 ),
-                EventPeople(session, event),
-                if (!isRunning)
-                  ComingButton(session, event)
-                else if (onJoin case final onJoin?)
+                if (event.spots case final spots?)
+                  EventSpots(
+                    session: session,
+                    event: event,
+                    spots: spots,
+                    isOpen: !isRunning,
+                  )
+                else ...[
+                  EventPeople(session, event),
+                  if (!isRunning) ComingButton(session, event),
+                ],
+                if (onJoin case final onJoin? when isRunning)
                   JoinEvent(session, event, onJoin: onJoin),
                 if (event.reminder case final reminder? when !isRunning)
                   ReminderSwitch(

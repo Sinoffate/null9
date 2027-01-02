@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,9 @@ import '../api/null9_api.dart';
 import '../free_times/free_times.dart';
 import '../free_times/free_words.dart' show namesText;
 import '../permissions/parts.dart';
+import '../players/player_ask.dart';
+import '../players/players_draft.dart';
+import '../players/saved_spots.dart';
 import '../profiles/person_picture.dart';
 import '../random_id.dart';
 import '../screens/call_places.dart';
@@ -86,6 +90,7 @@ class _PlanWindowState extends State<PlanWindow> {
   /// These are as on the server.
   static const _longestTitle = 100, _longestWords = 1000;
   static const _longestEvent = Duration(days: 7);
+  static const _mostInSpots = 100;
 
   late final String _serverId = widget.session.serverId!;
   late final _title = TextEditingController(
@@ -107,6 +112,13 @@ class _PlanWindowState extends State<PlanWindow> {
 
   /// The text channel to post it in. Null for none.
   late String? _postIn = widget.before?.post?.channelId;
+
+  /// Empty without spots.
+  late List<NewSpot> _spots = [..._spotsBefore];
+  late final List<NewSpot> _spotsBefore = [
+    for (final spot in widget.before?.spots ?? const <Spot>[])
+      (id: spot.id, name: spot.name, places: spot.places),
+  ];
 
   /// So that it is seen when the start passes while the window is open.
   late final Timer _clock;
@@ -321,6 +333,10 @@ class _PlanWindowState extends State<PlanWindow> {
     _ => null,
   };
 
+  bool get _hasSpots => !_isStream && _session.hasSpots;
+  String? get _spotsProblem =>
+      _spots.isEmpty ? null : spotsProblem(_spots, most: _mostInSpots);
+
   Future<void> _save() async {
     if (_isBusy) return;
     final plan = EventPlan(
@@ -334,6 +350,10 @@ class _PlanWindowState extends State<PlanWindow> {
       postIn: _postIn,
       // Left out, it stays as it is, also where this person can't see it.
       setsPost: _postIn != widget.before?.post?.channelId,
+      // The same for these. An older server doesn't know them.
+      spots: listEquals(trimmedSpots(_spots), _spotsBefore)
+          ? null
+          : trimmedSpots(_spots),
     );
     final content = plan.toJson().toString();
     if (_sent != null && _sent != content) _nonce = randomId();
@@ -469,6 +489,42 @@ class _PlanWindowState extends State<PlanWindow> {
           ],
           onChanged: (id) => setState(() => _postIn = id),
         ),
+      if (_hasSpots)
+        if (_spots.isEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _isBusy
+                  ? null
+                  : () => setState(
+                      () => _spots = const [(id: null, name: '', places: 1)],
+                    ),
+              icon: const Icon(Icons.add, size: 20),
+              label: const Text('Add spots'),
+            ),
+          )
+        else
+          SpotsPart(
+            session: _session,
+            game: _title.text,
+            spots: _spots,
+            most: _mostInSpots,
+            isEnabled: !_isBusy,
+            about: 'Anyone can come without a spot too',
+            takenBy: {
+              for (final spot in widget.before?.spots ?? const <Spot>[])
+                spot.id: spot.people,
+            },
+            // Nobody loses theirs.
+            onRemove:
+                (widget.before?.spots ?? const <Spot>[]).any(
+                  (spot) => spot.people.isNotEmpty,
+                )
+                ? null
+                : () => setState(() => _spots = const []),
+            onChanged: (spots) => setState(() => _spots = spots),
+          ),
+      if (_spotsProblem case final problem?) Problem(problem),
       if (widget.from case final from?) _comers(from.times, place),
       if (!_isStream)
         _TextPart(
@@ -508,6 +564,8 @@ class _PlanWindowState extends State<PlanWindow> {
           _title.text.trim().isNotEmpty &&
           _startProblem == null &&
           _endProblem == null &&
+          _spotsProblem == null &&
+          areNamed(_spots) &&
           // The server on screen can change behind the window.
           _session.serverId == _serverId &&
           channels.any((one) => one.id == _channelId);

@@ -46,6 +46,7 @@ import 'parts.dart';
 import '../free_times/ask_window.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_window.dart';
+import '../players/ask_players.dart';
 import '../game_votes/game_vote.dart';
 import '../game_votes/vote_view.dart';
 import '../game_votes/vote_window.dart';
@@ -166,6 +167,7 @@ class _TimelineViewState extends State<TimelineView>
       _session.showsLinkPreviews,
       server?.hasLinkPreviews,
       _session.showsFreeTimes,
+      _session.showsPlayers,
       server?.timedOutUntil,
       _session.showsForms,
       _session.hasTasks(widget.channel),
@@ -382,6 +384,16 @@ class _TimelineViewState extends State<TimelineView>
     if (await makePoll(context, _session, _timeline) && mounted) _toNewest();
   }
 
+  Future<void> _askPlayers() async {
+    final isSent = await askForPlayers(
+      context,
+      _session,
+      _timeline,
+      widget.channel,
+    );
+    if (isSent && mounted) _toNewest();
+  }
+
   Future<void> _findTime() async {
     final isSent = await askForFreeTimes(context, _session, _timeline);
     if (isSent && mounted) _toNewest();
@@ -515,6 +527,7 @@ class _TimelineViewState extends State<TimelineView>
       message: message,
       isInThread: isInThread,
       follows: follows,
+      onJoin: widget.onJoin,
       mayReact: message.kind.isPost && widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('remove_reactions'),
       mayStopAi: widget.channel.may('manage_messages'),
@@ -536,6 +549,7 @@ class _TimelineViewState extends State<TimelineView>
               !message.isSavedCopy &&
               message.poll == null &&
               message.freeTimes == null &&
+              message.players == null &&
               message.gameVote == null &&
               message.form == null &&
               message.roll == null
@@ -613,6 +627,7 @@ class _TimelineViewState extends State<TimelineView>
                 message.body.trim().isNotEmpty &&
                 message.poll == null &&
                 message.freeTimes == null &&
+                message.players == null &&
                 message.gameVote == null &&
                 message.form == null =>
           () => unawaited(
@@ -1000,6 +1015,14 @@ class _TimelineViewState extends State<TimelineView>
                                   onMakePoll: _session.hasPolls
                                       ? () => unawaited(_makePoll())
                                       : null,
+                                  onAskPlayers:
+                                      !_isThread &&
+                                          mayAskForPlayers(
+                                            _session,
+                                            widget.channel,
+                                          )
+                                      ? () => unawaited(_askPlayers())
+                                      : null,
                                   onFindTime: _session.hasFreeTimes
                                       ? () => unawaited(_findTime())
                                       : null,
@@ -1344,6 +1367,7 @@ class Composer extends StatelessWidget {
     required this.maxFileBytes,
     required this.onMakePoll,
     required this.onSendGif,
+    this.onAskPlayers,
     required this.onFindTime,
     required this.onPlanGameNight,
     required this.onAddTask,
@@ -1384,6 +1408,9 @@ class Composer extends StatelessWidget {
   /// Sends a GIF at once and by itself, or adds it to [files] while slow mode says to wait.
   /// Null when none can be sent here.
   final ValueChanged<ServerGif>? onSendGif;
+
+  /// The same for asking who is up for a game.
+  final VoidCallback? onAskPlayers;
 
   /// The same for asking when people are free.
   final VoidCallback? onFindTime;
@@ -1538,6 +1565,7 @@ class Composer extends StatelessWidget {
                       prefixIcon:
                           maxFileBytes == null &&
                               onMakePoll == null &&
+                              onAskPlayers == null &&
                               onFindTime == null &&
                               onPlanGameNight == null &&
                               onAddTask == null &&
@@ -1547,6 +1575,7 @@ class Composer extends StatelessWidget {
                               files: files,
                               maxFileBytes: maxFileBytes,
                               onMakePoll: onMakePoll,
+                              onAskPlayers: onAskPlayers,
                               onFindTime: onFindTime,
                               onPlanGameNight: onPlanGameNight,
                               onAddTask: onAddTask,

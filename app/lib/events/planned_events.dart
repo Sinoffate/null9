@@ -132,8 +132,22 @@ class PlannedEvents extends ChangeNotifier {
     String serverId,
     String eventId, {
     required bool isComing,
-  }) async =>
-      _keep(serverId, await _api.answerEvent(eventId, isComing: isComing));
+    (String?,)? spot,
+  }) async => _keep(
+    serverId,
+    await _api.answerEvent(eventId, isComing: isComing, spot: spot),
+  );
+
+  /// Asks to be told when a spot opens, or when any does if [spotId] is null.
+  Future<void> standBy(
+    String serverId,
+    String eventId, {
+    required bool isOn,
+    String? spotId,
+  }) async => _keep(
+    serverId,
+    await _api.standByAtEvent(eventId, isOn: isOn, spotId: spotId),
+  );
 
   Future<void> setReminder(
     String serverId,

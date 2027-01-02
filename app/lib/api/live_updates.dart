@@ -14,6 +14,7 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../game_votes/vote_notice.dart';
 import '../health/machine_health.dart';
+import '../players/player_ask.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
 import '../tabletop/dice.dart';
@@ -304,6 +305,11 @@ sealed class LiveUpdate {
       final notice? => LiveEventNotice(notice),
       null => null,
     },
+    'players_notice' => switch (PlayersNotice.read(json)) {
+      final notice? => LiveGameNotice(notice),
+      null => null,
+    },
+    'spot_notice' => LiveGameNotice(SpotNotice.fromJson(json)),
     'game_vote_notice' => switch (VoteNotice.read(json)) {
       final notice? => LiveVoteNotice(notice),
       null => null,
@@ -751,6 +757,12 @@ class LiveMatchReady extends LiveUpdate {
 class LiveEventNotice extends LiveUpdate {
   const LiveEventNotice(this.notice);
   final EventNotice notice;
+}
+
+/// News about a game that this person is in, or a spot that they stand by for.
+class LiveGameNotice extends LiveUpdate {
+  const LiveGameNotice(this.notice);
+  final GameNotice notice;
 }
 
 /// What came out of a vote on a game night, or a tie that the person decides.

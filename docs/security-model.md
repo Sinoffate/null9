@@ -55,6 +55,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Which game someone plays, if they turned that on | Encrypted in transit, never logged. Stored only if they also joined in the [stats of a group](#stats-of-a-group) | Yes, while they play |
 | [Stats of a group](#stats-of-a-group), for people who joined in | Encrypted in transit, stored on your server for up to a year after the month. Only those who joined in see them, and the hours of others only rounded | Yes |
 | [Game clubs](server-api.md#game-clubs): their parts, who plays along, which parts each person has finished and which closed talks they opened | Encrypted in transit, stored until the club ends or the person leaves it. Opened talks of a club that ended stay stored until the person closes them or leaves the server. Others get which parts someone finished only if they share it. A bar in ten steps can show how far the people who don't share are together, in a small club exactly. The server takes the content out of messages in a talk that is closed for the reader | Yes |
+| [Asking for players](server-api.md#asking-for-players) and [spots](server-api.md#spots): who is in, who plays what, who stands by, and the spots that someone saved for a game | Encrypted in transit, stored on your server. Whoever can see the message or the event can see them. Saved spots are for everyone who may ask for players there | Yes |
 | [Votes on a game night](server-api.md#votes-on-a-game-night), with who chose what | Encrypted in transit, stored on your server. Whoever can see the text channel can see them, also what won. The voice channel and the event are only for people who can see that channel | Yes |
 | The games that someone shares to find one to play, if they turned that on | Encrypted in transit, stored on your server until they take them out. People who share a server with them, and share their own, see which games they have in common | Yes |
 | The [settings that all devices of a person share](#settings-on-all-devices), such as their look | Encrypted in transit, stored on your server. Only the person gets them | Yes |
@@ -1386,10 +1387,10 @@ No other company passes notifications on, so none can see them, or that there ar
   ending the session from another device, closes the connection and clears the
   notifications.
 - A locked phone shows that there is a new message, that someone they follow is live, or news
-  about an event or a game night, without names or text. The person can choose to show them. The
-  title of a stream never shows there. The buttons of a notification about an event or a vote, such
-  as "Not coming", are not there then. Where the text shows on a locked phone, Android 12 and newer ask to
-  unlock it before a button does anything.
+  about an event, a game or a game night, without names or text. The person can choose to show
+  them. The title of a stream never shows there. The buttons of a notification about an event, a
+  game or a vote, such as "Not coming", are not there then. Where the text shows on a locked phone,
+  Android 12 and newer ask to unlock it before a button does anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 - The sleep timer of a call runs on the device alone, and tells the server nothing but that the

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../players/player_ask.dart';
 
 /// Where an event stands among the messages of a text channel. It is not a message, so that
 /// nobody who may not see the event comes across it.
@@ -46,6 +47,8 @@ class PlannedEvent {
     this.mayChange = false,
     this.isStream = false,
     this.post,
+    this.spots,
+    this.standingByAny = const [],
   });
 
   PlannedEvent.fromJson(Json json)
@@ -66,7 +69,12 @@ class PlannedEvent {
       post = switch (json['post']) {
         final Json post => EventPlacing.fromJson(post),
         _ => null,
-      };
+      },
+      spots = switch (json['spots']) {
+        final List<Object?> spots => listOf(spots, Spot.fromJson),
+        _ => null,
+      },
+      standingByAny = playersFrom(json['standing_by_any']);
 
   /// How long one without an end stays, as on the server.
   static const _usualLength = Duration(hours: 4);
@@ -105,6 +113,12 @@ class PlannedEvent {
 
   /// Null for an event that is in no text channel that this person can see.
   final EventPlacing? post;
+
+  /// Who plays what. Null for one without them.
+  final List<Spot>? spots;
+
+  /// Who takes any spot that opens.
+  final List<Player> standingByAny;
 
   bool get isComing => reminder != null;
   DateTime get _end =>
@@ -150,6 +164,7 @@ class EventPlan {
     this.fromMessage,
     this.postIn,
     this.setsPost = false,
+    this.spots,
   });
 
   final String title;
@@ -168,6 +183,9 @@ class EventPlan {
   final String? postIn;
   final bool setsPost;
 
+  /// Empty for none. Null leaves them as they are.
+  final List<NewSpot>? spots;
+
   Json toJson() => {
     'title': title,
     'words': words,
@@ -177,6 +195,8 @@ class EventPlan {
     if (isStream) 'is_stream': true,
     'from_message': ?fromMessage,
     if (setsPost) 'post_in': postIn,
+    if (spots case final spots?)
+      'spots': [for (final spot in spots) spotToJson(spot)],
   };
 }
 
@@ -210,6 +230,7 @@ class EventNotice {
     this.oldStartsAt,
     this.streamerName,
     this.streamId,
+    this.spotName,
   });
 
   /// Null for a kind of news that this version of the app does not know.
@@ -231,6 +252,7 @@ class EventNotice {
       oldStartsAt: _time(json['old_starts_at']),
       streamerName: json['streamer_name'] as String?,
       streamId: json['stream_id'] as String?,
+      spotName: json['spot_name'] as String?,
     );
   }
 
@@ -253,6 +275,9 @@ class EventNotice {
 
   /// The stream that [EventNews.started] is about.
   final String? streamId;
+
+  /// What the person plays. Null without a spot.
+  final String? spotName;
 
   /// Whether it says that someone streams now or soon.
   bool get isOfStreaming =>

@@ -74,6 +74,10 @@ class FakeSocket implements LiveSocket {
   }
 }
 
+List<Json> _playersJson(List<({String id, String name})> people) => [
+  for (final (:id, :name) in people) {'user_id': id, 'name': name},
+];
+
 Json _option(VoteOption option) => {
   'votes': option.votes,
   'mine': option.mine,
@@ -185,6 +189,34 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
         null => null,
       },
       'answers_deleted': times.areAnswersDeleted,
+    },
+  if (message.players case final ask?)
+    'players': {
+      'game': ask.game,
+      'places': ask.places,
+      'starts_at': ask.startsAt?.toUtc().toIso8601String(),
+      'ends_at': ask.endsAt.toUtc().toIso8601String(),
+      'state': ask.state.code,
+      'started_at': ask.startedAt?.toUtc().toIso8601String(),
+      'new_channel': ask.isNewChannel,
+      'needs_channel': ask.needsChannel,
+      'people': _playersJson(ask.people),
+      'spots': ask.spots == null
+          ? null
+          : [
+              for (final spot in ask.spots!)
+                {
+                  'id': spot.id,
+                  'name': spot.name,
+                  'places': spot.places,
+                  'people': _playersJson(spot.people),
+                  'standing_by': _playersJson(spot.standingBy),
+                },
+            ],
+      'standing_by_any': _playersJson(ask.standingByAny),
+      'mine': ask.isMine,
+      'may_join': ask.mayJoin,
+      'channel_id': ask.channelId,
     },
   if (message.gameVote case final vote?)
     'game_vote': {

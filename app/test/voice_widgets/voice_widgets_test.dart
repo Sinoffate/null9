@@ -72,6 +72,7 @@ class _World {
       device: settings,
       connect: (_, _, {required withStreams}) => quiet.connect(),
       onNotices: (_, _) {},
+      onGames: (_) {},
       onEvents: (_) {},
       onVotes: (_) {},
       onTurnedOff: () {},
