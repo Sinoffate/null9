@@ -989,7 +989,7 @@ class LiveKitCallService implements CallService {
   Future<void> fixMicrophone() async {
     final room = _room;
     switch (_problem) {
-      case null || MicrophoneProblem.missing:
+      case null || MicrophoneProblem.missing || MicrophoneProblem.listens:
         return;
       case MicrophoneProblem.refused:
         final problem = await _findProblem(microphoneAccess.ask);

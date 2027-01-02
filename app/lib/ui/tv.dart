@@ -11,13 +11,23 @@ Future<bool> isTv() async {
   return await device.invokeMethod<bool>('isTv') ?? false;
 }
 
+/// Keeps the screen of a TV on, or lets it go dark again.
+Future<void> keepScreenOn(bool isOn) async {
+  const device = MethodChannel('null9/device');
+  await device.invokeMethod<void>('keepScreenOn', isOn);
+}
+
 /// Makes the app work with the arrows and the middle button of a remote. A keyboard also has
 /// Tab, so without this a remote can't leave a text field. A frame stands around what the
 /// middle button would press, because the light tint of a button can't be seen from a couch.
 class RemoteKeys extends StatelessWidget {
-  const RemoteKeys({super.key, required this.child});
+  const RemoteKeys({super.key, this.isQuiet = _never, required this.child});
 
+  /// Whether the app marks what is selected itself, so that no frame is needed.
+  final bool Function() isQuiet;
   final Widget child;
+
+  static bool _never() => false;
 
   static const _shortcuts = {
     SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
@@ -40,7 +50,7 @@ class RemoteKeys extends StatelessWidget {
       shortcuts: _shortcuts,
       child: Actions(
         actions: {_PressIntent: _PressAction()},
-        child: _FocusFrame(child: child),
+        child: _FocusFrame(isQuiet: isQuiet, child: child),
       ),
     ),
   );
@@ -66,8 +76,9 @@ class _PressAction extends Action<_PressIntent> {
 }
 
 class _FocusFrame extends StatefulWidget {
-  const _FocusFrame({required this.child});
+  const _FocusFrame({required this.isQuiet, required this.child});
 
+  final bool Function() isQuiet;
   final Widget child;
 
   @override
@@ -111,6 +122,7 @@ class _FocusFrameState extends State<_FocusFrame> {
     // Pages and headings can hold the focus too, but there is nothing to press. A text field
     // draws its own frame.
     final canPress =
+        !widget.isQuiet() &&
         focus != null &&
         context != null &&
         context.mounted &&

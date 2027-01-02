@@ -235,7 +235,8 @@ class CallActions {
   /// While the phone rings or is in use, nothing opens the microphone or the sound.
   bool get isPhoneBusy => _state.phone.isBusy;
 
-  Future<void> Function()? get mute => _hasSound && maySpeak && !isPhoneBusy
+  Future<void> Function()? get mute =>
+      _hasSound && maySpeak && !isPhoneBusy && !_state.isOnlyListening
       ? () => attemptCall(_context, _toggleMute)
       : null;
 
@@ -381,7 +382,7 @@ List<CallControl> callControls(
   // The server takes neither from a guest.
   final sends = !session.isGuest;
   return [
-    if (!session.isHereToListen)
+    if (!session.isHereToListen && !state.isOnlyListening)
       (
         icon: state.isMuted || !maySpeak
             ? Icons.mic_off_outlined
@@ -1632,7 +1633,11 @@ class MicrophoneSign extends StatelessWidget {
       spacing: 6,
       children: [
         Icon(
-          isOpen ? Icons.mic : Icons.mic_off_outlined,
+          isOpen
+              ? Icons.mic
+              : state.isOnlyListening
+              ? Icons.headset_outlined
+              : Icons.mic_off_outlined,
           size: 16,
           color: colour,
         ),

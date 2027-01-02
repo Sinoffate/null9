@@ -3233,6 +3233,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         InterfacePage.people => _showPeople(of: _peopleChannel),
       },
       showDecisions: _session.showsDecisions ? _showDecisions : null,
+      signOut: () =>
+          unawaited(signOutOf(context, widget.app, _session, alwaysAsks: true)),
       closePage: () {
         if (!_session.hasRoomForThread) _pins = null;
         _closePane();
@@ -3551,7 +3553,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_session.server == null || _session.problem != null) return null;
     final isPhone =
         MediaQuery.sizeOf(context).width < phoneWidth ||
-        usesPhoneInterfaces && chosenInterface(widget.settings) != null;
+        showsPhoneInterface(widget.settings);
     return _pane == _Pane.channel &&
         _session.callChannel == null &&
         !(isPhone && _isChannelOpen);
@@ -3662,12 +3664,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                             box.maxWidth >= 1040;
                                         final isNarrow =
                                             box.maxWidth < phoneWidth;
-                                        if (usesPhoneInterfaces) {
+                                        if (showsPhoneInterface(
+                                          widget.settings,
+                                        )) {
                                           final chosen = chosenInterface(
                                             widget.settings,
-                                          );
-                                          if (chosen != null &&
-                                              chosen != _broken) {
+                                          )!;
+                                          if (chosen != _broken) {
                                             final isInSettings =
                                                 _pane == _Pane.settings ||
                                                 _pane == _Pane.server;
@@ -3713,18 +3716,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                     _session.problem != null)) {
                                           return normal;
                                         }
-                                        return Column(
-                                          children: [
-                                            NormalForNow(
-                                              interface: chosen,
-                                              problem: chosen == _broken
-                                                  ? _whyBroken
-                                                  : null,
-                                              fits: _fits(chosen, box.biggest),
-                                              onBack: _backToInterface,
-                                            ),
-                                            Expanded(child: normal),
-                                          ],
+                                        final mayGoBack =
+                                            widget.settings.isTv &&
+                                            chosen.isBigScreen &&
+                                            chosen != _broken;
+                                        return PopScope(
+                                          canPop: !mayGoBack,
+                                          onPopInvokedWithResult: (didPop, _) {
+                                            if (!didPop) _backToInterface();
+                                          },
+                                          child: Column(
+                                            children: [
+                                              NormalForNow(
+                                                interface: chosen,
+                                                problem: chosen == _broken
+                                                    ? _whyBroken
+                                                    : null,
+                                                fits: _fits(
+                                                  chosen,
+                                                  box.biggest,
+                                                ),
+                                                onBack: _backToInterface,
+                                              ),
+                                              Expanded(child: normal),
+                                            ],
+                                          ),
                                         );
                                       },
                                     ),
@@ -4054,7 +4070,7 @@ class _BigHome implements BigHome {
       _session.voice.settings.mode == VoiceMode.pushToTalk &&
       _session.calls.state.value.phase == CallPhase.inCall &&
       !_session.calls.state.value.isMuted &&
-      _state._callActions.maySpeak;
+      _state._callActions.mute != null;
 
   @override
   void hold(bool isHeld) => _session.voice.hold(isHeld);

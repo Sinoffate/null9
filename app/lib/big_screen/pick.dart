@@ -24,6 +24,7 @@ class Pick extends StatefulWidget {
     this.minHeight = 76,
     this.isFirst = false,
     this.value,
+    this.focusNode,
   });
 
   /// What a screen reader says: the thing, its kind and its state.
@@ -61,6 +62,9 @@ class Pick extends StatefulWidget {
   /// Whether it is selected when its page opens.
   final bool isFirst;
 
+  /// For whoever moves the selection itself.
+  final FocusNode? focusNode;
+
   static PickState? at(BuildContext context) =>
       context.findAncestorStateOfType<PickState>();
 
@@ -69,7 +73,23 @@ class Pick extends StatefulWidget {
 }
 
 class PickState extends State<Pick> {
+  /// What is selected now. Unlike [Pick.at], this can be asked while a page is replaced.
+  static PickState? get selected => _selected;
+  static PickState? _selected;
+
   var _isSelected = false;
+
+  @override
+  void deactivate() {
+    if (_selected == this) _selected = null;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (_isSelected) _selected = this;
+  }
 
   void Function(int step)? get onTurn => widget.onTurn;
   bool get isUpright => widget.isUpright;
@@ -96,11 +116,17 @@ class PickState extends State<Pick> {
       onTap: widget.onSelect,
       excludeSemantics: true,
       child: FocusableActionDetector(
+        focusNode: widget.focusNode,
         autofocus: widget.isFirst,
         mouseCursor: widget.onSelect == null && hold == null
             ? MouseCursor.defer
             : SystemMouseCursors.click,
         onFocusChange: (isSelected) {
+          if (isSelected) {
+            _selected = this;
+          } else if (_selected == this) {
+            _selected = null;
+          }
           setState(() => _isSelected = isSelected);
           if (isSelected) widget.onSelected?.call();
         },

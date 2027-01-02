@@ -13,6 +13,8 @@ import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'big_screen/big_start.dart';
 import 'big_screen/pads.dart';
+import 'call/microphone_access.dart';
+import 'interfaces/app_interface.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
@@ -114,6 +116,7 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  settings.isTv = await isTv();
   final asksForBigScreen = startBigScreen(
     settings,
     isGamingMode: isSteamGamingMode(),
@@ -153,7 +156,14 @@ Future<void> main(List<String> arguments) async {
       final use => use?.title ?? id,
     },
   );
-  final calls = LiveKitCallService(sharePart: SharePart.installed());
+  final calls = LiveKitCallService(
+    sharePart: SharePart.installed(),
+    microphoneAccess: settings.isTv
+        ? TvMicrophoneAccess(
+            onlyListens: () => chosenInterface(settings)?.isBigScreen ?? false,
+          )
+        : null,
+  );
   CallLog(calls, debugLog);
   final voice = VoiceInput(
     calls: calls,
@@ -296,7 +306,6 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
-  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -316,7 +325,6 @@ Future<void> main(List<String> arguments) async {
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
       pads: pads,
       asksForBigScreen: asksForBigScreen,
-      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {
