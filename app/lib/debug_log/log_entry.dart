@@ -133,6 +133,7 @@ final class SafeText {
     'forms',
     'four-in-a-row',
     'free-times',
+    'game-vote',
     'friends',
     'game-master',
     'give-up',

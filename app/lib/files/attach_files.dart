@@ -39,6 +39,7 @@ class AttachButton extends StatefulWidget {
     required this.maxFileBytes,
     this.onMakePoll,
     this.onFindTime,
+    this.onPlanGameNight,
     this.onAddTask,
     this.onAddCounter,
     this.onSomethingBroke,
@@ -58,6 +59,9 @@ class AttachButton extends StatefulWidget {
 
   /// Asks when people are free. Null when nobody can do that here.
   final VoidCallback? onFindTime;
+
+  /// Starts a vote on what to play, and when. Null when nobody can do that here.
+  final VoidCallback? onPlanGameNight;
 
   /// Null when no tasks can be made here.
   final VoidCallback? onAddTask;
@@ -139,6 +143,8 @@ class _AttachButtonState extends State<AttachButton> {
           MenuAction(Icons.notes, 'Make a poll', make),
         if (widget.onFindTime case final find?)
           MenuAction(Icons.event_available_outlined, 'Find a time', find),
+        if (widget.onPlanGameNight case final plan?)
+          MenuAction(Icons.sports_esports_outlined, 'Plan a game night', plan),
       ],
       [
         if (widget.onAddTask case final add?)
@@ -172,6 +178,7 @@ class _AttachButtonState extends State<AttachButton> {
                 widget.onAddCounter != null ||
                 widget.onSomethingBroke != null ||
                 widget.onFindTime != null ||
+                widget.onPlanGameNight != null ||
                 takeScreenshot != null ||
                 widget.onAddTime != null
             ? 'Add something'

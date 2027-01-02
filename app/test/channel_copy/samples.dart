@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/game_news/game_news.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_votes/game_vote.dart';
 
 final png = base64.decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -28,6 +29,7 @@ Message messageAt(
   DecisionMark? decision,
   Poll? poll,
   FreeTimes? freeTimes,
+  GameVote? gameVote,
   FilledForm? form,
   MessageKind kind = MessageKind.person,
   AiAnswer? aiAnswer,
@@ -53,6 +55,7 @@ Message messageAt(
   decision: decision,
   poll: poll,
   freeTimes: freeTimes,
+  gameVote: gameVote,
   form: form,
   kind: news == null ? kind : MessageKind.gameNews,
   aiAnswer: aiAnswer,

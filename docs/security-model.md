@@ -1371,10 +1371,11 @@ No other company passes notifications on, so none can see them, or that there ar
   ending the session from another device, closes the connection and clears the
   notifications.
 - A locked phone shows that there is a new message, that someone they follow is live, news
-  about an event, or that someone asks "Are you ready?", without names or text. The person can
-  choose to show them. The title of a stream never shows there. The buttons of a notification
-  about an event or a ready check, such as "Not coming", are not there then. Where the text shows
-  on a locked phone, Android 12 and newer ask to unlock it before a button does anything.
+  about an event or a game night, or that someone asks "Are you ready?", without names or text. The
+  person can choose to show them. The title of a stream never shows there. The buttons of a
+  notification about an event, a vote or a ready check, such as "Not coming", are not there then.
+  Where the text shows on a locked phone, Android 12 and newer ask to unlock it before a button does
+  anything.
 - The text is never written to a log or a file by the app. Android and Windows can keep a
   history of notifications of their own, if the person turned that on.
 - The sleep timer of a call runs on the device alone, and tells the server nothing but that the

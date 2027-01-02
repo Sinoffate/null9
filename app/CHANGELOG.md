@@ -318,6 +318,7 @@ The first version of the app, for testing calls between a few people.
   on Android, until you say yes when Android asks.
 - Updates on nearly every Android phone are about a third as large, because the app no longer
   downloads what only other kinds of processor need.
+- Updates on Linux are about a fifth smaller.
 - If F-Droid or another app store installed Null9, it also updates it, and the Updates page says so.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.

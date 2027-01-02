@@ -16,6 +16,9 @@ import '../channel_copy/channel_copies.dart';
 import '../channel_copy/save_copy_dialog.dart' show copyInWords;
 import '../direct/direct_messages.dart';
 import '../events/event_notices.dart';
+import '../game_votes/game_vote.dart';
+import '../game_votes/vote_notice.dart';
+import '../game_votes/vote_notices.dart';
 import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
@@ -92,6 +95,14 @@ class AppNotifications {
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
         namesNobody: () => _app.streamerMode.isOn,
       );
+      _votes = VoteNotices(
+        notifier: _notifier!,
+        settings: _store.settings,
+        device: _device,
+        session: () => _session,
+        open: _openedVotes.add,
+        isHeldBack: () => _app.streamerMode.holdsBack,
+      );
       _matches = MatchNotices(
         notifier: _notifier!,
         settings: _store.settings,
@@ -105,6 +116,7 @@ class AppNotifications {
           connect: connectQuiet,
           onNotices: _onNotices,
           onEvents: _onQuietEvents,
+          onVotes: _onQuietVotes,
           onTurnedOff: _onTurnedOff,
         );
       }
@@ -155,6 +167,7 @@ class AppNotifications {
   final ServerNotificationSettings _store;
   Notifier? _notifier;
   EventNotices? _events;
+  VoteNotices? _votes;
   MatchNotices? _matches;
 
   /// Null on a computer.
@@ -197,6 +210,7 @@ class AppNotifications {
 
   final _openedChats = _Clicks<DirectChat>();
   final _openedEvents = _Clicks<EventNotice>();
+  final _openedVotes = _Clicks<VoteNotice>();
   final _openedMatches = _Clicks<ReadyMatch>();
 
   /// Private conversations, as long as the app shows them.
@@ -261,6 +275,9 @@ class AppNotifications {
   /// Events whose notification was clicked.
   Stream<EventNotice> get openedEvents => _openedEvents.stream;
 
+  /// What the person clicked about a vote on a game night.
+  Stream<VoteNotice> get openedVotes => _openedVotes.stream;
+
   /// Warnings about the machine whose notification was clicked.
   Stream<void> get healthOpened => _healthOpened.stream;
 
@@ -309,6 +326,7 @@ class AppNotifications {
     _copyShown = null;
     _openedChats.forget();
     _openedEvents.forget();
+    _openedVotes.forget();
     _openedMatches.forget();
     _openedTasks.forget();
     taskNews?.dispose();
@@ -318,6 +336,7 @@ class AppNotifications {
     incidentNews = null;
     if (_session != null) {
       _events?.clearAll();
+      _votes?.clearAll();
       _matches?.clearAll();
       unawaited(_notifier?.clearAll());
     }
@@ -359,6 +378,7 @@ class AppNotifications {
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
       session.rounds.news.listen(_onAskedReady),
+      session.voteNotices.listen(_onVote),
       session.timer.news.listen(_onTimer),
       session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
@@ -372,11 +392,19 @@ class AppNotifications {
           _waiting.removeWhere((arrival) => arrival.message.id == id);
           notifier.deleted(id);
           _events!.deleted(id);
+          _votes!.deleted(id);
+        }),
+        session.messageChanges.listen((message) {
+          final state = message?.gameVote?.state;
+          if (state != null && state != VoteState.tie) {
+            _votes!.decided(message!.id);
+          }
         }),
         session.lostChannels.listen((id) {
           _waiting.removeWhere((arrival) => arrival.channel.id == id);
           notifier.lostChannel(id);
           _events!.lostChannel(id);
+          _votes!.lostChannel(id);
           _matches!.lostChannel(id);
         }),
       ],
@@ -517,6 +545,7 @@ class AppNotifications {
     }
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
+      _votes?.hold();
       _matches?.clearAll();
       unawaited(_notifier?.clearPoke());
       unawaited(_notifier?.clearReports());
@@ -524,6 +553,7 @@ class AppNotifications {
       unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
+      _votes?.showHeld();
     }
     if (!mode.isOn) return;
     _liveNews.value = [
@@ -906,6 +936,7 @@ class AppNotifications {
   void _onTurnedOff() {
     _waiting.clear();
     _events!.clearAll();
+    _votes!.clearAll();
     _waitingDirect.clear();
     _matches!.clearAll();
     unawaited(_notifier!.clearAll());
@@ -938,6 +969,12 @@ class AppNotifications {
     if (phone?.isOn != false) _events?.arrived(notice);
   }
 
+  Future<void> _onVote(VoteNotice notice) async {
+    final session = _session;
+    await _store.current;
+    if (session == _session && phone?.isOn != false) _votes?.arrived(notice);
+  }
+
   /// Tells someone who is looking at another app. In Null9 it shows by itself.
   Future<void> _onMatch(ReadyMatch match) async {
     final session = _session;
@@ -954,6 +991,9 @@ class AppNotifications {
 
   void _onQuietEvents(List<EventNotice> notices) =>
       _events!.replace((_session?.triesLater ?? false) ? notices : const []);
+
+  void _onQuietVotes(List<VoteNotice> notices) =>
+      _votes!.replace((_session?.showsGameVotes ?? false) ? notices : const []);
 
   void dispose() {
     _app.removeListener(_onApp);
@@ -982,6 +1022,7 @@ class AppNotifications {
     _opened.close();
     _badgeOpened.close();
     _openedEvents.close();
+    _openedVotes.close();
     _openedMatches.close();
     _healthOpened.close();
     _copiesOpened.close();

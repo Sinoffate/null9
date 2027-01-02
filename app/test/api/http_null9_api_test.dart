@@ -12,6 +12,7 @@ import 'package:null9/own_login/models.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/free_times/free_times.dart';
+import 'package:null9/game_votes/game_vote.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
@@ -792,6 +793,88 @@ void main() {
           ApiProblem.answerChanged,
         ),
       ),
+    );
+  });
+
+  test('starts, reads and decides a vote on a game night', () async {
+    const Map<String, dynamic> vote = {
+      'games': [
+        {
+          'name': 'Valheim',
+          'votes': 1,
+          'mine': true,
+          'people': [
+            {'user_id': 'u1', 'name': 'Ann'},
+          ],
+        },
+        {'name': 'Rust', 'votes': 1, 'mine': false, 'people': <Object>[]},
+      ],
+      'times': [
+        {
+          'starts_at': '2027-01-02T19:00:00Z',
+          'votes': 0,
+          'mine': false,
+          'people': <Object>[],
+        },
+      ],
+      'ends_at': '2027-01-01T17:00:00Z',
+      'state': 'tie',
+      'reason': null,
+      'voters': 2,
+      'tie': {
+        'games': [0, 1],
+        'times': [0],
+        'until': '2027-01-02T19:00:00Z',
+      },
+      'game': null,
+      'time': null,
+      'channel_id': 'c1',
+      'event_id': null,
+    };
+    final sent = {..._message, 'body': 'Valheim, Rust', 'game_vote': vote};
+    answer = (request, _) =>
+        reply(request, 200, request.method == 'GET' ? vote : sent);
+    final read = await api.send(
+      'c2',
+      body: '',
+      nonce: 'n1',
+      gameVote: NewGameVote(
+        games: ['Valheim', 'Rust'],
+        times: [DateTime.utc(2027, 1, 2, 19).toLocal()],
+        channelId: 'c1',
+        endsAt: DateTime.utc(2027, 1, 1, 17).toLocal(),
+      ),
+    );
+    final found = read.gameVote!;
+    expect(read.words, 'Game night vote: Valheim, Rust');
+    expect(found.games.first.people.single, (id: 'u1', name: 'Ann'));
+    expect(found.mine.games, {0});
+    expect(found.times.single.startsAt.isUtc, isFalse);
+    expect(found.state, VoteState.tie);
+    expect(found.tie!.games, [0, 1]);
+    expect(found.tie!.until.toUtc(), DateTime.utc(2027, 1, 2, 19));
+
+    await api.voteOnGames('m1', (games: {1}, times: {0}));
+    await api.voteOnGames('m1', noChoice);
+    expect((await api.gameVote('m1')).voters, 2);
+    await api.endGameVote('m1');
+    await api.decideGameVote('m1', game: 1, time: null);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        (
+          'POST',
+          '/api/v1/channels/c2/messages',
+          '{body: , nonce: n1, game_vote: {games: [Valheim, Rust], '
+              'times: [2027-01-02T19:00:00.000Z], channel_id: c1, '
+              'ends_at: 2027-01-01T17:00:00.000Z}}',
+        ),
+        ('PUT', '/api/v1/messages/m1/game-vote', '{games: [1], times: [0]}'),
+        ('PUT', '/api/v1/messages/m1/game-vote', '{games: [], times: []}'),
+        ('GET', '/api/v1/messages/m1/game-vote', 'null'),
+        ('POST', '/api/v1/messages/m1/game-vote/end', 'null'),
+        ('POST', '/api/v1/messages/m1/game-vote/decide', '{game: 1}'),
+      ],
     );
   });
 

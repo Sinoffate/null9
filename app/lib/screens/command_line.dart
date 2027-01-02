@@ -14,6 +14,7 @@ import '../message_body/message_controller.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../free_times/ask_window.dart';
+import '../game_votes/vote_window.dart';
 import '../polls/poll_window.dart';
 import '../state/call_volumes.dart';
 import '../state/closed.dart';
@@ -369,6 +370,8 @@ class _CommandLineState extends State<CommandLine> {
     final mayWrite = channel != null && _mayWrite(channel);
     final mayMakePolls = mayWrite && _session.hasPolls;
     final mayFindTimes = mayWrite && _session.hasFreeTimes;
+    final mayPlanNights =
+        mayWrite && timeline?.root == null && _session.canPlanGameNights;
     final hasTasks = mayWrite && _session.hasTasks(channel);
     final hasCounters = mayWrite && _session.hasCountersIn(channel.id);
     final mayAddTime = mayWrite && _session.triesLater;
@@ -468,6 +471,7 @@ class _CommandLineState extends State<CommandLine> {
                     (maxBytes != null ||
                         mayMakePolls ||
                         mayFindTimes ||
+                        mayPlanNights ||
                         hasTasks ||
                         hasCounters ||
                         mayTellBroken ||
@@ -481,6 +485,15 @@ class _CommandLineState extends State<CommandLine> {
                     onFindTime: mayFindTimes
                         ? () => unawaited(
                             askForFreeTimes(context, _session, timeline),
+                          )
+                        : null,
+                    onPlanGameNight: mayPlanNights
+                        ? () => unawaited(
+                            planGameNight(
+                              context,
+                              _session,
+                              channelId: channel.id,
+                            ),
                           )
                         : null,
                     onAddTask: hasTasks

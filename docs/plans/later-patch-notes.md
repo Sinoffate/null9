@@ -254,6 +254,11 @@ without the switch "Try what comes after 0.5.0", which
 - A role can have the new permission "Plan events". At first only the owner, administrators and
   the ready-made role Moderator have it.
 - Only people who can see the voice channel of an event see the event.
+- **Vote on a game night.** "Plan a game night", in the plus beside the message box, asks a channel
+  which game to play and when. Everyone chooses all that suits them. The winner becomes an event,
+  and everyone who voted is told, with "I'm coming" on the notification.
+- If there is a tie, whoever started the vote decides on the card. Everyone in the channel can see
+  who chose what. Starting a vote takes the permission "Plan events".
 - **Find a time that suits everyone.** "Find a time", in the plus beside the message box, asks a
   channel when people are free, on up to 14 days. Everyone marks their hours, in their own time
   zone, and Null9 shows which times suit most. "Plan it" makes an event with whoever is free.

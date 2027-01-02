@@ -27,6 +27,7 @@ A release has two extra files: `null9-update.json` and its
   "files": [
     { "system": "windows-x64", "name": "null9-windows-x64.exe", "size": 1, "sha256": "…" },
     { "system": "linux-x64", "name": "null9-linux-x64.tar.gz", "size": 1, "sha256": "…" },
+    { "system": "linux-x64-xz", "name": "null9-linux-x64.tar.xz", "size": 1, "sha256": "…" },
     { "system": "android", "name": "null9-android.apk", "size": 1, "sha256": "…" },
     { "system": "android-arm64", "name": "null9-android-arm64.apk", "size": 1, "sha256": "…" }
   ]
@@ -44,6 +45,11 @@ The last entry is the same Android app with only what the processor of nearly ev
 third as large. It is made from the large file without building again, so both hold the same code
 and have the same version. Such a phone takes the large file only if the signed list does not name
 the small one at all. If that entry or its file is wrong, the app stops, and never tries the other.
+
+`linux-x64-xz` is the same Linux archive, packed a fifth smaller, and follows the same rule. The app asks
+for it only if the computer has `xz`. The `.tar.gz` stays in every release, because installed apps from
+before know no other, and people skip versions. The computer's own `xz` is trusted as much as its `gzip`: it
+only gets bytes that passed every check. If it can't unpack them, the update stops.
 
 ### What the app does
 

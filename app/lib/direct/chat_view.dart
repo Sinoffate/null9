@@ -189,6 +189,7 @@ class _ChatViewState extends State<ChatView> {
           onMakePoll: null,
           onSendGif: _sendGif,
           onFindTime: null,
+          onPlanGameNight: null,
           onAddTask: null,
           onAddCounter: null,
           onSomethingBroke: null,

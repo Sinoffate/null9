@@ -2,7 +2,7 @@
 
   python3 -I release/test_builds.py notes 57         first, prints what changed
   python3 -I release/test_builds.py stamp 57         in the build, before the app is built
-  python3 -I release/test_builds.py publish 57 DIR   afterwards, with the four files in DIR
+  python3 -I release/test_builds.py publish 57 DIR   afterwards, with the built files in DIR
 
 The last two take what the first one printed from the variable NOTES.
 """

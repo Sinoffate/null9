@@ -125,8 +125,9 @@ tag that people may already have seen. Release the next version instead.
 
 ## Update the signing script
 
-The version of 2 January 2027 also signs the small Android file, and refuses a draft without it. The
-one of 29 December 2026 did the same for the server's file. Older copies have to be replaced.
+The version of 2 January 2027 also signs the small Android file and the small Linux file, and refuses
+a draft without them. If your copy has no `linux-x64-xz` in it, it is older. The one of 29 December 2026
+did the same for the server's file. Older copies have to be replaced.
 
 After that, only when the script says it has to, or a release needs a newer one. With the drive
 connected, look at what changed, and copy the new script only if you understand every line
