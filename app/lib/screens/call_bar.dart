@@ -881,9 +881,12 @@ class CallBar extends StatelessWidget {
                 (sleepTimer.plan != null || sleepTimer.note != null)
             ? SleepSign(timer: sleepTimer)
             : null;
-        final started = isIn && (starter?.hasJustJoined ?? false)
-            ? const StartSign()
-            : null;
+        final started = switch (starter) {
+          final starter? when isIn && starter.hasJustJoined => StartSign(
+            starter.reason,
+          ),
+          _ => null,
+        };
         final cameraProblems = CameraProblems(session: session);
         final backgroundNote = BackgroundNote(
           session: session,

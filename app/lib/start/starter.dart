@@ -8,6 +8,7 @@ import '../api/null9_api.dart';
 import '../call/tolerant_connectivity.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import 'call_return.dart';
 import 'start_choice.dart';
 
 /// Why Null9 did not start as the person chose.
@@ -30,7 +31,8 @@ class StartNotice {
   final bool offersChoice;
 }
 
-/// Goes to the channel that the person chose, each time they start Null9 themselves.
+/// Goes to the channel that the person chose, each time they start Null9 themselves. After an
+/// update that cut off a call, it goes back to that call instead.
 ///
 /// It tries once. Later the person may have left the room, and others would see them in a call
 /// that they don't know of.
@@ -57,6 +59,12 @@ class Starter extends ChangeNotifier {
   var _isReady = false;
   var _isWanted = false;
 
+  /// The call that an update cut off, for the next start. To set before [use].
+  CutOffCall? cutOff;
+
+  /// The same, while the person is being taken back to it. Null for the place they chose.
+  CutOffCall? _goingBack;
+
   /// Where the person is being taken now.
   StartPlace? _place;
   DateTime? _end;
@@ -73,6 +81,10 @@ class Starter extends ChangeNotifier {
   /// Whether the person is in their call only because Null9 started a moment ago.
   bool get hasJustJoined =>
       _joinedId != null && _joinedId == _session?.callChannel?.id;
+
+  /// What to say while [hasJustJoined].
+  String get reason => _reason;
+  var _reason = '';
 
   /// Whether to bring the channel in front of its list now. Answers it once.
   bool takeShow() {
@@ -99,6 +111,8 @@ class Starter extends ChangeNotifier {
     _shows = false;
     _session = session;
     _isReady = true;
+    // Whoever signed out starts afresh.
+    if (session == null) cutOff = null;
     final isWanted = _isWanted;
     // Whoever has to sign in first is at the app already.
     _isWanted = false;
@@ -113,11 +127,23 @@ class Starter extends ChangeNotifier {
 
   void _begin() {
     final session = _session!;
-    final place = _settings.startPlaceOf(session.signedInId);
-    if (place == null || !session.triesLater || session.hasCall) return;
+    final back = switch (cutOff) {
+      final call?
+          when call.accountId == session.signedInId && call.counts(_now()) =>
+        call,
+      _ => null,
+    };
+    cutOff = null;
+    final place =
+        back?.place ??
+        (session.triesLater
+            ? _settings.startPlaceOf(session.signedInId)
+            : null);
+    if (place == null || session.hasCall) return;
     _stop();
     _notice = null;
     _place = place;
+    _goingBack = back;
     session.openFirst(place.serverId, place.channelId);
     session.addListener(_look);
     if (place.joins) {
@@ -140,7 +166,8 @@ class Starter extends ChangeNotifier {
     if (place == null) return;
     // They were faster, or changed their mind.
     if (session.hasCall ||
-        _settings.startPlaceOf(session.signedInId) != place) {
+        _goingBack == null &&
+            _settings.startPlaceOf(session.signedInId) != place) {
       return _stop();
     }
     // The computer can have slept meanwhile.
@@ -167,7 +194,11 @@ class Starter extends ChangeNotifier {
     if (!session.knowsCalls) return;
     _stop();
     _keepName(place, channel);
-    if (session.isInSomeCall) {
+    // The server may not have noticed yet that the version before this one is gone.
+    final isElsewhere = _goingBack == null
+        ? session.isInSomeCall
+        : session.isInCallOutside(channel.id);
+    if (isElsewhere) {
       _show();
       return _say(
         StartNotice(
@@ -179,13 +210,18 @@ class Starter extends ChangeNotifier {
     unawaited(_join(session, server, channel));
   }
 
-  static StartNotice _gone(String name) => StartNotice(
-    '$name is gone',
-    'Choose another channel to start in.',
-    offersChoice: true,
-  );
+  /// Another choice only helps if they chose this one.
+  StartNotice _gone(String name) => _noMore('$name is gone');
 
-  static StartNotice? _refusal(ServerDetails server, Channel channel) {
+  StartNotice _noMore(String title) => _goingBack == null
+      ? StartNotice(
+          title,
+          'Choose another channel to start in.',
+          offersChoice: true,
+        )
+      : StartNotice(title, 'You were in its call before the update.');
+
+  StartNotice? _refusal(ServerDetails server, Channel channel) {
     final now = 'You can\'t join ${channel.name} now';
     if (server.timedOutUntil != null) {
       return StartNotice(now, 'You are in a timeout on ${server.name}.');
@@ -196,15 +232,12 @@ class Starter extends ChangeNotifier {
     return channel.may('connect') ? null : _closed(channel.name);
   }
 
-  static StartNotice _closed(String name) => StartNotice(
-    'You may not join $name any more',
-    'Choose another channel to start in.',
-    offersChoice: true,
-  );
+  StartNotice _closed(String name) =>
+      _noMore('You may not join $name any more');
 
   /// So that a message about it has the name that the person knows.
   void _keepName(StartPlace place, Channel channel) {
-    if (channel.name == place.channelName) return;
+    if (_goingBack != null || channel.name == place.channelName) return;
     _settings.setStartPlace(_session!.signedInId, place.named(channel.name));
   }
 
@@ -214,8 +247,16 @@ class Starter extends ChangeNotifier {
     Channel channel,
   ) async {
     _show();
+    final back = _goingBack;
+    final isLate = !(back?.keepsMicrophone(_now()) ?? true);
     try {
-      await session.joinMuted(channel);
+      await (back == null
+          ? session.joinMuted(channel)
+          : session.joinAgain(
+              channel,
+              isMuted: back.isMuted || isLate,
+              isDeafened: back.isDeafened,
+            ));
     } on ApiException catch (error) {
       if (session != _session) return;
       switch (error.problem) {
@@ -245,6 +286,11 @@ class Starter extends ChangeNotifier {
     }
     if (session != _session || session.callChannel?.id != channel.id) return;
     _joinedId = channel.id;
+    _reason = back == null
+        ? 'Joined when Null9 started'
+        : isLate && !back.isMuted
+        ? 'Back after the update, now muted'
+        : 'Back after the update';
     _forget?.cancel();
     _forget = Timer(_reminds, () {
       _joinedId = null;

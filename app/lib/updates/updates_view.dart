@@ -453,18 +453,28 @@ class _UpdateSteps extends StatelessWidget {
           ],
           UpdatePhase.ready => [
             FilledButton(
-              onPressed: updater.isInCall ? null : updater.restart,
+              onPressed: updater.canRestart ? updater.restart : null,
               child: Text(
                 updater.isAndroid ? 'Install update' : 'Restart to update',
               ),
             ),
-            if (updater.isInCall)
+            if (!updater.canRestart)
               Text(
                 updater.isAndroid
                     ? 'You can install it when your call has ended.'
                     : 'You can restart when your call has ended.',
+              )
+            else if (updater.isInCall)
+              Text(
+                updater.isAndroid
+                    ? 'Your call ends when Android installs the update. Open '
+                          'Null9 again within 10 minutes, and it puts you back.'
+                    : 'You leave your call for a moment. Null9 puts you back '
+                          'when it has restarted, muted or not as you are now.',
               ),
-            if (updater.isAndroid)
+            if (updater.endsMore)
+              const Text('What you share, stream or record ends.'),
+            if (updater.isAndroid && !updater.isInCall)
               const Text(
                 'Null9 closes while Android installs the update. Open it again '
                 'afterwards.',

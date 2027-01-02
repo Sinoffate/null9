@@ -53,6 +53,7 @@ import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
+import 'start/call_return.dart';
 import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
@@ -244,9 +245,12 @@ Future<void> main(List<String> arguments) async {
     plex: plex,
     seerr: SeerrAccounts(plex: plex, store: SystemSecret.seerr(settings)),
   );
+  final cutOff = settings.takeCall(DateTime.now());
+  app.starter.cutOff = cutOff;
+  final isByPerson = settings.isStartedByPerson(arguments, version: '$version');
   if (phone != null) {
     watchPhoneStarts(app.starter);
-  } else if (settings.isStartedByPerson(arguments, version: '$version')) {
+  } else if (isByPerson || cutOff != null) {
     app.starter.personStarted();
   }
   final updates = UpdateChecks(settings);
@@ -291,6 +295,7 @@ Future<void> main(List<String> arguments) async {
     makeUpdater(
       voice.calls,
       settings,
+      callReturn: SessionCallReturn(settings, session: () => app.session),
     ).then((updater) => updates.updater = updater),
   );
   await app.start();
