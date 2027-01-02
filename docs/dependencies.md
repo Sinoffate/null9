@@ -150,8 +150,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   against `built.json` and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at the unpacked folder.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
-  [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
-  microphone closes while another one records. The Windows and Linux builds compile
+  [#199](https://github.com/Sinoffate/null9/issues/199)) or, on Linux, when the app stops
+  showing a stream or camera, and freeze when a microphone closes while another one
+  records. The Windows and Linux builds compile
   changed copies of some of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
   sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again),
