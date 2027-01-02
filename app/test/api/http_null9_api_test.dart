@@ -15,6 +15,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/forms/channel_form.dart';
 import 'package:null9/events/planned_event.dart';
 import 'package:null9/predictions/prediction.dart';
+import 'package:null9/setup_check/findings.dart';
 import 'package:null9/tournaments/models.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/two_factor/models.dart';
@@ -2478,6 +2479,119 @@ void main() {
         'error': {'code': 'not_found', 'message': 'Not found.'},
       });
       expect(await api.serverSoundPacks('s1'), isNull);
+    });
+  });
+
+  group('the check of the setup', () {
+    test('says where the device is, and who is in calls', () async {
+      for (final (name, origin) in [
+        ('outside', Origin.outside),
+        ('same_house', Origin.sameHouse),
+        ('tailscale', Origin.tailscale),
+        ('shared_address', Origin.sharedAddress),
+      ]) {
+        answer = (request, _) =>
+            reply(request, 200, {'from': name, 'in_calls': 2});
+        expect(await api.lookAtSetup(), (origin: origin, inCalls: 2));
+      }
+      expect(requests.last.$1, 'GET');
+      expect(requests.last.$2, '/api/v1/me/setup-check');
+
+      // A server from before this.
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.lookAtSetup(), isNull);
+    });
+
+    test('gets a private room, if the media server answers', () async {
+      answer = (request, _) => reply(request, 200, {
+        'call': {
+          'url': 'wss://voice.example',
+          'room': 'setup-check:1',
+          'send_token': 'send',
+          'hear_token': 'hear',
+        },
+        'seconds': 90,
+      });
+      final place = await api.startSetupCheck();
+      expect(place?.sendToken, 'send');
+      expect(place?.hearToken, 'hear');
+      expect(requests.single.$1, 'POST');
+
+      answer = (request, _) =>
+          reply(request, 200, {'call': null, 'seconds': 90});
+      expect(await api.startSetupCheck(), isNull);
+
+      answer = (request, _) => reply(request, 204);
+      await api.endSetupCheck();
+      expect(requests.last.$1, 'DELETE');
+    });
+
+    test('says how long to wait for the next one', () async {
+      answer = (request, _) => reply(request, 429, {
+        'error': {
+          'code': 'too_many_requests',
+          'message': 'Wait',
+          'wait_seconds': 80,
+        },
+      });
+      await expectLater(
+        api.startSetupCheck(),
+        throwsA(isA<ApiException>().having((e) => e.waitSeconds, 'wait', 80)),
+      );
+    });
+
+    test(
+      'asks whether live connections get through, without the token',
+      () async {
+        for (final (status, text, passes) in [
+          (200, 'live: yes', true),
+          (200, 'live: no\n', false),
+          (200, 'Welcome', null),
+          (404, 'live: yes', null),
+        ]) {
+          String? upgrade;
+          answer = (request, _) async {
+            upgrade = request.headers.value('upgrade');
+            request.response
+              ..statusCode = status
+              ..write(text);
+            await request.response.close();
+          };
+          final front = await api.lookAtFront();
+          expect(front.passesLive, passes, reason: '$status $text');
+          expect(front.certificate, isNull);
+          expect(upgrade, 'websocket');
+          expect(requests.last.$2, '/live-check');
+          expect(requests.last.$4, isNull);
+        }
+      },
+    );
+
+    test('counts what comes in, and stops when told', () async {
+      answer = (request, _) async {
+        request.response.add(Uint8List(70000));
+        await request.response.close();
+      };
+      var bytes = 0;
+      await api.receiveSetupUpload(
+        (part) => bytes += part,
+        stopped: Completer<void>().future,
+      );
+      expect(bytes, 70000);
+
+      final stop = Completer<void>();
+      answer = (request, _) async {
+        request.response.add(Uint8List(1000));
+        await request.response.flush();
+      };
+      await expectLater(
+        api.receiveSetupUpload((_) {
+          if (!stop.isCompleted) stop.complete();
+        }, stopped: stop.future),
+        throwsA(isA<ApiException>()),
+      );
     });
   });
 

@@ -49,6 +49,9 @@ class ServerAddress {
   /// What the link of an invite opens in a browser.
   Uri get invitePage => _base.replace(path: '/invite');
 
+  /// Says whether live connections get through to the server.
+  Uri get liveCheck => _base.replace(path: '/live-check');
+
   Uri get live => _socket('/live');
   Uri liveNotifications({required bool withStreams}) =>
       _socket('/me/notifications/live')

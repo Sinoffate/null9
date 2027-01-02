@@ -13,7 +13,7 @@ use crate::{
     config::CallConfig,
     error::{Error, Result},
     permissions::Permissions,
-    sound_check::ROOM_PREFIX,
+    setup_check, sound_check,
 };
 
 /// Each request takes well under this on the same machine.
@@ -59,8 +59,8 @@ pub struct Rooms {
     pub sharing: Vec<Device>,
     /// Those that only watch a share. They are not in the call.
     pub watching: Vec<Device>,
-    /// The names of the rooms in which someone checks their own sound.
-    pub sound_checks: Vec<String>,
+    /// The names of the rooms in which someone checks their own sound, or the setup.
+    pub checks: Vec<String>,
 }
 
 /// What a connection for whispers may send, in the names that tokens use.
@@ -255,15 +255,17 @@ impl Media {
             .await?
             .unwrap_or(RoomList { rooms: Vec::new() });
         let mut names: Vec<String> = rooms.rooms.into_iter().map(|room| room.name).collect();
-        // Rooms are named after their channel. Anything else but a sound check is not ours.
+        // Rooms are named after their channel. Anything else but a check is not ours.
         let ids: Vec<Uuid> = names.iter().filter_map(|name| name.parse().ok()).collect();
-        names.retain(|name| name.starts_with(ROOM_PREFIX));
+        names.retain(|name| {
+            [sound_check::ROOM_PREFIX, setup_check::ROOM_PREFIX].iter().any(|p| name.starts_with(p))
+        });
         let devices: Vec<Vec<Device>> = stream::iter(ids)
             .map(|id| self.devices_in(id))
             .buffer_unordered(AT_ONCE)
             .try_collect()
             .await?;
-        let mut rooms = Rooms { sound_checks: names, ..Rooms::default() };
+        let mut rooms = Rooms { checks: names, ..Rooms::default() };
         for device in devices.into_iter().flatten() {
             let of_its_kind = match device.purpose() {
                 Purpose::Call => &mut rooms.in_calls,
@@ -276,13 +278,14 @@ impl Media {
         Ok(rooms)
     }
 
-    /// Opens a room for so many connections. It closes by itself soon after the last one left.
-    pub async fn make_room(&self, name: &str, connections: u32) -> Result<()> {
+    /// Opens a room for so many connections. It closes by itself once nobody was in it for
+    /// `quiet`.
+    pub async fn make_room(&self, name: &str, connections: u32, quiet: Duration) -> Result<()> {
         let body = json!({
             "name": name,
             "max_participants": connections,
             "empty_timeout": 20,
-            "departure_timeout": 1,
+            "departure_timeout": quiet.as_secs(),
         });
         self.ask::<Value>("CreateRoom", json!({ "roomCreate": true }), body).await.map(|_| ())
     }

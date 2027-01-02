@@ -301,7 +301,7 @@ The only new pages are "Profile", "Direct messages", "Short commands", "Overlay"
 | **People** | People, Roles, Channel permissions, Invites, Badges | People: members, who waits to join, who is banned. Invites: picture code, guest pass |
 | **Safety** | Reports, Lockdown, Rules for messages, Log | Rules for messages: [the automatic ones](message-rule-screens.md), and how long messages are kept on the whole server |
 | **Connections** | Game servers, Game news, Plex, Linked server, Bots and webhooks | Each only where the host set it up. Game news: every game whose updates are posted (patch day). The menu of a game on the shelf leads there |
-| **This machine** | Accounts, Health, [Problems](help-and-reports-screens.md#problems), Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Accounts: [all accounts, the reports that only hosts can read, and what hosts did](host-account-screens.md). Updates: the restart notice, the check before an update. Health: the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
+| **This machine** | Accounts, Health, [Problems](help-and-reports-screens.md#problems), Backups, Spare server, Updates | Only for accounts that can host, and the same from every server on the machine. Accounts: [all accounts, the reports that only hosts can read, and what hosts did](host-account-screens.md). Updates: the restart notice, the check before an update. Health: "Check my setup", which is there without the switch for later features, the host's own AI, whether game news is on, and "If you can't look after it", a page to print |
 
 ## In the other interfaces
 

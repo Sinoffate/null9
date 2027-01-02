@@ -119,6 +119,7 @@ mod seerr;
 mod servers;
 mod settings;
 pub mod setup;
+mod setup_check;
 mod slow_mode;
 mod sound;
 mod sound_check;
@@ -170,6 +171,7 @@ pub struct Shared {
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     sound_checks: sound_check::Running,
+    setup_checks: sound_check::Running,
     wakes: broadcast::Sender<events::Wake>,
     typing: broadcast::Sender<typing::Typing>,
     stream_reactions: stream_reactions::StreamReactions,
@@ -256,6 +258,7 @@ impl App {
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             sound_checks: sound_check::Running::default(),
+            setup_checks: setup_check::running(),
             wakes: broadcast::Sender::new(1024),
             typing: broadcast::Sender::new(256),
             stream_reactions: stream_reactions::StreamReactions::default(),
@@ -803,6 +806,11 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/gifs", get(gifs::list).post(gifs::add))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/sound-check", post(sound_check::start).delete(sound_check::stop))
+        .route(
+            "/api/v1/me/setup-check",
+            get(setup_check::look).post(setup_check::start).delete(setup_check::stop),
+        )
+        .route("/api/v1/me/setup-check/upload", post(setup_check::upload))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .route("/api/v1/me/banner", put(looks::set_banner).delete(looks::remove_banner))
         .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))

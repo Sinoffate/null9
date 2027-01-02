@@ -71,6 +71,7 @@ mod seerr;
 mod server_log;
 mod settings;
 mod setup;
+mod setup_check;
 mod shares;
 mod slow_mode;
 mod sound;

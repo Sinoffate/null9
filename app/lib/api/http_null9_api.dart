@@ -12,6 +12,7 @@ import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../forms/channel_form.dart';
+import '../setup_check/findings.dart' show Certificate, Origin;
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -1728,6 +1729,101 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
 
   @override
   Future<void> endSoundCheck() => _ask('DELETE', '/me/sound-check');
+
+  @override
+  Future<({Origin origin, int inCalls})?> lookAtSetup() async {
+    try {
+      return await readAnswer(
+        _ask('GET', '/me/setup-check'),
+        (Json json) => (
+          origin: switch (json['from']) {
+            'outside' => Origin.outside,
+            'same_house' => Origin.sameHouse,
+            'tailscale' => Origin.tailscale,
+            'shared_address' => Origin.sharedAddress,
+            _ => throw const FormatException('Not a place'),
+          },
+          inCalls: json['in_calls']! as int,
+        ),
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<({Certificate? certificate, bool? passesLive})> lookAtFront() =>
+      _guard(
+        (_) => () async {
+          // One that is open already could be from before the certificate was renewed.
+          final client = HttpClient()..connectionTimeout = timeout;
+          try {
+            final request = await client.getUrl(address.liveCheck);
+            request
+              ..followRedirects = false
+              ..headers.set(HttpHeaders.connectionHeader, 'Upgrade')
+              ..headers.set(HttpHeaders.upgradeHeader, 'websocket');
+            final response = await request.close();
+            final shown = response.certificate;
+            final text = await _read(
+              response,
+              limit: _largestAbout,
+            ).onError<Object>((_, _) => '');
+            return (
+              certificate: shown == null
+                  ? null
+                  : (from: shown.startValidity, until: shown.endValidity),
+              passesLive: response.statusCode != HttpStatus.ok
+                  ? null
+                  : switch (text.trim()) {
+                      'live: yes' => true,
+                      'live: no' => false,
+                      _ => null,
+                    },
+            );
+          } finally {
+            client.close(force: true);
+          }
+        }().timeout(timeout),
+      );
+
+  @override
+  Future<CheckPlace?> startSetupCheck() => readAnswer(
+    _ask('POST', '/me/setup-check'),
+    (Json json) => switch (json['call']) {
+      final Json call => CheckPlace.fromJson(call),
+      _ => null,
+    },
+  );
+
+  @override
+  Future<void> endSetupCheck() => _ask('DELETE', '/me/setup-check');
+
+  @override
+  Future<void> receiveSetupUpload(
+    void Function(int bytes) onBytes, {
+    required Future<void> stopped,
+  }) async {
+    final sent = token;
+    final (status, text) = await _guard(
+      (request) => Future.any([
+        () async {
+          final response = await request('POST', '/me/setup-check/upload');
+          if (response.statusCode != HttpStatus.ok) {
+            return (response.statusCode, await _read(response));
+          }
+          await for (final part in response.timeout(timeout)) {
+            onBytes(part.length);
+          }
+          return (HttpStatus.noContent, '');
+        }(),
+        // Ends the request too.
+        stopped.then((_) => throw TimeoutException(null)),
+      ]),
+    );
+    _answer(status, text, sent);
+  }
 
   @override
   Future<NotificationSettings> notificationSettings() => readAnswer(

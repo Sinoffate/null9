@@ -655,6 +655,23 @@ out why a call sounds bad, once the person presses "Start".
   device until the window closes. Copied, it has no names, addresses or names of devices.
 - **What the server can see:** who runs a check, when, and how the connection does.
 
+## Checking the setup
+
+"Check my setup" lets a host find out from the app whether others can reach the server, as
+[server API](server-api.md#checking-the-setup) describes.
+
+- **No microphone is opened.** Its private room may carry neither sound nor pictures. What goes through it is random
+  bytes, made for one test, so they have no encryption of their own.
+- **Nobody else gets in.** It has the same limits as the [room for hearing oneself](#hearing-oneself-back), and the app
+  ends the check when it sees anyone else.
+- **It can't be used up.** Only hosts can start it, all of them together 3 times and then once in 2 minutes. The server sends at most 10 MB
+  each time, and only to the device that asked.
+- **No outside company is asked.** The app talks only to the server that it is signed in to, and to the address that this server gives for calls.
+- **The address stays with the server.** The app hears only whether it is outside, in the same house or on Tailscale.
+- **Nothing is kept.** The result stays on the device until the page closes. Copied, it has no names, addresses or keys. It is made of
+  words and numbers from the app's own list, and the person sees all of it first.
+- **What the server can see:** who runs a check, when, and how the connection does.
+
 ## Speech
 
 `app/packages/speech/` turns text into sound for [reading messages out

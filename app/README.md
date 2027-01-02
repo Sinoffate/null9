@@ -629,6 +629,18 @@ NULL9_TEST_LOSS=1 flutter test integration_test/sound_check_test.dart -d linux
 iptables -D $rule
 ```
 
+`integration_test/setup_check_test.dart` checks the setup of the same server. It counts as being somewhere else, and
+makes no sound, but needs PulseAudio too. To see that it names a port that is closed, close one as root, and say which:
+
+```sh
+iptables -I INPUT -i lo -p udp --dport 7882 -j DROP
+NULL9_TEST_CLOSED=7882 flutter test integration_test/setup_check_test.dart -d linux
+iptables -D INPUT -i lo -p udp --dport 7882 -j DROP
+```
+
+The others are 7881 (TCP) and 3478 (UDP), and more than one goes with a space between them. The server allows 3 checks, and then
+one every 2 minutes.
+
 `stream_echo.dart` is no test. It measures on Linux how much of a stream comes back to the one
 who plays it, when the speaker for streams is next to the microphone. It runs twice at the same
 time, because two people in one program would share one echo removal. PulseAudio has to run at

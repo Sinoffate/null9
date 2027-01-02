@@ -121,14 +121,27 @@ It looks at Docker, the disks and memory, the parts of Null9, the ports, where t
 Each line is **fine**, **worth a look** or **broken**, and the last two say what to do and where this guide has more.
 
 - **It changes nothing,** and asks no outside company. It only looks up your server's name and opens its address.
-- **It can't see your router or a firewall.** Try a call with a phone that has Wi-Fi turned off, to be sure of the
-  [ports](#what-you-need).
+- **It can't see your router or a firewall.** The app [tests that from outside](#from-outside-in-the-app).
 - **To ask for help,** run `./check.sh --for-help` and post what it says. It leaves out names and addresses. It never
   shows a key, code or token.
 - **With a web proxy in front,** it also tries whether the proxy passes on live connections.
 - **It needs `curl`** to look at the certificate. The rest works without.
 
-These are common, and it names them:
+### From outside, in the app
+
+The app tests what the machine can't see of itself. Open your server's settings, then "Health", and press
+"Check my setup". Only accounts that can create servers have this.
+
+It tries the address, the certificate, live connections, a short test call over each [port for voice](#what-you-need), and how much your
+line can send. That takes about 30 seconds and 10 MB. The test call has no sound, and nobody else is in it.
+
+- **Do it away from home.** In the same house, your router is not in between. Turn off Wi-Fi on your phone, and check there.
+- **The port that is missing** is named, with what to do. An office or a hotel can block voice by itself, and it
+  says when that may be the reason.
+- **If people are in calls,** it asks before it measures the upload, because they could stutter for a few seconds.
+- **"Copy for help"** shows a text without names and addresses that you can post.
+
+These are common, and both name them:
 
 | What it says | Why |
 | --- | --- |
@@ -450,7 +463,7 @@ this. Only [updating from the app](#update-from-the-app) does, after someone pre
 
 | To | Run in `deploy/` |
 | --- | --- |
-| Find out what is wrong | `./check.sh`. See [Check your setup](#check-your-setup) |
+| Find out what is wrong | `./check.sh`, and "Check my setup" in the app. See [Check your setup](#check-your-setup) |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |

@@ -9,6 +9,7 @@ import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../files/file_source.dart';
 import '../forms/channel_form.dart';
+import '../setup_check/findings.dart' show Certificate, Origin;
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
@@ -580,6 +581,29 @@ abstract interface class Null9Api implements FileSource {
   /// Closes that room.
   Future<void> endSoundCheck();
 
+  /// From where this device reaches the server, and how many people are in calls there. Only
+  /// for hosts. Null where a server is too old to help with a check of its setup.
+  Future<({Origin origin, int inCalls})?> lookAtSetup();
+
+  /// What someone meets first: the certificate, if the address has one, and whether live
+  /// connections get through to the server. Null for what it does not say.
+  Future<({Certificate? certificate, bool? passesLive})> lookAtFront();
+
+  /// Begins a check of the setup, with a room in which nobody else is. Without a room, the
+  /// part of the server for calls doesn't answer. Throws [ApiProblem.tooFast] with how long
+  /// to wait if there were many.
+  Future<CheckPlace?> startSetupCheck();
+
+  /// Ends it, and closes the room.
+  Future<void> endSetupCheck();
+
+  /// Has the server send up to 10 MB, once in each check. Says how much of it arrived each
+  /// time. Gives up as soon as [stopped] completes.
+  Future<void> receiveSetupUpload(
+    void Function(int bytes) onBytes, {
+    required Future<void> stopped,
+  });
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
@@ -737,7 +761,7 @@ class ApiException implements Exception {
   /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
   final SecondStep? secondStep;
 
-  /// How long to wait, with [ApiProblem.slowMode].
+  /// How long to wait, with [ApiProblem.slowMode] or [ApiProblem.tooFast].
   final int? waitSeconds;
 
   /// What is wrong with a filled in form, in the server's codes, by the id of the field.

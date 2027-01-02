@@ -1481,7 +1481,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _settingsPage = null);
     } else if (_pane == _Pane.server && _serverPlace != null && !_isTool) {
       _openServer(switch (_serverPlace) {
-        HealthPlace(showsWeek: true) => const HealthPlace(),
+        HealthPlace(showsWeek: true) || SetupPlace() => const HealthPlace(),
         _ => null,
       });
     } else if (_pane == _Pane.streams &&
@@ -2082,7 +2082,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         PageHeader(
           title: title,
           detail: detail!,
-          onBack: isPhone || eventId != null ? _back : null,
+          onBack:
+              isPhone ||
+                  eventId != null ||
+                  _pane == _Pane.server && place is SetupPlace
+              ? _back
+              : null,
           actions: [
             if (_pane == _Pane.streams && _hasWideHeader) ...[
               PlanStreamButton(_session),

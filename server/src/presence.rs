@@ -333,7 +333,7 @@ async fn correct(
     };
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
     let watching = calls::end_watching(app, media, &rooms.watching).await;
-    let checks = sound_check::tidy(app, media, &rooms.sound_checks).await;
+    let checks = sound_check::tidy(app, media, &rooms.checks).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
         temporary::delete_empty(app, seen, Instant::now()).await

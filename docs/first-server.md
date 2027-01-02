@@ -64,8 +64,11 @@ Send this along, because they need the app first:
 
 ## 6. Try a call with someone outside your home
 
-Press "Lounge", and ask a friend on another internet connection to do the same. This finds the most common
-mistake: a port that isn't open. `./check.sh` can't see that, because the router is in front of it.
+Turn off Wi-Fi on your phone, sign in to your server in the app there, and open its settings, "Health", "Check my setup". It names
+[each port that isn't open](self-hosting.md#from-outside-in-the-app), the most common mistake. `./check.sh` can't see that, because the
+router is in front of it.
+
+Then press "Lounge", and ask a friend on another internet connection to do the same.
 
 | What happens | What to look at |
 | --- | --- |
