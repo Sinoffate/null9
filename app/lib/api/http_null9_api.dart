@@ -36,6 +36,7 @@ import '../tournaments/tournament_api.dart';
 import '../quotes/models.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../stats/models.dart';
 import '../status/person_status.dart';
 import '../tabletop/dice.dart';
 import '../tabletop/turns.dart';
@@ -1256,6 +1257,20 @@ class HttpNull9Api implements Null9Api, PartialFileSource {
     '/servers/$serverId/quotes/about-me',
     body: {'allowed': allowed},
   );
+
+  @override
+  Future<GroupStats?> stats(String serverId, {String? month}) => readAnswer(
+    _ask('GET', '/servers/$serverId/stats', query: {'month': ?month}),
+    (json) => json['joined'] == true ? GroupStats.fromJson(json) : null,
+  );
+
+  @override
+  Future<void> joinStats(String serverId, {required int terms}) =>
+      _ask('PUT', '/servers/$serverId/stats/me', body: {'terms': terms});
+
+  @override
+  Future<void> leaveStats(String serverId) =>
+      _ask('DELETE', '/servers/$serverId/stats/me');
 
   @override
   Future<StartedStream> startStream(

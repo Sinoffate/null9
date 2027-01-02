@@ -127,6 +127,8 @@ pub struct Details {
     has_permission_parts: bool,
     /// The same for the photo wall.
     has_wall: bool,
+    /// The same for the stats of a group.
+    has_stats: bool,
     /// Always true, as above. Such servers pass on reactions to streams.
     has_stream_reactions: bool,
     /// The same, for videos that people watch together.
@@ -336,6 +338,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         max_file_bytes,
         has_permission_parts: true,
         has_wall: true,
+        has_stats: true,
         has_stream_reactions: true,
         has_videos: true,
         has_tournaments: true,

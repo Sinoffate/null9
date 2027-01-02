@@ -44,6 +44,7 @@ import '../quotes/quote_book.dart';
 import '../photo_wall/photo_wall.dart';
 import '../reports/report_news.dart';
 import '../sounds/join_sounds.dart';
+import '../stats/stats_book.dart';
 import '../status/idle_news.dart';
 import '../status/person_status.dart';
 import '../stream_log/stream_log.dart';
@@ -543,6 +544,20 @@ class Session extends ChangeNotifier {
     if (triesLater)
       for (final server in servers)
         if (_details[server.id] case final details? when details.quotes != null)
+          details,
+  ];
+
+  /// The stats of the servers. The page listens to it by itself.
+  late final stats = StatsBook(api);
+
+  /// Whether the server on screen has stats to show, or to join in.
+  bool get showsStats => triesLater && (server?.hasStats ?? false);
+
+  /// Those with stats. Only the ones that have loaded.
+  List<ServerDetails> get serversWithStats => [
+    if (triesLater)
+      for (final server in servers)
+        if (_details[server.id] case final details? when details.hasStats)
           details,
   ];
 
@@ -2633,6 +2648,7 @@ class Session extends ChangeNotifier {
     photoWall.forget(serverId);
     events.forget(serverId);
     quoteBook.forget(serverId);
+    stats.forget(serverId);
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3948,6 +3964,7 @@ class Session extends ChangeNotifier {
       ..dispose();
     calls.watching.state.removeListener(_followPredictions);
     quoteBook.dispose();
+    stats.dispose();
     if (!_isCallElsewhere()) calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);

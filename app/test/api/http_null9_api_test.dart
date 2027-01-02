@@ -383,6 +383,48 @@ void main() {
     expect(requests.last.$1, 'DELETE');
   });
 
+  test('reads, joins and leaves the stats', () async {
+    answer = (request, _) => reply(request, 200, {
+      'joined': true,
+      'month': '2026-12',
+      'months': ['2026-12', '2026-11'],
+      'own_minutes': 1210,
+      'hours': null,
+      'games': [
+        {'name': 'Hollow Hills', 'hours': 60},
+      ],
+      'calls': [
+        {
+          'channel_id': 'c1',
+          'month': '2026-11',
+          'minutes': 312,
+          'people': ['u1', 'u2'],
+        },
+      ],
+    });
+    final stats = (await api.stats('s1', month: '2026-12'))!;
+    expect(requests.last.$2, endsWith('/servers/s1/stats?month=2026-12'));
+    expect((stats.ownMinutes, stats.hours), (1210, null));
+    expect(stats.months, ['2026-12', '2026-11']);
+    expect(
+      (stats.games.single.name, stats.games.single.hours),
+      ('Hollow Hills', 60),
+    );
+    expect(stats.calls.single.people, ['u1', 'u2']);
+    answer = (request, _) => reply(request, 200, {'joined': false});
+    expect(await api.stats('s1'), isNull);
+    expect(requests.last.$2, endsWith('/servers/s1/stats'));
+
+    answer = (request, _) => reply(request, 204);
+    await api.joinStats('s1', terms: 1);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$3, {'terms': 1});
+    expect(requests.last.$2, endsWith('/servers/s1/stats/me'));
+    await api.leaveStats('s1');
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, endsWith('/servers/s1/stats/me'));
+  });
+
   test('reads and changes the quote book', () async {
     const quote = {
       'id': 'q1',

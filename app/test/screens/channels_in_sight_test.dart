@@ -44,6 +44,7 @@ ServerDetails _long({String? seerrAddress, bool hasEvents = false}) {
     seerrAddress: seerrAddress,
     hasEvents: hasEvents,
     hasWall: hasEvents,
+    hasStats: hasEvents,
     name: 'nullHybrid',
     seq: 100,
     ownerId: 'ann',

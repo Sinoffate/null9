@@ -27,6 +27,7 @@ import 'package:null9/predictions/prediction.dart';
 import 'package:null9/sound_packs/sound_pack.dart';
 import 'package:null9/quotes/models.dart';
 import 'package:null9/theme/theme_file.dart';
+import 'package:null9/stats/models.dart';
 import 'package:null9/status/person_status.dart';
 import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
@@ -2668,6 +2669,36 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
   @override
   Future<void> setQuotable(String serverId, {required bool allowed}) async =>
       _check('quotable $serverId $allowed');
+
+  bool hasJoinedStats = false;
+
+  /// One for each month. The current one comes first.
+  List<GroupStats> statsList = [];
+
+  /// Holds back the answers about stats that are asked for while it is set.
+  Completer<void>? holdStats;
+
+  @override
+  Future<GroupStats?> stats(String serverId, {String? month}) async {
+    _check(['stats', serverId, ?month].join(' '));
+    await holdStats?.future;
+    if (!hasJoinedStats) return null;
+    return month == null
+        ? statsList.first
+        : statsList.firstWhere((one) => one.month == month);
+  }
+
+  @override
+  Future<void> joinStats(String serverId, {required int terms}) async {
+    _check('join stats $serverId $terms');
+    hasJoinedStats = true;
+  }
+
+  @override
+  Future<void> leaveStats(String serverId) async {
+    _check('leave stats $serverId');
+    hasJoinedStats = false;
+  }
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};

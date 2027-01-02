@@ -5,6 +5,7 @@ import '../photo_wall/models.dart';
 import '../photo_wall/photo_wall_view.dart';
 import '../quotes/quotes_view.dart';
 import '../state/session.dart';
+import '../stats/stats_view.dart';
 import '../theme/palette.dart';
 
 /// Where the tabs of the page "Memories" lead to.
@@ -14,6 +15,9 @@ typedef MemoryLinks = ({
 
   /// Opens a picture of the photo wall. `isYearAgo` is for the one above the others.
   void Function(WallPicture picture, {required bool isYearAgo}) openPicture,
+
+  /// Opens the setting that shows others which game this person plays.
+  VoidCallback changeGames,
 });
 
 /// One tab of the page "Memories".
@@ -27,7 +31,14 @@ class MemoryTab {
 
   final String name;
   final IconData icon;
-  final Widget Function(Session session, MemoryLinks links) build;
+
+  /// With `hasBar`, there is no room beside the title of the page.
+  final Widget Function(
+    Session session,
+    MemoryLinks links, {
+    required bool hasBar,
+  })
+  build;
 
   /// What can be done there. They are beside the title of the page, or with `isBar` in a bar
   /// below it. Null for nothing.
@@ -42,14 +53,14 @@ class MemoryTab {
 final photosTab = MemoryTab(
   name: 'Photos',
   icon: Icons.image_outlined,
-  build: (session, links) =>
+  build: (session, links, {required hasBar}) =>
       PhotoWallView(session: session, onOpen: links.openPicture),
 );
 
 final quotesTab = MemoryTab(
   name: 'Quotes',
   icon: Icons.format_quote,
-  build: (session, links) =>
+  build: (session, links, {required hasBar}) =>
       QuotesView(session: session, onShowMessage: links.showMessage),
   buttons: (session, links, {required isBar}) => QuoteButtons(
     session: session,
@@ -58,10 +69,24 @@ final quotesTab = MemoryTab(
   ),
 );
 
+final statsTab = MemoryTab(
+  name: 'Stats',
+  icon: Icons.bar_chart,
+  build: (session, links, {required hasBar}) => StatsView(
+    session: session,
+    onChangeGames: links.changeGames,
+    hasBar: hasBar,
+  ),
+  // In a narrow window the page has them on top.
+  buttons: (session, links, {required isBar}) =>
+      isBar ? const SizedBox.shrink() : StatsButtons(session: session),
+);
+
 /// Those that have something for this person on the server on screen.
 List<MemoryTab> memoryTabs(Session session) => [
   if (session.hasUseForWall) photosTab,
   if (session.hasUseForQuotes) quotesTab,
+  if (session.showsStats) statsTab,
 ];
 
 /// The one of [tabs] that is open. The first one if [selected] is not among them.
@@ -101,7 +126,7 @@ class MemoriesView extends StatelessWidget {
     final palette = context.palette;
     final view = KeyedSubtree(
       key: ValueKey((session.serverId, open.name)),
-      child: open.build(session, links),
+      child: open.build(session, links, hasBar: hasBar),
     );
     final buttons = hasBar ? open.buttons : null;
     final page = buttons == null

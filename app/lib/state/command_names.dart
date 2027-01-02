@@ -31,6 +31,7 @@ const commandNames = {
   'sleep',
   'soundboard',
   'split',
+  'stats',
   'status',
   'stop',
   'streams',

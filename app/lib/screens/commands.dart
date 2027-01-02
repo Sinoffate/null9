@@ -198,6 +198,7 @@ class CommandPlaces {
     required this.streams,
     required this.events,
     required this.memories,
+    required this.stats,
     required this.people,
     required this.decisions,
     required this.soundboard,
@@ -243,6 +244,7 @@ class CommandPlaces {
   final void Function() streams;
   final void Function() events;
   final void Function() memories;
+  final void Function() stats;
   final void Function() people;
 
   /// Null where nothing of decisions is shown.
@@ -851,6 +853,12 @@ List<Command> commandsFor(
         'memories',
         'See the pictures and quotes of this server',
         () => go(to.memories, ''),
+      ),
+    if (session.showsStats)
+      Command(
+        'stats',
+        'See what your group did together',
+        () => go(to.stats, ''),
       ),
     Command('people', 'See who is on this server', () => go(to.people, '')),
     if (to.decisions case final decisions?)
