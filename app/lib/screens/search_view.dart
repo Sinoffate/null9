@@ -162,6 +162,8 @@ class _SearchViewState extends State<SearchView> {
             child: MessageBody(
               text: message.body,
               mentionName: (id) => session.nameInChat(chat, id),
+              hasMoments: session.triesLater,
+              hasSpoilers: session.triesLater,
             ),
           ),
         ],

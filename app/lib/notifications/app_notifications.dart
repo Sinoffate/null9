@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../message_body/plain_words.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../channel_copy/channel_copies.dart';
@@ -14,12 +15,10 @@ import '../events/planned_event.dart';
 import '../live_alerts/live_card.dart';
 import '../live_alerts/live_follows.dart';
 import '../read_aloud/read_aloud.dart';
-import '../screens/mentions.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../tasks/task_news.dart';
-import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -161,12 +160,10 @@ class AppNotifications {
   /// The channel whose copy the last notice was about.
   String? _copyShown;
 
-  String _textOf(ArrivedMessage arrival) => readMoments(
-    readMentions(
-      arrival.message.words,
-      (id) => _session?.nameOf(id, serverId: arrival.serverId),
-    ),
-    isLocal: _device.triesLater,
+  String _textOf(ArrivedMessage arrival) => plainWords(
+    arrival.message.words,
+    (id) => _session?.nameOf(id, serverId: arrival.serverId),
+    triesLater: _device.triesLater,
   );
 
   /// Both are null where the app shows no notifications.

@@ -1,13 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../screens/mentions.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../times/moment.dart' show daysBetween, weekdayName;
-import '../times/read_moments.dart';
+import '../message_body/plain_words.dart';
 import 'free_times.dart';
 
 const freeIcon = Icons.event_available_outlined;
@@ -16,9 +15,10 @@ const freeIcon = Icons.event_available_outlined;
 String titleOf(BuildContext context, Session session, Message message) =>
     StreamerScope.safeText(
       context,
-      readMoments(
-        readMentions(message.words, session.usernameOf),
-        isLocal: session.triesLater,
+      plainWords(
+        message.words,
+        session.usernameOf,
+        triesLater: session.triesLater,
       ),
     );
 

@@ -1,12 +1,11 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../message_body/markup.dart';
+import '../message_body/spoilers.dart';
 
 /// About 15 seconds of speech.
 const _longest = 200;
 
-/// Code stays as it is, because these marks mean nothing in it.
-final _codeOrHidden = RegExp(r'```[\s\S]*?```|`[^`\n]+`|\|\|[\s\S]+?\|\|');
 final _emojiName = RegExp(r'(?<!\w):(?=\w*[A-Za-z])(\w{2,32}):');
 final _spaces = RegExp(r'\s+');
 
@@ -19,10 +18,10 @@ final _hasEnd = RegExp(r'[.!?…,;:]$');
 ///
 /// Empty if there is nothing to say.
 String spokenText(String body, String? Function(String userId) nameOf) {
-  final shown = body.replaceAllMapped(
-    _codeOrHidden,
-    (match) => match[0]!.startsWith('|') ? ' spoiler ' : match[0]!,
-  );
+  final shown = [
+    for (final (:words, :isSpoiler) in partsOf(body, spoilersIn(body)))
+      isSpoiler ? ' spoiler ' : words,
+  ].join();
   return _shorten(_calm(_blocks(parseMessage(shown), nameOf)));
 }
 

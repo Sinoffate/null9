@@ -258,7 +258,7 @@ const OTHERS: &str = "
     ended_sessions: token_hash reason ended_at
     events: server_id seq kind channel_id created_at subject_ids
     files: id channel_id message_id board_id position size uploaded created_at conversation_id sent_direct
-        gif_id in_backup shelf_of section_id
+        gif_id in_backup shelf_of section_id spoiler_width spoiler_height
     hidden_messages: message_id report_id emoji free_times wall
     forms: id channel_id name fields version
     file_waits: file_id session_id

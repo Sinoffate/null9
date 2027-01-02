@@ -28,6 +28,9 @@ without the switch "Try what comes after 0.5.0", which
 - Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
   Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
   full date, or press it on a phone. Nobody sees which time zone is yours.
+- Hide a spoiler. Select text, press the plus in the message box and then "Hide as a spoiler", or type
+  `||text||`. A picture has a switch for it before you send it. Others see a gray cover until they press it, also in
+  the search and in threads, and notifications say "[Spoiler]". It is a courtesy and not a lock: an older app shows it.
 
 ## Calls
 

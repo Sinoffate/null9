@@ -499,11 +499,13 @@ abstract interface class Null9Api implements FileSource {
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
-  /// Makes room for a file in a channel, and answers with its id.
+  /// Makes room for a file in a channel, and answers with its id. A picture with the shape
+  /// of a [spoiler] stays covered until someone asks to see it.
   Future<String> announceFile(
     String channelId, {
     required String name,
     required int size,
+    PictureShape? spoiler,
   });
 
   /// Gives the server the [content] of an announced file, which has to be exactly

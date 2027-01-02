@@ -19,7 +19,7 @@ import '../screens/timeline_view.dart';
 import '../state/session.dart';
 import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
-import '../times/read_moments.dart';
+import '../message_body/plain_words.dart';
 import 'direct_messages.dart';
 import 'direct_parts.dart';
 import 'direct_words.dart';
@@ -445,7 +445,11 @@ class _ChatMessageState extends State<ChatMessage> {
               if (message.body.isNotEmpty)
                 ReadableWidth(
                   child: Text(
-                    readMoments(message.body, isLocal: session.triesLater),
+                    plainWords(
+                      message.body,
+                      null,
+                      triesLater: session.triesLater,
+                    ),
                     style: const TextStyle(fontSize: 16, height: 1.5),
                   ),
                 ),
@@ -461,6 +465,7 @@ class _ChatMessageState extends State<ChatMessage> {
                     text: message.body,
                     mentionName: (id) => session.nameInChat(_chat, id),
                     hasMoments: session.triesLater,
+                    hasSpoilers: session.triesLater,
                   ),
                 ),
               if (message.files.isNotEmpty)
@@ -530,6 +535,7 @@ class ChatOutgoing extends StatelessWidget {
                 text: message.body,
                 mentionName: (id) => session.nameInChat(chat, id),
                 hasMoments: session.triesLater,
+                hasSpoilers: session.triesLater,
               ),
             ),
           for (final file in message.files)

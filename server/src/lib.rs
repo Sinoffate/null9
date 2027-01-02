@@ -134,6 +134,7 @@ mod sound_check;
 mod sound_packs;
 mod spacers;
 pub mod spare;
+mod spoilers;
 pub mod stand_ins;
 mod statuses;
 mod stream_follows;

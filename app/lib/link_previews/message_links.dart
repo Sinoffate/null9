@@ -1,4 +1,5 @@
 import '../message_body/markup.dart';
+import '../message_body/spoilers.dart';
 import '../message_body/web_link.dart';
 
 /// The most links of one message that get a preview.
@@ -10,7 +11,7 @@ typedef TypedLink = ({MessageLink link, String typed});
 /// The links in [body] that can have a preview, in their order: no address in code or in a
 /// spoiler, and each page once.
 List<TypedLink> previewLinks(String body) {
-  final hidden = [for (final part in _spoiler.allMatches(body)) part[0]!];
+  final hidden = [for (final part in spoilersIn(body)) part.textInside(body)];
   final pages = <Uri>{};
   final links = <TypedLink>[];
   final addresses = _addresses(body);
@@ -58,9 +59,6 @@ final _address = RegExp(
   caseSensitive: false,
 );
 final _end = RegExp(r"""[).,:;!?*_~'\]]""");
-
-/// Text that its author wants people to see only if they ask.
-final _spoiler = RegExp(r'\|\|.+?\|\|', dotAll: true);
 
 Iterable<MessageLink> _linksIn(List<MessageBlock> blocks) sync* {
   for (final block in blocks) {

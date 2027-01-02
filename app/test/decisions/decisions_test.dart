@@ -88,6 +88,17 @@ void main() {
   Future<void> openOptions(WidgetTester tester, [int at = 0]) =>
       tapOn(tester, find.byTooltip('Decision options').at(at));
 
+  testDesktop('a decision does not tell what its message hides', (
+    tester,
+  ) async {
+    final made = post('It is ||the ghost||');
+    opened.api.setDecided(made.id, 'tess');
+    await opened.open(tester);
+    await openList(tester);
+    await tapOn(tester, tab);
+    expect(inList('It is [Spoiler]'), findsOneWidget);
+  });
+
   testDesktop('marks a message, which replaces an older decision', (
     tester,
   ) async {
