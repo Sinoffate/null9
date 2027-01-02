@@ -12,6 +12,7 @@ import '../screens/call_places.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'shelf.dart';
+import 'shelf_parts.dart';
 import 'shelf_words.dart';
 
 enum AudienceKind { everyone, roles, nobody }
@@ -29,7 +30,7 @@ class Audience extends ChangeNotifier {
   final String serverId;
 
   /// The game that the section is in. Null when it is about a game itself.
-  final ShelfGame? game;
+  ShelfGame? game;
 
   late AudienceKind _kind;
   AudienceKind get kind => _kind;
@@ -88,6 +89,18 @@ class Audience extends ChangeNotifier {
   void reset(List<String>? roleIds) {
     isPicked = false;
     _take(roleIds);
+    _changed();
+  }
+
+  /// Sets what the person chose before. Roles that are gone since then open nothing, so they
+  /// don't count.
+  void restore(List<String>? roleIds) {
+    _take(roleIds);
+    isPicked = true;
+    final there = {
+      for (final role in _session.server?.roles ?? const []) role.id,
+    };
+    _roles = _roles.intersection(there);
     _changed();
   }
 
@@ -308,8 +321,10 @@ class _Readers extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => unawaited(
-                showCallWindow<void>(
+                showShelfWindow(
                   context,
+                  session,
+                  audience.serverId,
                   _Names(
                     verb: verb,
                     people: [for (final id in sorted) (id, _nameOf(id))],
@@ -420,6 +435,42 @@ Future<bool> askToClose(
       ) ??
       false;
 }
+
+/// Asks before everyone can read addresses or passwords that only some people could read
+/// before. Answers whether to go on.
+Future<bool> askToOpen(
+  BuildContext context, {
+  required String title,
+  required Iterable<ShelfFieldKind> holding,
+  required int people,
+}) async =>
+    holding.isEmpty ||
+    (await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('Open "$title" for everyone?'),
+            content: SizedBox(
+              width: 420,
+              child: Text(
+                'There is ${listed({for (final kind in holding) kind.words})} '
+                'in it. ${peopleText(people)} will be able to read it.',
+                style: const TextStyle(fontSize: 16),
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Open it'),
+              ),
+            ],
+          ),
+        ) ??
+        false);
 
 /// Asks before an address or a password goes into something that everyone can read. Answers
 /// whether to leave it open, and null if the person did not say.

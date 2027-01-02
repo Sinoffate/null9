@@ -140,8 +140,7 @@ class Shelves extends ChangeNotifier {
       if (_isDisposed || _loads[serverId] != load) return;
       _stale.add(serverId);
       _problems[serverId] = error;
-      // Only a lost connection is a reason to go on showing what was there.
-      if (!error.isPassing) {
+      if (_isGone(error)) {
         _shelves.remove(serverId);
         _games.removeWhere((_, game) => game.serverId == serverId);
       }
@@ -149,6 +148,12 @@ class Shelves extends ChangeNotifier {
     notifyListeners();
     await game;
   }
+
+  /// Whether the server said that there is nothing for this person any more. Anything else, such
+  /// as an answer that took too long, says nothing about that, so what was there stays.
+  static bool _isGone(ApiException error) =>
+      error.problem == ApiProblem.notFound ||
+      error.problem == ApiProblem.forbidden;
 
   /// Drops what this person could see before and can't see now.
   void _keepOnly(String serverId, Shelf shelf) {
@@ -182,7 +187,7 @@ class Shelves extends ChangeNotifier {
     } on ApiException catch (error) {
       if (isOld()) return;
       _gameProblems[gameId] = error;
-      if (!error.isPassing) _games.remove(gameId);
+      if (_isGone(error)) _games.remove(gameId);
     }
     notifyListeners();
   }

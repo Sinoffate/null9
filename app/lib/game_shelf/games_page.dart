@@ -186,7 +186,7 @@ class GamesPage extends StatelessWidget {
                   key: ValueKey((game.id, place.sectionId)),
                   session: session,
                   game: game,
-                  section: game.section(place.sectionId),
+                  sectionId: place.sectionId,
                   isConnected: isConnected,
                 )
               : GameView(

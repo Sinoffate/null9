@@ -15,13 +15,20 @@ class SectionDraft {
     required this.text,
     this.revision,
     required this.at,
+    this.readers,
   });
 
   SectionDraft._fromJson(Json json)
     : title = json['title'] as String,
       text = json['text'] as String,
       revision = json['revision'] as String?,
-      at = DateTime.parse(json['at'] as String).toLocal();
+      at = DateTime.parse(json['at'] as String).toLocal(),
+      readers = switch (json['readers']) {
+        {'role_ids': final List<Object?>? roleIds} => (
+          roleIds?.cast<String>().toList(),
+        ),
+        _ => null,
+      };
 
   final String title;
   final String text;
@@ -30,11 +37,15 @@ class SectionDraft {
   final String? revision;
   final DateTime at;
 
+  /// Who can read it, if that was chosen here. The roles in it are as the server takes them.
+  final (List<String>?,)? readers;
+
   Json _toJson() => {
     'title': title,
     'text': text,
     'revision': revision,
     'at': at.toUtc().toIso8601String(),
+    if (readers case (final roleIds,)) 'readers': {'role_ids': roleIds},
   };
 }
 
@@ -121,18 +132,25 @@ class SectionDrafts {
 
   /// Forgets those for a server whose shelf this person may not change any more. They can
   /// hold what only its editors may read.
-  Future<void> drop(String serverId) => _inTurn(() async {
-    if (_isErased) return;
-    try {
-      final all = await _load();
-      final before = all.length;
-      all.removeWhere((key, _) => key.startsWith('$serverId '));
-      if (all.length < before) await _save(all);
-    } on SecretStoreException {
-      // Tried again the next time that the shelf loads.
-      _all = null;
-    }
-  });
+  Future<void> drop(String serverId) => _dropWhere((id) => id == serverId);
+
+  /// Forgets those for servers that this person is not on any more.
+  Future<void> keepOnly(Set<String> serverIds) =>
+      _dropWhere((serverId) => !serverIds.contains(serverId));
+
+  Future<void> _dropWhere(bool Function(String serverId) isGone) =>
+      _inTurn(() async {
+        if (_isErased) return;
+        try {
+          final all = await _load();
+          final before = all.length;
+          all.removeWhere((key, _) => isGone(key.split(' ').first));
+          if (all.length < before) await _save(all);
+        } on SecretStoreException {
+          // Tried again the next time that the shelf loads.
+          _all = null;
+        }
+      });
 
   Future<void> _save(Map<String, SectionDraft> all) async {
     final store = _store;

@@ -51,6 +51,7 @@ import '../short_commands/short_commands.dart';
 import '../tournaments/tournaments.dart';
 import '../two_factor/models.dart';
 import '../game_shelf/section_draft.dart';
+import '../game_shelf/section_work.dart';
 import '../game_shelf/shelves.dart';
 import '../tasks/channel_tasks.dart';
 import '../voice_input/voice_input.dart';
@@ -1030,6 +1031,10 @@ class Session extends ChangeNotifier {
       final found = await api.servers();
       if (_isDisposed) return;
       servers = found;
+      // They may have left one on another device.
+      unawaited(
+        sectionDrafts.keepOnly({for (final server in found) server.id}),
+      );
       // The one to open first can be gone.
       if (!isLoaded && !found.any((server) => server.id == _serverId)) {
         _serverId = null;
@@ -1146,6 +1151,13 @@ class Session extends ChangeNotifier {
         _details[serverId] = details.inParts;
         _countPosts(serverId);
         _watchTimeout(details);
+        // A timeout decides whether they can change the shelf.
+        if (old != null &&
+            (old.timedOutUntil == null) != (details.timedOutUntil == null)) {
+          shelves.miss(serverId);
+        } else if (shelves.of(serverId)?.canEdit == false) {
+          unawaited(_dropSectionTexts(serverId));
+        }
         _tellSlowWaits(details);
         if (serverId == _callServerId) {
           _limitShare(details.myScreenLimits);
@@ -2355,15 +2367,51 @@ class Session extends ChangeNotifier {
 
   void _onShelves() {
     for (final serverId in _details.keys) {
-      if (shelves.of(serverId)?.canEdit == false) {
-        unawaited(sectionDrafts.drop(serverId));
+      switch (shelves.of(serverId)?.canEdit) {
+        case true:
+          _shelfEditors.add(serverId);
+        case false:
+          unawaited(_dropSectionTexts(serverId));
+        case null:
       }
     }
     notifyListeners();
   }
 
+  /// The servers whose shelf this person could edit the last time.
+  final _shelfEditors = <String>{};
+  final _droppingTexts = <String>{};
+
+  /// Forgets what was begun for a shelf that this person may not edit any more. During a timeout
+  /// they only can't for now, so it waits for them.
+  Future<void> _dropSectionTexts(String serverId) async {
+    if (!_droppingTexts.add(serverId)) return;
+    try {
+      if (_shelfEditors.contains(serverId)) {
+        // The details from before don't say why they can't.
+        final before = _details[serverId];
+        await _load(serverId);
+        // It loads again by itself, and this is asked again then.
+        if (identical(before, _details[serverId])) return;
+      }
+      if (_isDisposed ||
+          _details[serverId]?.timedOutUntil != null ||
+          shelves.of(serverId)?.canEdit != false) {
+        return;
+      }
+      _shelfEditors.remove(serverId);
+      sectionWorks.drop(serverId);
+      await sectionDrafts.drop(serverId);
+    } finally {
+      _droppingTexts.remove(serverId);
+    }
+  }
+
   /// The texts for a shelf that this person began on this device.
   final SectionDrafts sectionDrafts;
+
+  /// The sections that they write now.
+  final sectionWorks = SectionWorks();
 
   /// The tasks of the channels on screen.
   late final ChannelTasks tasks = ChannelTasks(api.tasks);
@@ -2536,6 +2584,9 @@ class Session extends ChangeNotifier {
     streams.forget(serverId);
     events.forget(serverId);
     shelves.forget(serverId);
+    _shelfEditors.remove(serverId);
+    sectionWorks.drop(serverId);
+    unawaited(sectionDrafts.drop(serverId));
     _talking.hear(serverId, const {});
     _connections.hear(serverId, const {});
     reports.forget(serverId);
@@ -3805,6 +3856,7 @@ class Session extends ChangeNotifier {
     shelves
       ..removeListener(_onShelves)
       ..dispose();
+    sectionWorks.dispose();
     calls.watching.state.removeListener(_followPredictions);
     if (!_isCallElsewhere()) calls.watching.use(null);
     _isDisposed = true;

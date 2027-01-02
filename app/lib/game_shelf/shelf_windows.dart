@@ -68,6 +68,17 @@ class _AudienceWindowState extends State<AudienceWindow> {
     super.dispose();
   }
 
+  /// The addresses and passwords that everyone can read once this is open to them. In a game
+  /// those are in the sections without roles of their own.
+  Iterable<ShelfField> get _opening {
+    if (widget.section case final section?) return section.fields;
+    final game = widget.session.shelves.game(widget.game.id) ?? widget.game;
+    return [
+      for (final section in game.sections)
+        if (section.roleIds == null) ...section.fields,
+    ];
+  }
+
   Future<void> _save() async {
     final ShelfGame(:serverId, id: gameId, :name, :revision) = widget.game;
     final section = widget.section;
@@ -94,7 +105,16 @@ class _AudienceWindowState extends State<AudienceWindow> {
         audience: _audience,
         before: _before,
       );
-      if (!goesOn) return;
+      if (!goesOn || !mounted) return;
+      if (_before != null && _audience.kind == AudienceKind.everyone) {
+        final isOpened = await askToOpen(
+          context,
+          title: section?.title ?? name,
+          holding: _opening.map((field) => field.kind),
+          people: _audience.readers?.length ?? 0,
+        );
+        if (!isOpened) return;
+      }
       final roleIds = (_audience.roleIds,);
       if (section == null) {
         await api.changeGame(gameId, revision: revision, roleIds: roleIds);
@@ -198,6 +218,9 @@ class _GameWindowState extends State<GameWindow> {
   /// The game, once the server has it. A second try then only sends the picture.
   String? _added;
 
+  /// The name that the server took, when something after it went wrong.
+  String? _renamed;
+
   @override
   void dispose() {
     _name.dispose();
@@ -240,6 +263,8 @@ class _GameWindowState extends State<GameWindow> {
     final api = widget.session.api.shelf;
     final shelves = widget.session.shelves;
     final game = widget.game;
+    // Only the name can be in the way of someone else's change.
+    var isNamed = false;
     try {
       if (game == null) {
         _added ??= await api.addGame(
@@ -247,9 +272,14 @@ class _GameWindowState extends State<GameWindow> {
           name: name,
           roleIds: _audience!.roleIds,
         );
-      } else if (name != game.name) {
-        await api.changeGame(game.id, revision: game.revision, name: name);
+      } else if (name != (_renamed ?? game.name)) {
+        final revision = _renamed == null
+            ? game.revision
+            : (await api.game(game.id)).revision;
+        await api.changeGame(game.id, revision: revision, name: name);
+        _renamed = name;
       }
+      isNamed = true;
       final id = game?.id ?? _added!;
       if (_picture case final picture?) {
         await api.setPicture(id, picture);
@@ -263,11 +293,15 @@ class _GameWindowState extends State<GameWindow> {
       if (mounted) Navigator.pop(context);
       return;
     } on ApiException catch (error) {
-      _problem = error.problem == ApiProblem.conflict && game != null
+      _problem =
+          error.problem == ApiProblem.conflict && !isNamed && game != null
           ? _changedMeanwhile
           : problemText(widget.session, error);
       if (_added != null) {
         _problem = 'The game is on the shelf, but not its picture. $_problem';
+        unawaited(shelves.load(widget.serverId));
+      } else if (_renamed != null && isNamed) {
+        _problem = 'The name is saved, but not the picture. $_problem';
         unawaited(shelves.load(widget.serverId));
       }
     }

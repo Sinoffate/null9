@@ -61,8 +61,10 @@ class SectionCard extends StatelessWidget {
           icon: Icons.lock_outline,
           text: 'Who can read it',
           onPressed: () => unawaited(
-            showCallWindow<void>(
+            showShelfWindow(
               context,
+              session,
+              serverId,
               AudienceWindow.ofSection(
                 session: session,
                 game: game,
@@ -87,8 +89,10 @@ class SectionCard extends StatelessWidget {
           icon: Icons.history,
           text: 'Earlier versions',
           onPressed: () => unawaited(
-            showCallWindow<void>(
+            showShelfWindow(
               context,
+              session,
+              serverId,
               VersionsWindow(session: session, game: game, section: section),
             ),
           ),
@@ -178,6 +182,7 @@ class SectionCard extends StatelessWidget {
                                     ),
                                 ],
                               ),
+                              keepsCall: true,
                             ),
                           ),
                           child: lock,

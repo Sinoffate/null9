@@ -4,11 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
 import '../permissions/parts.dart' show askFirst;
-import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'covered_field.dart';
 import 'section_card.dart';
@@ -49,8 +49,10 @@ class GameMenu extends StatelessWidget {
             icon: Icons.edit_outlined,
             text: 'Name and picture',
             onPressed: () => unawaited(
-              showCallWindow<void>(
+              showShelfWindow(
                 context,
+                session,
+                game.serverId,
                 GameWindow(
                   session: session,
                   serverId: game.serverId,
@@ -63,8 +65,10 @@ class GameMenu extends StatelessWidget {
             icon: Icons.lock_outline,
             text: 'Who can see it',
             onPressed: () => unawaited(
-              showCallWindow<void>(
+              showShelfWindow(
                 context,
+                session,
+                game.serverId,
                 AudienceWindow.ofGame(session: session, game: game),
               ),
             ),
@@ -131,6 +135,12 @@ class _GameViewState extends State<GameView> {
 
   /// The section to look at first. Null once it was in view.
   late String? _first = widget.place.sectionId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _uncovered.isStreaming = StreamerScope.hidesDetails(context);
+  }
 
   @override
   void didUpdateWidget(GameView old) {

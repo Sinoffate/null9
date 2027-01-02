@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart' show Muted;
-import '../screens/call_places.dart';
 import '../screens/menu_parts.dart';
 import '../screens/message_tile.dart' show timeOf;
 import '../screens/parts.dart';
@@ -18,8 +17,10 @@ import 'shelves.dart';
 
 void addGame(BuildContext context, Session session, String serverId) =>
     unawaited(
-      showCallWindow<void>(
+      showShelfWindow(
         context,
+        session,
+        serverId,
         GameWindow(session: session, serverId: serverId),
       ),
     );
@@ -38,8 +39,10 @@ class ShelfMenu extends StatelessWidget {
         icon: Icons.restore_from_trash_outlined,
         text: 'Recently taken off',
         onPressed: () => unawaited(
-          showCallWindow<void>(
+          showShelfWindow(
             context,
+            session,
+            serverId,
             TakenOffWindow(session: session, serverId: serverId),
           ),
         ),

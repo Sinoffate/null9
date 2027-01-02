@@ -8,6 +8,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/file_picker.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/game_shelf/games_page.dart';
+import 'package:null9/game_shelf/section_draft.dart';
 import 'package:null9/game_shelf/section_editor.dart';
 import 'package:null9/game_shelf/shelf.dart';
 import 'package:null9/game_shelf/shelf_windows.dart';
@@ -581,7 +582,7 @@ void main() {
             body: SectionEditor(
               session: it.session,
               game: game,
-              section: game.section(mods.id),
+              sectionId: mods.id,
               isConnected: true,
               picker: _Picker([
                 file('list.txt', [1, 2, 3]),
@@ -629,6 +630,305 @@ void main() {
       }
       await tapOn(tester, button('Save'));
       expect(isShelfPicture(shelf.pictures[factorio.picture]!), isTrue);
+    });
+  });
+
+  group('the review found', () {
+    Future<void> lookAway(WidgetTester tester) async {
+      await tapOn(tester, inList('netcode'));
+      expect(find.byType(SectionEditor), findsNothing);
+      expect(find.text('Leave without saving?'), findsNothing);
+      await tapOn(tester, inList('Game shelf'));
+    }
+
+    testDesktop('that kept text has to keep who can read it', (tester) async {
+      await openGame(tester);
+      await tapOn(tester, button('Add a section'));
+      await write(tester, 'Title', 'Plans');
+      await tester.enterText(body, 'For Mako');
+      await tapOn(tester, find.text('Only these roles'));
+      await tapOn(tester, find.widgetWithText(FilterChip, 'Lead'));
+      await tapOn(tester, find.byTooltip('Back'));
+      await tapOn(tester, button('Keep my text'));
+      await tapOn(tester, button('Add a section'));
+      expect(find.text('For Mako'), findsOneWidget);
+      await tapOn(tester, button('Save'));
+      expect(factorio.sections.last.roleIds, ['lead']);
+    });
+
+    testDesktop('that a kept closed text stays closed if its role is gone', (
+      tester,
+    ) async {
+      await openGame(tester);
+      final game = it.session.shelves.game(factorio.id)!;
+      await it.session.sectionDrafts.keep(
+        game,
+        null,
+        SectionDraft(
+          title: 'Plans',
+          text: 'Secret',
+          at: DateTime.now(),
+          readers: (['gone'],),
+        ),
+      );
+      await tapOn(tester, button('Add a section'));
+      await tapOn(tester, button('Save'));
+      expect(
+        find.textContaining('Pick a role that can read this'),
+        findsOneWidget,
+      );
+      expect(factorio.sections, [join, mods]);
+    });
+
+    testDesktop('that the window has to ask before a password opens', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await tapOn(tester, find.byTooltip('More for How to join'));
+      await tapOn(tester, find.text('Who can read it'));
+      await tapOn(tester, find.text('Everyone who sees Factorio'));
+      await tapOn(tester, button('Save'));
+      expect(
+        find.text(
+          'There is an address and a password in it. 4 people will be able '
+          'to read it.',
+        ),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Cancel').last);
+      expect(join.roleIds, ['lead', 'builder']);
+      await tapOn(tester, button('Save'));
+      await tapOn(tester, button('Open it'));
+      expect(join.roleIds, isNull);
+    });
+
+    testDesktop('that the same goes for a whole game', (tester) async {
+      factorio.roleIds = ['lead'];
+      join.roleIds = null;
+      await openGame(tester);
+      await tapOn(tester, find.byTooltip('More for Factorio'));
+      await tapOn(tester, find.text('Who can see it'));
+      await tapOn(tester, find.text('Everyone on this server'));
+      await tapOn(tester, button('Save'));
+      expect(find.text('Open "Factorio" for everyone?'), findsOneWidget);
+      expect(factorio.roleIds, ['lead']);
+      await tapOn(tester, button('Open it'));
+      expect(factorio.roleIds, isNull);
+    });
+
+    testDesktop('that streamer mode has to cover each time', (tester) async {
+      await openGame(tester);
+      Future<void> stream(StreamerModeUse use) async {
+        StreamerMode.setUse(it.settings, use);
+        await tester.pumpAndSettle();
+      }
+
+      await stream(StreamerModeUse.always);
+      await tapOn(tester, button('Show anyway').last);
+      expect(find.text(password.value), findsOneWidget);
+      await stream(StreamerModeUse.never);
+      expect(find.text(password.value), findsNothing);
+      await stream(StreamerModeUse.always);
+      expect(find.text(password.value), findsNothing);
+
+      await edit(tester, 'How to join');
+      bool isCovered() =>
+          tester.widget<EditableText>(field('Password')).obscureText;
+      await tapOn(tester, button('Show anyway').last);
+      expect(isCovered(), isFalse);
+      await stream(StreamerModeUse.never);
+      await stream(StreamerModeUse.always);
+      expect(isCovered(), isTrue);
+    });
+
+    testDesktop('that a look at a channel must lose nothing', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'How to join');
+      await tester.enterText(body, 'Ask Mako first.');
+      await write(tester, 'Password', 'pine ash');
+      await tapOn(tester, find.widgetWithText(FilterChip, 'Builder'));
+      await lookAway(tester);
+      expect(find.text('Ask Mako first.'), findsOneWidget);
+      expect(it.sectionDrafts.saved, isNot(contains('pine ash')));
+      await tapOn(tester, button('Save'));
+      await tapOn(tester, button('Close it'));
+      expect(join.contents.text, 'Ask Mako first.');
+      expect(join.contents.fields.last.value, 'pine ash');
+      expect(join.roleIds, ['lead']);
+    });
+
+    testDesktop('that it goes on saving when the person looks away', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Mine');
+      shelf.hold = Completer();
+      await tapOn(tester, button('Save'));
+      await tapOn(tester, inList('netcode'));
+      shelf.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(mods.contents.text, 'Mine');
+      await tapOn(tester, inList('Game shelf'));
+      expect(find.byType(SectionEditor), findsNothing);
+      expect(find.text('Mine'), findsOneWidget);
+      expect(it.sectionDrafts.saved, isNull);
+    });
+
+    testDesktop('that what was given up does not come back', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'How to join');
+      await write(tester, 'Password', 'pine ash');
+      await lookAway(tester);
+      await tapOn(tester, find.byTooltip('Back'));
+      await tapOn(tester, button('Leave'));
+      await edit(tester, 'How to join');
+      expect(find.text('pine ash'), findsNothing);
+    });
+
+    testDesktop('that files of a deleted section stay behind', (tester) async {
+      shelf.files['list'] = const SharedFile(
+        id: 'list',
+        name: 'list.txt',
+        size: 3,
+      );
+      shelf.change(
+        mods,
+        const SectionContents(title: 'Mods', text: 'Old', fileIds: ['list']),
+        shelf.changeBy('mako', 'Mako'),
+      );
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Mine');
+      mods.isOff = true;
+      await change(tester);
+      expect(find.textContaining("Its files can't come along"), findsOneWidget);
+      expect(find.text('list.txt'), findsNothing);
+      await tapOn(tester, button('Save'));
+      expect(factorio.sections.last.contents.text, 'Mine');
+      expect(factorio.sections.last.contents.fileIds, isEmpty);
+    });
+
+    testDesktop('that windows close for someone who may not edit any more', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await tapOn(tester, find.byTooltip('More for Mods'));
+      await tapOn(tester, find.text('Who can read it'));
+      await tapOn(tester, find.text('Nobody else for now'));
+      // With a question above it.
+      await tapOn(tester, button('Save'));
+      expect(button('Close it'), findsOneWidget);
+      shelf.canEdit = false;
+      await change(tester);
+      expect(find.text('Nobody else for now'), findsNothing);
+      expect(button('Close it'), findsNothing);
+      expect(find.text('Mods'), findsOneWidget);
+    });
+
+    testDesktop('that a click beside a window must not close it', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await tapOn(tester, find.byTooltip('More for Factorio'));
+      await tapOn(tester, find.text('Name and picture'));
+      await write(tester, 'Game', 'Factorio 2');
+      await tester.tapAt(const Offset(5, 400));
+      await tester.pumpAndSettle();
+      expect(find.text('Factorio 2'), findsOneWidget);
+    });
+
+    testDesktop('that texts go with the server', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Half a thought');
+      await tester.pump(const Duration(seconds: 2));
+      expect(it.sectionDrafts.saved, isNotNull);
+      await it.session.sectionDrafts.keepOnly({'s1'});
+      expect(it.sectionDrafts.saved, isNotNull);
+      await it.session.sectionDrafts.keepOnly({'s2'});
+      expect(it.sectionDrafts.saved, isNull);
+    });
+
+    testDesktop('that a timeout must not throw texts away', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Half a thought');
+      await tester.pump(const Duration(seconds: 2));
+      shelf.canEdit = false;
+      it.api.serverList = [
+        serverWith(
+          hasShelf: true,
+          maxFileBytes: 100000000,
+          timedOutUntil: DateTime.now().add(const Duration(hours: 1)),
+        ),
+      ];
+      await change(tester);
+      expect(find.byType(SectionEditor), findsNothing);
+      expect(it.sectionDrafts.saved, contains('Half a thought'));
+      shelf.canEdit = true;
+      serve();
+      await change(tester);
+      await edit(tester, 'Mods');
+      expect(find.text('Half a thought'), findsOneWidget);
+    });
+
+    testDesktop('that an error of the server must not either', (tester) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Half a thought');
+      shelf.failure = const ApiException(ApiProblem.notReady, 'Not yet.');
+      await change(tester);
+      expect(find.text('Half a thought'), findsOneWidget);
+    });
+
+    testDesktop('that an address left open says nothing about a password', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tapOn(tester, button('Add an address'));
+      await tapOn(tester, button('Leave it open'));
+      await tapOn(tester, button('Add a password'));
+      expect(find.textContaining('You are adding a password.'), findsOneWidget);
+    });
+
+    testDesktop('that a picture can be tried again after the name', (
+      tester,
+    ) async {
+      await openGame(tester);
+      final old = factorio.revision;
+      factorio.picture = 'p';
+      await change(tester);
+      await tapOn(tester, find.byTooltip('More for Factorio'));
+      await tapOn(tester, find.text('Name and picture'));
+      await write(tester, 'Game', 'Factorio 2');
+      await tapOn(tester, button('No picture'));
+      shelf.pictureFailure = const ApiException(ApiProblem.offline, 'Gone.');
+      await tapOn(tester, button('Save'));
+      expect(
+        find.textContaining('The name is saved, but not the picture.'),
+        findsOneWidget,
+      );
+      shelf.pictureFailure = null;
+      await tapOn(tester, button('Save'));
+      expect(factorio.name, 'Factorio 2');
+      expect(factorio.picture, isNull);
+      expect(factorio.revision, old + 1);
+      expect(find.text('Name and picture'), findsNothing);
+    });
+
+    testDesktop('that it has to say when a text could not be kept', (
+      tester,
+    ) async {
+      await openGame(tester);
+      await edit(tester, 'Mods');
+      await tester.enterText(body, 'Half a thought');
+      it.sectionDrafts.isBroken = true;
+      await tapOn(tester, find.byTooltip('Back'));
+      await tapOn(tester, button('Keep my text'));
+      expect(find.textContaining('could not keep your text'), findsOneWidget);
+      expect(find.text('Half a thought'), findsOneWidget);
     });
   });
 

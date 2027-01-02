@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
-import '../api/models.dart' show SharedFile;
 import '../api/null9_api.dart';
 import '../files/attach_files.dart';
 import '../files/file_list.dart' show sizeText;
 import '../files/file_picker.dart';
-import '../files/outgoing_file.dart';
 import '../permissions/names.dart' show peopleText;
 import '../permissions/parts.dart' show Muted, problemText;
 import '../screens/call_places.dart';
@@ -20,31 +17,12 @@ import '../theme/palette.dart';
 import 'audience.dart';
 import 'covered_field.dart';
 import 'section_draft.dart';
+import 'section_work.dart';
 import 'shelf.dart';
 import 'shelf_parts.dart';
 import 'shelf_words.dart';
 import 'shelves.dart';
 import 'text_tools.dart';
-
-/// An address or a password while someone writes it.
-class _Field {
-  _Field(this.kind, String value) : text = TextEditingController(text: value);
-
-  final ShelfFieldKind kind;
-  final TextEditingController text;
-  final focus = FocusNode();
-
-  /// Whether it shows although streamer mode is on.
-  bool isShownAnyway = false;
-
-  void dispose() {
-    text.dispose();
-    focus.dispose();
-  }
-}
-
-/// A file of the section: one that it has, or one from this device.
-typedef _File = ({SharedFile? here, OutgoingFile? added});
 
 enum _Conflict { look, theirs, mine }
 
@@ -54,7 +32,7 @@ class SectionEditor extends StatefulWidget {
     super.key,
     required this.session,
     required this.game,
-    required this.section,
+    required this.sectionId,
     required this.isConnected,
     this.picker = const SystemFilePicker(),
   });
@@ -62,8 +40,8 @@ class SectionEditor extends StatefulWidget {
   final Session session;
   final ShelfGame game;
 
-  /// Null for a new one.
-  final ShelfSection? section;
+  /// Null for a new one. Someone may have deleted it meanwhile.
+  final String? sectionId;
   final bool isConnected;
   final FilePicker picker;
 
@@ -76,134 +54,89 @@ class SectionEditorState extends State<SectionEditor> {
   late final String _serverId = widget.game.serverId;
   late final SectionDrafts _drafts = _session.sectionDrafts;
   late final Shelves _shelves = _session.shelves;
-
-  /// What the text builds on. Null for a new section.
-  ShelfSection? _base;
-
-  /// Of the section at the start. It can be deleted meanwhile.
-  String? _sectionId;
-
-  /// Differs from that of [_base] if the text was kept from before someone else's change.
-  String? _revision;
-
-  late final _title = TextEditingController(text: _base?.title);
-  late final _text = TextEditingController(text: _base?.text);
+  late final SectionWork _work;
   final _textFocus = FocusNode();
-  late final List<_Field> _fields = [
-    for (final field in _base?.fields ?? const <ShelfField>[])
-      _Field(field.kind, field.value),
-  ];
-  late List<_File> _files = [
-    for (final file in _base?.files ?? const <SharedFile>[])
-      if (!file.isGone) (here: file, added: null),
-  ];
-  late final Audience _audience = Audience(
-    _session,
-    _serverId,
-    _base?.roleIds,
-    game: widget.game,
-  );
-
-  /// Whether the person said that everyone may read a new address or password.
-  bool _isLeftOpen = false;
-  DateTime? _foundFrom;
   Timer? _keeping;
-  bool _isSaving = false;
-  bool _isDone = false;
-  String? _problem;
-
-  /// Saving did not reach the server.
-  bool _isUnsent = false;
-  bool _isKept = false;
-  List<String> _fileProblems = const [];
+  bool? _isStreaming;
 
   @override
   void initState() {
     super.initState();
-    _base = widget.section;
-    _sectionId = _base?.id;
-    _revision = _base?.revision;
+    final works = _session.sectionWorks;
+    final isBegun = works.has(widget.game, widget.sectionId);
+    _work = works.enter(_session, widget.game, widget.sectionId)
+      ..addListener(_rebuild);
     _shelves.mayLeave = _mayLeave;
-    unawaited(_findDraft());
+    if (!isBegun) unawaited(_findDraft());
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isStreaming = StreamerScope.hidesDetails(context);
+    if (isStreaming == _isStreaming) return;
+    _isStreaming = isStreaming;
+    for (final field in _work.fields) {
+      field.isShownAnyway = false;
+    }
+  }
+
+  void _rebuild() => setState(() {});
 
   @override
   void dispose() {
     if (_shelves.mayLeave == _mayLeave) _shelves.mayLeave = null;
-    if (_keeping?.isActive ?? false) {
-      _keeping!.cancel();
-      unawaited(_keep());
-    }
-    for (final file in _files) {
-      if (!_isDone) _giveBack(file.added);
-    }
-    _title.dispose();
-    _text.dispose();
+    if (_keeping?.isActive ?? false) unawaited(_keep());
     _textFocus.dispose();
-    for (final field in _fields) {
-      field.dispose();
-    }
-    _audience.dispose();
+    _work.removeListener(_rebuild);
+    _session.sectionWorks.leave(_work);
     super.dispose();
   }
 
   Future<void> _findDraft() async {
-    final draft = await _drafts.find(widget.game, _sectionId);
+    final draft = await _drafts.find(widget.game, _work.sectionId);
     // Someone may have typed already.
-    if (draft == null || !mounted || _hasChanged) return;
-    setState(() {
-      _title.text = draft.title;
-      _text.text = draft.text;
+    if (draft == null || !mounted || _work.hasChanged) return;
+    _work.update(() {
+      _work.title.text = draft.title;
+      _work.text.text = draft.text;
       // A new revision then shows when they save.
-      _revision = draft.revision ?? _revision;
-      _foundFrom = draft.at;
+      _work.revision = draft.revision ?? _work.revision;
+      _work.foundFrom = draft.at;
+      if (draft.readers case (final roleIds,)) _work.audience.restore(roleIds);
     });
   }
 
-  List<ShelfField> get _values => [
-    for (final field in _fields)
-      if (field.text.text.trim().isNotEmpty)
-        ShelfField(field.kind, field.text.text.trim()),
-  ];
-
-  bool get _hasText =>
-      _title.text != (_base?.title ?? '') || _text.text != (_base?.text ?? '');
-
-  bool get _hasChanged =>
-      _hasText ||
-      !listEquals(_values, _base?.fields ?? const []) ||
-      !listEquals(
-        [for (final file in _files) file.here?.id],
-        [
-          for (final file in _base?.files ?? const <SharedFile>[])
-            if (!file.isGone) file.id,
-        ],
-      ) ||
-      _audience.isPicked;
-
   void _changed() {
-    setState(() {
-      _problem = null;
-      _isUnsent = false;
+    _work.update(() {
+      _work.problem = null;
+      _work.isUnsent = false;
     });
     _keeping?.cancel();
     _keeping = Timer(const Duration(seconds: 1), () => unawaited(_keep()));
   }
 
-  /// Keeps the text on this device. Addresses, passwords and files never go with it.
+  /// Keeps the text on this device, and who the person chose for it. Addresses, passwords and
+  /// files never go with it. Answers whether it is there.
   Future<bool> _keep() async {
     _keeping?.cancel();
-    // Whoever may not change the shelf any more keeps nothing of it.
-    if (_isDone || !(_shelves.of(_serverId)?.canEdit ?? false)) return false;
+    if (_work.isDone) return false;
+    final audience = _work.audience;
     return _drafts.keep(
       widget.game,
-      _sectionId,
-      _hasText
+      _work.sectionId,
+      _work.hasText
           ? SectionDraft(
-              title: _title.text,
-              text: _text.text,
-              revision: _revision,
+              title: _work.title.text,
+              text: _work.text.text,
+              revision: _work.revision,
               at: DateTime.now(),
+              // A new one can be closed without a choice, for what was added to it.
+              readers:
+                  audience.isPicked ||
+                      _work.base == null && audience.roleIds != null
+                  ? (audience.roleIds,)
+                  : null,
             )
           : null,
     );
@@ -211,18 +144,20 @@ class SectionEditorState extends State<SectionEditor> {
 
   Future<void> _forget() {
     _keeping?.cancel();
-    return _drafts.keep(widget.game, _sectionId, null);
+    return _drafts.keep(widget.game, _work.sectionId, null);
   }
 
   Future<bool> _mayLeave() async {
-    if (_isSaving) return false;
-    if (!_hasChanged) {
+    if (_work.isSaving) return false;
+    if (!_work.hasChanged) {
       unawaited(_forget());
       return true;
     }
     final hasMore =
-        _values.any((field) => !(_base?.fields.contains(field) ?? false)) ||
-        _files.any((file) => file.added != null);
+        _work.values.any(
+          (field) => !(_work.base?.fields.contains(field) ?? false),
+        ) ||
+        _work.files.any((file) => file.added != null);
     final keeps = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -231,10 +166,10 @@ class SectionEditorState extends State<SectionEditor> {
           width: 420,
           child: Text(
             [
-              if (_hasText)
+              if (_work.hasText)
                 'Your text can wait on this device until you come back.',
-              if (hasMore || !_hasText)
-                _hasText
+              if (hasMore || !_work.hasText)
+                _work.hasText
                     ? 'Addresses, passwords and files that you added are not '
                           'kept.'
                     : 'What you changed here is not kept.',
@@ -247,40 +182,43 @@ class SectionEditorState extends State<SectionEditor> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Keep writing'),
           ),
-          if (_hasText)
+          if (_work.hasText)
             OutlinedButton(
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Throw it away'),
             ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, _hasText),
-            child: Text(_hasText ? 'Keep my text' : 'Leave'),
+            onPressed: () => Navigator.pop(context, _work.hasText),
+            child: Text(_work.hasText ? 'Keep my text' : 'Leave'),
           ),
         ],
       ),
     );
     if (keeps == null || !mounted) return false;
     if (keeps) {
-      await _keep();
+      if (!await _keep()) {
+        _sayNotKept();
+        return false;
+      }
     } else {
       await _forget();
     }
-    _isDone = true;
+    _session.sectionWorks.end(_work);
     return true;
   }
 
+  void _sayNotKept() => _work.update(
+    () => _work.problem =
+        'This device could not keep your text. Save it, or throw it away.',
+  );
+
   void _close() {
-    if (_shelves.openOn(_serverId)?.isWriting ?? false) {
+    // The person may be somewhere else by now.
+    if (_shelves.openOn(_serverId)
+        case ShelfPlace(:final gameId, :final sectionId, isWriting: true)
+        when gameId == widget.game.id && sectionId == widget.sectionId) {
       _shelves.open(_serverId, ShelfPlace(widget.game.id));
     }
-  }
-
-  /// The server drops it after a day if this fails.
-  void _giveBack(OutgoingFile? file) {
-    final id = file?.id;
-    if (id == null) return;
-    file!.id = null;
-    unawaited(_session.api.cancelFile(id).onError<ApiException>((_, _) {}));
   }
 
   Future<void> _addFiles() async {
@@ -288,28 +226,30 @@ class SectionEditorState extends State<SectionEditor> {
       context,
       widget.picker,
       maxFileBytes: _session.server!.maxFileBytes!,
-      noRoom: () => _files.length < mostShelfFiles
+      noRoom: () => _work.files.length < mostShelfFiles
           ? null
           : 'A section can hold $mostShelfFiles files.',
       add: (file) {
-        if (mounted) setState(() => _files.add((here: null, added: file)));
+        if (_work.isDone) return;
+        _work.update(() => _work.files.add((here: null, added: file)));
       },
     );
-    if (mounted) setState(() => _fileProblems = problems);
+    _work.update(() => _work.fileProblems = problems);
   }
 
   Future<void> _addField(ShelfFieldKind kind) async {
-    if (_audience.kind == AudienceKind.everyone && !_isLeftOpen) {
-      if (_base == null && !_audience.isPicked) {
+    if (_work.audience.kind == AudienceKind.everyone &&
+        !_work.leftOpen.contains(kind)) {
+      if (_work.base == null && !_work.audience.isPicked) {
         // Nobody chose yet, so it starts closed.
-        _audience.reset(const []);
+        _work.audience.reset(const []);
       } else if (!await _askAboutOpen([kind])) {
         return;
       }
     }
     if (!mounted) return;
-    final field = _Field(kind, '');
-    setState(() => _fields.add(field));
+    final field = WorkField(kind, '');
+    _work.update(() => _work.fields.add(field));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) field.focus.requestFocus();
     });
@@ -320,92 +260,96 @@ class SectionEditorState extends State<SectionEditor> {
     final staysOpen = await askAboutOpen(
       context,
       adding: adding,
-      people: _audience.everyone,
+      people: _work.audience.everyone,
     );
     if (staysOpen == null || !mounted) return false;
     if (staysOpen) {
-      _isLeftOpen = true;
+      _work.leftOpen.addAll(adding);
     } else {
-      _audience.pick(AudienceKind.nobody);
+      _work.audience.pick(AudienceKind.nobody);
     }
     return true;
   }
 
   Future<void> save() async {
-    if (_isSaving) return;
-    if (_title.text.trim().isEmpty) {
-      setState(() => _problem = 'Give the section a title first.');
+    if (_work.isSaving) return;
+    if (_work.title.text.trim().isEmpty) {
+      _work.update(() => _work.problem = 'Give the section a title first.');
       return;
     }
-    if (!_audience.isComplete) {
-      setState(
-        () => _problem =
+    if (!_work.audience.isComplete) {
+      _work.update(
+        () => _work.problem =
             'Pick a role that can read this, or "Nobody else for now".',
       );
       return;
     }
-    setState(() {
-      _isSaving = true;
-      _problem = null;
-      _isUnsent = false;
+    _work.update(() {
+      _work.isSaving = true;
+      _work.problem = null;
+      _work.isUnsent = false;
     });
     try {
       while (await _trySave()) {}
     } on ApiException catch (error) {
-      if (!mounted) return;
       if (error.isPassing) {
         final isKept = await _keep();
-        if (!mounted) return;
-        _isUnsent = true;
-        _isKept = isKept && _hasText;
+        _work.isUnsent = true;
+        _work.isKept = isKept && _work.hasText;
       } else {
-        _problem = problemText(_session, error);
+        _work.problem = problemText(_session, error);
       }
     } on FileSystemException {
-      _problem = 'A file could not be read. Is it still there?';
+      _work.problem = 'A file could not be read. Is it still there?';
     }
-    if (mounted) setState(() => _isSaving = false);
+    _work.update(() => _work.isSaving = false);
+    // Nobody looks at it any more, and nothing is left to save.
+    if (!mounted && !_work.isDone && !_work.hasChanged) {
+      _session.sectionWorks.end(_work);
+    }
   }
 
   /// Answers whether to try it again, now that the person decided something.
   Future<bool> _trySave() async {
     final api = _session.api.shelf;
-    final wasCounted = _audience.readers != null;
-    final isSame = await _audience.count();
-    if (!mounted) return false;
-    if (_audience.problem case final problem?) throw problem;
+    final wasCounted = _work.audience.readers != null;
+    final isSame = await _work.audience.count();
+    if (_work.isDone) return false;
+    if (_work.audience.problem case final problem?) throw problem;
     if (wasCounted && !isSame) {
-      _problem =
-          '${peopleText(_audience.readers?.length ?? 0)} can read this now. '
+      _work.problem =
+          '${peopleText(_work.audience.readers?.length ?? 0)} can read this now. '
           'The number just changed. Look at it, then save again.';
       return false;
     }
-    final fields = _values;
-    final base = _base;
+    final fields = _work.values;
+    final base = _work.base;
     final fresh = fields.where(
       (field) => !(base?.fields.contains(field) ?? false),
     );
     final opens = base == null || base.roleIds != null;
-    if (_audience.kind == AudienceKind.everyone &&
-        !_isLeftOpen &&
-        (fresh.isNotEmpty || opens && fields.isNotEmpty)) {
-      return _askAboutOpen((opens ? fields : fresh).map((field) => field.kind));
-    }
+    final unasked = {
+      if (_work.audience.kind == AudienceKind.everyone)
+        for (final field in opens ? fields : fresh) field.kind,
+    }.difference(_work.leftOpen);
+    // Without the page there is nobody to ask. It waits for them as it is.
+    if (!mounted) return false;
+    if (unasked.isNotEmpty) return _askAboutOpen(unasked);
     if (base != null &&
         !await askToClose(
           context,
           _session,
           title: base.title,
-          audience: _audience,
+          audience: _work.audience,
           before: base.roleIds,
         )) {
       return false;
     }
     final fileIds = await _upload();
-    if (!mounted) return false;
+    if (_work.isDone) return false;
     final contents = SectionContents(
-      title: _title.text.trim(),
-      text: _text.text.trimRight(),
+      title: _work.title.text.trim(),
+      text: _work.text.text.trimRight(),
       fields: fields,
       fileIds: fileIds,
     );
@@ -414,36 +358,37 @@ class SectionEditorState extends State<SectionEditor> {
         await api.addSection(
           widget.game.id,
           contents,
-          roleIds: _audience.roleIds,
+          roleIds: _work.audience.roleIds,
         );
       } else {
         await api.changeSection(
           base.id,
-          revision: _revision!,
+          revision: _work.revision!,
           contents: contents,
-          roleIds: (_audience.roleIds,),
+          roleIds: (_work.audience.roleIds,),
         );
       }
     } on ApiException catch (error) {
       if (error.problem != ApiProblem.conflict || base == null) rethrow;
       return _settle(base.id, error);
     }
-    _isDone = true;
+    _session.sectionWorks.end(_work, isSaved: true);
     await _forget();
     await _shelves.load(_serverId);
-    if (mounted) _close();
+    _close();
     return false;
   }
 
   Future<List<String>> _upload() async {
     final ids = <String>[];
-    for (final (:here, :added) in [..._files]) {
+    for (final (:here, :added) in [..._work.files]) {
       if (here != null) {
-        ids.add(here.id);
+        // Files of a section that was deleted can't go into another one.
+        if (!_isGone) ids.add(here.id);
         continue;
       }
       if (added!.id == null || !added.isUploaded) {
-        _giveBack(added);
+        _work.giveBack(added);
         final id = added.id = await _session.api.shelf.announceFile(
           _serverId,
           name: added.name,
@@ -471,7 +416,7 @@ class SectionEditorState extends State<SectionEditor> {
     if (!mounted) return false;
     final theirs = game.section(sectionId);
     // Something else was in the way, such as too many versions.
-    if (theirs == null || theirs.revision == _revision) throw error;
+    if (theirs == null || theirs.revision == _work.revision) throw error;
     final author = shelfAuthor(_session, theirs.change);
     while (mounted) {
       final chosen = await _askWhich(author);
@@ -480,25 +425,30 @@ class SectionEditorState extends State<SectionEditor> {
         case null:
           return false;
         case _Conflict.look:
-          await showCallWindow<void>(
+          await showShelfWindow(
             context,
+            _session,
+            _serverId,
             _Theirs(session: _session, section: theirs),
           );
           if (!mounted) return false;
         case _Conflict.theirs:
           // What they wrote waits here, and comes back the next time that they edit it.
-          await _keep();
-          _isDone = true;
+          if (_work.hasText && !await _keep()) {
+            _sayNotKept();
+            return false;
+          }
+          _session.sectionWorks.end(_work);
           await _shelves.load(_serverId);
           if (mounted) _close();
           return false;
         case _Conflict.mine:
-          _base = theirs;
-          _revision = theirs.revision;
+          _work.base = theirs;
+          _work.revision = theirs.revision;
           // Who can read it is theirs, unless the person chose that here.
-          if (!_audience.isPicked) {
-            _audience.reset(theirs.roleIds);
-            await _audience.count();
+          if (!_work.audience.isPicked) {
+            _work.audience.reset(theirs.roleIds);
+            await _work.audience.count();
             if (!mounted) return false;
           }
           return true;
@@ -509,15 +459,15 @@ class SectionEditorState extends State<SectionEditor> {
 
   /// Whether someone deleted the section meanwhile.
   bool get _isGone {
-    final id = _sectionId;
+    final id = _work.sectionId;
     final game = _shelves.game(widget.game.id);
     return id != null && game != null && game.section(id) == null;
   }
 
   bool get _hasPassword =>
-      _fields.any((field) => field.kind == ShelfFieldKind.password);
+      _work.fields.any((field) => field.kind == ShelfFieldKind.password);
 
-  Widget _fieldRow(_Field field) {
+  Widget _fieldRow(WorkField field) {
     final isHidden =
         StreamerScope.hidesDetails(context) && !field.isShownAnyway;
     return Row(
@@ -531,12 +481,13 @@ class SectionEditorState extends State<SectionEditor> {
             focusNode: field.focus,
             isCode: true,
             isSecret: isHidden,
-            isEnabled: !_isSaving,
+            isEnabled: !_work.isSaving,
             longest: longestShelfField,
             onChanged: (_) => _changed(),
             button: isHidden
                 ? TextButton(
-                    onPressed: () => setState(() => field.isShownAnyway = true),
+                    onPressed: () =>
+                        _work.update(() => field.isShownAnyway = true),
                     child: const Text('Show anyway'),
                   )
                 : null,
@@ -544,10 +495,10 @@ class SectionEditorState extends State<SectionEditor> {
         ),
         IconButton(
           tooltip: 'Take out this ${field.kind.title.toLowerCase()}',
-          onPressed: _isSaving
+          onPressed: _work.isSaving
               ? null
               : () {
-                  _fields.remove(field);
+                  _work.fields.remove(field);
                   _changed();
                   WidgetsBinding.instance.addPostFrameCallback(
                     (_) => field.dispose(),
@@ -559,7 +510,7 @@ class SectionEditorState extends State<SectionEditor> {
     );
   }
 
-  Widget _fileRow(_File file) {
+  Widget _fileRow(WorkFile file) {
     final name = file.here?.name ?? file.added!.pickedName;
     final size = file.here?.size ?? file.added!.size;
     return Row(
@@ -572,11 +523,13 @@ class SectionEditorState extends State<SectionEditor> {
         Muted(sizeText(size)),
         IconButton(
           tooltip: 'Take out $name',
-          onPressed: _isSaving
+          onPressed: _work.isSaving
               ? null
               : () {
-                  _giveBack(file.added);
-                  setState(() => _files = [..._files]..remove(file));
+                  _work.giveBack(file.added);
+                  _work.update(
+                    () => _work.files = [..._work.files]..remove(file),
+                  );
                 },
           icon: const Icon(Icons.delete_outline),
         ),
@@ -585,18 +538,19 @@ class SectionEditorState extends State<SectionEditor> {
   }
 
   List<Widget> _form() => [
-    if (_foundFrom case final at?)
+    if (_work.foundFrom case final at?)
       Note(
         icon: Icons.history,
         title: 'Your text from ${shelfTimeWithin(context, at)} is back.',
         text: 'It was not saved. Addresses, passwords and files are not in it.',
         action: OutlinedButton(
           onPressed: () {
-            setState(() {
-              _title.text = _base?.title ?? '';
-              _text.text = _base?.text ?? '';
-              _revision = _base?.revision;
-              _foundFrom = null;
+            _work.update(() {
+              _work.title.text = _work.base?.title ?? '';
+              _work.text.text = _work.base?.text ?? '';
+              _work.revision = _work.base?.revision;
+              _work.foundFrom = null;
+              _work.audience.reset(_work.base?.roleIds);
             });
             unawaited(_forget());
           },
@@ -604,59 +558,65 @@ class SectionEditorState extends State<SectionEditor> {
         ),
       ),
     if (_isGone)
-      const Note(
+      Note(
         icon: Icons.info_outline,
         title: 'This section was deleted meanwhile.',
-        text: 'Saving puts your text into a new one.',
+        text: _work.files.any((file) => file.here != null)
+            ? "Saving puts your text into a new one. Its files can't come "
+                  'along, so add them again.'
+            : 'Saving puts your text into a new one.',
       ),
     LabelledField(
       label: 'Title',
-      controller: _title,
-      isEnabled: !_isSaving,
-      autofocus: _base == null,
+      controller: _work.title,
+      isEnabled: !_work.isSaving,
+      autofocus: _work.base == null,
       longest: longestShelfTitle,
       onChanged: (_) => _changed(),
     ),
     ShelfTextField(
-      controller: _text,
+      controller: _work.text,
       focus: _textFocus,
       onChanged: _changed,
-      onFiles: _isSaving || _session.server?.maxFileBytes == null
+      onFiles: _work.isSaving || _session.server?.maxFileBytes == null
           ? null
           : () => unawaited(_addFiles()),
     ),
-    for (final file in _files) _fileRow(file),
-    for (final problem in _fileProblems)
+    for (final file in _work.files)
+      if (file.here == null || !_isGone) _fileRow(file),
+    for (final problem in _work.fileProblems)
       Note(
         text: problem,
         action: IconButton(
           tooltip: 'Close',
-          onPressed: () => setState(
-            () => _fileProblems = [..._fileProblems]..remove(problem),
+          onPressed: () => _work.update(
+            () => _work.fileProblems = [..._work.fileProblems]..remove(problem),
           ),
           icon: const Icon(Icons.close),
         ),
       ),
-    for (final field in _fields)
+    for (final field in _work.fields)
       KeyedSubtree(key: ObjectKey(field), child: _fieldRow(field)),
-    if (_fields.length < mostShelfFields)
+    if (_work.fields.length < mostShelfFields)
       Wrap(
         spacing: 10,
         runSpacing: 10,
         children: [
           for (final kind in ShelfFieldKind.values)
             OutlinedButton.icon(
-              onPressed: _isSaving ? null : () => unawaited(_addField(kind)),
+              onPressed: _work.isSaving
+                  ? null
+                  : () => unawaited(_addField(kind)),
               icon: const Icon(Icons.add, size: 20),
               label: Text('Add ${kind.words}'),
             ),
         ],
       ),
-    if (_problem case final problem?) Problem(problem),
-    if (_isUnsent)
+    if (_work.problem case final problem?) Problem(problem),
+    if (_work.isUnsent)
       Note(
         title: 'Not saved yet.',
-        text: _isKept
+        text: _work.isKept
             ? "Null9 can't reach the server. Your text is kept on this device."
             : "Null9 can't reach the server. Leave this page open until it "
                   'works.',
@@ -669,26 +629,30 @@ class SectionEditorState extends State<SectionEditor> {
 
   List<Widget> _buttons() => [
     OutlinedButton(
-      onPressed: _isSaving ? null : () => unawaited(_shelves.back(_serverId)),
+      onPressed: _work.isSaving
+          ? null
+          : () => unawaited(_shelves.back(_serverId)),
       child: const Text('Cancel'),
     ),
     FilledButton(
-      onPressed: _isSaving || !widget.isConnected
+      onPressed: _work.isSaving || !widget.isConnected
           ? null
           : () => unawaited(save()),
-      child: Text(_isSaving ? 'Saving…' : 'Save'),
+      child: Text(_work.isSaving ? 'Saving…' : 'Save'),
     ),
   ];
 
   /// What a phone shows above the buttons. It stays there while someone types.
   Widget _readersLine() => ListenableBuilder(
-    listenable: _audience,
+    listenable: _work.audience,
     builder: (context, _) {
       final palette = context.palette;
       return InkWell(
         onTap: () => unawaited(
-          showCallWindow<void>(
+          showShelfWindow(
             context,
+            _session,
+            _serverId,
             CallWindow(
               title: 'Who can read this',
               actions: [
@@ -700,7 +664,7 @@ class SectionEditorState extends State<SectionEditor> {
               children: [
                 AudiencePicker(
                   session: _session,
-                  audience: _audience,
+                  audience: _work.audience,
                   hasPassword: _hasPassword,
                 ),
               ],
@@ -716,7 +680,7 @@ class SectionEditorState extends State<SectionEditor> {
                 spacing: 12,
                 children: [
                   Icon(
-                    _audience.kind == AudienceKind.everyone
+                    _work.audience.kind == AudienceKind.everyone
                         ? Icons.people_outline
                         : Icons.lock_outline,
                   ),
@@ -725,8 +689,8 @@ class SectionEditorState extends State<SectionEditor> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          switch (_audience.readers) {
-                            final readers? when _audience.isComplete =>
+                          switch (_work.audience.readers) {
+                            final readers? when _work.audience.isComplete =>
                               '${peopleText(readers.length)} can read this',
                             _ => 'Who can read this',
                           },
@@ -736,7 +700,7 @@ class SectionEditorState extends State<SectionEditor> {
                           ),
                         ),
                         Text(
-                          audienceText(_session, _audience),
+                          audienceText(_session, _work.audience),
                           style: TextStyle(fontSize: 14, color: palette.muted),
                         ),
                       ],
@@ -831,7 +795,7 @@ class SectionEditorState extends State<SectionEditor> {
                       ),
                       AudiencePicker(
                         session: _session,
-                        audience: _audience,
+                        audience: _work.audience,
                         hasPassword: _hasPassword,
                       ),
                     ],
@@ -900,6 +864,12 @@ class _Theirs extends StatefulWidget {
 
 class _TheirsState extends State<_Theirs> {
   final _uncovered = Uncovered();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _uncovered.isStreaming = StreamerScope.hidesDetails(context);
+  }
 
   @override
   void dispose() {

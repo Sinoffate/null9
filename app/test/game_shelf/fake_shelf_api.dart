@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
@@ -48,6 +49,12 @@ class FakeShelfApi implements ShelfApi {
   final Map<String, SharedFile> files = {};
   ApiException? failure;
 
+  /// Only for pictures of games.
+  ApiException? pictureFailure;
+
+  /// Holds back a change to a section until it completes.
+  Completer<void>? hold;
+
   /// Runs before a change is taken, such as someone else who is faster.
   void Function()? beforeChange;
   int _ids = 0;
@@ -89,6 +96,7 @@ class FakeShelfApi implements ShelfApi {
       roleIds,
       change ?? changeBy('mako', 'Mako'),
     );
+    _take(fileIds, section);
     game.sections.add(section);
     return section;
   }
@@ -235,6 +243,7 @@ class FakeShelfApi implements ShelfApi {
   @override
   Future<void> setPicture(String gameId, Uint8List png) async {
     _check('set picture of $gameId', isChange: true);
+    if (pictureFailure case final failure?) throw failure;
     final id = 'p${++_ids}';
     pictures[id] = png;
     _game(gameId).picture = id;
@@ -243,6 +252,7 @@ class FakeShelfApi implements ShelfApi {
   @override
   Future<void> removePicture(String gameId) async {
     _check('remove picture of $gameId', isChange: true);
+    if (pictureFailure case final failure?) throw failure;
     _game(gameId).picture = null;
   }
 
@@ -270,18 +280,23 @@ class FakeShelfApi implements ShelfApi {
       contents.title,
       text: contents.text,
       fields: contents.fields,
-      fileIds: _take(contents.fileIds),
+      fileIds: contents.fileIds,
       roleIds: roleIds,
       change: changeBy('ann', 'Ann'),
     );
     return _full(section);
   }
 
-  List<String> _take(List<String> ids) {
+  /// Which section has each file. None can go into another one.
+  final Map<String, FakeSection> _homes = {};
+
+  void _take(List<String> ids, FakeSection section) {
     for (final id in ids) {
       if (!files.containsKey(id)) files[id] = _server.announced.remove(id)!;
+      if (!identical(_homes.putIfAbsent(id, () => section), section)) {
+        throw const ApiException(ApiProblem.refused, 'It belongs elsewhere.');
+      }
     }
-    return ids;
   }
 
   @override
@@ -292,6 +307,7 @@ class FakeShelfApi implements ShelfApi {
     (List<String>?,)? roleIds,
   }) async {
     _check('change section $sectionId', isChange: true);
+    await hold?.future;
     beforeChange?.call();
     final section = _section(sectionId);
     _isNew(section.revision, revision);
@@ -312,7 +328,7 @@ class FakeShelfApi implements ShelfApi {
       ..contents = contents
       ..change = change
       ..revision += 1;
-    _take(contents.fileIds);
+    _take(contents.fileIds, section);
   }
 
   @override

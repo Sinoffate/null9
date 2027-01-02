@@ -235,6 +235,8 @@ first.
 - `lib/game_shelf/` has the [game shelf](../docs/server-api.md#game-shelf). `Shelves` keeps what this person can see, and
   drops at once what they can't see any more. Nothing there may hint at the rest. `SectionDrafts` keeps
   a text that was not saved, without addresses and passwords. Show one of those only with `CoveredField`.
+  `SectionWorks` holds the sections that someone writes now, in memory. Open a window for editors with
+  `showShelfWindow`, so that it closes when they may not edit any more.
 - `lib/screens/` has the screens. To add a page to the settings, add it to its
   heading in `settingsHeadings` in `settings_view.dart`. Which heading that is, and what may
   stand above the channels, is in [where things go](../docs/design/where-things-go.md).

@@ -17,7 +17,9 @@ The game shelf is built in the app, behind the switch for what comes after 0.5.0
 - **One button** adds pictures and files.
 - **"Save" and "Cancel"** stand below the text on a computer.
 - **If the number of readers changes** just before "Save", the app shows the new one and waits for another press.
-- **A section that someone deleted meanwhile** can be saved as a new one.
+- **A section that someone deleted meanwhile** can be saved as a new one, without the files that it had.
+- **Going somewhere else** while writing, such as to a channel, asks nothing and loses nothing. All of it waits in memory
+  until the person comes back. Only "Back" and "Cancel" ask.
 
 The rules from [main screens](main-screens.md) and
 [messages and cameras](social-screens.md) hold here too.

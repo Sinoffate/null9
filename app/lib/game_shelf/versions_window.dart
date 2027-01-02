@@ -7,6 +7,7 @@ import '../permissions/parts.dart' show Loaded, Muted, problemText;
 import '../screens/call_places.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'audience.dart';
 import 'covered_field.dart';
@@ -38,6 +39,12 @@ class _VersionsWindowState extends State<VersionsWindow> {
   SectionVersion? _open;
   bool _isBusy = false;
   String? _problem;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _uncovered.isStreaming = StreamerScope.hidesDetails(context);
+  }
 
   @override
   void dispose() {

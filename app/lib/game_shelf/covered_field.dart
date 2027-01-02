@@ -9,14 +9,21 @@ import 'shelf.dart';
 /// Which addresses and passwords someone uncovered. It lasts as long as the page that they
 /// are on.
 class Uncovered extends ChangeNotifier {
-  final _all = <(String, ShelfField, bool)>{};
+  final _all = <(String, ShelfField)>{};
+  bool _isStreaming = false;
 
-  /// Whether [field] shows. What was uncovered before streamer mode came on is covered again.
-  bool has(String place, ShelfField field, {required bool inStreamerMode}) =>
-      _all.contains((place, field, inStreamerMode));
+  /// Whether streamer mode hides them. Each time that this changes, all of them are covered
+  /// again. The page that shows them sets it before they are drawn.
+  set isStreaming(bool isStreaming) {
+    if (isStreaming == _isStreaming) return;
+    _isStreaming = isStreaming;
+    _all.clear();
+  }
 
-  void add(String place, ShelfField field, {required bool inStreamerMode}) {
-    _all.add((place, field, inStreamerMode));
+  bool has(String place, ShelfField field) => _all.contains((place, field));
+
+  void add(String place, ShelfField field) {
+    _all.add((place, field));
     notifyListeners();
   }
 }
@@ -54,7 +61,7 @@ class CoveredField extends StatelessWidget {
     builder: (context, _) {
       final palette = context.palette;
       final isHidden = StreamerScope.hidesDetails(context);
-      final isShown = uncovered.has(place, field, inStreamerMode: isHidden);
+      final isShown = uncovered.has(place, field);
       final name = field.kind.title;
       const lower = TextStyle(fontSize: 16);
       final words = Row(
@@ -89,8 +96,7 @@ class CoveredField extends StatelessWidget {
         children: [
           if (!isShown)
             OutlinedButton.icon(
-              onPressed: () =>
-                  uncovered.add(place, field, inStreamerMode: isHidden),
+              onPressed: () => uncovered.add(place, field),
               icon: const Icon(Icons.visibility_outlined, size: 20),
               label: Text(isHidden ? 'Show anyway' : 'Show'),
             ),

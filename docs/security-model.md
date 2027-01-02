@@ -263,11 +263,15 @@ A group can keep the addresses and passwords of its game servers here, for some 
   backups. So it is a place for the password of a game server, not for one that protects more.
 - Someone who could read a password may have kept it. After taking a role away, change it.
 - The app covers addresses and passwords until the person asks for one, and covers them again when they leave the page
-  or streamer mode comes on. What it copies stays out of the clipboard history of Windows and the preview of Android.
-- A text that someone did not save stays in the system's key store on their device, never with an address, a
-  password or a file. Signing out erases it, and so does losing the permission, once the app hears of it. An
-  address that someone types into the text itself is kept with it.
-- Before an address or a password goes into a section that everyone can read, the app asks. It shows how many
+  or streamer mode comes on, each time. What it copies stays out of the clipboard history of Windows and the preview of Android.
+- A text that someone did not save stays in the system's key store on their device, with the roles chosen for it, but
+  never with an address, a password or a file. Signing out erases it, and so does leaving the server or losing the
+  permission, once the app hears of it. A timeout does not, because the permission comes back. An address that someone
+  types into the text itself is kept with it.
+- While the app runs, a section that someone writes stays in memory with its addresses and passwords, so that a look at
+  a channel loses nothing. Saving it, giving it up, and all that erases the text also end that.
+- Before an address or a password goes into a section that everyone can read, or a section or game with one opens to
+  everyone, the app asks. It shows how many
   people can read a section, as the server counts them.
 - Other parts of the server that link to a section ask `shelf::seen` each time, and say
   nothing about one that the person may not see.

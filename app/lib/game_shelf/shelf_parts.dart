@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../permissions/parts.dart' show Muted, problemText;
+import '../screens/call_places.dart';
 import '../screens/message_tile.dart' show ReadableWidth;
 import '../screens/parts.dart';
 import '../state/session.dart';
@@ -63,6 +64,72 @@ class ShelfState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens a window for people who may edit the shelf of a server. It closes when they may not any
+/// more. The buttons of a call stay in reach beside it, so that pressing one loses nothing.
+Future<void> showShelfWindow(
+  BuildContext context,
+  Session session,
+  String serverId,
+  Widget window,
+) => showCallWindow<void>(
+  context,
+  _OnlyForEditors(session: session, serverId: serverId, child: window),
+  keepsCall: true,
+);
+
+class _OnlyForEditors extends StatefulWidget {
+  const _OnlyForEditors({
+    required this.session,
+    required this.serverId,
+    required this.child,
+  });
+
+  final Session session;
+  final String serverId;
+  final Widget child;
+
+  @override
+  State<_OnlyForEditors> createState() => _OnlyForEditorsState();
+}
+
+class _OnlyForEditorsState extends State<_OnlyForEditors> {
+  late final _shelves = widget.session.shelves;
+  late bool _canEdit = _mayEdit;
+
+  bool get _mayEdit => _shelves.of(widget.serverId)?.canEdit ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shelves.addListener(_look);
+  }
+
+  @override
+  void dispose() {
+    _shelves.removeListener(_look);
+    super.dispose();
+  }
+
+  void _look() {
+    if (!_canEdit || _mayEdit) return;
+    // What is in it is gone at once, and then the window too.
+    setState(() => _canEdit = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      // Questions that it asked are above it.
+      Navigator.of(context)
+        ..popUntil((one) => one == route)
+        ..removeRoute(route);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _canEdit ? widget.child : const SizedBox();
 }
 
 /// A gray shape where something is still loading.
