@@ -130,6 +130,8 @@ pub async fn switch(
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require(Permissions::MANAGE_SERVER)?;
+    // It writes a line there.
+    access.require_not_over(channel_id)?;
     let (kind, was_allowed): (Kind, bool) =
         sqlx::query_as("SELECT kind, ai_since IS NOT NULL FROM channels WHERE id = $1")
             .bind(channel_id)

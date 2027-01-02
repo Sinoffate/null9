@@ -23,6 +23,7 @@ use crate::{
     access::Access,
     auth::Caller,
     config::FileConfig,
+    copies,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Personal},
     extract::{Json, Path, Query},
@@ -273,6 +274,8 @@ async fn find_target(db: &mut PgConnection, access: &Access, body: &Send) -> Res
              moderator.",
         ));
     }
+    // Hiding it would take away what tells the channel of the copy. It says nothing of its own.
+    copies::refuse_change(&message)?;
     // Without what the server adds for older apps.
     let text = match (message.poll, message.free_times) {
         (Some(poll), _) => poll.written(),

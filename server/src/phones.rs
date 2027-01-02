@@ -32,6 +32,7 @@ use crate::{
     game_news,
     health::{self, Warning},
     home_screen::{self, Questions},
+    incidents,
     live::{self, End, LEFT, RESTARTING, SILENT, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
@@ -79,6 +80,9 @@ struct Notices {
     /// Tasks that others gave the person. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<tasks::Notice>,
+    /// What broke, where the person should know. Left out without any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incidents: Vec<incidents::Notice>,
     /// About a server that gets another owner. Left out without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stand_ins: Vec<stand_ins::Notice>,
@@ -177,6 +181,7 @@ async fn run(app: App, caller: Caller, pace: Pace, socket: WebSocket) {
                                 | News::Blocks
                         )
                     }
+                    Ok(Wake::Board(_)) => false,
                     Ok(Wake::User(id)) if id != caller.user_id => false,
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => {
                         return Err(End::Close(RESTARTING));
@@ -283,7 +288,7 @@ impl Phone {
         let cursor = std::mem::replace(cursor, newest);
         let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
         Ok(batch.is_full()
-            || !batch.only_messages_up_to(newest)
+            || !batch.only_in_channels_up_to(newest)
             || batch.rows.iter().any(|row| {
                 row.kind == events::TASK_CHANGED
                     && row.subject_id.is_some_and(|id| self.shows_task(id))
@@ -335,7 +340,11 @@ impl Phone {
             Personal::ThreadFollowed { .. }
             | Personal::EventNews
             | Personal::TaskGiven { .. }
-            | Personal::StandInsChanged { .. } => true,
+            | Personal::StandInsChanged { .. }
+            | Personal::IncidentOpened { .. } => true,
+            Personal::IncidentSeen { incident_id } => {
+                self.shown.incidents.iter().any(|notice| notice.incident_id == incident_id)
+            }
             Personal::TaskSeen { task_id } => self.shows_task(task_id),
             // For the calls of a device that is on `/live`.
             Personal::CallMuted { .. }
@@ -348,12 +357,16 @@ impl Phone {
             | Personal::CallMoved { .. }
             | Personal::WhispersChanged
             | Personal::FriendsChanged
+            | Personal::ShelfChanged { .. }
+            | Personal::CatchUpChanged
+            | Personal::WallNews
             | Personal::ReportsChanged { .. }
             | Personal::ReportHandled { .. }
             | Personal::MatchReady { .. }
             | Personal::EventReminderChanged { .. }
             | Personal::EventNotice { .. }
-            | Personal::BadgesChanged { .. } => false,
+            | Personal::BadgesChanged { .. }
+            | Personal::SettingsChanged => false,
             Personal::StreamStarted { .. } => self.streams,
             Personal::NotificationsChanged => {
                 self.reload().await?;
@@ -389,6 +402,7 @@ impl Phone {
             direct: direct::notices(&mut db, self.wire.caller).await?,
             calls: direct::call_notices(&self.app, &mut db, self.wire.caller).await?,
             tasks: tasks::notices(&mut db, user_id).await?,
+            incidents: incidents::notices(&mut db, user_id).await?,
             stand_ins: stand_ins::notices(&mut db, user_id).await?,
             events: match self.settings.silences() {
                 true => vec![],

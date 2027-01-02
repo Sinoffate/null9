@@ -513,6 +513,22 @@ async fn only_what_a_person_wrote_can_be_pinned_reported_or_copied(db: PgPool) {
     h.ann.put(&format!("{}/pin", path(&asked)), Value::Null).await.ok(200);
 }
 
+/// What says where the AI is allowed stays, as when deleting one message.
+#[sqlx::test]
+async fn deleting_many_takes_an_answer_but_not_the_lines(db: PgPool) {
+    let h = home(db, Model::start().await).await;
+    let asked = ask(&h.bob, &h.channel, "@ai hello?").await;
+    let answer = answer_to(&h.bob, &asked).await;
+    let page = h.ann.get(&format!("/channels/{}/messages", h.channel)).await.ok(200);
+    let line = page["messages"].as_array().unwrap().iter().find(|m| m["kind"] == "ai_allowed");
+    let line = &line.unwrap()["id"];
+    let chosen = json!({ "id": uuid::Uuid::new_v4(), "message_ids": [answer["id"], line] });
+    let done = h.ann.post(&format!("/channels/{}/messages/delete", h.channel), chosen).await;
+    let done = done.ok(200);
+    assert_eq!((&done["messages"], &done["kept_ids"]), (&json!(1), &json!([line])));
+    assert_eq!(answers(&h.bob, &asked).await, [] as [Value; 0]);
+}
+
 #[sqlx::test]
 async fn people_can_reply_to_what_the_server_wrote(db: PgPool) {
     let h = home(db, Model::start_silent().await).await;

@@ -29,6 +29,8 @@ pub struct Config {
     pub two_factor_key: Option<[u8; 32]>,
     /// The folder that the helper for updates shares with this server.
     pub update_dir: Option<PathBuf>,
+    /// The folder that the program for game servers shares with this server.
+    pub games_dir: Option<PathBuf>,
     /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
     /// Whether members can let in people without an account.
@@ -123,6 +125,7 @@ impl Config {
         let about = About::read(setting)?;
         let two_factor_key = two_factor_key()?;
         let update_dir = setting("NULL9_UPDATE_DIR")?.map(PathBuf::from);
+        let games_dir = setting("NULL9_GAMES_DIR")?.map(PathBuf::from);
         let domain = setting("NULL9_DOMAIN")?;
         let guests = match setting("NULL9_GUESTS")?.as_deref() {
             None | Some("on") => true,
@@ -150,6 +153,7 @@ impl Config {
             setup_code,
             two_factor_key,
             update_dir,
+            games_dir,
             domain,
             guests,
             own_login,

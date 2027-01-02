@@ -11,6 +11,7 @@ use crate::error::{Error, Result, invalid};
 pub const MESSAGE_CHARS: usize = 8_000;
 /// More than twice the fullest real screenshot in the trial.
 const PICTURE_CHARS: usize = 8_000;
+pub const PAGE_CHARS: usize = 10_000;
 
 /// A one-line name: trimmed, not empty, and free of invisible control characters
 /// that could make it look like another name.
@@ -30,6 +31,40 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     }
     at_most(field, value.chars().count(), max)?;
     Ok(value.to_owned())
+}
+
+/// The most hidden characters in a row at the end of a picture that was cut: those of a flag.
+const CUT_PICTURE_CHARS: usize = 8;
+
+/// Words from a program that anyone may have written, such as a game server. Cuts them
+/// instead of refusing them. `None` if nothing is left to see.
+pub fn from_stranger(value: &str, max: usize) -> Option<String> {
+    // Minecraft's colors are this sign and one more character.
+    let mut chars = value.chars();
+    let mut plain = String::new();
+    while let Some(c) = chars.next() {
+        if c == '\u{A7}' {
+            chars.next();
+        } else if !c.is_control() && !is_invisible(c) {
+            plain.push(c);
+        }
+        // Trimming below can take a few more away.
+        if plain.len() > max * 8 {
+            break;
+        }
+    }
+    let whole = plain.trim();
+    let mut plain: String = whole.chars().take(max).collect();
+    // The cut can go through a picture made of several characters.
+    if plain.len() < whole.len() {
+        for _ in 0..CUT_PICTURE_CHARS {
+            if hides_something(&plain) {
+                plain.pop();
+            }
+        }
+    }
+    let plain = plain.trim_end();
+    (!plain.is_empty() && !hides_something(plain)).then(|| plain.to_owned())
 }
 
 /// What someone says about themselves.
@@ -74,6 +109,15 @@ pub fn words_in_picture(value: &str) -> Result<String> {
     let value = value.trim();
     at_most("The text in the picture", value.chars().count(), PICTURE_CHARS)?;
     Ok(value.to_owned())
+}
+
+/// A longer text that people write together. May be empty.
+pub fn page(value: &str) -> Result<&str> {
+    if value.contains('\0') {
+        return invalid("The text contains characters that are not allowed.");
+    }
+    at_most("The text", value.chars().count(), PAGE_CHARS)?;
+    Ok(value)
 }
 
 pub fn username(value: &str) -> Result<String> {
@@ -285,6 +329,25 @@ mod tests {
         for bad in ["", "   ", "a\u{202E}b", "a\nb", "a\0b", "12345678901"] {
             assert!(name("Name", bad, 10).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn words_from_strangers_are_cut_and_cleaned() {
+        for (said, shown) in [
+            (" Crossroads ", Some("Crossroads")),
+            ("\u{A7}aGreen\u{A7}r \u{A7}", Some("Green")),
+            ("a\u{202E}b\0c\n", Some("abc")),
+            ("12345678901234", Some("1234567890")),
+            ("123456789 1", Some("123456789")),
+            ("\u{3164}\u{200B}", None),
+            ("a\u{200D}b", None),
+            ("12345678👩\u{200D}💻", Some("12345678👩")),
+            ("12345🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", Some("12345🏴")),
+            ("", None),
+        ] {
+            assert_eq!(from_stranger(said, 10).as_deref(), shown, "{said:?}");
+        }
+        assert!(from_stranger(&"\u{A7}a".repeat(100_000), 10).is_none());
     }
 
     #[test]

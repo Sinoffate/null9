@@ -233,10 +233,10 @@ pub async fn remove(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Call when a message is deleted.
-pub async fn erase(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    let query = "DELETE FROM game_posts WHERE message_id = $1";
-    sqlx::query(query).bind(message_id).execute(db).await?;
+/// Call when messages are deleted.
+pub async fn erase(db: &mut PgConnection, messages: &[Uuid]) -> Result<()> {
+    let query = "DELETE FROM game_posts WHERE message_id = ANY($1)";
+    sqlx::query(query).bind(messages).execute(db).await?;
     Ok(())
 }
 
@@ -462,6 +462,12 @@ async fn post(app: &App, id: Uuid, server_id: Uuid, news: &[Item]) -> Result<()>
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
+    // Nobody can write there. What is new waits, in case the channel is opened again.
+    let is_over = "SELECT EXISTS (SELECT FROM incidents
+         WHERE channel_id = $1 AND ended_at IS NOT NULL)";
+    if sqlx::query_scalar(is_over).bind(chosen.channel_id).fetch_one(&mut *tx).await? {
+        return Ok(());
+    }
     let oldest = OffsetDateTime::now_utc() - time::Duration::days(MOST_DAYS);
     let mut new = Vec::new();
     for item in news {

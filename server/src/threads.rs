@@ -308,7 +308,7 @@ async fn start(db: &mut PgConnection, user_id: Uuid, root_id: Uuid, read: i64) -
     events::tell_person(db, user_id, Personal::ThreadFollowed { root_id, following: true }).await
 }
 
-async fn find_root(db: &mut PgConnection, root_id: Uuid, user_id: Uuid) -> Result<Access> {
+pub async fn find_root(db: &mut PgConnection, root_id: Uuid, user_id: Uuid) -> Result<Access> {
     let (message, access) = messages::find_visible(db, root_id, user_id).await?;
     if message.thread_root_id.is_some() {
         return invalid("Use the message that started the thread.");

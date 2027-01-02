@@ -43,6 +43,8 @@ pub enum Error {
     AskedTooMuch(i32),
     /// Which answers in a form were refused.
     FormWrong(Vec<forms::Wrong>),
+    /// How many seconds until this account may delete more messages at once.
+    DeletionLimit(i64),
     Unavailable(&'static str),
     Internal(String),
 }
@@ -55,7 +57,7 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut about = (None, None);
         let mut second_step = None;
-        let mut wait_seconds = None;
+        let mut wait_seconds: Option<i64> = None;
         let mut fields = None;
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
@@ -103,11 +105,11 @@ impl IntoResponse for Error {
             // With a code of its own, because apps send again by themselves after
             // `too_many_requests`.
             Error::SlowMode(wait) => {
-                wait_seconds = Some(wait);
+                wait_seconds = Some(wait.into());
                 (StatusCode::TOO_MANY_REQUESTS, "slow_mode", slow_mode::message(wait))
             }
             Error::AskedTooMuch(wait) => {
-                wait_seconds = Some(wait);
+                wait_seconds = Some(wait.into());
                 let minutes = (wait + 59) / 60;
                 let unit = if minutes == 1 { "minute" } else { "minutes" };
                 (
@@ -123,6 +125,14 @@ impl IntoResponse for Error {
                 fields = Some(wrong);
                 let message = "Some fields of the form are missing or not right.";
                 (StatusCode::BAD_REQUEST, "form_wrong", message.into())
+            }
+            Error::DeletionLimit(wait) => {
+                wait_seconds = Some(wait);
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "deletion_limit",
+                    "You have deleted as many messages as one person can in a day.".into(),
+                )
             }
             Error::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.into()),
             Error::Internal(detail) => {

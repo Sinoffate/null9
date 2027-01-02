@@ -5,7 +5,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Date, Month, OffsetDateTime};
 
-use crate::common::{Client, TestServer, text};
+use crate::{
+    common::{Client, TestServer, text},
+    incidents,
+};
 
 /// Far enough away that the server never does the same by itself during a test.
 const YEAR: i32 = 2040;
@@ -514,6 +517,32 @@ async fn it_waits_for_the_end_of_a_lockdown_that_keeps_people_from_writing(db: P
     home.ann.delete(&path).await.ok(204);
     home.day_comes(date(YEAR, 5, 4)).await;
     assert_eq!(home.only_message().await["celebration"]["people"][0]["words"], "The day I moved");
+}
+
+#[sqlx::test]
+async fn it_waits_while_the_channel_is_closed(db: PgPool) {
+    let home = home(db).await;
+    let (incident, channel) = incidents::open(&home.ann, &home.id).await;
+    home.choose(json!(channel)).await;
+    home.turn_years(&home.ann, true).await;
+    home.add(&home.ann, moving()).await;
+    home.ann.post(&format!("/incidents/{incident}/end"), json!({})).await.ok(200);
+    let before = home.ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let after = home.ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(before, after);
+    home.ann.post(&format!("/incidents/{incident}/open-again"), Value::Null).await.ok(200);
+    home.day_comes(date(YEAR, 5, 4)).await;
+    let after = home.ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    let after = after["messages"].as_array().unwrap();
+    let celebration = after.iter().find(|m| m["kind"] == "celebration").unwrap();
+    assert_eq!(celebration["celebration"]["people"][0]["words"], "The day I moved");
+
+    // Taking oneself out works in a closed one too.
+    home.ann.post(&format!("/incidents/{incident}/end"), json!({})).await.ok(200);
+    home.ann.delete(&format!("/messages/{}/celebration", text(&celebration["id"]))).await.ok(204);
+    let gone = home.ann.get(&format!("/messages/{}", text(&celebration["id"]))).await.ok(200);
+    assert_eq!(gone["deleted"], true);
 }
 
 /// A copy would outlive the day, and even the account.

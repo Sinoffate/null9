@@ -172,7 +172,7 @@ class GrimEngineState extends State<GrimEngine> {
   Set<Object> _alarms = const {};
   Set<Object> _alarmsNow() {
     final host = widget.host;
-    final call = host.session.calls.state.value;
+    final call = host.session.callState.value;
     return {
       ...host.recordings.names,
       ...call.overdue,
@@ -190,7 +190,7 @@ class GrimEngineState extends State<GrimEngine> {
     for (final one in <Listenable>[
       host.recordings,
       host.session,
-      host.session.calls.state,
+      host.session.callState,
       host.session.codeChecks,
     ]) {
       isOn ? one.addListener(_onAlarm) : one.removeListener(_onAlarm);

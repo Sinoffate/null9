@@ -318,10 +318,10 @@ pub async fn take_out(
     Ok(())
 }
 
-/// Call when a message is deleted.
-pub async fn erase(db: &mut PgConnection, message_id: Uuid) -> Result<()> {
-    let query = "DELETE FROM celebrations WHERE message_id = $1";
-    sqlx::query(query).bind(message_id).execute(db).await?;
+/// Call when messages are deleted.
+pub async fn erase(db: &mut PgConnection, messages: &[Uuid]) -> Result<()> {
+    let query = "DELETE FROM celebrations WHERE message_id = ANY($1)";
+    sqlx::query(query).bind(messages).execute(db).await?;
     Ok(())
 }
 
@@ -421,6 +421,9 @@ async fn celebrate_in(db: &PgPool, server_id: Uuid, zone: &str, today: Date) -> 
              -- Otherwise people's words would be left out, and the day would be over. It waits.
              AND NOT EXISTS (SELECT FROM lockdowns d
                  WHERE d.server_id = $1 AND d.read_only AND d.until > clock_timestamp())
+             -- The same while nobody can write in the channel because something is over.
+             AND NOT EXISTS (SELECT FROM incidents i
+                 WHERE i.channel_id = celebrations_channel_id AND i.ended_at IS NOT NULL)
          RETURNING celebrations_channel_id",
     )
     .bind(server_id)

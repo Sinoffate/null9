@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use crate::common::{Client, TestServer, text};
+use crate::{
+    common::{Client, TestServer, text},
+    incidents,
+};
 
 const GAME: u32 = 427_520;
 
@@ -562,6 +565,25 @@ async fn a_lockdown_keeps_people_from_choosing_but_not_steam_from_posting(db: Pg
     assert_eq!(h.titles().await, ["Update"]);
     // Taking one off makes it quieter.
     h.bob.delete(&path).await.ok(204);
+}
+
+#[sqlx::test]
+async fn news_waits_while_the_channel_is_closed(db: PgPool) {
+    let h = home(db).await;
+    let (incident, channel) = incidents::open(&h.ann, &h.id).await;
+    h.choose(&channel, true).await;
+    h.ann.post(&format!("/incidents/{incident}/end"), json!({})).await.ok(200);
+    let refused = h.ann.post(&h.list(), choice(1, &channel, true)).await.ok(403);
+    assert_eq!(refused["error"]["code"], "closed");
+    h.steam.say(GAME, &[update("1", "Update")]);
+    h.next_round().await;
+    let count = "SELECT count(*) FROM game_posts";
+    let posted: i64 = sqlx::query_scalar(count).fetch_one(&h.server.db).await.unwrap();
+    assert_eq!(posted, 0);
+    h.ann.post(&format!("/incidents/{incident}/open-again"), Value::Null).await.ok(200);
+    h.next_round().await;
+    let posted: i64 = sqlx::query_scalar(count).fetch_one(&h.server.db).await.unwrap();
+    assert_eq!(posted, 1);
 }
 
 #[sqlx::test]

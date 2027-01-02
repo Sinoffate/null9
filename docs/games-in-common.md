@@ -1,17 +1,20 @@
 # Finding a game to play together
 
 How a group can see which games all of them have. Each person collects their games from the
-stores they use, and Null9 compares the lists. **This is a proposal for
-[#539](https://github.com/Sinoffate/null9/issues/539). Nothing of it is built.**
+stores they use, and Null9 compares the lists ([#539](https://github.com/Sinoffate/null9/issues/539)).
+**It is built, except the sign for games that several people can play.** Test versions of the app show
+it to people who turn on "Try what is coming in 0.5.0".
 
 ## What people get
 
-- **"Find a game"** in a voice channel, for the people in the call, or for people someone picks
-  from the server.
+- **"Games in common"** above the channels of a server. It starts with the people in one's own call,
+  and anyone else on the server can be picked. "Find a game" in the menu of a voice channel opens it
+  with the people in that call.
 - **Games that all of them have** come first, then those that only one of them lacks, with that
   person's name. People who don't share their games are named as "not sharing", and don't count
   as lacking a game.
-- **"My games"** in the settings, with every game, where it came from, and what others see.
+- **"My games"** on that page, and under "Games" in the settings, with every game, where it came
+  from, and which ones are shared.
 
 ## Where the games come from
 
@@ -62,9 +65,14 @@ The project owner chose on 30 December 2026 that everyone uses a key of their ow
 - **The app sends it only to Steam's documented address,** over an encrypted connection, and
   follows no redirects. Steam sees the person's own internet address, as it does when they use
   Steam.
-- **The list is read when the person asks for it:** on connecting, on "Sync now", and once a day
-  if they turn that on. Steam's [terms](https://steamcommunity.com/dev/apiterms) allow no other
+- **The list is read when the person asks for it:** on connecting, on "Sync now", and if they turn
+  that on, when they open "My games", at most once a day. Steam's [terms](https://steamcommunity.com/dev/apiterms) allow no other
   reading.
+- **Cancelling, disconnecting or signing out** while Steam is asked keeps nothing of its answer.
+- **Signing out of Null9** deletes the key and the list from Steam on that device. The key belongs to
+  the account that connected it, so someone else who signs in there can't use it.
+- **The list from Steam** is kept in the app's settings on the device, which are not encrypted. The
+  key never is.
 - **Each device needs the key** to sync. What someone already shared shows on all their devices
   without it.
 - If the list comes back empty, the app explains Steam's privacy setting "Game details". A trial
@@ -76,15 +84,18 @@ less work for each person, but the server would know everyone's Steam account an
 ## Sharing is each person's choice
 
 - **It starts turned off.** Collecting games shows them to nobody.
-- **Turning it on shows the list first.** The person can take games out, and nothing is shared
-  until they press "Share these games".
+- **The person sees the list first.** They can take games out, and nothing is shared until they press
+  the button to share them.
 - **A game that appears later waits** until the person picks it, as with
   [which game someone plays](security-model.md#which-game-someone-plays). The app says how many wait.
 - **Only people who share a server with them** can compare, and only if they share their own games.
 - **Comparing shows only games that at least two of the picked people have.** There is no page
   with someone's whole list. Someone who claims to have every game could still find out most of
   another person's shared list, so the app doesn't promise that it is hidden.
-- Which stores someone uses, their Steam account and their time played are never shown.
+- The server never learns anyone's Steam account or time played. Null9 doesn't show which store a game
+  is from, and the server leaves Steam's number out of its answer. It does compare by that number, so
+  someone who sends made-up entries could find out who has a game on Steam.
+- **Whoever shares games can always stop,** also with "Try what is coming in 0.5.0" turned off.
 
 ## What the server keeps
 
@@ -100,9 +111,11 @@ less work for each person, but the server would know everyone's Steam account an
 
 ## Telling games apart
 
-- Two entries are the same game if Steam's number is the same, or else the name without
-  capitals, spaces, punctuation and signs such as ™. A wrong match is possible, for example
-  between an old game and its remake with the same name.
+- Two entries from Steam are the same game if Steam's number is the same. An entry without a
+  number, such as one from Epic, joins the game with the same name, without capitals, spaces,
+  punctuation and signs such as ™. A wrong match is possible, for example between an old game and
+  its remake with the same name. Nobody can make two games of others into one by sending wrong
+  names or numbers.
 - **Null9 does not know whether people can play together across stores.** So the app says "check
   that it works between Steam and Epic" rather than promise it.
 - **Which games are for several people** is in Steam's store. One of its addresses gave it without a
@@ -111,14 +124,18 @@ less work for each person, but the server would know everyone's Steam account an
   that sign.
 - How many people fit in a game is not in what Steam gives. Null9 does not guess it.
 
-## Questions for `security-engineer`
+## What `security-engineer` asks for
 
-1. Is it enough to keep each person's Steam key in the system's key store, as described above?
-2. Is it right to store shared lists in the database, or should they be kept in memory only, and
-   be gone while someone is away?
-3. May the app contact Steam, once the person connected it?
-4. Is asking Steam's undocumented address about games acceptable?
-5. Is it enough to say that comparing can reveal most of a shared list?
+From [the review of this design](https://github.com/Sinoffate/null9/pull/541):
+
+- The key goes to Steam in the header `x-webapi-key` and never in an address, because addresses end
+  up in error messages and logs. A test makes a request fail and looks for the key in the message.
+- Without a key store, the app asks for the key each time and never writes it to a file.
+- Steam's undocumented address is asked only about games that came from Steam, and only after the
+  person connected it. The answer is untrusted: it has a size limit, and gives nothing but the
+  sign.
+- Comparing is limited in how often. Someone who is blocked, or blocked the other, sees "not
+  sharing".
 
 ## Order of work
 

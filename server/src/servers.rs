@@ -51,6 +51,8 @@ pub struct Server {
     camera_limits: CameraLimits,
     /// Where members ask for films and series, or null.
     seerr_address: Option<String>,
+    /// Whether messages can have previews of links. Older servers know none.
+    link_previews: bool,
     /// The role that whoever makes a temporary channel holds in it, or null. Older servers know
     /// no roles that are held in one place.
     temporary_role_id: Option<Uuid>,
@@ -123,16 +125,24 @@ pub struct Details {
     /// So that an app can tell this server from an older one, where a broad permission still
     /// includes what are its parts here.
     has_permission_parts: bool,
+    /// The same for the photo wall.
+    has_wall: bool,
     /// Always true, as above. Such servers pass on reactions to streams.
     has_stream_reactions: bool,
+    /// The same, for videos that people watch together.
+    has_videos: bool,
     /// Older servers know no tournaments.
     has_tournaments: bool,
     /// The same, for events that people plan.
     has_events: bool,
     /// The same, for streams that people plan.
     has_stream_plans: bool,
+    /// Tells the app that this server knows `bulk_delete`.
+    deletes_many: bool,
     /// Whether messages can be pinned here, for the same reason.
     has_pins: bool,
+    /// The same for the game shelf.
+    has_shelf: bool,
     /// The same for polls.
     has_polls: bool,
     /// So that an app can tell that groups can lie in other groups.
@@ -143,6 +153,10 @@ pub struct Details {
     has_free_times: bool,
     /// The same, for tasks.
     has_tasks: bool,
+    /// The same, for saving a copy of a channel.
+    has_copies: bool,
+    /// The same, for "Something broke".
+    has_incidents: bool,
     /// The same, for messages that are marked as decisions.
     has_decisions: bool,
     /// Whether this server rolls dice, in calls and in messages.
@@ -183,6 +197,7 @@ pub struct Update {
     screen_limits: Option<ScreenLimits>,
     recording_allowed: Option<bool>,
     max_viewers: Option<i32>,
+    link_previews: Option<bool>,
     /// Replaces both limits.
     camera_limits: Option<CameraLimits>,
     /// Left out: no change. Null: turn it off.
@@ -212,7 +227,7 @@ pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -283,7 +298,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
              s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
              s.recording_allowed, s.max_cameras, s.camera_max_height, s.seerr_address,
-             s.temporary_role_id
+             s.link_previews, s.temporary_role_id
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -315,16 +330,22 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         threads,
         max_file_bytes,
         has_permission_parts: true,
+        has_wall: true,
         has_stream_reactions: true,
+        has_videos: true,
         has_tournaments: true,
         has_events: true,
         has_stream_plans: true,
+        deletes_many: true,
         has_pins: true,
+        has_shelf: true,
         has_polls: true,
         has_inner_groups: true,
         has_forms: true,
         has_free_times: true,
         has_tasks: true,
+        has_copies: true,
+        has_incidents: true,
         has_decisions: true,
         has_dice: true,
         has_counters: true,
@@ -384,6 +405,10 @@ pub async fn update(
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
+    let old_previews: bool = sqlx::query_scalar("SELECT link_previews FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     let old_temporary_role: Option<Uuid> =
         sqlx::query_scalar("SELECT temporary_role_id FROM servers WHERE id = $1")
             .bind(id)
@@ -397,6 +422,7 @@ pub async fn update(
         || seerr_address.as_ref().is_some_and(|address| *address != old_seerr)
         // Also when it stays the same: the answer would tell about a channel that is hidden.
         || body.celebrations_channel_id.is_some()
+        || body.link_previews.is_some_and(|is_on| is_on != old_previews)
         || new_temporary_role.is_some()
     {
         needed = needed | Permissions::MANAGE_SERVER;
@@ -470,6 +496,14 @@ pub async fn update(
         sqlx::query("UPDATE servers SET seerr_address = $2 WHERE id = $1")
             .bind(id)
             .bind(address)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(link_previews) = body.link_previews {
+        entry = entry.change("link_previews", old_previews, link_previews);
+        sqlx::query("UPDATE servers SET link_previews = $2 WHERE id = $1")
+            .bind(id)
+            .bind(link_previews)
             .execute(&mut *tx)
             .await?;
     }
