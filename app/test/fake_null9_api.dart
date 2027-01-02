@@ -2816,6 +2816,9 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
     return boardList[boardId]!;
   }
 
+  /// A new whiteboard is open already, but the answer waits for this.
+  Completer<void>? holdBoard;
+
   @override
   Future<BoardDetails> makeBoard(String channelId, String name) async {
     _check('make board $channelId $name');
@@ -2831,6 +2834,7 @@ class FakeNull9Api implements Null9Api, PartialFileSource {
       createdAt: DateTime(2026, 12, 12, 18),
     );
     boardList[board.id] = (board, const []);
+    await holdBoard?.future;
     return board;
   }
 

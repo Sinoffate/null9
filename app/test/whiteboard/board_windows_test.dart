@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -183,6 +184,38 @@ void main() {
       await tester.tap(find.text('A picture…'));
       await tester.pumpAndSettle();
       expect(find.text('Raid plan'), findsOneWidget);
+    });
+
+    Future<void> cancelWhileItOpens(WidgetTester tester) async {
+      await open(tester);
+      api.holdBoard = Completer();
+      await tester.tap(find.widgetWithText(FilledButton, 'Open'));
+      await tester.pump();
+      expect(api.boardList, isNotEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OpenBoardWindow), findsNothing);
+    }
+
+    check('takes it back after "Cancel" while it opens', (tester) async {
+      await cancelWhileItOpens(tester);
+      api.holdBoard!.complete();
+      await tester.pumpAndSettle();
+      expect(api.boardList, isEmpty);
+      expect(opened, isEmpty);
+    });
+
+    check('says so when "Cancel" came too late', (tester) async {
+      await cancelWhileItOpens(tester);
+      api
+        ..failure = const ApiException(ApiProblem.offline, 'No connection.')
+        ..holdBoard!.complete();
+      await tester.pumpAndSettle();
+      api.failure = null;
+      expect(
+        find.text("The whiteboard couldn't be closed again. No connection."),
+        findsOneWidget,
+      );
     });
 
     check('stays open with the reason when it does not work', (tester) async {

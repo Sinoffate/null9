@@ -89,6 +89,9 @@ sealed class BoardShape {
 
   void paint(Canvas canvas);
 
+  /// Nothing that it paints is outside of this.
+  Rect get bounds;
+
   /// Whether a round eraser touches it.
   bool isTouchedBy(Offset place, double radius);
 }
@@ -107,6 +110,9 @@ sealed class BoardOutline extends BoardShape {
   late final Rect _bounds = _boundsOf(_corners);
 
   Path _makePath();
+
+  @override
+  late final Rect bounds = _path.getBounds().inflate(width.line / 2 + _edge);
 
   /// The ends of the straight lines that it is made of, or nearly.
   List<Offset> _makeCorners();
@@ -309,6 +315,10 @@ class BoardText extends BoardShape {
     ),
     textDirection: TextDirection.ltr,
   );
+
+  /// Some letters reach out of their line.
+  @override
+  late final Rect bounds = (place & _spot.$2.size).inflate(width.text / 2);
 
   @override
   void paint(Canvas canvas) {

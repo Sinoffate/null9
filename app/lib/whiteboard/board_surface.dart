@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -67,6 +68,10 @@ class _BoardSurfaceState extends State<BoardSurface>
 
   Size _size = Size.zero;
 
+  /// Runs while the board moves or changes its size. Until then, its picture only moves too.
+  Timer? _rests;
+  static const _rest = Duration(milliseconds: 150);
+
   /// 1 shows the whole board.
   double _zoom = 1;
   static const _mostZoom = 8.0;
@@ -102,6 +107,7 @@ class _BoardSurfaceState extends State<BoardSurface>
   @override
   void dispose() {
     _controller.live.removeListener(_onLive);
+    _rests?.cancel();
     _ticker.dispose();
     _frame.dispose();
     _finished.dispose();
@@ -123,6 +129,11 @@ class _BoardSurfaceState extends State<BoardSurface>
     _frame.value++;
   }
 
+  void _startMoving() {
+    _rests?.cancel();
+    _rests = Timer(_rest, () => setState(() => _rests = null));
+  }
+
   double get _scale =>
       min(_size.width / boardSize.width, _size.height / boardSize.height) *
       _zoom;
@@ -133,6 +144,7 @@ class _BoardSurfaceState extends State<BoardSurface>
 
   /// Zooms so that [place] on the screen keeps showing [spot] of the board.
   void _show(double zoom, Offset place, Offset spot) => setState(() {
+    _startMoving();
     _zoom = zoom.clamp(1, _mostZoom).toDouble();
     final middle = spot + (_size.center(Offset.zero) - place) / _scale;
     // Nobody can lose the board: its edge goes no further than that of the screen.
@@ -336,7 +348,9 @@ class _BoardSurfaceState extends State<BoardSurface>
       for (final shape in shapes)
         if (shape is BoardText) shape.words,
     ];
-    final people = {for (final shape in shapes) widget.nameOf(shape.author)};
+    // There are few people and thousands of shapes, and finding a name takes long.
+    final authors = {for (final shape in shapes) shape.author};
+    final people = {for (final author in authors) widget.nameOf(author)};
     return [
       '${widget.label}.',
       if (shapes.isEmpty) 'Empty.' else 'Drawn by ${people.join(', ')}.',
@@ -358,6 +372,7 @@ class _BoardSurfaceState extends State<BoardSurface>
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      if (!_size.isEmpty && _size != constraints.biggest) _startMoving();
       _size = constraints.biggest;
       final palette = context.palette;
       return ClipRect(
@@ -400,6 +415,7 @@ class _BoardSurfaceState extends State<BoardSurface>
                                 widget.hasGrid,
                                 _finished,
                                 MediaQuery.devicePixelRatioOf(context),
+                                isMoving: _rests != null,
                               ),
                             ),
                           ),
@@ -480,8 +496,9 @@ class _FinishedPainter extends CustomPainter {
     this.background,
     this.hasGrid,
     this.picture,
-    this.pixelRatio,
-  ) : super(repaint: controller);
+    this.pixelRatio, {
+    required this.isMoving,
+  }) : super(repaint: controller);
 
   final BoardController controller;
   final _Look look;
@@ -489,6 +506,7 @@ class _FinishedPainter extends CustomPainter {
   final bool hasGrid;
   final _FinishedPicture picture;
   final double pixelRatio;
+  final bool isMoving;
 
   @override
   void paint(Canvas canvas, Size size) =>
@@ -498,7 +516,7 @@ class _FinishedPainter extends CustomPainter {
         hasGrid: hasGrid,
         size: size,
         pixelRatio: pixelRatio,
-      ));
+      ), isMoving: isMoving);
 
   @override
   bool shouldRepaint(_FinishedPainter old) =>
@@ -506,7 +524,8 @@ class _FinishedPainter extends CustomPainter {
       old.look != look ||
       old.background != background ||
       old.hasGrid != hasGrid ||
-      old.pixelRatio != pixelRatio;
+      old.pixelRatio != pixelRatio ||
+      old.isMoving != isMoving;
 }
 
 typedef _Setup = ({
@@ -519,53 +538,170 @@ typedef _Setup = ({
 
 /// Keeps what is finished as one picture. Otherwise the graphics card would draw every shape
 /// again for each step of a stroke, and a new shape would cost as much as all others.
+///
+/// While the board moves, the picture only moves along, a little blurred. Drawing thousands of
+/// shapes again for each step would take too long.
 class _FinishedPicture {
+  var _sharp = _Layer();
+
+  /// The whole board, from before the person zoomed in, for what [_sharp] doesn't reach.
+  _Layer? _whole;
+
+  void paint(
+    Canvas canvas,
+    List<BoardShape> shapes,
+    _Setup setup, {
+    required bool isMoving,
+  }) {
+    if (setup.size.isEmpty) return;
+    if (isMoving && _sharp.hasPicture) {
+      for (final layer in [?_whole, _sharp]) {
+        layer
+          ..goOn(shapes, setup)
+          ..paint(canvas, setup.look);
+      }
+      return;
+    }
+    if (setup.showsAll) {
+      _whole?.dispose();
+      _whole = null;
+    } else if (_sharp.showsAll) {
+      _whole?.dispose();
+      _whole = _sharp;
+      _sharp = _Layer();
+    }
+    _sharp
+      ..update(shapes, setup)
+      ..paint(canvas, setup.look);
+  }
+
+  void dispose() {
+    _sharp.dispose();
+    _whole?.dispose();
+  }
+}
+
+extension on _Setup {
+  /// Whether no part of the board is outside of the picture.
+  bool get showsAll {
+    final board = look.corner & boardSize * look.scale;
+    return (Offset.zero & size).inflate(1).expandToInclude(board) ==
+        (Offset.zero & size).inflate(1);
+  }
+}
+
+/// A picture of the board as it looked with one [_Setup].
+class _Layer {
   ui.Image? _image;
   _Setup? _setup;
   List<BoardShape> _drawn = const [];
 
-  void paint(Canvas canvas, List<BoardShape> shapes, _Setup setup) {
-    final (:look, :background, :hasGrid, :size, :pixelRatio) = setup;
-    final width = (size.width * pixelRatio).ceil();
-    final height = (size.height * pixelRatio).ceil();
-    if (width == 0 || height == 0) return;
-    final before = _image;
-    final goesOn = before != null && _setup == setup && _startsWith(shapes);
-    if (!goesOn || shapes.length != _drawn.length) {
-      final recorder = ui.PictureRecorder();
-      final all = Canvas(recorder);
-      if (goesOn) all.drawImage(before, Offset.zero, Paint());
-      all.scale(pixelRatio);
-      look.applyTo(all);
-      if (goesOn) {
-        all.clipRect(Offset.zero & boardSize);
-        for (final shape in shapes.skip(_drawn.length)) {
-          shape.paint(all);
-        }
-      } else {
-        paintBoard(all, shapes, background: background, hasGrid: hasGrid);
-      }
-      final picture = recorder.endRecording();
-      _image = picture.toImageSync(width, height);
-      picture.dispose();
-      before?.dispose();
-      _setup = setup;
-      _drawn = shapes;
-    }
-    canvas
-      ..save()
-      ..scale(1 / pixelRatio)
-      ..drawImage(_image!, Offset.zero, Paint())
-      ..restore();
+  bool get hasPicture => _image != null;
+  bool get showsAll => _setup?.showsAll ?? false;
+
+  /// Brings it up to date, in the place and the size that it has.
+  void goOn(List<BoardShape> shapes, _Setup now) {
+    final (:look, background: _, hasGrid: _, :size, :pixelRatio) = _setup!;
+    update(shapes, (
+      look: look,
+      background: now.background,
+      hasGrid: now.hasGrid,
+      size: size,
+      pixelRatio: pixelRatio,
+    ));
   }
 
-  /// Whether nothing went away, so that only new shapes are missing.
-  bool _startsWith(List<BoardShape> shapes) {
-    if (shapes.length < _drawn.length) return false;
-    for (var i = 0; i < _drawn.length; i++) {
-      if (!identical(shapes[i], _drawn[i])) return false;
+  void update(List<BoardShape> shapes, _Setup setup) {
+    final (:look, :background, :hasGrid, :size, :pixelRatio) = setup;
+    final before = _setup == setup ? _image : null;
+    final changed = before == null ? null : _changedFrom(_drawn, shapes);
+    _drawn = shapes;
+    if (changed != null && changed.isEmpty) return;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    if (before != null) canvas.drawImage(before, Offset.zero, Paint());
+    final here = changed == null ? null : _pixelsOf(changed, look, pixelRatio);
+    if (here != null) {
+      canvas
+        ..clipRect(here, doAntiAlias: false)
+        ..drawRect(here, Paint()..blendMode = BlendMode.clear);
     }
-    return true;
+    canvas.scale(pixelRatio);
+    look.applyTo(canvas);
+    paintBoard(
+      canvas,
+      here == null
+          ? shapes
+          : shapes.where(
+              (shape) =>
+                  _pixelsOf(shape.bounds, look, pixelRatio).overlaps(here),
+            ),
+      background: background,
+      hasGrid: hasGrid,
+    );
+    final picture = recorder.endRecording();
+    _image = picture.toImageSync(
+      (size.width * pixelRatio).ceil(),
+      (size.height * pixelRatio).ceil(),
+    );
+    picture.dispose();
+    before?.dispose();
+    _setup = setup;
+  }
+
+  /// Whole pixels, so that nothing shows where a part was drawn again.
+  static Rect _pixelsOf(Rect part, _Look look, double pixelRatio) {
+    final scale = look.scale * pixelRatio;
+    final corner = part.topLeft * scale + look.corner * pixelRatio;
+    final pixels = (corner & part.size * scale).inflate(1);
+    return Rect.fromLTRB(
+      pixels.left.floorToDouble(),
+      pixels.top.floorToDouble(),
+      pixels.right.ceilToDouble(),
+      pixels.bottom.ceilToDouble(),
+    );
+  }
+
+  /// The part of the board where something came or went. Empty if it is the same, and null if
+  /// all of it has to be drawn again.
+  static Rect? _changedFrom(List<BoardShape> before, List<BoardShape> now) {
+    final old = Set<BoardShape>.identity()..addAll(before);
+    final all = Set<BoardShape>.identity()..addAll(now);
+    final stayed = before.where(all.contains).iterator;
+    var changed = Rect.zero;
+    void add(BoardShape shape) => changed = changed.isEmpty
+        ? shape.bounds
+        : changed.expandToInclude(shape.bounds);
+    for (final shape in now) {
+      if (!old.contains(shape)) {
+        add(shape);
+      } else if (!stayed.moveNext() || !identical(stayed.current, shape)) {
+        // They cover each other in another order.
+        return null;
+      }
+    }
+    before.where((shape) => !all.contains(shape)).forEach(add);
+    return changed;
+  }
+
+  void paint(Canvas canvas, _Look look) {
+    final (look: own, background: _, hasGrid: _, size: _, :pixelRatio) =
+        _setup!;
+    final scale = look.scale / own.scale;
+    final corner = look.corner - own.corner * scale;
+    canvas
+      ..save()
+      ..translate(corner.dx, corner.dy)
+      ..scale(scale / pixelRatio)
+      ..drawImage(
+        _image!,
+        Offset.zero,
+        Paint()
+          ..filterQuality = scale == 1
+              ? FilterQuality.none
+              : FilterQuality.medium,
+      )
+      ..restore();
   }
 
   void dispose() => _image?.dispose();

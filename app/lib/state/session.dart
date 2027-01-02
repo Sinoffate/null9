@@ -1930,6 +1930,11 @@ class Session extends ChangeNotifier {
   OpenBoard? boardOf(String channelId) =>
       _boards[_serverOf(channelId)]?[channelId];
 
+  /// Whether the server of this channel has said what is open, since the connection is there.
+  /// Until then, no answer of [boardOf] means anything.
+  bool knowsBoardsOf(String channelId) =>
+      _boards.containsKey(_serverOf(channelId));
+
   final Map<String, Set<String>> _online = {};
 
   /// By server, then person.
@@ -2967,6 +2972,11 @@ class Session extends ChangeNotifier {
   /// The cameras in the call, as long as anything about them shows.
   List<CallCamera> get camerasOfCall =>
       callCameraLimits == null ? const [] : calls.cameras.all;
+
+  /// Those that this person wants to see something of.
+  Iterable<CallCamera> get shownCamerasOfCall => camerasOfCall.where(
+    (camera) => camera.isMine || !calls.cameras.areHidden,
+  );
 
   bool get isCameraOn => callCameraLimits != null && calls.cameras.isOn;
 

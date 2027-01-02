@@ -318,9 +318,7 @@ class _InCallState extends State<_InCall> {
 
   /// Those that this person wants to see something of.
   Map<String, CallCamera> get _cameras => {
-    for (final camera in session.camerasOfCall)
-      if (camera.isMine || !session.calls.cameras.areHidden)
-        camera.personId: camera,
+    for (final camera in session.shownCamerasOfCall) camera.personId: camera,
   };
 
   Widget _cameraTile(

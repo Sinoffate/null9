@@ -16,6 +16,7 @@ class CallBoard extends ChangeNotifier {
   CallBoard(this._session, this._settings) {
     _session.addListener(_look);
     _session.calls.state.addListener(_look);
+    _session.calls.cameras.addListener(_look);
     _settings.addListener(_look);
     _look();
   }
@@ -37,7 +38,6 @@ class CallBoard extends ChangeNotifier {
 
   /// Whether this person asked for a board that the server has not told of yet.
   bool _isAwaited = false;
-  bool _hadShares = false;
 
   /// What this person draws with, to tell when they choose something else.
   PenChoice? _pen;
@@ -71,23 +71,19 @@ class CallBoard extends ChangeNotifier {
     final channelId = isIn && _settings.triesLater && !_session.isGuest
         ? _session.callChannel?.id
         : null;
+    if (!isIn) _isAwaited = false;
+    // A new connection has not told yet what is open. The board goes on until then.
+    final isUnknown =
+        channelId != null &&
+        channelId == _room?.channelId &&
+        !_session.knowsBoardsOf(channelId);
+    if (isUnknown) return _growAlone();
     final open = channelId == null || _session.connectBoard == null
         ? null
         : _session.boardOf(channelId);
-    if (!isIn) _isAwaited = false;
     if (open?.id != _closedId) _closedId = null;
     final boardId = _closedId == null ? open?.id : null;
-    final hasShares = state.shares.isNotEmpty;
-    // Someone who starts to share doesn't take the board away from those who draw.
-    final isAlone = _hadShares && !hasShares;
-    _hadShares = hasShares;
-    if (boardId == _room?.boardId) {
-      if (_room != null && isAlone && !_isLarge) {
-        _isLarge = true;
-        notifyListeners();
-      }
-      return;
-    }
+    if (boardId == _room?.boardId) return _growAlone();
     _leave();
     if (boardId != null) {
       final room = _room = BoardRoom(
@@ -96,7 +92,7 @@ class CallBoard extends ChangeNotifier {
         channelId: channelId!,
         onClosed: () => _onClosed(boardId),
       );
-      _isLarge = _isAwaited || !hasShares;
+      _isLarge = _isAwaited || state.shares.isEmpty;
       _isAwaited = false;
       final pen = penOf(_settings);
       room.board
@@ -105,6 +101,17 @@ class CallBoard extends ChangeNotifier {
         ..addListener(_keepPen);
       _pen = pen;
     }
+    notifyListeners();
+  }
+
+  /// Nothing else could be large any more, such as after the last camera was turned off.
+  /// Someone who starts to share doesn't take the board away from those who draw.
+  void _growAlone() {
+    final isAlone =
+        _session.calls.state.value.shares.isEmpty &&
+        _session.shownCamerasOfCall.isEmpty;
+    if (_room == null || _isLarge || !isAlone) return;
+    _isLarge = true;
     notifyListeners();
   }
 
@@ -175,6 +182,7 @@ class CallBoard extends ChangeNotifier {
     _isDisposed = true;
     _session.removeListener(_look);
     _session.calls.state.removeListener(_look);
+    _session.calls.cameras.removeListener(_look);
     _settings.removeListener(_look);
     _leave();
     super.dispose();

@@ -30,6 +30,7 @@ void openWhiteboard(BuildContext context, Session session) {
         channel: channel,
         onOpened: (_) => places.openBoard(),
       ),
+      keepsCall: true,
     ),
   );
 }

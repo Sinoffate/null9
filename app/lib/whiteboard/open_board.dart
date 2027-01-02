@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -86,16 +87,27 @@ class _OpenBoardWindowState extends State<OpenBoardWindow> {
       _isBusy = true;
       _problem = null;
     });
-    final api = widget.session.api;
+    final Session(:api) = widget.session;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    // Not active any more once the person presses "Cancel".
+    final window = ModalRoute.of(context)!;
+    var isDone = false;
     BoardDetails? board;
     try {
-      board = await api.makeBoard(widget.channel.id, name);
-      if (_hasGrid) await api.changeBoard(board.id, hasGrid: true);
-      if (_picture case final picture?) {
-        await uploadBoardPicture(api, board, picture);
+      final made = board = await api.makeBoard(widget.channel.id, name);
+      unawaited(
+        window.popped.then((_) async {
+          if (!isDone) await _takeBack(made, messenger);
+        }),
+      );
+      if (_hasGrid && window.isActive) {
+        await api.changeBoard(made.id, hasGrid: true);
+      }
+      if (_picture case final picture? when window.isActive) {
+        await uploadBoardPicture(api, made, picture);
       }
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !window.isActive) return;
       if (board == null) {
         return setState(() {
           _isBusy = false;
@@ -103,13 +115,34 @@ class _OpenBoardWindowState extends State<OpenBoardWindow> {
         });
       }
       // It is open for everyone already. Its menu can add the rest.
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(content: Text(problemText(widget.session, error))),
       );
     }
-    if (!mounted) return;
+    if (!mounted || !window.isActive) return;
+    isDone = true;
     Navigator.pop(context);
     widget.onOpened(board);
+  }
+
+  /// Others see the board since it was made, so it has to go again.
+  Future<void> _takeBack(
+    BoardDetails board,
+    ScaffoldMessengerState? messenger,
+  ) async {
+    try {
+      await widget.session.api.closeBoard(board.id);
+    } on ApiException catch (error) {
+      if (messenger == null || !messenger.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            "The whiteboard couldn't be closed again. "
+            '${problemText(widget.session, error)}',
+          ),
+        ),
+      );
+    }
   }
 
   @override

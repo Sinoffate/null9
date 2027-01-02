@@ -9,6 +9,7 @@ import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../ui/in_reach.dart';
 import 'board.dart';
 import 'board_picture.dart';
 
@@ -118,17 +119,24 @@ class _KeptState extends State<_Kept> {
   }
 
   Future<void> _delete() async {
-    final isDone = await askFirst(
+    final isDone = await showBesideCall<bool>(
       context,
-      _session,
-      title: 'Delete this whiteboard?',
-      text:
-          '"${_board.name}" and the picture behind it are deleted for everyone. This '
-          "can't be undone.",
-      action: 'Delete it',
-      onAction: () => _session.api.deleteBoard(_board.id),
+      ActionDialog(
+        session: _session,
+        title: 'Delete this whiteboard?',
+        action: 'Delete it',
+        onAction: () => _session.api.deleteBoard(_board.id),
+        isHarmful: true,
+        children: [
+          Text(
+            '"${_board.name}" and the picture behind it are deleted for everyone. This '
+            "can't be undone.",
+            style: const TextStyle(fontSize: 16),
+          ),
+        ],
+      ),
     );
-    if (isDone) await widget.onDeleted();
+    if (isDone ?? false) await widget.onDeleted();
   }
 
   Future<void> _open() => attempt(context, _session, () async {
@@ -137,20 +145,26 @@ class _KeptState extends State<_Kept> {
   });
 
   void _showLarge() => unawaited(
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(_board.name),
-        content: SizedBox(
-          width: 1200,
-          child: BoardPreview(api: _session.api, board: _board, maxSide: 1920),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+    showBesideCall<void>(
+      context,
+      Builder(
+        builder: (context) => AlertDialog(
+          title: Text(_board.name),
+          content: SizedBox(
+            width: 1200,
+            child: BoardPreview(
+              api: _session.api,
+              board: _board,
+              maxSide: 1920,
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
       ),
     ),
   );

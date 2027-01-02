@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,10 +7,12 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/cameras.dart';
 import 'package:null9/cameras/camera_room.dart';
+import 'package:null9/cameras/camera_tile.dart';
 import 'package:null9/screens/voice_view.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/whiteboard/board.dart';
 import 'package:null9/whiteboard/board_in_call.dart';
+import 'package:null9/whiteboard/board_picture.dart';
 import 'package:null9/whiteboard/board_surface.dart';
 import 'package:null9/whiteboard/board_view.dart';
 import 'package:null9/whiteboard/open_board.dart';
@@ -112,6 +116,26 @@ void main() {
     expect(find.byType(VoiceView), findsOneWidget);
   });
 
+  testDesktop(
+    'the way to a new one leaves the call in reach, also while it opens',
+    (tester) async {
+      await join(tester, hasBoard: false);
+      await start(tester);
+      await tester.tap(button('Mute'));
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isMuted, isTrue);
+      it.api.holdBoard = Completer();
+      await tapOn(tester, button('Open'));
+      await tester.tap(button('Deafen'));
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isDeafened, isTrue);
+      expect(find.byType(OpenBoardWindow), findsOneWidget);
+      it.api.holdBoard!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(OpenBoardWindow), findsNothing);
+    },
+  );
+
   testDesktop('is not there without the switch for later', (tester) async {
     it.settings.triesLater = false;
     await join(tester);
@@ -192,6 +216,74 @@ void main() {
       expect(find.text('Nest'), findsOneWidget);
     },
   );
+
+  testDesktop('outlives a short break of the connection, with two servers', (
+    tester,
+  ) async {
+    final windows = FakeWindows(tester);
+    it.streamWindows = StreamWindows(windows);
+    it.api.serverList = [
+      ...it.api.serverList,
+      const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+    ];
+    await join(tester);
+    it.live.ready({'s1': 100, 's2': 7});
+    await presence(tester);
+    await tester.drag(find.byType(BoardSurface), const Offset(80, 40));
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    final connection = it.boards.socket;
+    it.live.drop();
+    await tester.pump(const Duration(seconds: 30));
+    it.live.ready({'s1': 100, 's2': 7});
+    await tester.pumpAndSettle();
+    it.live.push({
+      'type': 'presence',
+      'server_id': 's2',
+      'online': ['ann'],
+      'calls': <String, Object>{},
+    });
+    // Anything about the call makes it look again.
+    await share(tester, [_share]);
+    await share(tester, const []);
+    expect(windows.opened, hasLength(1));
+    expect(connection.isClosed, isFalse);
+    await presence(tester);
+    expect(windows.opened, hasLength(1));
+    expect(it.boards.sockets, hasLength(1));
+    await tapOn(tester, button('Show it here'));
+    final undo = find.ancestor(
+      of: find.byIcon(Icons.undo),
+      matching: find.byType(IconButton),
+    );
+    expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
+
+    // After the next break the server has none any more.
+    it.live.drop();
+    await tester.pump(const Duration(seconds: 30));
+    it.live.ready({'s1': 100, 's2': 7});
+    await tester.pumpAndSettle();
+    expect(large, findsOneWidget);
+    await presence(tester, hasBoard: false);
+    expect(large, findsNothing);
+    expect(connection.isClosed, isTrue);
+  });
+
+  testDesktop('is large again after a large camera is turned off', (
+    tester,
+  ) async {
+    await join(tester);
+    it.calls.cameras.all = [
+      const CallCamera(personId: 'me', isMine: true, sign: CameraSign.shown),
+    ];
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.byType(CameraTile));
+    expect(large, findsNothing);
+    expect(tile, findsOneWidget);
+    it.calls.cameras.all = const [];
+    await tester.pumpAndSettle();
+    expect(large, findsOneWidget);
+  });
 
   testDesktop('remembers the color and the width on this device', (
     tester,
@@ -282,6 +374,23 @@ void main() {
       await presence(tester);
       expect(large, findsOneWidget);
       expect(find.byTooltip('Kept here'), findsNothing);
+    });
+
+    testDesktop('its windows leave the call in reach', (tester) async {
+      it.api.boardList['k1'] = (kept(), const []);
+      await join(tester, hasBoard: false);
+      await tapOn(tester, find.byTooltip('Kept here'));
+      await tapOn(tester, find.byType(BoardPreview));
+      await tester.tap(button('Mute'));
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isMuted, isTrue);
+      await tapOn(tester, button('Close'));
+      await tapOn(tester, find.byTooltip('More about Base layout'));
+      await tapOn(tester, find.text('Delete…'));
+      await tester.tap(button('Deafen'));
+      await tester.pumpAndSettle();
+      expect(it.calls.state.value.isDeafened, isTrue);
+      expect(find.text('Delete this whiteboard?'), findsOneWidget);
     });
 
     testDesktop('the side closes with the last one', (tester) async {
