@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../permissions/parts.dart';
+import '../screens/call_places.dart';
 import '../state/session.dart';
+import '../streamer_mode/streamer_mode.dart';
 import '../theme/palette.dart';
 import 'models.dart';
 
@@ -58,10 +60,12 @@ class _CardState extends State<_Card> {
   /// Whether all of a long text is there.
   bool _isOpen = false;
 
+  String get _text => StreamerScope.safeText(context, widget.message.text);
+
   bool _isLong(BuildContext context, double width) {
     final painter = TextPainter(
       text: TextSpan(
-        text: widget.message.text,
+        text: _text,
         style: DefaultTextStyle.of(context).style.merge(_style),
       ),
       maxLines: _lines,
@@ -80,13 +84,13 @@ class _CardState extends State<_Card> {
         Semantics(
           header: true,
           child: Text(
-            widget.message.heading,
+            StreamerScope.safeText(context, widget.message.heading),
             style: context.palette.heading(18),
           ),
         ),
         if (widget.message.text.isNotEmpty)
           Text(
-            widget.message.text,
+            _text,
             style: _style,
             maxLines: _isOpen ? null : _lines,
             overflow: _isOpen ? null : TextOverflow.ellipsis,
@@ -183,30 +187,43 @@ Future<void> showDailyMessage(BuildContext context, Session session) async {
   final message = session.welcomes.messageOf(serverId);
   if (serverId == null || message == null) return;
   session.welcomes.putAway(serverId, message);
-  await showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(message.heading),
-      scrollable: true,
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            Muted(_byline(context, message)),
-            if (message.text.isNotEmpty)
-              SelectableText(message.text, style: _CardState._style),
-          ],
-        ),
+  await showCallWindow<void>(
+    context,
+    _DailyMessageWindow(message),
+    keepsCall: true,
+  );
+}
+
+class _DailyMessageWindow extends StatelessWidget {
+  const _DailyMessageWindow(this.message);
+
+  final DailyMessage message;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(StreamerScope.safeText(context, message.heading)),
+    scrollable: true,
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Muted(_byline(context, message)),
+          if (message.text.isNotEmpty)
+            SelectableText(
+              StreamerScope.safeText(context, message.text),
+              style: _CardState._style,
+            ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
     ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
   );
 }

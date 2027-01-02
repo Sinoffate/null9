@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/screens/parts.dart';
+import 'package:null9/streamer_mode/streamer_mode.dart';
 import 'package:null9/welcome/daily_message.dart';
 import 'package:null9/welcome/models.dart';
 
@@ -11,12 +12,13 @@ import '../permissions/open_app.dart';
 
 DailyMessage _message({
   String id = 'd1',
+  String heading = 'Game night moves',
   String text = 'Bring snacks.',
   DateTime? endsAt,
   bool isNew = true,
 }) => DailyMessage(
   id: id,
-  heading: 'Game night moves',
+  heading: heading,
   text: text,
   authorName: 'Mako',
   createdAt: DateTime.now(),
@@ -130,6 +132,38 @@ void main() {
     await openMenu(tester);
     expect(find.text('Message of the day'), findsOneWidget);
     expect(find.text('New'), findsNothing);
+  });
+
+  testDesktop('leaves the buttons of a call in reach', (tester) async {
+    await it.open(tester);
+    await tapOn(tester, find.text('Staff room'));
+    await openMenu(tester);
+    await tapOn(tester, find.text('Message of the day').last);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tapOn(tester, button('Leave').hitTestable());
+    expect(it.session.callChannel, isNull);
+  });
+
+  testDesktop('shows no invite in streamer mode', (tester) async {
+    StreamerMode.setUse(it.settings, StreamerModeUse.always);
+    it.api.welcomeNow = Welcome(
+      message: _message(
+        heading: 'Join voice.example.org#c0de',
+        text: 'Or https://voice.example.org/#c0de',
+      ),
+    );
+    await it.open(tester);
+    void expectHidden() {
+      expect(find.textContaining('c0de'), findsNothing);
+      expect(find.text('Join (invite hidden)'), findsOneWidget);
+      expect(find.text('Or (invite hidden)'), findsOneWidget);
+    }
+
+    expectHidden();
+    await tapOn(tester, find.text('Got it'));
+    await openMenu(tester);
+    await tapOn(tester, find.text('Message of the day').last);
+    expectHidden();
   });
 
   testDesktop('goes when it ends', (tester) async {

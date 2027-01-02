@@ -29,6 +29,10 @@ without the switch "Try what comes after 0.5.0", which
 - Add a time to a message, and everyone reads it in their own time zone, with "in 3 hours" beside it.
   Press the plus in the message box and then "Add a time", or type `/time 18:00`. Point at a time to see its
   full date, or press it on a phone. Nobody sees which time zone is yours.
+- **Message of the day.** Put an announcement above the messages of your server, with a last day if
+  you like. Everyone sees it once, whichever device they put it away on, and never during a call. To
+  read it again, right-click the name of the server at the top, or press the arrow beside it on a phone.
+  Write it under "Welcome" in the server's settings.
 
 ## Calls
 
