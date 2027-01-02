@@ -59,10 +59,6 @@ class EmojiPlace extends ServerPlace {
   const EmojiPlace();
 }
 
-class GifsPlace extends ServerPlace {
-  const GifsPlace();
-}
-
 class InvitesPlace extends ServerPlace {
   const InvitesPlace();
 }
@@ -180,7 +176,6 @@ extension Openable on Session {
     // Older servers have none, whatever someone may do there.
     EmojiPlace() =>
       _mayAny(const {'manage_emoji'}) && emojiOf(serverId) != null,
-    GifsPlace() => triesNext && _mayAny(const {'manage_emoji'}),
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
     ReportsPlace() => triesNext && _mayAny(const {handleReports}),
@@ -198,8 +193,7 @@ extension Openable on Session {
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
     PeoplePlace() => 'People',
-    EmojiPlace() => 'Emoji',
-    GifsPlace() => 'GIFs',
+    EmojiPlace() => 'Emoji and GIFs',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
     ReportsPlace() => 'Reports',
@@ -218,11 +212,9 @@ extension Openable on Session {
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
     EmojiPlace() =>
-      'Pictures for messages and reactions on this server. The limit is about '
-          'space on its disk, and whoever runs the server can change it.',
-    GifsPlace() =>
-      'Moving pictures for everyone on this server to send. The limit is about space '
-          'on its disk, and whoever runs the server can change it.',
+      'Pictures for messages and reactions, and GIFs for everyone here to send. '
+          'The limits are about space on the disk of the server, and whoever '
+          'runs it can change them.',
     InvitesPlace() => 'Ways to join that still work.',
     ReportsPlace() => "You don't see who sent a report.",
     HealthPlace() ||

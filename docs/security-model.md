@@ -226,6 +226,9 @@ pictures.
   it, without the name of the GIF.
 - Removing one erases it, also from messages. So does deleting the account that added it. Only a
   report of a message with it keeps a copy, as with other files.
+- In a private message, a GIF is sealed like any other file, and others get it from there, not from
+  the server's collection. The server can still guess which GIF it was, because the app loads it
+  right before, and from the size of the sealed file. Pick a file of your own if that matters.
 - Null9 has no search for GIFs on the internet, because each search would go to another company.
 
 ## Join sounds
