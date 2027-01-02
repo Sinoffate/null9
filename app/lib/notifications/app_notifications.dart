@@ -4,8 +4,12 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../streamer_mode/streamer_mode.dart';
+import '../call_signs/knocks.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../channel_copy/channel_copies.dart';
+import '../channel_copy/save_copy_dialog.dart' show copyInWords;
 import '../photo_wall/models.dart';
 import '../photo_wall/wall_news_note.dart';
 import '../direct/direct_messages.dart';
@@ -20,6 +24,7 @@ import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../tasks/task_news.dart';
+import '../times/read_moments.dart';
 import '../tournaments/match_notices.dart';
 import '../tournaments/tournaments.dart';
 import '../ui/raise_window.dart';
@@ -59,16 +64,18 @@ class AppNotifications {
         settings: _store.settings,
         isOnScreen: (arrival) => _session?.isOnScreen(arrival.message) ?? false,
         open: (arrival) => _opened.add(arrival.message),
+        openBadge: () => _badgeOpened.add(null),
         openHealth: () => _healthOpened.add(null),
+        openCopy: () {
+          if (_copyShown case final channelId?) _copiesOpened.add(channelId);
+        },
         openDirect: _onDirectOpened,
         openTask: _openedTasks.add,
-        textOf: (arrival) => readMentions(
-          arrival.message.words,
-          (id) => _session?.nameOf(id, serverId: arrival.serverId),
-        ),
+        textOf: _textOf,
         isHeldBack: () => _app.streamerMode.holdsBack,
         isLiveHeldBack: () => _app.streamerMode.holdsLive,
         namesNobody: () => _app.streamerMode.isOn,
+        onKnock: _onKnockAnswer,
         onSleepAnswer: ({required stays}) =>
             _sleepAnswers.add(stays ? SleepAnswer.stay : SleepAnswer.leave),
       );
@@ -154,6 +161,19 @@ class AppNotifications {
 
   final _opened = _Clicks<Message>();
   final _healthOpened = _Clicks<void>();
+  final _badgeOpened = _Clicks<void>();
+  final _copiesOpened = _Clicks<String>();
+
+  /// The channel whose copy the last notice was about.
+  String? _copyShown;
+
+  String _textOf(ArrivedMessage arrival) => readMoments(
+    readMentions(
+      arrival.message.words,
+      (id) => _session?.nameOf(id, serverId: arrival.serverId),
+    ),
+    isLocal: _device.triesLater,
+  );
 
   /// Both are null where the app shows no notifications.
   HostWarnings? _warnings;
@@ -188,6 +208,11 @@ class AppNotifications {
   /// The tasks that others give this person. Null while nobody is signed in.
   TaskNews? taskNews;
 
+  final _openedChannels = StreamController<String>.broadcast();
+
+  /// Voice channels to show, because a notification about a knock was clicked.
+  Stream<String> get openedChannels => _openedChannels.stream;
+
   NotificationSettingsStore get store => _store;
 
   /// Whose streams the person hears about.
@@ -212,6 +237,9 @@ class AppNotifications {
   /// Messages whose notification was clicked.
   Stream<Message> get opened => _opened.stream;
 
+  /// Tells when the notification of a badge was clicked.
+  Stream<void> get badgeOpened => _badgeOpened.stream;
+
   /// Tasks whose notification was clicked.
   Stream<GivenTask> get openedTasks => _openedTasks.stream;
 
@@ -223,6 +251,18 @@ class AppNotifications {
 
   /// Private conversations whose notification was clicked.
   Stream<DirectChat> get openedChats => _openedChats.stream;
+
+  /// Channels whose copy ended, from the notifications about that.
+  Stream<String> get copiesOpened => _copiesOpened.stream;
+
+  /// Says how a copy of a channel ended, if nobody saw that.
+  Future<void> copyEnded(ChannelCopy copy) async {
+    if (_store.settings.value.doNotDisturb || _app.streamerMode.holdsBack) {
+      return;
+    }
+    _copyShown = copy.channelId;
+    await _notifier?.copyEnded(copyInWords(copy), copy.channelName);
+  }
 
   /// Matches whose notification was clicked.
   Stream<ReadyMatch> get openedMatches => _openedMatches.stream;
@@ -241,6 +281,7 @@ class AppNotifications {
     _session?.calls.watching.state.removeListener(_onWatching);
     _session?.healthWarnings.removeListener(_onWarnings);
     _warnings?.hear(const []);
+    _session?.knocks.removeListener(_onKnocks);
     _isAsked = false;
     _toldOf = null;
     _asksStillThere = false;
@@ -251,6 +292,9 @@ class AppNotifications {
     _liveNews.value = const [];
     _opened.forget();
     _healthOpened.forget();
+    _badgeOpened.forget();
+    _copiesOpened.forget();
+    _copyShown = null;
     _openedChats.forget();
     _openedEvents.forget();
     _openedMatches.forget();
@@ -282,6 +326,7 @@ class AppNotifications {
       notify: _onTask,
       clear: (id) => unawaited(_notifier?.clearTask(id)),
     );
+    session.knocks.addListener(_onKnocks);
     final notifier = _notifier;
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
@@ -291,6 +336,7 @@ class AppNotifications {
       session.liveStarts.listen(_onLive),
       session.eventNotices.listen(_onEvent),
       session.quoteBook.arrivals.listen(_onQuoteNews),
+      session.knocks.news.listen(_onKnock),
       if (notifier != null) ...[
         session.arrivals.listen(_onArrival),
         session.readyMatches.listen(_onMatch),
@@ -423,6 +469,9 @@ class AppNotifications {
   void _onStreamerMode() {
     taskNews?.refresh();
     final mode = _app.streamerMode;
+    if (mode.knocks != KnockTelling.everything) {
+      unawaited(_notifier?.clearKnocks((_) => true));
+    }
     if (mode.isOn) _events?.hold();
     if (mode.holdsBack) {
       _matches?.clearAll();
@@ -430,6 +479,7 @@ class AppNotifications {
       unawaited(_notifier?.clearReports());
       unawaited(_notifier?.clearWall());
       unawaited(_notifier?.clearQuote());
+      unawaited(_notifier?.clearBadge());
     } else {
       _events?.showHeld();
     }
@@ -525,6 +575,27 @@ class AppNotifications {
     }
   }
 
+  /// Tells someone who is looking at another app that it is their turn in the call, until
+  /// it is not.
+  Future<void> myTurn({required bool isIt}) async {
+    _isMyTurn = isIt;
+    if (!isIt) return _notifier?.clearYourTurn();
+    final session = _session;
+    await _store.current;
+    if (!_isMyTurn ||
+        session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    await _notifier?.yourTurn();
+  }
+
+  /// It may have ended while the settings were loading.
+  bool _isMyTurn = false;
+
   /// Tells someone who is looking at another app. The window about it waits in Null9.
   Future<void> _onPoke(LivePoke poke) async {
     final session = _session;
@@ -614,6 +685,23 @@ class AppNotifications {
     unawaited(_notifier?.clearQuote());
   }
 
+  /// Tells someone who is looking at another app that they were given a badge.
+  Future<void> badgeOffered(String title) async {
+    final session = _session;
+    await _store.current;
+    if (session != _session ||
+        _isInFront() ||
+        _app.streamerMode.holdsBack ||
+        _store.settings.value.doNotDisturb ||
+        phone?.isOn == false) {
+      return;
+    }
+    unawaited(_notifier?.badgeOffered(title));
+  }
+
+  /// The person knows of the badge that they were given.
+  void badgeSeen() => unawaited(_notifier?.clearBadge());
+
   /// The app itself shows it to someone who is looking at it.
   Future<void> _onReport(LiveUpdate update) async {
     final session = _session;
@@ -663,6 +751,121 @@ class AppNotifications {
       LiveNews(stream, isNamed: !_app.streamerMode.isOn, isAsked: isAsked),
     ];
     _liveNews.value = all.sublist(max(0, all.length - _mostCards));
+  }
+
+  /// Tells someone who is looking at another app that someone knocks on their call, or let
+  /// them in. It leaves out what the person wrote, because others may see the screen.
+  Future<void> _onKnock(KnockNews news) async {
+    final session = _session;
+    await _store.current;
+    final telling = _app.streamerMode.knocks;
+    if (session == null ||
+        session != _session ||
+        _isInFront() ||
+        phone?.isOn == false ||
+        telling == KnockTelling.nothing ||
+        _store.settings.value.doNotDisturb) {
+      return;
+    }
+    switch (news) {
+      case SomeoneKnocks(:final knock):
+        final channel = session.callChannel;
+        if (channel == null ||
+            !session.knocks.heard.any((one) => one.knock == knock)) {
+          return;
+        }
+        unawaited(
+          _notifier?.knocked(
+            (channelId: channel.id, userId: knock.userId),
+            // A phone can lie around locked, where this must name nobody and let nobody in.
+            telling == KnockTelling.nameless || phone != null
+                ? (
+                    title: phone == null
+                        ? 'Someone knocks'
+                        : 'Someone knocks on your call',
+                    body: 'Open Null9 to see who.',
+                    isPrivate: false,
+                    hasAnswers: false,
+                  )
+                : (
+                    title: '${knock.name} knocks on ${channel.name}',
+                    body: knock.message.isEmpty
+                        ? 'You can let them in.'
+                        : 'They wrote something. Open Null9 to read it.',
+                    isPrivate: true,
+                    hasAnswers: true,
+                  ),
+          ),
+        );
+      case WasLetIn(:final channel, :final by):
+        final isNamed = telling == KnockTelling.everything;
+        unawaited(
+          _notifier?.knocked(
+            (channelId: channel.id, userId: null),
+            (
+              title: isNamed ? '$by let you in' : 'Someone let you in',
+              body: isNamed
+                  ? 'You have 2 minutes to join ${channel.name}.'
+                  : 'You have 2 minutes to join.',
+              isPrivate: isNamed,
+              hasAnswers: false,
+            ),
+          ),
+        );
+    }
+  }
+
+  /// Takes away what is over, or was answered in the app.
+  void _onKnocks() {
+    final knocks = _session?.knocks;
+    if (knocks == null) return;
+    final heard = {for (final one in knocks.heard) one.knock.userId};
+    unawaited(
+      _notifier?.clearKnocks(
+        (notice) => switch (notice.userId) {
+          final userId? => !heard.contains(userId),
+          null => knocks.ownAt(notice.channelId)?.phase != KnockPhase.letIn,
+        },
+      ),
+    );
+  }
+
+  void _onKnockAnswer(KnockNotice notice, KnockAnswer answer) {
+    final session = _session;
+    if (session == null) return;
+    final (:channelId, :userId) = notice;
+    switch (answer) {
+      case KnockAnswer.open:
+        _openedChannels.add(channelId);
+      case KnockAnswer.notNow when userId != null:
+        session.knocks.notNow(userId);
+      case KnockAnswer.letIn
+          when userId != null && session.callChannel?.id == channelId:
+        unawaited(_letIn(session, notice, userId));
+      case KnockAnswer.notNow || KnockAnswer.letIn:
+    }
+  }
+
+  /// The person looks at another app, so a failure has to say so there.
+  Future<void> _letIn(
+    Session session,
+    KnockNotice notice,
+    String userId,
+  ) async {
+    await session.knocks.letIn(userId);
+    final failed = session.knocks.heard
+        .where((one) => one.knock.userId == userId && one.hasFailed)
+        .firstOrNull;
+    if (failed == null || session != _session || _isInFront()) return;
+    if (_app.streamerMode.knocks != KnockTelling.everything) return;
+    unawaited(
+      _notifier?.knocked(notice, (
+        title: '${failed.knock.name} still knocks',
+        body: 'That did not work. Try again.',
+        isPrivate: true,
+        hasAnswers: true,
+      )),
+    );
   }
 
   /// The person closed the window about their pokes.
@@ -737,6 +940,7 @@ class AppNotifications {
     _session?.healthWarnings.removeListener(_onWarnings);
     _session?.quoteBook.removeListener(_onQuotes);
     _session?.calls.watching.state.removeListener(_onWatching);
+    _session?.knocks.removeListener(_onKnocks);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }
@@ -745,12 +949,15 @@ class AppNotifications {
     _liveNews.dispose();
     _store.use(null);
     _opened.close();
+    _badgeOpened.close();
     _openedEvents.close();
     _openedMatches.close();
     _healthOpened.close();
+    _copiesOpened.close();
     _openedTasks.close();
     _openedChats.close();
     unawaited(_sleepAnswers.close());
+    unawaited(_openedChannels.close());
   }
 }
 

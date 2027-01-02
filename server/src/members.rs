@@ -8,9 +8,11 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    celebrations::{self, Which},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    incidents,
     log::Entry,
     looks::{Frame, NameEffect},
     overrides,
@@ -326,6 +328,8 @@ pub async fn remove_member(
     .bind(user_id)
     .fetch_all(&mut *db)
     .await?;
+    // Before the days go, because the messages about them have to change.
+    celebrations::take_out(db, server_id, user_id, Which::Everything).await?;
     let held_in_places = sqlx::query_scalar(
         "SELECT count(*) FROM place_roles WHERE server_id = $1 AND user_id = $2",
     )
@@ -348,6 +352,7 @@ pub async fn remove_member(
         .await?;
     tasks::forget_member(db, server_id, user_id).await?;
     quotes::forget_member(db, server_id, user_id).await?;
+    incidents::forget_member(db, server_id, user_id).await?;
     overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(Some(Had { joined_at, roles, held_in_places, invites: invites.rows_affected() }))

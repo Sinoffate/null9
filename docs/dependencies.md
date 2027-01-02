@@ -28,7 +28,7 @@ would warn us.
 | Opus | 1.6.1 | BSD 3-Clause | Not in a database we could reach | In [our build of WebRTC](../app/native/webrtc/README.md) for Windows and Linux, from Chromium's copy. Android and the share part have the copy from March 2025 that comes with their WebRTC. All of them understand each other |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
-| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it. Also the only part of the [gamepad trial](../tests/gamepad/README.md) |
+| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it. In the Null9 server: opens a file without waiting, in case it is a pipe. The libraries there already use it. Also the only part of the [gamepad trial](../tests/gamepad/README.md) |
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
@@ -89,7 +89,9 @@ would warn us.
 | jq, in the update helper | 1.8.1 | MIT | Not in a database we could reach | Reads the list of versions there, and the signed list after its signature was checked. Its own ready-made program, with a fixed hash |
 | Docker's command-line image, for the update helper | 29, by hash | Apache 2.0 | Not in a database we could reach | What the helper is built on. It gives orders to the Docker that is already on the machine |
 | Ghostunnel | 1.12.1, its own image by hash | Apache 2.0 | None found for it and the 68 Go modules it names, 2026-12-30. `govulncheck` looks again on every change and every week | The tunnel between a server and [its spare](spare-server.md). Runs only for hosts who add one. Its programs and Go's own library do the encryption, and we only give it the keys to accept. The image also has Alpine's shell, whose `nc` carries the bytes from the private address to it |
-| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app, and [the F-Droid list](decisions/0031-fdroid-list-for-test-versions.md) |
+| aapt | Ubuntu's own, 14 or newer | Apache 2.0 | Not in a database we could reach | On GitHub's computer only. Reads from the Android app what the F-Droid list says about it |
+| `actions/deploy-pages` | 5.0.1, by hash | MIT | Not in a database we could reach | By GitHub. Puts that list on GitHub Pages, in a job without a key |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | tract-tflite | 0.23.12 | MIT or Apache 2.0 | None found | Runs the models below. From the same project as tract-onnx. The "Camera background" workflow checks everything it brings in |
@@ -120,7 +122,10 @@ would warn us.
 | chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| hyper, hyper-util, http-body-util | 1.13.1, 0.1.22, 0.1.5 | MIT | None found | Speak HTTP with the [host's own AI](own-ai.md), over a connection that the server made itself to the address it checked, and with Steam for [news of games](security-model.md#news-of-games). By the makers of axum, which already uses all three |
+| tokio-rustls, webpki-roots | 0.26.6, 1.0.12 | MIT or Apache 2.0, CDLA Permissive 2.0 | None found | Encrypt those connections, and the list of companies whose certificates count. Both by the Rustls project. `sqlx` already uses `rustls`, `ring` and the list. Only `tokio-rustls` is new |
 | rustix | 1.1.7 | Apache 2.0, with or without the LLVM exception, or MIT | None found | Asks the system how full a disk is, on the server. Rust itself can't, and we allow no unsafe code of our own. Brings in `linux-raw-sys`, under the same licences |
+| unicode-properties | 0.1.5 | MIT or Apache 2.0, and Unicode 3.0 | None found | Says what kind of character something is, to refuse invisible and control characters in names and messages and to take them out of the AI's answers and the titles of game news. By the unicode-rs project, like `unicode-security` |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no

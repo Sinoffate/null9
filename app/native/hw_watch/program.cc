@@ -11,6 +11,8 @@
 #include <memory>
 #include <utility>
 
+#include "av1_decoder.h"
+#include "av1_filter.h"
 #include "decoder.h"
 #include "failure.h"
 #include "h265_decoder.h"
@@ -79,8 +81,10 @@ class ViewerOf : public Viewer {
 std::unique_ptr<Viewer> OpenViewer(const std::wstring& mode) {
   using H264 = ViewerOf<Filter, SafeFrame, Decoder>;
   using H265 = ViewerOf<h265::Filter, h265::SafeFrame, h265::Decoder>;
+  using Av1 = ViewerOf<av1::Filter, av1::SafeFrame, av1::Decoder>;
   if (mode == kH264) return std::make_unique<H264>(OpenDecoder(Where::kCard));
   if (mode == kH265) return std::make_unique<H265>(h265::OpenDecoder());
+  if (mode == kAv1) return std::make_unique<Av1>(av1::OpenDecoder());
 #ifdef NULL9_DECODE_TEST
   if (mode == L"processor") return std::make_unique<H264>(OpenDecoder(Where::kProcessor));
 #endif

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../decisions/decisions_scope.dart';
 import '../files/file_list.dart';
+import '../link_previews/preview_cards.dart';
 import '../free_times/free_view.dart';
 import '../free_times/free_words.dart' show askedText, freeIcon;
 import '../files/line_link.dart';
@@ -18,6 +19,7 @@ import '../permissions/ranks.dart';
 import '../photo_wall/wall_actions.dart';
 import '../quotes/quote_actions.dart';
 import '../polls/poll_view.dart';
+import '../profiles/person_name.dart';
 import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -25,8 +27,10 @@ import '../reports/report_window.dart';
 import '../state/session.dart';
 import '../state/streams.dart';
 import '../state/timeline.dart';
+import '../tabletop/roll_card.dart';
 import '../theme/palette.dart';
 import '../theme/people_look.dart';
+import '../times/moment.dart';
 import 'mentions.dart';
 import 'menu_parts.dart';
 import 'parts.dart';
@@ -268,6 +272,20 @@ class _MessageTileState extends State<MessageTile> {
               ),
             ),
           ),
+        if (momentsIn(message.body) case [final first, ...final others]
+            when session.triesLater)
+          MenuRow(
+            icon: Icons.schedule,
+            text: others.isEmpty ? 'Copy the time' : 'Copy the times',
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: [
+                  // With the zone, or it would be another time for someone elsewhere.
+                  for (final moment in [first, ...others]) writeMoment(moment),
+                ].join('\n'),
+              ),
+            ),
+          ),
         if (widget.onEdit case final edit? when !message.isDeleted)
           MenuRow(icon: Icons.edit_outlined, text: 'Edit', onPressed: edit),
         if (widget.onEndPoll case final end? when !message.isDeleted)
@@ -414,6 +432,13 @@ class _MessageTileState extends State<MessageTile> {
               FreeView(session: session, message: message, times: times)
             else
               MessageContent(session: session, message: message),
+            if (!message.isDeleted &&
+                session.linkPreviewsOf(message).isNotEmpty)
+              PreviewCards(
+                session: session,
+                message: message,
+                mayRemove: widget.onDelete != null,
+              ),
             if (_showDecision() case final show?)
               _DecisionSign(
                 isReplaced: message.decision!.replacedBy != null,
@@ -483,6 +508,11 @@ class MessageContent extends StatelessWidget {
           'Stream: ${streamTitle(message)}',
           style: const TextStyle(fontSize: 16),
         )
+      else if (message.roll case final roll? when session.triesLater)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: RollCard(roll: roll, name: session.nameOf(message.authorId)),
+        )
       else if (message.poll != null && session.showsPolls)
         PollName(session: session, message: message)
       else if (message.freeTimes != null && session.showsFreeTimes)
@@ -495,6 +525,7 @@ class MessageContent extends StatelessWidget {
             text: message.body,
             mentionName: session.nameOf,
             emoji: emojiOfMessage(session, message),
+            hasMoments: session.triesLater,
           ),
         ),
       if (_files case final files when files.isNotEmpty)
@@ -619,19 +650,18 @@ class MessageFrame extends StatelessWidget {
                   spacing: 10,
                   crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
-                    Text(
+                    PersonName(
                       name,
+                      id: authorId,
                       style:
-                          (PeopleLook.of(context)?.name ??
-                                  const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ))
-                              .copyWith(
-                                color: authorId == deletedAccountId
-                                    ? palette.muted
-                                    : nameColour,
-                              ),
+                          PeopleLook.of(context)?.name ??
+                          const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                      roleColour: authorId == deletedAccountId
+                          ? palette.muted
+                          : nameColour,
                     ),
                     Text(timeOf(context, time), style: small),
                     ..._signs(small),
@@ -661,12 +691,17 @@ class MessageFrame extends StatelessWidget {
     final palette = context.palette;
     final scaler = MediaQuery.textScalerOf(context);
     final when = timeOf(context, time);
-    final whoStyle = TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.bold,
-      color: authorId == deletedAccountId
-          ? palette.muted
-          : nameColour ?? palette.warning,
+    Widget who({int? maxLines, TextOverflow? overflow}) => PersonName(
+      name,
+      id: authorId,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.bold,
+        color: palette.warning,
+      ),
+      roleColour: authorId == deletedAccountId ? palette.muted : nameColour,
+      maxLines: maxLines,
+      overflow: overflow,
     );
     final said = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -693,7 +728,7 @@ class MessageFrame extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(when, style: small),
-                      Text(name, style: whoStyle),
+                      who(),
                     ],
                   ),
                 said,
@@ -715,12 +750,7 @@ class MessageFrame extends StatelessWidget {
             width: scaler.scale(96),
             child: follows
                 ? null
-                : Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: whoStyle,
-                  ),
+                : who(maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           Expanded(child: said),
         ],
@@ -851,6 +881,7 @@ class PendingTile extends StatelessWidget {
                 text: message.body,
                 mentionName: session.nameOf,
                 emoji: session.emojiOf(session.serverId)?.byName,
+                hasMoments: session.triesLater,
               ),
             ),
           for (final file in message.files)

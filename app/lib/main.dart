@@ -11,9 +11,12 @@ import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'big_screen/big_start.dart';
+import 'big_screen/pads.dart';
 import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
+import 'files/file_settings.dart';
 import 'invites/invite_links.dart';
 import 'own_login/way_back.dart';
 import 'notifications/app_notifications.dart';
@@ -22,6 +25,7 @@ import 'notifications/phone.dart';
 import 'call/message_recorder.dart';
 import 'call/microphone_test.dart';
 import 'game_settings/game_switcher.dart';
+import 'counters/kept_counters.dart';
 import 'control/program_door.dart';
 import 'control/programs.dart';
 import 'debug_log/call_log.dart';
@@ -57,6 +61,7 @@ import 'start/start_channel.dart';
 import 'start/start_choice.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
+import 'link_previews/link_fetcher.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
@@ -64,9 +69,12 @@ import 'state/settings.dart';
 import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'theme/reading.dart';
+import 'updates/installed_by.dart';
 import 'updates/make_updater.dart';
+import 'screenshots/screen_camera.dart';
 import 'state/voice_choices.dart';
 import 'ui/tray.dart';
+import 'ui/tv.dart';
 import 'ui/window_frame.dart';
 import 'voice_widgets/voice_widgets.dart';
 import 'voice_widgets/widget_system.dart';
@@ -106,6 +114,10 @@ Future<void> main(List<String> arguments) async {
       systemVersion: Platform.operatingSystemVersion,
     ),
   );
+  final asksForBigScreen = startBigScreen(
+    settings,
+    isGamingMode: isSteamGamingMode(),
+  );
   CardDecoding.here?.follow(settings);
   Tray.here?.follow(settings);
   final frame = WindowFrame.forThisSystem();
@@ -128,6 +140,16 @@ Future<void> main(List<String> arguments) async {
                 .firstOrNull
                 ?.name ??
             sound.title,
+      final CounterHotkey counter => switch (settings.nameOfCounter(
+        counter.counterId,
+      )) {
+        final name? => CounterHotkey(
+          counter.counterId,
+          counter.step,
+          name: name,
+        ).title,
+        null => counter.title,
+      },
       final use => use?.title ?? id,
     },
   );
@@ -167,6 +189,7 @@ Future<void> main(List<String> arguments) async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
+  final pads = Pads.forThisSystem();
   final hotkeys = keys == null
       ? null
       : Hotkeys(
@@ -184,15 +207,24 @@ Future<void> main(List<String> arguments) async {
   app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
+    steamKey: SystemSecret.steamKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
+    findPreview: (link) => const LinkFetcher().find(
+      link,
+      // Whoever does not load pictures does not want them for others either.
+      withPicture: FileSettings.loadsPicturesIn(settings),
+    ),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    connectGuest: connectGuest,
+    guestStore: SystemSecret.guest(settings),
     loginBrowser: systemBrowser(links),
     settings: settings,
     makeDirect: messages.open,
     eraseDirect: messages.erase,
     soundPlayer: soundPlayer,
+    speechMaker: SpeechMaker.forThisSystem(),
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
         ? playToEndOnPhone(recordingSound())
@@ -204,9 +236,10 @@ Future<void> main(List<String> arguments) async {
               )
               .done,
     idleTime: phone == null
-        ? KeySystem.current.idleTime
+        ? Pads.withThem(KeySystem.current.idleTime, pads)
         : () => notifications.screenOffTime(),
     askStillThere: sounds.askStillThere,
+    counted: sounds.counted,
     makingWay: switch (PhoneSystem.forThisSystem()) {
       null => null,
       final system => MakingWay(
@@ -226,10 +259,12 @@ Future<void> main(List<String> arguments) async {
       ),
     },
     sayHandUp: sounds.sayHandUp,
+    sayKnock: sounds.sayKnock,
     hotkeys: hotkeys,
     games: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSharing(settings, door: GameDoor.forThisSystem()),
+    screenCamera: ScreenCamera.forThisSystem(),
     gameSwitcher: defaultTargetPlatform == TargetPlatform.android
         ? null
         : GameSwitcher(
@@ -249,7 +284,8 @@ Future<void> main(List<String> arguments) async {
   } else if (settings.isStartedByPerson(arguments, version: '$version')) {
     app.starter.personStarted();
   }
-  final updates = UpdateChecks(settings);
+  final packageManager = await findPackageManager();
+  final updates = UpdateChecks(settings, packageManager: packageManager);
   notifications = AppNotifications(
     app: app,
     device: settings,
@@ -261,6 +297,7 @@ Future<void> main(List<String> arguments) async {
       player: SoundPlayer.forJoinSounds(),
     ),
   );
+  final onTv = await isTv();
   final voiceWidgets = switch (notifications.phone) {
     final phone? => VoiceWidgets(
       app: app,
@@ -278,6 +315,9 @@ Future<void> main(List<String> arguments) async {
       notifications: notifications,
       links: links,
       streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
+      pads: pads,
+      asksForBigScreen: asksForBigScreen,
+      isTv: onTv,
       voiceWidgets: voiceWidgets,
       frame: frame,
       words: switch (PictureWords.installed()) {
@@ -287,11 +327,13 @@ Future<void> main(List<String> arguments) async {
     ),
   );
   unawaited(updates.start());
-  unawaited(
-    makeUpdater(
-      voice.calls,
-      settings,
-    ).then((updater) => updates.updater = updater),
-  );
+  if (packageManager == null) {
+    unawaited(
+      makeUpdater(
+        voice.calls,
+        settings,
+      ).then((updater) => updates.updater = updater),
+    );
+  }
   await app.start();
 }

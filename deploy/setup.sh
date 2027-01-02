@@ -81,15 +81,15 @@ fi
 if grep -qs '^NULL9_MACHINE_NAME=' spare/settings && ! grep -qsFx "NULL9_DOMAIN=$domain" .env; then
     fail "this server has a spare, or is one, so its name has to stay $(sed -n 's/^NULL9_DOMAIN=//p' .env)"
 fi
-mkdir -p secrets files update/request update/status nightly/status
+mkdir -p secrets files update/request update/status nightly/status games/players
 # Also without a spare. The modes are those of spare.sh, which may have made it as root.
 if [ ! -d spare/takeover ]; then
     mkdir -p spare/takeover
     chmod 711 spare
     chmod 755 spare/takeover
 fi
-# The Null9 server looks through the first and reads the second, whoever made them.
-chmod 755 update update/status
+# The Null9 server looks through the outer ones and reads the inner ones, whoever made them.
+chmod 755 update update/status games games/players
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # Keys are renamed once complete, so that a run cut short can't leave half of one behind.
 if [ ! -s secrets/livekit-keys.yaml ]; then
@@ -115,6 +115,8 @@ if [ ! -s secrets/setup-code ]; then
     random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
     mv secrets/new-code secrets/setup-code
 fi
+# For the host's own AI. Empty until the host writes a key into it, as most need none.
+[ -e secrets/ai-key ] || : > secrets/ai-key
 # For signing in with your own login service. Empty, they do nothing.
 for name in login-client-secret login-ca.pem; do
     [ -e "secrets/$name" ] || : > "secrets/$name"
@@ -129,7 +131,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 secrets/*
     chown -R 65532:65532 files spare/takeover
-    chown 65532:65532 update/request nightly nightly/status
+    chown 65532:65532 update/request nightly nightly/status games/players
 fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile invite.html livekit.yaml database-setup.sh backup.sh

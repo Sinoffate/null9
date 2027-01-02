@@ -40,10 +40,14 @@ counts="SELECT format('SELECT %L, count(*) FROM %I.%I', tablename, schemaname, t
     FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'call_groups' AND tablename NOT LIKE 'direct\\_%'
     ORDER BY tablename"
 # Writes a query for the size and path of every file that is on the disk. A GIF of a server is
-# there once, however many messages it is in. Databases from before 0.5 have no such GIFs.
-stored="SELECT format('SELECT size, right(id::text, 2) || ''/'' || id FROM (%s) stored',
-    CASE WHEN to_regclass('public.gifs') IS NULL THEN 'SELECT id, size FROM files WHERE uploaded'
-    ELSE 'SELECT id, size FROM files WHERE uploaded AND gif_id IS NULL UNION ALL SELECT id, size FROM gifs' END)"
+# there once, however many messages it is in. What only a report still holds is in a folder of
+# its own. Databases from before 0.5 have neither. The same is in spare-parts.sh.
+stored="SELECT CASE WHEN to_regclass('public.gifs') IS NULL OR to_regclass('public.report_files') IS NULL
+    THEN 'SELECT size, right(id::text, 2) || ''/'' || id FROM files WHERE uploaded'
+    ELSE 'SELECT size, right(id::text, 2) || ''/'' || id FROM files WHERE uploaded AND gif_id IS NULL
+        UNION ALL SELECT size, right(id::text, 2) || ''/'' || id FROM gifs
+        UNION ALL SELECT DISTINCT size, ''kept/'' || file_id FROM report_files k WHERE kept
+            AND NOT EXISTS (SELECT FROM files f WHERE f.id = k.file_id AND f.gif_id IS NULL)' END"
 
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 now() { date +%s; }

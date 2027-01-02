@@ -80,6 +80,13 @@ class ReceivedShares implements ShareReceiver {
     for (final (watch, track) in wanted) {
       _ask(watch, track);
     }
+    for (final MapEntry(key: (watch, track), value: received)
+        in _open.entries) {
+      final publication = received.publication;
+      // The kit takes this only once the picture is there.
+      if (track != WatchTrack.picture || publication.track == null) continue;
+      (watch.isResting ? publication.disable() : publication.enable()).ignore();
+    }
     // It can arrive after we no longer want it.
     final kept = {...publications};
     for (final person in _room.remoteParticipants.values) {
@@ -148,14 +155,18 @@ class ReceivedShares implements ShareReceiver {
 
   /// Someone who can't play a newer format gets H.264 instead, with everyone else who
   /// watches.
-  void _unreadable(TrackPublication publication, String? codec) {
-    final format = ShareFormat.newer
-        .where((one) => codec?.toLowerCase() == 'video/${one.name}')
-        .firstOrNull;
+  void _unreadable(
+    TrackPublication publication,
+    String? codec, {
+    required bool hasPlayed,
+  }) {
+    final format = ShareFormat.ofCodec(codec);
     if (format == null) return;
     for (final MapEntry(key: (watch, _), value: received)
         in _open.entries.toList()) {
-      if (received.publication == publication) watch.cannotPlay(format);
+      if (received.publication == publication) {
+        watch.cannotPlay(format, hasPlayed: hasPlayed);
+      }
     }
   }
 

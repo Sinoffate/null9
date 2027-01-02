@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../big_screen/pick.dart';
 import '../files/file_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -118,13 +119,15 @@ class _WallNewsNoteState extends State<WallNewsNote> {
                         onPressed: _isBusy ? null : () => unawaited(_takeOff()),
                         child: const Text('Take it off'),
                       ),
-                      OutlinedButton(
-                        onPressed: _isBusy
-                            ? null
-                            : () => unawaited(
-                                widget.session.photoWall.sawNews(widget.news),
-                              ),
-                        child: const Text('Fine'),
+                      Careful(
+                        child: OutlinedButton(
+                          onPressed: _isBusy
+                              ? null
+                              : () => unawaited(
+                                  widget.session.photoWall.sawNews(widget.news),
+                                ),
+                          child: const Text('Fine'),
+                        ),
                       ),
                     ],
                   ),

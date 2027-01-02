@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../big_screen/pick.dart';
 import '../screens/mentions.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -150,10 +151,12 @@ class _QuoteNewsNoteState extends State<QuoteNewsNote> {
                         ),
                         child: const Text('Take it out'),
                       ),
-                      OutlinedButton(
-                        onPressed: () =>
-                            unawaited(_session.quoteBook.saw(_news)),
-                        child: const Text('Fine'),
+                      Careful(
+                        child: OutlinedButton(
+                          onPressed: () =>
+                              unawaited(_session.quoteBook.saw(_news)),
+                          child: const Text('Fine'),
+                        ),
                       ),
                     ],
             ),

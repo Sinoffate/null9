@@ -33,7 +33,11 @@ String encodingInWords(ShareEncoder encoder, FormatInUse? format) => [
       '. It sends H.264 while someone watches who cannot play '
           '${formatName(format.wish)}.'
     else if (encoder != ShareEncoder.processor)
-      ', ${formatName(format.now)}',
+      if (format.now == format.wish)
+        ', ${formatName(format.now)}'
+      else
+        '. ${formatName(format.wish)} did not work, so it sends '
+            '${formatName(format.now)}.',
 ].join();
 
 class ShareChoice {

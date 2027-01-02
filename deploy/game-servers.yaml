@@ -1,0 +1,28 @@
+# The program that asks the group's game servers how many people play. game-servers.sh turns
+# it on and off. It is a project of its own, so that an update of the server never touches it.
+# See docs/decisions/0020.
+name: null9-game-servers
+
+services:
+  # It reads what strangers may send. So it gets no secret, no database, and no way to give
+  # orders to Docker.
+  ask:
+    image: ${NULL9_PROJECT:-null9}-server
+    command: [ask-game-servers, /game-servers.conf, /players]
+    user: ${NULL9_USER:?run game-servers.sh}
+    # Not the machine's own network, where it could reach what listens only for the machine
+    # itself. This name leads to game servers on the same machine.
+    extra_hosts: ["this-machine:host-gateway"]
+    volumes:
+      - {type: bind, source: ./game-servers.conf, target: /game-servers.conf, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./games/players, target: /players, bind: {create_host_path: false}}
+    healthcheck: {disable: true}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}

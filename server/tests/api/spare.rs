@@ -916,6 +916,37 @@ async fn a_removal_says_which_spare_has_it(db: PgPool) {
     machines.end().await;
 }
 
+/// What is closed or taken off must not be back after a takeover without anyone hearing of it.
+#[sqlx::test]
+async fn closing_something_on_the_shelf_says_which_spare_has_it(db: PgPool) {
+    let mut machines = Machines::new(db, 2).await;
+    for number in 1..=2 {
+        machines.change(number).start();
+    }
+    let main = machines.on(1);
+    main.is("in_charge").await;
+    let copies = "DELETE FROM played_copies; INSERT INTO played_copies VALUES (2, 'FFFFFFFF/0')";
+    sql(&machines.options, &main.spares, copies.into()).await;
+    let ann = main.with(&machines.ann);
+    let games = format!("/servers/{}/shelf/games", machines.server);
+    let game = ann.post(&games, json!({ "name": "Valheim" })).await.ok(201);
+    let game_path = format!("/shelf/games/{}", text(&game["id"]));
+    let sections = format!("{game_path}/sections");
+    let section = ann.post(&sections, json!({ "title": "Join" })).await.ok(201);
+    let section_path = format!("/shelf/sections/{}", text(&section["id"]));
+    for (method, path, revision) in [
+        (Method::PATCH, &section_path, &section["revision"]),
+        (Method::PATCH, &game_path, &game["revision"]),
+        (Method::DELETE, &section_path, &Value::Null),
+        (Method::DELETE, &game_path, &Value::Null),
+    ] {
+        let body = json!({ "revision": revision, "role_ids": [] });
+        let (_, copied) = changed(&ann, method.clone(), path, body).await;
+        assert_eq!(copied.as_deref(), Some("2"), "{method} {path}");
+    }
+    machines.end().await;
+}
+
 /// A spare that takes over without the lockdown lets whoever it shuts out back in.
 #[sqlx::test]
 async fn a_lockdown_says_which_spare_has_it(db: PgPool) {

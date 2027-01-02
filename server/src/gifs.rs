@@ -221,7 +221,9 @@ pub async fn choose(
     let access = files::may_share(&mut tx, channel_id, caller.user_id).await?;
     let waiting: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM files
-         WHERE uploader_id = $1 AND in_backup IS NULL AND message_id IS NULL AND NOT sent_direct",
+         WHERE uploader_id = $1 AND in_backup IS NULL AND message_id IS NULL AND board_id IS NULL
+             AND NOT sent_direct
+             AND section_id IS NULL",
     )
     .bind(caller.user_id)
     .fetch_one(&mut *tx)

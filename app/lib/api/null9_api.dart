@@ -1,13 +1,16 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../badges/badge_api.dart';
 import '../friends/friends.dart';
 import '../call/check_room.dart';
 import '../call/voice_sound.dart';
+import '../games_in_common/models.dart';
 import '../direct/direct_api.dart';
 import '../events/planned_event.dart';
 import '../free_times/free_times.dart';
 import '../files/file_source.dart';
+import '../guests/models.dart';
 import '../forms/channel_form.dart';
 import '../health/machine_health.dart';
 import '../notifications/notification_settings.dart';
@@ -24,6 +27,8 @@ import '../tournaments/tournament_api.dart';
 import '../tasks/task_api.dart';
 import '../two_factor/models.dart';
 import '../updates/server_version.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -35,6 +40,7 @@ abstract interface class Null9Api implements FileSource {
 
   /// Roles and permissions.
   PermissionApi get permissions;
+  BadgeApi get badges;
   TournamentApi get tournaments;
 
   /// Telling moderators that something is wrong.
@@ -44,6 +50,9 @@ abstract interface class Null9Api implements FileSource {
 
   /// Private messages.
   DirectApi get direct;
+
+  /// What a guest may ask, with [token] for the one that they got for their pass.
+  GuestApi get guests;
 
   /// Called when the server no longer accepts [token], with [ApiProblem.signedOut] or a more
   /// exact reason. With [ApiProblem.resting], it may accept it again later.
@@ -130,8 +139,36 @@ abstract interface class Null9Api implements FileSource {
   /// Replaces all of the person's status.
   Future<Account> setStatus(PersonStatus status);
 
+  /// The games that this person lets others compare.
+  Future<List<SharedGame>> myGames();
+
+  /// Shares some games, and takes out others by name.
+  Future<void> changeMyGames({
+    List<SharedGame> add = const [],
+    List<String> remove = const [],
+  });
+
+  /// The server forgets the whole list.
+  Future<void> stopSharingGames();
+
+  /// The games that at least two of this person and [userIds] have.
+  Future<GameComparison> compareGames(String serverId, Set<String> userIds);
+
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
+
+  /// Replaces both. Null takes one away.
+  Future<Account> setLook({
+    required String? nameEffect,
+    required String? frame,
+  });
+
+  /// Takes a picture as `makeBanner` draws it.
+  Future<Account> setBanner(Uint8List banner);
+  Future<Account> removeBanner();
+
+  /// Someone's banner. It is untrusted.
+  Future<Uint8List> readBanner(String bannerId);
 
   /// Takes a sound as `joinSoundToBytes` makes it.
   Future<Account> setJoinSound(Uint8List sound);
@@ -325,6 +362,20 @@ abstract interface class Null9Api implements FileSource {
 
   Future<Message> message(String messageId);
 
+  /// Adds a preview of a link to a message that the person just sent.
+  /// [url] as it is written in the message.
+  Future<void> addLinkPreview(
+    String messageId,
+    String url,
+    FoundPreview preview,
+  );
+
+  /// Takes one away for everyone.
+  Future<void> removeLinkPreview(String messageId, String previewId);
+
+  /// The picture of one. It is untrusted.
+  Future<Uint8List> readLinkPicture(String previewId);
+
   /// The newest messages, or those before or after a `seq`.
   Future<MessagePage> messages(
     String channelId, {
@@ -332,7 +383,12 @@ abstract interface class Null9Api implements FileSource {
     int? after,
     int? limit,
   });
-  Future<MessagePage> replies(String rootId, {int? before, int? after});
+  Future<MessagePage> replies(
+    String rootId, {
+    int? before,
+    int? after,
+    int? limit,
+  });
 
   /// Messages and replies that the person may see, newest first.
   Future<MessagePage> search(String serverId, String query, {int? before});
@@ -415,6 +471,31 @@ abstract interface class Null9Api implements FileSource {
 
   /// Only for the person who streams.
   Future<void> endStream(String streamId);
+
+  /// The counters of a channel, in the order in which they were added.
+  Future<List<Counter>> counters(String channelId);
+  Future<Counter> addCounter(
+    String channelId, {
+    required String name,
+    int number = 0,
+  });
+
+  /// Changes a counter by one, or takes back the last change. What came of it is said live,
+  /// in the order in which the server counted.
+  Future<void> count(String counterId, CounterStep step);
+
+  /// Needs `manage_messages`, like [removeCounter].
+  Future<void> changeCounter(String counterId, {String? name, int? number});
+  Future<void> removeCounter(String counterId);
+
+  /// Puts a counter of the stream's own voice channel on it, in place of any other. Only
+  /// for the person who streams.
+  Future<Message> showCounter(
+    String streamId,
+    String counterId,
+    CounterCorner corner,
+  );
+  Future<Message> hideCounter(String streamId);
   Future<Message> send(
     String channelId, {
     required String body,
@@ -424,6 +505,14 @@ abstract interface class Null9Api implements FileSource {
     NewPoll? poll,
     FilledIn? form,
     List<AskedDay>? freeTimes,
+  });
+
+  /// Sends what the server rolls for [dice]. The same [nonce] again rolls nothing new.
+  Future<Message> sendRoll(
+    String channelId, {
+    required String dice,
+    required String nonce,
+    String? threadRootId,
   });
 
   /// The question of a message with what everyone answered.
@@ -478,6 +567,19 @@ abstract interface class Null9Api implements FileSource {
   /// Pins a message to its channel, or takes that back. With as many pins as a channel can
   /// have, one more gives [ApiProblem.conflict].
   Future<Message> pin(String messageId, {required bool pinned});
+
+  /// How much a copy of a channel would hold, without files larger than [largest] bytes. A
+  /// thread belongs to the moment when it began.
+  Future<CopySize> copySize(
+    String channelId, {
+    DateTime? since,
+    DateTime? until,
+    int? largest,
+  });
+
+  /// Tells a channel and the log that this person saves a copy, and answers with the line in
+  /// the channel. The same [nonce] tells them only once.
+  Future<Message> announceCopy(String channelId, {required String nonce});
 
   /// What was decided in a channel, the newest first, from those before a `seq`.
   Future<DecisionPage> decisions(String channelId, {int? before});
@@ -598,6 +700,23 @@ abstract interface class Null9Api implements FileSource {
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
 
+  /// The dice, the game master and the list of turns of the call that this device is in.
+  Future<TableDetails> table(String channelId);
+
+  /// The server rolls. With [hidden], only this person sees it, who has to be the game master.
+  Future<DiceRoll> rollDice(
+    String channelId,
+    String dice, {
+    bool hidden = false,
+  });
+
+  /// Makes this person the game master, or ends the part of whoever is.
+  Future<void> setGameMaster(String channelId, {required bool on});
+
+  /// Fails with [ApiProblem.conflict] if the list is not a change of the newest one.
+  Future<TurnList> setTurns(String channelId, TurnList turns);
+  Future<TurnList> nextTurn(String channelId, {required int revision});
+
   /// Raises or lowers this person's hand in the call that this device is in.
   Future<void> setHand(String channelId, {required bool isUp});
 
@@ -607,6 +726,21 @@ abstract interface class Null9Api implements FileSource {
   /// Shows others that this person is back soon, or ends that. The microphone has to be
   /// closed first, because the server shows it only for someone who is muted.
   Future<void> setBreak(String channelId, {required bool isOn});
+
+  /// Asks the people in a call to let this person in. They read [message].
+  Future<void> knock(String channelId, {String message = ''});
+
+  Future<void> takeKnockBack(String channelId);
+
+  /// Where this person's knock stands. Null once it is over, or they have joined.
+  Future<OwnKnockNews?> ownKnock(String channelId);
+
+  /// Who knocks on the call that this device is in, the first one first.
+  Future<List<Knock>> knocks(String channelId);
+
+  /// Lets someone who knocks into the call for one visit. Only the first one who does it
+  /// counts, and it is a [ApiProblem.conflict] for the others.
+  Future<void> letIn(String channelId, String userId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
@@ -734,6 +868,20 @@ enum ApiProblem {
   /// The server can't answer yet, such as right after it started.
   notReady,
 
+  /// The code of a guest pass is wrong, or the pass was used up or has ended.
+  passNotValid,
+
+  /// Whoever runs the server lets no guests in.
+  guestsOff,
+
+  /// A guest can't come in, because no member is in the call.
+  nobodyThere,
+
+  /// The call has as many guests as it can have.
+  tooManyGuests,
+
+  /// The name that a guest typed looks like that of someone there.
+  nameInUse,
   // These are only about private messages.
 
   /// The person has not approved this device yet.

@@ -61,7 +61,7 @@ members know that there are copies.
 - **All machines run the same parts.** Each part looks at the [record](#one-in-charge) to see whether this machine is in charge: only then does its tunnel let the others copy, and only otherwise does it copy itself. So a takeover needs nothing but the server that waits.
 - **Shared files and secrets** come from a small program on the main, behind the same tunnel and certificate, at an address of its own. It can only read, and only the folder with the files. It never sees the folder with the secrets. While `spare.sh join` runs, `spare.sh` on the main hands over the ones that the table
   below names, once and against the code. The code is marked as used on the disk before anything goes out. `spare.sh` sends a new one the same way after a removal, with a new code for each spare that stays.
-- **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. The database holds no hash of a file.
+- **Files** never change and never get the same name twice. The spare fetches those that its database names and it doesn't have, checks their length, and deletes those that the database no longer names. That includes the files that only a [report](self-hosting.md#reports-that-only-you-can-read) still keeps. The database holds no hash of a file.
   The tunnel already protects the way, and a spare believes its main in everything else too.
 
 **What a spare holds of the secrets:**
@@ -131,6 +131,8 @@ For messages, losing seconds is a nuisance. For a ban it lets someone back in. S
 - kicks, bans, timeouts, and taking someone out of a call
 - ending a sign-in, changing a password, turning off a second step, and deleting an account
 - taking away a role or permission, also a role that someone holds in one channel only, and also by moving a channel or group or by letting it follow another group
+- taking a game or a section off the [game shelf](server-api.md#game-shelf), or choosing who sees it
+- no longer sharing [games](server-api.md#games-in-common), all of them or one
 - deleting an invite, ending a [guest pass](guests.md) or taking out a guest
 - ending a [stand-in](stepping-in.md), calling off that they step in, and taking a server back
 - starting or changing a [lockdown](server-api.md#lockdown)

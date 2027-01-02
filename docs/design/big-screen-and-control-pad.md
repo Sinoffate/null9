@@ -2,7 +2,11 @@
 
 **Status:** Proposals ([#623](https://github.com/Sinoffate/null9/issues/623)). The project owner
 agreed to the plan in [pull request 561](https://github.com/Sinoffate/null9/pull/561), but has not
-seen these screens yet. Nothing of it is built, and nothing was tried on a real Steam Deck or TV.
+seen these screens yet. The big screen mode is built for Windows and Linux
+([#782](https://github.com/Sinoffate/null9/issues/782)), behind the switch for what comes after
+0.5.0. [What is different](#as-built) from the drawings has a list. Signing in on a TV, the other
+points under [on a TV](#on-a-tv), and the control pad are not built. Nothing was tried on a real
+Steam Deck or TV.
 What the screens add to the plan is listed under [beyond the plan](#beyond-the-plan).
 
 The rules from [main screens](main-screens.md) hold here too.
@@ -185,6 +189,31 @@ Null9 from the couch, with a gamepad or the remote of a TV. It is one of the
 - **Colors** come from the person's theme. The selection uses the theme's text and background color, swapped, so
   it has the same contrast as text.
 
+### As built
+
+The code is in `app/lib/big_screen/`. These points are not as drawn, or were open in the drawings:
+
+- **Up and down change the volume of a stream,** because its button stands in a row with others.
+  With several streams, a row above it names the one on the screen, and left and right change it there.
+- **A message or question over a stream** brings back the panel of the call at the right, like everywhere
+  else.
+- **Windows of the app** keep their words, so comparing a code has "Cancel" where the drawing has
+  "Not now". The code stands above the explanation, so that all twelve groups show without scrolling.
+  Where there is nothing more to select, up and down scroll the text.
+- **When someone goes live,** the card of the normal view is a message here, because a gamepad can't reach
+  a card at the edge. "Watch" opens the stream on the big screen. It goes by itself after 15 seconds.
+- **A message that can't be closed for good** in the normal view has "Close" here. It then waits
+  as "1 message" above the channels, and comes back when it has something new to say.
+- **"Write…" is not there on a computer.** The app can't tell whether Steam's keyboard would open.
+- **Gamepads are read by a small part of Null9 itself,** through what Linux and Windows offer, and only
+  while the big screen is chosen and Null9 is in front. If the system doesn't say whether it is in front,
+  that counts as no. The packages for it listen all the time, for everyone.
+- **On Windows, a PlayStation or Nintendo gamepad needs Steam,** which passes it on as an Xbox gamepad.
+- **Pressing a gamepad counts as being there,** for the away channel and for the sign that someone is away.
+  Windows and Linux don't count it.
+- **Steam's gaming mode** is recognized by what Steam sets for the programs that it starts. Null9 then opens in
+  the big screen mode once, with the question. This still needs a try on a real Steam Deck.
+
 ## The control pad
 
 Large buttons on the phone for the Null9 on one's own computer.
@@ -278,12 +307,12 @@ Large buttons on the phone for the Null9 on one's own computer.
 ## Beyond the plan
 
 These points came up while drawing. `planner` agreed on 2026-12-30, as far as the points are about scope.
-`security-engineer` has not answered yet, above all on points 1 and 2.
+`security-engineer` agreed to all of them on the same day, with
+[conditions for building them](https://github.com/Sinoffate/null9/pull/660#issuecomment-8234216798).
 
 1. **Unmuting from the phone is a switch of its own on the computer, and starts off.** The plan says that a microphone
-   opens only when its person does something for it on that device. Turning this switch on is that. If
-   `security-engineer` allows no unmuting at all, only the switch goes.
-   Undeafening from the phone then leaves the person muted.
+   opens only when its person does something for it on that device. Turning this switch on is that.
+   Undeafening from the phone leaves the person muted. An old "unmute" that arrives late does nothing.
 2. **Starting a stream and uncovering it have such a switch too,** because nobody may be looking at that screen.
 3. **The pad gets the computer's state.** So more goes over the sealed way than commands, such as the names of sounds.
 4. **Gamepad buttons count only in front,** also under Linux, where the system doesn't see to it.
@@ -291,4 +320,5 @@ These points came up while drawing. `planner` agreed on 2026-12-30, as far as th
 6. **Ready answers go to the chat of a stream,** because the first version has no other place to write.
 7. **Streams stand in the list of channels,** so that someone can watch without joining voice.
 8. **While a stream fills the screen,** the panel of the call is not there. A gamepad mutes and deafens with one
-   press. Leaving takes a second one, and so does deafening with a remote.
+   press. Leaving takes a second one, and so does deafening with a remote. The person's microphone, who
+   records and any problem with the encryption stay in sight.

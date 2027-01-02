@@ -50,6 +50,7 @@ void main() {
     Json change(String name, Object? from, Object? to) => {
       name: {'from': from, 'to': to},
     };
+    const badge = {'emoji': '🧭', 'name': 'Lost again'};
     final expected = {
       entry(
         'timeout_given',
@@ -128,6 +129,7 @@ void main() {
           'deleted a message by Tess in a deleted channel',
       entry('message_pinned', user: 'tess', channel: 'netcode'):
           'pinned a message by Tess in netcode',
+      entry('channel_copied', channel: 'netcode'): 'saved a copy of netcode',
       entry('message_unpinned', user: 'tess', channel: 'netcode'):
           'unpinned a message by Tess in netcode',
       entry('decision_removed', user: 'tess', channel: 'netcode'):
@@ -172,6 +174,10 @@ void main() {
         'server_updated',
         details: change('recording_allowed', true, false),
       ): 'changed whether people may record calls',
+      entry('server_updated', details: change('link_previews', true, false)):
+          'changed whether links have previews',
+      entry('link_preview_removed', user: 'tess', channel: 'netcode'):
+          'removed the preview of a link by Tess in netcode',
       entry(
         'role_updated',
         role: 'mod',
@@ -241,6 +247,16 @@ void main() {
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),
       ): 'renamed the group Crew to Staff',
+      entry('badge_created', details: badge): 'made the badge 🧭 Lost again',
+      entry('badge_updated', details: change('name', 'Lost', 'Lost again')):
+          'renamed the badge Lost to Lost again',
+      entry('badge_updated', details: change('emoji', '🧭', '🗺️')):
+          'changed the emoji of a badge',
+      entry('badge_deleted', details: badge): 'deleted the badge 🧭 Lost again',
+      entry('badge_given', user: 'tess', details: badge):
+          'gave Tess the badge 🧭 Lost again',
+      entry('badge_taken', user: 'tess', details: badge):
+          'took the badge 🧭 Lost again from Tess',
       entry('spacer_deleted', details: {'style': 'line', 'text': ''}):
           'deleted a line from the channel list',
       entry('spacer_updated', details: change('text', 'Games', 'Play')):
@@ -256,7 +272,11 @@ void main() {
       entry('invite_created', role: 'builder', details: {'max_uses': 1}):
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
+      entry('board_cleared', user: 'tess', channel: 'room'):
+          'cleared the whiteboard of Tess in Staff room',
       entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
+      entry('banner_turned_off', user: 'tess'): 'turned off the banner of Tess',
+      entry('banner_allowed', user: 'tess'): 'allowed the banner of Tess again',
       entry('tournament_deleted', user: 'tess', channel: 'netcode'):
           'deleted a tournament by Tess in netcode',
       entry('sound_pack_removed', user: 'tess'):
@@ -344,6 +364,37 @@ void main() {
       expect(text, isNot(contains('does not know')), reason: action);
       expect(text, isNot(contains('null')), reason: action);
     }
+  });
+
+  testDesktop('says where a counter was changed or removed', (tester) async {
+    await it.open(tester);
+    expect(
+      logText(it.session, entry('counter_changed', channel: 'netcode')),
+      'changed the name or number of a counter in netcode',
+    );
+    expect(
+      logText(it.session, entry('counter_removed', channel: 'netcode')),
+      'removed a counter in netcode',
+    );
+  });
+
+  testDesktop('copies of channels can be looked for by those who try them', (
+    tester,
+  ) async {
+    // The menu only makes what fits in the window.
+    await it.openSettings(tester, 'Log', size: const Size(1440, 3000));
+    Future<void> expectCopies(Matcher there) async {
+      await tapOn(tester, find.byType(DropdownButtonFormField<String?>));
+      expect(find.text('Channels copied'), there);
+      await tapOn(tester, find.text('Bans').last);
+    }
+
+    await expectCopies(findsNothing);
+    it.settings
+      ..isTestVersion = true
+      ..triesLater = true;
+    await tester.pumpAndSettle();
+    await expectCopies(findsWidgets);
   });
 
   testDesktop('tells the server from an account that was deleted', (

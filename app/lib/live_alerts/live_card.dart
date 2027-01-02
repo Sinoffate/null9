@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../big_screen/pick.dart';
 import '../notifications/notice_text.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -214,9 +215,11 @@ class _LiveCardState extends State<LiveCard> {
               spacing: 10,
               runSpacing: 8,
               children: [
-                OutlinedButton(
-                  onPressed: () => widget.onClose(isSeen: true),
-                  child: const Text('Not now'),
+                Careful(
+                  child: OutlinedButton(
+                    onPressed: () => widget.onClose(isSeen: true),
+                    child: const Text('Not now'),
+                  ),
                 ),
                 FilledButton.icon(
                   onPressed: widget.onWatch,

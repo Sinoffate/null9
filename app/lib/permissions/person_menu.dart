@@ -4,10 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../badges/badge_parts.dart';
+import '../badges/give_badge.dart';
 import '../direct/direct_parts.dart';
 import '../friends/friend_actions.dart';
 import '../live_alerts/live_follows.dart';
 import '../pokes/poke_dialog.dart';
+import '../guests/guest_actions.dart';
+import '../guests/guest_mark.dart';
 import '../profiles/person_picture.dart';
 import '../reports/report_window.dart';
 import '../screens/menu_parts.dart';
@@ -37,6 +41,13 @@ List<Widget> personActions(
   String userId, {
   Channel? call,
 }) {
+  // A guest can do nothing about anyone but turn them down and compare codes.
+  if (session.isGuest) return const [];
+  if (session.guestSignOf(userId) != null) {
+    return call == null
+        ? const []
+        : guestActions(context, session, userId, call);
+  }
   final server = session.server;
   final member = session.memberOf(userId);
   if (server == null ||
@@ -128,6 +139,25 @@ List<Widget> personActions(
             ),
           ),
         ),
+      if (session.triesLater &&
+          isBelow &&
+          may('turn_off_banners') &&
+          (member.banner != null || member.isBannerOff))
+        MenuRow(
+          icon: Icons.image_outlined,
+          text: member.isBannerOff
+              ? 'Turn their banner on again'
+              : 'Turn off their banner',
+          onPressed: () => unawaited(
+            _switchBanner(
+              ScaffoldMessenger.of(context),
+              session,
+              server: server,
+              member: member,
+              isOff: !member.isBannerOff,
+            ),
+          ),
+        ),
       if (isBelow &&
           may('time_out_members') &&
           session.mayAct(Act.timeOut, userId))
@@ -141,6 +171,12 @@ List<Widget> personActions(
           icon: Icons.shield_outlined,
           text: 'Roles',
           onPressed: () => showRolesDialog(context, session, userId),
+        ),
+      if (session.mayGiveBadges)
+        MenuRow(
+          icon: badgeIcon,
+          text: 'Give a badge…',
+          onPressed: () => unawaited(giveBadge(context, session, userId)),
         ),
       if (call != null && session.mayGiveSomeIn(Place.channel(call.id), userId))
         MenuRow(
@@ -181,6 +217,48 @@ List<Widget> personActions(
         ),
     ],
   ]);
+}
+
+/// Turns someone's banner off or on again, and offers to undo that.
+Future<void> _switchBanner(
+  ScaffoldMessengerState messenger,
+  Session session, {
+  required ServerDetails server,
+  required Member member,
+  required bool isOff,
+}) async {
+  final isDone = await attemptWith(
+    messenger,
+    session,
+    () => session.api.permissions.setBannerOff(
+      server.id,
+      member.id,
+      isOff: isOff,
+    ),
+  );
+  if (!isDone) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        "${member.displayName}'s banner is ${isOff ? 'off' : 'on again'} "
+        'on ${server.name}.',
+      ),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => unawaited(
+          attemptWith(
+            messenger,
+            session,
+            () => session.api.permissions.setBannerOff(
+              server.id,
+              member.id,
+              isOff: !isOff,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A button with [personActions] behind it, or [child] with them. Without any, it shows
@@ -237,6 +315,11 @@ class PersonMenu extends StatelessWidget {
               ? null
               : '${listed(onlyHere)} in ${call!.name}',
         ),
+        if (GuestMark.of(session, userId) case final mark?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(40, 0, 10, 6),
+            child: mark,
+          ),
         const MenuLine(),
         ...items,
       ],

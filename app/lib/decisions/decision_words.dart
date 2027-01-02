@@ -2,6 +2,7 @@ import '../api/models.dart';
 import '../screens/mentions.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../times/read_moments.dart';
 
 /// The longest line about a decision that the server takes.
 const longestDecision = 200;
@@ -12,9 +13,9 @@ bool mayDecide(Channel channel) =>
 
 /// The words of [message] on one line, or what else there is in it.
 String wordsOf(Session session, Message message) {
-  final words = readMentions(
-    message.words,
-    session.usernameOf,
+  final words = readMoments(
+    readMentions(message.words, session.usernameOf),
+    isLocal: session.triesLater,
   ).replaceAll(RegExp(r'\s+'), ' ').trim();
   if (words.isNotEmpty) return words;
   return message.files.firstOrNull?.name ?? 'A message without words';

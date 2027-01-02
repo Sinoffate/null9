@@ -241,8 +241,8 @@ def at_most_one(*machines):
     return found
 
 
-# What a host with a login service of their own has. The server only reads it once settings.env names one.
-LOGIN = {"login-client-secret": "made up: $1 'x'\n", "login-ca.pem": "made up\n" * 700}
+# What a host with a login service and an AI of their own has. The server only uses it once settings.env names them.
+LOGIN = {"login-client-secret": "made up: $1 'x'\n", "login-ca.pem": "made up\n" * 700, "ai-key": "a made up key\n"}
 
 
 def begin(old):
@@ -584,7 +584,7 @@ def erased(old, new):
 def nothing_leaks(machines, said, file, key, disk):
     """[10]"""
     logs = "".join(machine.compose("logs").stdout for machine in machines) + said
-    secrets = [key, PASSWORD, "before the move", "soon on another machine", LOGIN["login-client-secret"].strip()]
+    secrets = [key, PASSWORD, "before the move", "soon on another machine", LOGIN["login-client-secret"].strip(), LOGIN["ai-key"].strip()]
     for machine in machines:
         secrets += [(machine.folder / "secrets" / name).read_text().strip() for name in ("two-factor-key", "spare-key", "call-signing-key")
                     if (machine.folder / "secrets" / name).exists()]
@@ -597,10 +597,7 @@ def nothing_leaks(machines, said, file, key, disk):
 
 def main_test(work):
     lists_are_whole()
-    if not run("docker", "image", "inspect", "null9-server:trial", ok=False).returncode and "NULL9_TEST_TRIAL" in os.environ:
-        run("docker", "tag", "null9-server:trial", BUILT)
-    else:
-        run("docker", "build", "-t", BUILT, "-f", "server/Dockerfile", ".", cwd=DEPLOY.parent, timeout=1200, capture_output=False)
+    test_spare.make_image(BUILT)
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "9", "-subj", f"/CN={DOMAIN}",
         "-addext", f"subjectAltName=DNS:{DOMAIN}", "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", work / "cert.key", "-out", work / "cert.pem")
     disk = work / "disk"

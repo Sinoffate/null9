@@ -7,12 +7,15 @@ import 'package:flutter/foundation.dart';
 
 import '../activity/game_activity.dart';
 import '../call/call_details.dart';
+import '../guests/models.dart';
 import '../debug_log/debug_log.dart';
 import '../debug_log/network_entries.dart';
 import '../events/planned_event.dart';
 import '../health/machine_health.dart';
 import '../predictions/prediction.dart';
 import '../state/connection_news.dart';
+import '../tabletop/dice.dart';
+import '../tabletop/turns.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -31,6 +34,10 @@ abstract interface class LiveSocket {
 Future<LiveSocket> connectLive(ServerAddress address, String token) =>
     // Notices a connection that died without a word.
     _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for a guest, whose connection carries only what is about their call.
+Future<LiveSocket> connectGuest(ServerAddress address, String token) =>
+    _connect(address.liveGuest, token, pingEvery: const Duration(seconds: 25));
 
 /// The same for the connection that only carries notifications. It sends nothing by
 /// itself, because that would keep a phone awake. [withStreams] asks for those of people
@@ -162,6 +169,15 @@ sealed class LiveUpdate {
           userId: GameActivity.fromJson(activity as Json),
       },
       idle: {for (final id in json['idle'] as List? ?? const []) id as String},
+      guests: {
+        for (final MapEntry(key: channelId, value: guests)
+            in (json['guests'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: guest)
+                in (guests as Json).entries)
+              id: Guest.fromJson(guest as Json),
+          },
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -177,6 +193,11 @@ sealed class LiveUpdate {
             userId: ConnectionNews.read(numbers as Json),
         },
     }),
+    'counters' => LiveCounters(
+      serverId: json['server_id'] as String,
+      channelId: json['channel_id'] as String,
+      counters: listOf(json['counters'], Counter.fromJson),
+    ),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -213,6 +234,16 @@ sealed class LiveUpdate {
       username: json['username'] as String?,
       message: json['message'] as String,
     ),
+    'badges_changed' => LiveBadgesChanged(json['server_id'] as String),
+    'dice_rolled' => LiveDiceRolled(
+      json['channel_id'] as String,
+      DiceRoll.fromJson(json['roll'] as Json),
+    ),
+    'table_changed' => LiveTableChanged(
+      json['channel_id'] as String,
+      gameMaster: json['game_master'] as String?,
+      turns: TurnList.fromJson(json),
+    ),
     'reports_changed' => LiveReportsChanged(
       json['server_id'] as String,
       isNew: json['is_new'] as bool,
@@ -240,6 +271,17 @@ sealed class LiveUpdate {
     'hand_lowered' => LiveHandLowered(
       json['channel_id'] as String,
       by: json['by'] as String,
+    ),
+    'knock' => LiveKnock(json['channel_id'] as String, Knock.fromJson(json)),
+    'knock_ended' => LiveKnockEnded(
+      json['channel_id'] as String,
+      userId: json['user_id'] as String,
+      by: json['by'] as String?,
+    ),
+    'knock_let_in' => LiveLetIn(
+      json['channel_id'] as String,
+      by: json['by'] as String,
+      secondsLeft: json['seconds_left'] as int,
     ),
     'notifications_changed' => const LiveNotificationsChanged(),
     'settings_changed' => const LiveSettingsChanged(),
@@ -293,6 +335,7 @@ class LivePresence extends LiveUpdate {
     this.streams = const {},
     this.activities = const {},
     this.idle = const {},
+    this.guests = const {},
   });
 
   final String serverId;
@@ -307,6 +350,9 @@ class LivePresence extends LiveUpdate {
 
   /// Those who use none of their devices, and want others to know.
   final Set<String> idle;
+
+  /// Those in [calls] who have no account, by channel. Nobody else has a name for them.
+  final Map<String, Map<String, Guest>> guests;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -324,6 +370,30 @@ class LiveConnections extends LiveUpdate {
 
   final String serverId;
   final Map<String, Map<String, CallDetails>> channels;
+}
+
+/// About the table of the call that this device is in.
+sealed class LiveTable extends LiveUpdate {
+  const LiveTable(this.channelId);
+  final String channelId;
+}
+
+/// Someone rolled dice. A hidden roll reaches only whoever made it.
+class LiveDiceRolled extends LiveTable {
+  const LiveDiceRolled(super.channelId, this.roll);
+  final DiceRoll roll;
+}
+
+/// The game master or the list of turns changed.
+class LiveTableChanged extends LiveTable {
+  const LiveTableChanged(
+    super.channelId, {
+    required this.gameMaster,
+    required this.turns,
+  });
+
+  final String? gameMaster;
+  final TurnList turns;
 }
 
 enum CallModeration {
@@ -448,6 +518,19 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// All counters that a channel has now. The newest one always comes last.
+class LiveCounters extends LiveUpdate {
+  const LiveCounters({
+    required this.serverId,
+    required this.channelId,
+    required this.counters,
+  });
+
+  final String serverId;
+  final String channelId;
+  final List<Counter> counters;
+}
+
 /// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
 class LiveTyping extends LiveUpdate {
   const LiveTyping({
@@ -534,6 +617,12 @@ class LiveWallNews extends LiveUpdate {
   const LiveWallNews();
 }
 
+/// This person was given a badge on a server, or another device answered one.
+class LiveBadgesChanged extends LiveUpdate {
+  const LiveBadgesChanged(this.serverId);
+  final String serverId;
+}
+
 /// A device changed something that all of the person's devices have in common.
 class LiveSettingsChanged extends LiveUpdate {
   const LiveSettingsChanged();
@@ -592,6 +681,40 @@ class LiveQuoteNews extends LiveUpdate {
   const LiveQuoteNews(this.serverId);
 
   final String serverId;
+}
+
+/// Someone knocks on the call that this device is in.
+class LiveKnock extends LiveUpdate {
+  const LiveKnock(this.channelId, this.knock);
+
+  final String channelId;
+  final Knock knock;
+}
+
+/// A knock is over before its time. It can be one that this app never heard of.
+class LiveKnockEnded extends LiveUpdate {
+  const LiveKnockEnded(this.channelId, {required this.userId, this.by});
+
+  final String channelId;
+  final String userId;
+
+  /// Who let them in. Null if they took it back, or got in without help.
+  final String? by;
+}
+
+/// Someone let this person in after they had knocked.
+class LiveLetIn extends LiveUpdate {
+  const LiveLetIn(
+    this.channelId, {
+    required this.by,
+    required this.secondsLeft,
+  });
+
+  final String channelId;
+  final String by;
+
+  /// How long they have to join.
+  final int secondsLeft;
 }
 
 /// Another device changed a notification setting.
@@ -719,7 +842,15 @@ class LiveUpdates {
       final socket = await connect();
       if (attempt != _attempt) return socket.close();
       _socket = socket;
-      socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
+      socket.send(
+        jsonEncode({
+          'type': 'resume',
+          'cursors': cursors(),
+          // This app shows whose guest someone is. Whoever makes a pass is told of those that
+          // don't.
+          'knows_guests': true,
+        }),
+      );
       await for (final text in socket.messages) {
         if (attempt != _attempt) return;
         if (isBroken) continue;

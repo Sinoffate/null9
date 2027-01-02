@@ -24,6 +24,8 @@ services:
       NULL9_CALL_SIGNING_KEY_FILE: /run/secrets/call-signing-key
       NULL9_SETUP_CODE_FILE: /run/secrets/setup-code
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
+      # Empty, unless the host's own AI needs a key. Its other settings are in settings.env.
+      NULL9_AI_KEY_FILE: /run/secrets/ai-key
       # People's security keys and certificates are bound to this name.
       NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       # Where a login service sends people back to, if settings.env names one.
@@ -36,6 +38,7 @@ services:
       NULL9_UPDATE_DIR: /update
       NULL9_BACKUP_STATUS: /backup-status
       NULL9_SPARE_DIR: /spare/takeover
+      NULL9_GAMES_DIR: /games
     volumes:
       - database-socket:/run/postgresql
       # A folder made by setup.sh, because a volume would not belong to this user.
@@ -48,11 +51,14 @@ services:
       # Which machine is in charge, if there ever was another one. The server stays shut if it
       # can't read that. Outside the database, so that no copy or backup sets it back.
       - {type: bind, source: ./spare/takeover, target: /spare/takeover, bind: *existing}
+      # What the program of game-servers.sh found out. This server asks no game server itself.
+      - {type: bind, source: ./games/players, target: /games/players, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/setup-code, target: /run/secrets/setup-code, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/two-factor-key, target: /run/secrets/two-factor-key, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/ai-key, target: /run/secrets/ai-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/login-client-secret, target: /run/secrets/login-client-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/login-ca.pem, target: /run/secrets/login-ca.pem, read_only: true, bind: *existing}
     depends_on:
